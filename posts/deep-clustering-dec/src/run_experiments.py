@@ -138,14 +138,15 @@ def get_simclr(ds, Ximg, flip, seed):
 
 
 def run(ds: str, methods: list[str], seed: int, force: bool = False) -> None:
+    if force:  # retrain the pretrained networks too, once, before any method loads them
+        for net in ("ae", "simclr"):
+            (MODELS / f"{ds}_{net}_s{seed}.pt").unlink(missing_ok=True)
     dev = device()
     Xnp, y = data.load(ds)
     k = data.n_clusters(ds)
     image = ds in ("mnist", "fmnist")
     kind = "bernoulli" if image else "gaussian"
-    if not image:  # standardise each embedding coordinate; MiniLM has a constant one
-        Xnp = Xnp[:, Xnp.std(0) > 0]
-        Xnp = ((Xnp - Xnp.mean(0)) / Xnp.std(0)).astype(np.float32)
+    Xnp, _ = data.prepare(ds, Xnp)
     X = torch.tensor(Xnp, device=dev)
     sidx = snap_index(y, 150 if image else 75) if seed == 0 else None
     snapdir = CACHE / "snaps"

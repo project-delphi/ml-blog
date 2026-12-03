@@ -110,5 +110,21 @@ def load(name: str) -> tuple[np.ndarray, np.ndarray]:
     return load_images(name)
 
 
+def prepare(name: str, X: np.ndarray) -> tuple[np.ndarray, int]:
+    """The inputs every method trains on, and how many coordinates were dropped.
+
+    Images are used as loaded. For 20 Newsgroups, coordinates that do not vary are
+    dropped and the rest standardised. "Do not vary" is relative: MiniLM has two
+    exactly constant coordinates and a third whose spread is float32 rounding
+    (std 1e-8), which standardising would blow up into a unit-variance noise feature.
+    """
+    if name in ("mnist", "fmnist"):
+        return X, 0
+    s = X.std(0)
+    keep = s > 1e-6 * s.max()
+    X = X[:, keep]
+    return ((X - X.mean(0)) / X.std(0)).astype(np.float32), int((~keep).sum())
+
+
 def n_clusters(name: str) -> int:
     return 20 if name == "20ng" else 10

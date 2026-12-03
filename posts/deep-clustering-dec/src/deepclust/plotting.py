@@ -1,8 +1,10 @@
 """House figure style for the deep-clustering series.
 
 Figures sit on a white card in both site themes (``post.css``), so they use the light
-half of the site's tokens (``theme/light.scss``). A method keeps one colour in every
-figure of the three posts. Ten classes are more than a categorical palette can carry,
+half of the site's tokens (``theme/light.scss``). A method keeps its style (colour,
+line and marker) in every figure of the three posts; two methods can share a
+colour (SimCLR + k-means and SCAN both use C5), so a row or legend label always
+carries identity. Ten classes are more than a categorical palette can carry,
 so class identity is a direct text label at the class median, and colour encodes one
 binary fact per point (clustered correctly or not).
 """

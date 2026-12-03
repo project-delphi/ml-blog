@@ -73,7 +73,7 @@ def spaces() -> dict:
         idx, y = s["dec"]["idx"], s["dec"]["y"]
         s["dec_adam"] = np.load(data.CACHE_DIR / "snaps" / f"{ds}_dec_adam.npz")
         sp = {
-            "inputs": X[idx],
+            "inputs": data.prepare(ds, X)[0][idx],
             "ae_codes": s["dec"]["z"][0].astype(np.float32),
             "dec_adam_codes": s["dec_adam"]["z"][-1].astype(np.float32),
             "dec_codes": s["dec"]["z"][-1].astype(np.float32),
@@ -152,6 +152,10 @@ def kmeans_pixels() -> dict:
         i = np.flatnonzero(mask)
         return X[rng.choice(i, min(800, len(i)), replace=False)]
 
+    # Part 1's prose is about k-means splitting the 1s in two (upright and slanted)
+    assert len(ones) == 2, (
+        f"k-means put the 1s in {len(ones)} clusters, not 2: rewrite Part 1"
+    )
     up, sl = sorted(ones, key=lambda j: ones[j]["median_tilt"])
     g = {
         "4": grp(y == 4),
@@ -267,7 +271,7 @@ def dataset_info() -> dict:
             "n": int(len(X)),
             "dim": int(X.shape[1]),
             "classes": int(len(np.unique(y))),
-            "constant_columns": int((X.std(0) == 0).sum()),
+            "constant_columns": data.prepare(ds, X)[1],
         }
     return out
 
