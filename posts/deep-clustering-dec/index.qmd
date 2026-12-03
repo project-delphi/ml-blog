@@ -1,0 +1,382 @@
+---
+title: "Deep Clustering, Part 1: Breaking a Curse That Isn't There"
+subtitle: "k-means on raw MNIST pixels finds a split it prefers to the digits. Deep Embedded Clustering learns a space that sharpens the clusters it starts from, the wrong ones included."
+description: "Why k-means groups only about half of MNIST's handwritten digits correctly, why the curse of dimensionality is the wrong explanation, and how Deep Embedded Clustering (DEC) pretrains an autoencoder, assigns points softly with a Student's t kernel, and trains on sharpened copies of its own guesses. Three seeds, real numbers, and a three.js stage of the centroids moving."
+author: "Ravi Kalia"
+date: "2026-12-02T09:00:00"
+categories: [Clustering, Deep Learning, Machine Learning]
+image: "./cover.png"
+tags: [deep clustering, DEC, k-means, autoencoder, curse of dimensionality, MNIST, Fashion-MNIST, t-SNE, Student's t, KL divergence, PyTorch, three.js]
+jupyter: deep-clustering-blog
+resources:
+  - widgets.js
+  - widget-data/data.js
+  - requirements.txt
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    code-fold: true
+    css: post.css
+execute:
+  warning: false
+---
+
+![Deep Clustering, Part 1: Breaking a Curse That Isn't There](./cover.png)
+
+```{python}
+#| label: setup
+#| echo: false
+import json
+import sys
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import numpy as np
+
+sys.path.insert(0, str(Path("src").resolve()))
+from deepclust import dec as D  # noqa: E402
+from deepclust import plotting as P  # noqa: E402
+from deepclust import report as R  # noqa: E402
+
+P.setup()
+conc = R.analysis("concentration")
+obj = R.analysis("objective")
+spaces = R.analysis("spaces")
+uni784 = conc["uniform"]["784"]["nn_over_median"]
+mn_pix = conc["mnist"]["pixels"]["nn_over_median"]
+fm_pix = conc["fmnist"]["pixels"]["nn_over_median"]
+# the uniform dimension whose ratio is closest to MNIST's pixels
+_d = sorted(int(k) for k in conc["uniform"])
+_r = [conc["uniform"][str(k)]["nn_over_median"] for k in _d]
+mn_equiv = int(np.interp(mn_pix, _r, _d))
+pur = R.analysis("purity")
+o = obj["mnist"]
+sse_gain = 1 - o["pixels"]["sse_kmeans"] / o["pixels"]["sse_classes"]
+sse_gain_ae = 1 - o["ae_codes"]["sse_kmeans"] / o["ae_codes"]["sse_classes"]
+kp = R.analysis("kmeans_pixels")
+ones_a, ones_b = sorted(kp["ones"], key=lambda j: -kp["ones"][j]["median_tilt"])
+dec_gain = R.mean("mnist", "dec") - R.mean("mnist", "ae_kmeans")
+rr = R.analysis("reruns")
+rr_dec_txt = " and ".join(R.pct(r[0], 1) for r in rr["mnist"]["dec"]["reruns"])
+rr_dec_dev = max(abs(r[0] - R.seed_val("mnist", "dec", 0)) for r in rr["mnist"]["dec"]["reruns"])
+IMG = [(ds, s) for ds in ["mnist", "fmnist"] for s in range(3)]
+_gain = [R.seed_val(ds, "dec", s) - R.seed_val(ds, "ae_kmeans", s) for ds, s in IMG]
+gain_lo, gain_hi = min(_gain), max(_gain)
+_early, _stop = [], []
+for ds, s in IMG:
+    _h = R.history(ds, "dec", s)
+    _e = next(r for r in _h if r["iter"] >= 1000)
+    _early.append((_e["acc"] - _h[0]["acc"]) / (_h[-1]["acc"] - _h[0]["acc"]))
+    _stop.append(_h[-1]["iter"])
+early_iter = _e["iter"]
+early_lo, early_hi, stop_lo, stop_hi = min(_early), max(_early), min(_stop), max(_stop)
+st = R.analysis("structure")["mnist"]
+_shape = {m: [(st[m][s]["missing"], st[m][s]["split"]) for s in "012"] for m in ("ae_kmeans", "dec")}
+inherit_n = sum(a == b for a, b in zip(_shape["ae_kmeans"], _shape["dec"]))
+merge_seeds = [int(s) for s in "012" if 9 in st["ae_kmeans"][s]["missing"] and 1 in st["ae_kmeans"][s]["split"]]
+assert inherit_n == 3 and merge_seeds == [0, 2]
+```
+
+Run k-means on the raw pixels of 70,000 handwritten digits and it puts only `{python} R.acc("mnist", "kmeans_raw")` of them in a cluster with their own kind. The usual explanation is the curse of dimensionality: 784 pixels is a lot of dimensions, and in many dimensions distances supposedly stop meaning anything. On these digits that explanation is wrong. The real reason is more useful, because it points straight at what Deep Embedded Clustering (DEC), the 2016 method much of the deep clustering literature builds on, changes.
+
+You have probably seen the symptom on your own data. You cluster a table of customer features, a stack of image embeddings, or a matrix of gene counts. The clusters come back as mush: groups that mix things you know are different and split things you know are the same. Reducing the dimension with PCA helps a little, and "high-dimensional data is hard" closes the investigation.
+
+The strange part is that the same data often support excellent *nearest-neighbour* answers. On MNIST, an image's ten nearest neighbours in raw pixel space share its digit `{python} R.pct(pur["mnist"]["pixels"]["10"])` of the time. If distance had stopped meaning anything, those neighbours would be a random draw, matching about one time in ten. Distances in pixel space carry the digit. k-means is failing for some other reason.
+
+This is the first of three posts on deep clustering:
+
+1. **Part 1 (this one)**: why k-means fails on pixels, and DEC, which learns a space to cluster in.
+2. **[Part 2](../deep-clustering-idec-vade/)**: why DEC's training bends that space out of shape, and two fixes, IDEC and the probabilistic VaDE.
+3. **[Part 3](../deep-clustering-contrastive/)**: contrastive clustering with SCAN and CC, which drop reconstruction altogether, and a scoreboard of every method on the same data.
+
+All three run on the same benchmark: every method on the same data with three seeds, every score in the posts quoted as the mean of those seeds with their range in brackets, and the code in the [series' `src/` folder](https://github.com/project-delphi/ml-blog/tree/main/posts/deep-clustering-dec/src).
+
+## Half the digits land in the wrong cluster
+
+MNIST is 70,000 greyscale images of handwritten digits, 28 by 28 pixels each. LeCun, Cortes and Burges assembled it in 1998 from two NIST collections, one written by US Census Bureau employees and one by high-school students, to benchmark handwriting recognition. Each image comes with the digit its writer was asked to write. We hand the 784 pixel intensities to a clustering method, keep the labels back, and use them only afterwards to grade the clusters. A wrong answer costs nothing here, which is the point: the right grouping is known, so we can check exactly where a method goes wrong. Following the DEC paper, we cluster all 70,000 images and grade on the same images, since no method ever sees a label.
+
+Grading a clustering needs care, because cluster number 3 has no reason to correspond to the digit 3. Three scores do it, each from a different angle:
+
+- **Accuracy (ACC)** matches each cluster to one digit, one-to-one, choosing the matching that agrees with the labels most often (the Hungarian algorithm finds it), then counts how many images land on their own digit.
+- **Normalised mutual information (NMI)** asks how much knowing an image's cluster tells you about its digit, on a scale from 0 (nothing) to 1 (everything).
+- **Adjusted Rand index (ARI)** looks at pairs of images: do pairs that share a digit share a cluster, and do pairs that don't, not? It is adjusted so that random clusters score 0.
+
+```{python}
+#| label: tbl-kmeans-raw
+#| tbl-cap: "k-means (10 clusters, 10 restarts) on raw pixels. Mean of three seeds, seed range in brackets."
+R.table(["mnist", "fmnist"], ["kmeans_raw"])
+```
+
+On MNIST, k-means scores an accuracy of `{python} R.acc("mnist", "kmeans_raw")`. Fashion-MNIST, a drop-in replacement made of photographs of clothing in ten categories (Xiao, Rasul and Vollgraf, 2017), scores `{python} R.acc("fmnist", "kmeans_raw")`. Ten restarts per run guard against a bad draw of starting centroids, and the three seeds agree closely: `{python} R.per_seed("mnist", "kmeans_raw", pct_=False)` on MNIST.
+
+::: {.callout-note}
+## What a seed controls, and what it does not
+
+Every method in the series runs three times, with seeds 0, 1 and 2. A seed fixes every random draw we make: the autoencoder's starting weights, k-means' restarts, the order of the mini-batches and, in Part 3, the random distortions applied to each image. Change the seed and a method starts from a different place, which for the deep methods can mean a different set of clusters to refine.
+
+Two runs with the *same* seed should agree, and on a CPU they would, bit for bit. On the Mac's GPU (PyTorch's MPS backend) they need not: some GPU operations do not fix the order in which they add up numbers, and floating-point addition gives slightly different answers in different orders. We measured both effects for DEC on MNIST, and they differ by a factor of hundreds.
+
+- **Same seed, run again:** rerunning seed 0 from the same pretrained autoencoder gave accuracies of `{python} rr_dec_txt`, against `{python} R.pct(R.seed_val("mnist", "dec", 0), 1)` the first time. That is a difference of at most `{python} f"{100 * rr_dec_dev:.2f}"` points.
+- **New seed:** changing the seed gave `{python} R.per_seed("mnist", "dec")`, a spread of `{python} f"{100 * R.spread('mnist', 'dec'):.0f}"` points. It comes almost entirely from the autoencoder each seed trains, which hands DEC a different set of clusters to start from.
+
+Part 3 sets both kinds of noise against the gaps between methods, for every method. Because the seed matters this much, every score is reported for all three seeds: as a mean with the seed range in brackets, and as dots in the figures. Every claim about how a method behaves also says how many of the three seeds it holds on.
+:::
+
+
+## The distances still mean something
+
+The curse of dimensionality has a precise form, and we can test it. Draw points uniformly at random in a cube. In two dimensions, a point's nearest neighbour is far closer than a typical point. As the dimension grows, every point drifts to about the same distance from every other, so the ratio of the nearest distance to the median distance climbs towards 1. Beyer and colleagues (1999) proved that this happens for a broad class of distributions, and when it does, "nearest" means nothing and any method built on distances fails.
+
+```{python}
+#| label: fig-concentration
+#| fig-cap: "The nearest-neighbour distance as a fraction of the median distance, averaged over 500 query points against 5,000 reference points. Uniform noise approaches 1 as the dimension grows. The digits' pixels, in 784 dimensions, sit far below that."
+#| fig-alt: "A line chart on a log dimension axis. Uniform noise rises from near 0 in one dimension to about 0.93 at 784 dimensions. Two points at 784 dimensions, MNIST pixels near 0.49 and Fashion-MNIST pixels near 0.37, sit far below the noise curve, at the level noise reaches in roughly ten to twenty dimensions."
+fig, ax = plt.subplots(figsize=(6.4, 3.3))
+ax.plot(_d, _r, color=P.MUTED, marker="o", label="uniform noise in a cube")
+for ds, c, dy in (("mnist", P.C1, 0.06), ("fmnist", P.C3, -0.09)):
+    v = conc[ds]["pixels"]["nn_over_median"]
+    ax.scatter([784], [v], color=c, s=45, zorder=3)
+    ax.annotate(f"{P.DATASETS[ds]} pixels", (784, v), xytext=(150, v + dy), color=c,
+                arrowprops=dict(arrowstyle="-", color=c, lw=0.8))
+ax.set_xscale("log")
+ax.set_ylim(0, 1.02)
+ax.set_xlabel("dimension")
+ax.set_ylabel("nearest / median distance")
+ax.legend(loc="upper left")
+plt.show()
+```
+
+Uniform noise in 784 dimensions has a ratio of `{python} f"{uni784:.2f}"`: the nearest point is barely closer than a typical one. MNIST's pixels, in the same 784 dimensions, sit at `{python} f"{mn_pix:.2f}"`, the level uniform noise reaches in about `{python} mn_equiv` dimensions. Fashion-MNIST sits at `{python} f"{fm_pix:.2f}"`. Pixels of real images are not spread through their 784 dimensions. Neighbouring pixels move together, most of the square is blank, and the images lie near a much smaller set of shapes. The nearest-neighbour test from the opening agrees: neighbours carry the label most of the time.
+
+So distances in pixel space work. The question becomes what k-means does with them.
+
+## k-means finds a split it likes better than the digits
+
+k-means has one job. It places ten centroids and assigns every point to the nearest one, choosing the centroids so the total squared distance from points to their centroids, the *within-cluster sum of squares*, is as small as possible. If the digits were the best answer to that job, k-means would find them, or something close.
+
+They are not the best answer. Take the ten digit classes as a clustering, place each centroid at its class mean, and add up the squared distances. Then do the same for the clustering k-means found. On MNIST's pixels the k-means solution has a sum of squares `{python} R.pct(sse_gain, 1)` *lower* than the digits do. k-means is not failing to optimise. It succeeds at an objective that prefers a different partition of the data.
+
+The digit means are not useless, either. Assigning every image to the nearest *true* class mean gets `{python} R.pct(o["pixels"]["nearest_mean_acc"])` of them right. The trouble is what a sum of squares counts as "far". Where k-means put each digit, for the seed-0 run, shows it:
+
+- **It spends two of its ten clusters on the 1s.** One holds `{python} f'{kp["ones"][str(ones_a)]["n"]:,}'` ones with a median slant of `{python} f'{kp["ones"][str(ones_a)]["median_tilt"]:.0f}'`° from vertical; the other holds `{python} f'{kp["ones"][str(ones_b)]["n"]:,}'` with a median slant of `{python} f'{kp["ones"][str(ones_b)]["median_tilt"]:.0f}'`°. A 1 is a thin stroke, so two 1s written at different angles share few inked pixels and sit far apart in pixel space, even though any reader sees the same digit.
+- **That leaves eight clusters for nine digits.** The 4s, 7s and 9s share three clusters between them, and the 3s, 5s and 8s share two. Only the 0s, 2s and 6s get a cluster each, almost to themselves.
+
+The distances say why. A typical 4 sits `{python} f'{kp["dist"]["4-9"]:.1f}'` away from a typical 9 in pixel space and `{python} f'{kp["dist"]["4-4"]:.1f}'` from another 4, so there is almost no gap between the two digits to put a boundary in. The 1s are the opposite: two upright 1s sit only `{python} f'{kp["dist"]["1up-1up"]:.1f}'` apart, and the 1s are the most common digit, so cutting them in two by slant buys a large drop in the sum of squares for the price of one cluster. k-means is answering the question its objective asks.
+
+```{python}
+#| label: fig-tsne-pixels
+#| fig-cap: "t-SNE maps of 1,500 MNIST images (150 per digit), drawn from their raw pixels. Grey: images k-means put in the cluster matched to their own digit. Magenta: images it put elsewhere. Digit labels sit at each class's median."
+#| fig-alt: "A t-SNE map where the ten digits form ten mostly separate islands. Magenta errors cover most of the 4 and 9 islands, much of the 3, 5 and 8 islands, and parts of the 2 and 7 islands, while the 0, 1 and 6 islands are mostly grey."
+ts = np.load(R.CACHE_DIR / "analysis" / "tsne_mnist.npz")
+names = [str(i) for i in range(10)]
+fig, ax = plt.subplots(figsize=(5.6, 5.0))
+P.embedding_panel(ax, ts["pixels"], ts["ok_kmeans"], ts["y"], names,
+                  f"Pixels; k-means errors ({R.pct(1 - ts['ok_kmeans'].mean())} of this sample)")
+ax.legend(loc="lower left", markerscale=3, fontsize=8)
+plt.show()
+```
+
+The t-SNE map makes the mismatch visible. t-SNE (van der Maaten and Hinton, 2008) places each image near its nearest neighbours in pixel space, and it separates the ten digits into islands with no labels at all. The structure is there, in the neighbourhoods: a chain of 1s at gradually changing slants links the upright ones to the slanted ones, so t-SNE keeps them on one island. k-means sees only distances to ten centroids, and on that view the 1s are two groups while 4, 7 and 9 blur into one region.
+
+That suggests the fix. Leave k-means alone and change the space: find coordinates in which the digits *are* the tight, round groups a sum of squares rewards.
+
+## An autoencoder squeezes 784 pixels into 10 numbers
+
+An autoencoder is a pair of neural networks trained together. The encoder compresses an input into a short code, the decoder rebuilds the input from the code, and training minimises the difference between the input and its reconstruction. A code too short to store every pixel must store what the pixels have in common: stroke shapes, slants, loops.
+
+DEC's encoder is a stack of fully connected layers, 784 → 500 → 500 → 2000 → 10, with the decoder its mirror image. We train it for 50 epochs with Adam, treating each pixel's intensity as the probability of a Bernoulli variable so the reconstruction loss is a binary cross-entropy. The DEC paper trained its stack layer by layer as a denoising autoencoder first; we train the whole stack end to end, which is the common modern shortcut.
+
+Clustering the 10-number codes with k-means already helps a lot:
+
+```{python}
+#| label: tbl-ae
+#| tbl-cap: "k-means on raw inputs and on autoencoder codes. Mean of three seeds, seed range in brackets."
+R.table(["mnist", "fmnist"], ["kmeans_raw", "ae_kmeans"])
+```
+
+On MNIST, accuracy rises from `{python} R.acc("mnist", "kmeans_raw")` to `{python} R.acc("mnist", "ae_kmeans")`. On Fashion-MNIST it moves from `{python} R.acc("fmnist", "kmeans_raw")` to `{python} R.acc("fmnist", "ae_kmeans")`. The autoencoder was never told about digits or clothes; it only learned to rebuild pixels, and the codes still group the classes more cleanly than the pixels did.
+
+The tests from the last section say what changed and what did not. The class means got much better: assigning each code to the nearest *true* class mean gets `{python} R.pct(o["ae_codes"]["nearest_mean_acc"])` of MNIST right, against `{python} R.pct(o["pixels"]["nearest_mean_acc"])` in pixel space. The objective did not move: k-means' own partition of the codes still has a sum of squares `{python} R.pct(sse_gain_ae, 1)` below the digits' (`{python} R.pct(sse_gain, 1)` in pixel space), so k-means still has a better-scoring split than the digits to find, and finds it. The codes hold a good set of ten centres, and k-means does not use them. The autoencoder had no reason to fix that, because its objective was reconstruction, not clustering.
+
+## DEC trains the encoder on its own sharpened guesses
+
+DEC (Xie, Girshick and Farhadi, 2016) closes that gap by training the encoder on the clustering itself. It cannot use labels. What it can use is its own current guesses, made more confident, as targets. The idea resembles a student marking their own homework with a red pen that exaggerates every answer they were already fairly sure of. It works when the confident answers are mostly right, and Part 2 looks at what happens when they are not.
+
+DEC needs three pieces.
+
+### Soft assignments with a heavy-tailed kernel
+
+Start from the autoencoder's codes $z_i$ and ten centroids $\mu_j$ placed by k-means. Instead of a hard nearest-centroid rule, DEC gives every point a probability for every cluster, using the kernel of a Student's $t$ distribution with one degree of freedom:
+
+$$
+q_{ij} = \frac{\left(1 + \lVert z_i - \mu_j \rVert^2\right)^{-1}}{\sum_{j'} \left(1 + \lVert z_i - \mu_{j'} \rVert^2\right)^{-1}}.
+$$
+
+The smallest case shows why this kernel rather than a Gaussian. Put a point at distance 1 from centroid A and distance 3 from centroid B. The $t$ kernel gives $(1 + 1)^{-1} = 0.5$ and $(1 + 9)^{-1} = 0.1$, so $q = (0.83, 0.17)$. A Gaussian kernel $e^{-d^2/2}$ gives $0.61$ and $0.011$, so $q = (0.98, 0.02)$. The heavy tail keeps a far cluster's probability, and therefore its gradient, from vanishing, so a point can still be pulled across a boundary. t-SNE uses the same kernel for the same reason.
+
+### A target that exaggerates confident guesses
+
+From $q$, DEC builds a target distribution $p$ by squaring each probability and dividing by the cluster's total soft size $f_j = \sum_i q_{ij}$, then renormalising each row:
+
+$$
+p_{ij} = \frac{q_{ij}^2 / f_j}{\sum_{j'} q_{ij'}^2 / f_{j'}}.
+$$
+
+Squaring makes confident rows more confident. Dividing by $f_j$ stops a large cluster from swallowing its neighbours. Three points and two clusters show both effects:
+
+```{python}
+#| label: target-example
+#| echo: true
+import torch
+
+q = torch.tensor([[0.9, 0.1],    # A: already confident
+                  [0.6, 0.4],    # B: leaning towards cluster 1
+                  [0.5, 0.5]])   # C: undecided
+p = D.target_distribution(q)
+print("cluster sizes f:", q.sum(0).tolist())
+print(p.numpy().round(3))
+```
+
+Point A's 0.9 becomes `{python} f"{p[0, 0].item():.3f}"`: squaring sharpens it. Point B leans towards cluster 1, but cluster 1 is already twice the size of cluster 2, so B's target eases from 0.6 to `{python} f"{p[1, 0].item():.3f}"`. Undecided point C is pushed towards the *smaller* cluster. Without the division by $f_j$, every borderline point would drift into whichever cluster was already largest.
+
+### A loss that pulls $q$ towards $p$
+
+DEC trains the encoder and the centroids together to minimise the Kullback–Leibler divergence $\mathrm{KL}(P \,\|\, Q) = \sum_i \sum_j p_{ij} \log (p_{ij} / q_{ij})$, which is zero only when the soft assignments equal their sharpened targets. The target is held fixed for a stretch of training and then recomputed: we follow the DEC paper with a fresh $p$ every 140 mini-batches of 256 images, stochastic gradient descent at learning rate 0.01 with momentum 0.9, and a stopping rule that ends training when fewer than 0.1% of images change cluster between two updates. The decoder is thrown away; only the encoder and the centroids train.
+
+These are the functions that trained the models in this series, as they stand in `src/deepclust/dec.py`:
+
+```{python}
+#| label: dec-source
+#| echo: false
+R.source(D.soft_assign, D.target_distribution)
+```
+
+The training loop around them is about forty lines: encode a mini-batch, compute `soft_assign`, take `F.kl_div` against the stored rows of the target, step, and every 140 steps recompute the target over all 70,000 images.
+
+## Watching DEC move the centroids
+
+The stage shows that loop on MNIST, for the seed-0 run. Each dot is one image's 10-number code, and the cubes are DEC's centroids, each labelled with the digit its cluster matches best. Ten numbers cannot be drawn directly, so the scene shows the three directions along which the final codes vary most, and rescales every step to the same average radius so the change you see is in shape. The "spread" tile reports the size the rescaling hides.
+
+::: {#widget-dec-stage}
+:::
+
+```{=html}
+<script src="../../widget-kit/stage.js"></script>
+<script src="widget-data/data.js"></script>
+<script src="widgets.js"></script>
+```
+
+```{python}
+#| label: widget-numbers
+#| echo: false
+import export_widget_data as EW  # noqa: E402
+
+W = EW.dec_stage()
+WS, WY = W["snaps"], np.array(W["y"])
+
+
+def w_ok(s, d):
+    return int(sum(o for o, yy in zip(s["ok"], WY) if yy == d))
+
+
+w_first, w_last = WS[0], WS[-1]
+w_mid = next(s for s in WS if s["iter"] >= 1000)
+```
+
+Press **Play**, or drag the slider through DEC's target updates. Three things are worth looking for.
+
+- **Two cubes carry the label 1 and none carries 9, from the first update to the last.** Seed 0 is one of the two seeds, out of three, whose starting clusters split the 1s and merge the 9s into the 4s. Highlight 9: `{python} w_ok(w_first, 9)` of the 60 sampled nines sit in a cluster made mostly of nines at the start, and `{python} w_ok(w_last, 9)` at the end, because the 9s share a cluster with the 4s throughout. Highlight 1 and both 1-cubes light up. DEC inherited k-means' split and merge from its starting point and never undid them.
+- **The 5s gain the most.** Highlight 5: `{python} w_ok(w_first, 5)` of 60 at the start, `{python} w_ok(w_last, 5)` at the end, as DEC pulls fives away from the threes' cluster.
+- **Most of the gain comes early.** Accuracy goes from `{python} f'{100 * w_first["acc"]:.1f}'`% to `{python} f'{100 * w_mid["acc"]:.1f}'`% by iteration `{python} f'{w_mid["iter"]:,}'`, then creeps to `{python} f'{100 * w_last["acc"]:.1f}'`% by iteration `{python} f'{w_last["iter"]:,}'`, where the stopping rule fires.
+
+The three axes are fixed: they are the final codes' directions of largest variance, so they show less of the early codes than of the late ones, `{python} R.pct(w_first["shown"])` of the variance at the start against `{python} R.pct(w_last["shown"])` at the end. The last tile reports it at every step, so a shape that looks blurrier early on is partly the view.
+
+
+## DEC gains `{python} f"{100 * dec_gain:.0f}"` points over its own starting line
+
+Across three seeds the picture holds:
+
+```{python}
+#| label: tbl-dec
+#| tbl-cap: "k-means on pixels, k-means on autoencoder codes (DEC's starting point), and DEC. Mean of three seeds, seed range in brackets."
+R.table(["mnist", "fmnist"], ["kmeans_raw", "ae_kmeans", "dec"])
+```
+
+```{python}
+#| label: fig-dec-seeds
+#| fig-cap: "Every seed's accuracy (marker shape = seed; bar = mean of the three). Hollow circles repeat seed 0 from the same pretrained autoencoder, so their spread is the GPU's run-to-run noise alone."
+#| fig-alt: "Two dot plots, MNIST and Fashion-MNIST, with rows for k-means on inputs, k-means on autoencoder codes and DEC. On MNIST, k-means on inputs sits near 0.54 on every seed. In the codes and DEC rows, seeds 0 and 2 sit together near 0.75 and 0.79 while seed 1 sits far to the right, near 0.90 and 0.96. Fashion-MNIST shows the same pattern on a smaller scale. The hollow rerun circles for DEC sit on seed 0's dot."
+fig, axes = plt.subplots(1, 2, figsize=(9.6, 2.6), sharey=True)
+for ax, ds in zip(axes, ["mnist", "fmnist"]):
+    P.seed_strip(ax, R.RUNS, ds, ["kmeans_raw", "ae_kmeans", "dec"], "acc", rr.get(ds))
+axes[1].legend(loc="upper left", bbox_to_anchor=(1.01, 1.0), fontsize=7, frameon=False)
+plt.tight_layout()
+plt.show()
+```
+
+
+```{python}
+#| label: fig-dec-curve
+#| fig-cap: "Accuracy on all 70,000 images during DEC training, one line per seed. Each line starts at the accuracy of k-means on that seed's autoencoder codes and ends where the 0.1% stopping rule fires."
+#| fig-alt: "Two line charts, MNIST and Fashion-MNIST, of accuracy against training iteration, one line per seed. Every line rises most steeply in its first thousand or so iterations and then flattens until training stops. On MNIST, seed 1 starts near 0.90 and ends near 0.96, well above the other two seeds, which start near 0.75 and end near 0.79."
+fig, axes = plt.subplots(1, 2, figsize=(9.2, 3.2), sharey=False)
+for ax, ds in zip(axes, ["mnist", "fmnist"]):
+    for s, ls in zip(range(3), ["-", "--", ":"]):
+        h = R.history(ds, "dec", s)
+        ax.plot([r["iter"] for r in h], [r["acc"] for r in h], color=P.C1, ls=ls, label=f"seed {s}")
+    ax.set_title(P.DATASETS[ds])
+    ax.set_xlabel("iteration (mini-batches of 256)")
+axes[0].set_ylabel("accuracy")
+axes[1].legend(loc="upper left", bbox_to_anchor=(1.01, 1.0), fontsize=7, frameon=False)
+plt.show()
+```
+
+All six runs climb, by between `{python} f"{100 * gain_lo:.1f}"` and `{python} f"{100 * gain_hi:.1f}"` points, and most of each climb comes early. By iteration `{python} f"{early_iter:,}"`, the first logged step past a thousand, the runs have made between `{python} R.pct(early_lo)` and `{python} R.pct(early_hi)` of their final gain. The rest is slow refinement until the 0.1% rule fires, somewhere between iteration `{python} f"{stop_lo:,}"` and `{python} f"{stop_hi:,}"`.
+
+The lines also show what the table's brackets hide. On MNIST, seed 1's line starts at `{python} R.pct(R.seed_val("mnist", "ae_kmeans", 1))` and the other two start near `{python} R.pct(R.seed_val("mnist", "ae_kmeans", 0))`. DEC never closes that gap: every seed finishes about as far ahead of or behind the others as it began. The starting point, k-means on one particular autoencoder's codes, decides more of DEC's final score than DEC's own training does. Part 2 asks what that training does to the space along the way.
+
+```{python}
+#| label: fig-tsne-dec
+#| fig-cap: "The same 1,500 MNIST images mapped with t-SNE twice: from their raw pixels with k-means' errors in magenta (left), and from their final DEC codes with DEC's errors in magenta (right)."
+#| fig-alt: "Two t-SNE maps side by side. On the left, drawn from pixels, the digits run into one another and magenta k-means errors cover much of the 4, 7 and 9 region, the 3 and 5 region, and the 1s. On the right, drawn from DEC codes, the digits form tight, separate islands with far fewer magenta points, except in three places: one island holds both 4s and 9s with every 9 magenta, a small island at the top holds only magenta 1s, and many 5s sit magenta on the 3s' island."
+fig, axes = plt.subplots(1, 2, figsize=(10, 4.9))
+P.embedding_panel(axes[0], ts["pixels"], ts["ok_kmeans"], ts["y"], names,
+                  f"Pixels; k-means errors ({R.pct(1 - ts['ok_kmeans'].mean())})")
+P.embedding_panel(axes[1], ts["dec"], ts["ok_dec"], ts["y"], names,
+                  f"DEC codes; DEC errors ({R.pct(1 - ts['ok_dec'].mean())})")
+axes[0].legend(loc="lower left", markerscale=3, fontsize=8)
+plt.show()
+ts_err = {d: int(((ts["ok_dec"] == 0) & (ts["y"] == d)).sum()) for d in range(10)}
+ts_n = int((ts["y"] == 0).sum())
+```
+
+Both maps place the same `{python} f"{len(ts['y']):,}"` images with the same t-SNE settings, so only the input changes. On pixels the digits run into one another, and k-means' errors spread across the 4s, 7s and 9s, the 3s and 5s, and the 1s. On DEC's codes (seed 0) the digits form tight, separate islands, and the errors gather in three places:
+
+- **The 4s and 9s share one island.** All `{python} ts_err[9]` of the `{python} ts_n` sampled nines count as errors, because no cluster is left over for them.
+- **The slanted 1s have an island of their own,** apart from the upright ones. `{python} ts_err[1]` of the `{python} ts_n` ones are errors.
+- **`{python} ts_err[5]` of the `{python} ts_n` fives are errors,** most of them sitting on the 3s' island.
+
+These are the starting clusters' mistakes, kept and tightened: DEC made the clusters it was given more compact, wrong ones included.
+
+## Caveat: DEC marks its own homework
+
+DEC's targets come from DEC's own guesses, so it can only sharpen what the starting clusters already roughly got right. On MNIST that holds on all `{python} inherit_n` seeds: DEC ends with exactly the missing and split digits its starting clusters had. On seeds `{python} merge_seeds[0]` and `{python} merge_seeds[1]` the start merges the 4s with the 9s and splits the 1s, and so does DEC's final answer. On seed 1 the start does neither, and neither does DEC. DEC never repaired a starting mistake, and it never introduced one.
+
+DEC also never looks at the pixels again once the decoder is gone, so nothing stops it from bending the code space wherever that makes the clusters tighter. The numbers show that bending. On the 1,500-image sample from seed 0, the share of each image's ten nearest neighbours that share its digit falls from `{python} R.pct(spaces["mnist"]["ae_codes"]["knn_purity_10"])` in the autoencoder's codes to `{python} R.pct(spaces["mnist"]["dec_codes"]["knn_purity_10"])` in DEC's. The clusters got tighter while the neighbourhoods inside them got worse. [Part 2](../deep-clustering-idec-vade/) measures how far the space drifts, and shows what happens to DEC when its stopping rule does not fire early enough to hide the damage.
+
+## The curse was never the problem
+
+k-means on pixels fails on MNIST because its objective, a sum of squared distances to ten centres, prefers a different split of the pixels than the digits, not because 784 dimensions have drowned the distances. Change the space and the same objective starts pointing at the digits: an autoencoder's codes take accuracy from `{python} R.acc("mnist", "kmeans_raw")` to `{python} R.acc("mnist", "ae_kmeans")`, and DEC, training the encoder on sharpened copies of its own soft assignments, takes it to `{python} R.acc("mnist", "dec")`. The same diagnosis transfers to your own data. Before blaming the dimension, check whether nearest neighbours still share a label. If they do, the distances are fine, and what needs to change is the space your clustering objective works in.
+
+DEC buys that with a cost Part 2 makes concrete: once the decoder is gone, nothing anchors the codes to the data they came from.
+
+Pixels. Aren't. Cursed. Objectives. Disagree. Learn. The. Space. Sharpen. Guesses.
+
+## References
+
+- Beyer, K., Goldstein, J., Ramakrishnan, R. and Shaft, U. (1999). [When is "nearest neighbor" meaningful?](https://doi.org/10.1007/3-540-49257-7_15) *ICDT*.
+- LeCun, Y., Bottou, L., Bengio, Y. and Haffner, P. (1998). [Gradient-based learning applied to document recognition](https://doi.org/10.1109/5.726791). *Proceedings of the IEEE*. MNIST via [OpenML 554](https://www.openml.org/d/554).
+- van der Maaten, L. and Hinton, G. (2008). [Visualizing data using t-SNE](https://www.jmlr.org/papers/v9/vandermaaten08a.html). *JMLR*.
+- Xiao, H., Rasul, K. and Vollgraf, R. (2017). [Fashion-MNIST: a novel image dataset for benchmarking machine learning algorithms](https://arxiv.org/abs/1708.07747). Via [OpenML 40996](https://www.openml.org/d/40996).
+- Xie, J., Girshick, R. and Farhadi, A. (2016). [Unsupervised deep embedding for clustering analysis](https://proceedings.mlr.press/v48/xieb16.html). *ICML*.

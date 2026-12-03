@@ -229,6 +229,49 @@ Four things are not obvious:
 
 Tests: `.venv-umap/bin/python -m pytest posts/when-umap-lies/tests -q`.
 
+## The deep-clustering posts share one venv, one module and one results cache
+
+The three parts (`deep-clustering-dec`, `deep-clustering-idec-vade`,
+`deep-clustering-contrastive`) pin the kernel **`deep-clustering-blog`** over
+`.venv-deep-clustering`. Every model lives in Part 1's `src/deepclust/` package and every
+result in Part 1's `cache/`, which the three posts only read. Torch is in this venv
+because the posts import `deepclust` to show its functions; nothing trains at render.
+
+```bash
+uv venv .venv-deep-clustering --python 3.12
+uv pip install --python .venv-deep-clustering/bin/python torch torchvision numpy scipy \
+  pandas pyarrow scikit-learn matplotlib tabulate sentence-transformers pytest \
+  ipykernel jupyter nbclient nbformat pyyaml
+.venv-deep-clustering/bin/python -m ipykernel install --user --name deep-clustering-blog
+```
+
+Four things are not obvious:
+
+- **Training runs outside the render**, on the Mac's GPU (MPS):
+  `src/run_experiments.py` (three seeds of every method on MNIST, Fashion-MNIST and
+  20 Newsgroups: hours of GPU time, so wrap it in `caffeinate -i -s`, since idle sleep
+  stretched runs tenfold), then `src/rerun_check.py` (seed-0 repeats, for the
+  run-to-run noise the posts quote), then `src/analysis.py` (seed-0 analyses: distance
+  concentration, t-SNE maps, neighbour purity, cluster structure), then
+  `src/export_widget_data.py` (the three posts' `widget-data/data.js`). Runs resume by
+  file: a `cache/runs/<dataset>/<method>_s<seed>.json` that exists is skipped, so
+  delete it to rerun one. Raw downloads, the 20 Newsgroups embeddings and the saved
+  models go to the git-ignored `data/`. Of `cache/`, only what a render reads is
+  committed (`runs/`, `analysis/`, `snaps/mnist_dec.npz`); `analysis.py` and the
+  widget export need the other snapshots, which a fresh `run_experiments.py` writes.
+- **MPS is not bit-deterministic.** A seed fixes initialisation, batch order and
+  augmentations, but a same-seed rerun still moves accuracy: by under 0.1 point for
+  most methods, and by up to about a point on Fashion-MNIST (IDEC, and DEC under Adam,
+  which never meets its stopping rule). Changing the seed moves it by up to 18 points,
+  so the posts quote seed ranges.
+- **Quarto hashes `index.qmd` alone**, so new results in `cache/` re-execute nothing.
+  Re-render every part that reads a changed result; Part 3's scoreboard reads them all.
+- **Part 2's widget has a model.** After re-exporting widget data, run
+  `node posts/deep-clustering-idec-vade/src/check_model.js`, which checks the projected
+  mixture integrates to 1 and prints the per-digit readings the prose quotes.
+
+Tests: `.venv-deep-clustering/bin/python -m pytest posts/deep-clustering-dec/tests -q`.
+
 ## The AlphaTensor posts run no Python and share one model
 
 `alphatensor-matmul-cube`, `alphatensor-seven-multiplications` and
