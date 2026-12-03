@@ -17,7 +17,8 @@ WK.mount("widget-vade-mesh", function (root) {
 
   // One extent and one height scale for every epoch, so a taller peak is a real change.
   var R = 0;
-  S[S.length - 1].pts.forEach(function (p) { R = Math.max(R, Math.abs(p[0]), Math.abs(p[1])); });
+  // Every epoch's codes, not just the last: early codes spread wider and would fall off the floor.
+  S.forEach(function (s) { s.pts.forEach(function (p) { R = Math.max(R, Math.abs(p[0]), Math.abs(p[1])); }); });
   R *= 1.08;
   var NU = 70, peak = 0, last = comps[comps.length - 1];
   for (var i = 0; i <= NU; i++) for (var j = 0; j <= NU; j++)

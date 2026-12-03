@@ -39,3 +39,20 @@ for (const s of [D.snaps[0], D.snaps[D.snaps.length - 1]]) {
     console.log(`  digit ${d}: ${ks.length} component(s), weight ${w.toFixed(3)}, ${ok}/${tot} codes in its own`);
   }
 }
+
+// "Most peaks sharpen": the epoch at which each component's peak (its own projected
+// density at its mean) is tallest. The post says nine are tallest at the last epoch
+// and the smaller 1-component at epoch 20.
+console.log("\ntallest peak, per component:");
+const last = D.snaps[D.snaps.length - 1];
+let atEnd = 0;
+for (let j = 0; j < last.comp_class.length; j++) {
+  const h = D.snaps.map((s) => {
+    const c = M.project(s, D.V, D.origin)[j];
+    return M.density([c], c.m[0], c.m[1]);
+  });
+  const top = D.snaps[h.indexOf(Math.max(...h))].epoch;
+  if (top === last.epoch) atEnd++;
+  console.log(`  component ${j} (digit ${last.comp_class[j]}): tallest at epoch ${top}`);
+}
+console.log(`  ${atEnd} of ${last.comp_class.length} are tallest at the last epoch`);

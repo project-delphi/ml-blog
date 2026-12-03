@@ -130,6 +130,7 @@ def get_simclr(ds, Ximg, flip, seed):
     bb, hist = C.train_simclr(Ximg, flip, seed, CONTRASTIVE_EPOCHS, log=log)
     p.parent.mkdir(parents=True, exist_ok=True)
     torch.save(bb.state_dict(), p)
+    (CACHE / "runs" / ds).mkdir(parents=True, exist_ok=True)
     (CACHE / "runs" / ds / f"simclr_pretrain_s{seed}.json").write_text(
         json.dumps({"loss": hist, "seconds": round(time.time() - t0, 1)})
     )

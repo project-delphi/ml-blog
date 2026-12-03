@@ -42,6 +42,17 @@ def triple(s: dict) -> list[float]:
     return [round(s["acc"], 4), round(s["nmi"], 4), round(s["ari"], 4)]
 
 
+def drop_stale(r: dict, key: str, ds: str, method: str) -> None:
+    """Forget cached reruns of a seed-0 run that has since been retrained.
+
+    run_experiments.py --force rewrites the seed-0 scores; reruns measured against
+    the old ones would then be reported as GPU noise when they are not.
+    """
+    orig = triple(json.loads(RE.out_path(ds, method, 0).read_text())["final"])
+    if key in r and r[key]["original"] != orig:
+        del r[key]
+
+
 def main() -> None:
     res = json.loads(OUT.read_text()) if OUT.exists() else {}
     dev = device()
@@ -51,6 +62,7 @@ def main() -> None:
         r = res.setdefault(ds, {})
         ae = RE.get_ae(ds, X, "bernoulli", 0)
         for m in ("dec", "dec_adam", "idec", "vade"):
+            drop_stale(r, m, ds, m)
             orig = json.loads(RE.out_path(ds, m, 0).read_text())["final"]
             r.setdefault(m, {"original": triple(orig), "reruns": []})
             while len(r[m]["reruns"]) < 2:
@@ -74,6 +86,7 @@ def main() -> None:
                     f"rerun {ds} {m}: {r[m]['reruns'][-1]} ({time.time() - t0:.0f}s)"
                 )
                 OUT.write_text(json.dumps(res, indent=1))
+        drop_stale(r, "ae_kmeans_fresh_ae", ds, "ae_kmeans")
         if "ae_kmeans_fresh_ae" not in r:
             ae2, _ = pretrain_ae(X, "bernoulli", 0, epochs=RE.AE_EPOCHS)
             Z = encode(ae2, X).cpu().numpy()
@@ -88,6 +101,7 @@ def main() -> None:
             )
             OUT.write_text(json.dumps(res, indent=1))
     r = res["mnist"]
+    drop_stale(r, "cc", "mnist", "cc")
     if "cc" not in r:
         X_np, y = data.load("mnist")
         Xi = torch.tensor(X_np, device=dev).view(-1, 1, 28, 28)

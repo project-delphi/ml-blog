@@ -2,7 +2,7 @@
  * (WKStage) with the kit's frame and controls (WK).
  *
  *   widget-dec-stage   600 MNIST codes (60 per digit) and DEC's ten centroids
- *                      at about two dozen of DEC's target updates, seed 0.
+ *                      at 18 of DEC's target updates, seed 0.
  *
  * Every number comes from widget-data/data.js, which
  * src/export_widget_data.py writes from the training run's snapshots; this

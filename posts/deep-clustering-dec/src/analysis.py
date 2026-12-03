@@ -62,7 +62,7 @@ def nearest_mean_acc(Z: np.ndarray, y: np.ndarray) -> float:
 
 
 def spaces() -> dict:
-    """On the 1,500-point (750 for 20NG) snapshot sample: is each space centroid-shaped?"""
+    """On the 1,500-point (also 1,500 for 20NG: 75 per class) snapshot sample: is each space centroid-shaped?"""
     out = {}
     for ds in ("mnist", "fmnist", "20ng"):
         X, _ = data.load(ds)

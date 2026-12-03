@@ -3,7 +3,7 @@
     .venv-deep-clustering/bin/python posts/deep-clustering-dec/src/export_widget_data.py
 
 - Part 1, ``dec-stage``: 600 MNIST codes (60 per digit) and the ten DEC centroids at
-  about 24 of DEC's target updates, projected to 3-D on the top three principal axes
+  18 of DEC's target updates (24 log-spaced picks, duplicates dropped), projected to 3-D on the top three principal axes
   of the final codes.
 - Part 2, ``vade-mesh``: the VaDE mixture (weights, means, variances) at each saved
   epoch, a plane through the final means, and 600 codes; the widget's ``model.js``
