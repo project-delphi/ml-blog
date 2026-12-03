@@ -60,6 +60,10 @@ def main() -> None:
         X_np, y = data.load(ds)
         X = torch.tensor(X_np, device=dev)
         r = res.setdefault(ds, {})
+        # The reruns must start from the very autoencoder the original runs used; a
+        # retrained one would fold pretraining noise into what the posts call GPU noise.
+        if not (RE.MODELS / f"{ds}_ae_s0.pt").exists():
+            raise SystemExit(f"no saved {ds} autoencoder: run run_experiments.py first")
         ae = RE.get_ae(ds, X, "bernoulli", 0)
         for m in ("dec", "dec_adam", "idec", "vade"):
             drop_stale(r, m, ds, m)

@@ -285,6 +285,12 @@ def main() -> None:
         " them committed, but not the snapshots, predictions and models a run writes)",
     )
     a = ap.parse_args()
+    if a.force and a.methods:
+        # --force deletes the shared autoencoder and SimCLR backbone, and every method
+        # built on them would then be scored against networks it was not trained with.
+        ap.error(
+            "--force retrains the shared networks, so it reruns every method; drop --methods"
+        )
     for seed in a.seeds:
         for ds in a.datasets:
             ms = a.methods or (

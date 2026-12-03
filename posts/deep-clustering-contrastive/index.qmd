@@ -65,9 +65,13 @@ assert all(leader("mnist", k) == "cc" for k in ("acc", "nmi", "ari"))
 assert cc_lo["mnist"] > max(R.mean("mnist", m) for m in OTHERS)
 LUCKY = ("dec", "idec", "scan")
 mn_lucky = {m: int(np.argmax(R.vals("mnist", m))) for m in LUCKY}
-lucky_gap = max(cc_lo["mnist"] - R.vals("mnist", m).max() for m in LUCKY)
+# signed: positive when a method's best seed falls short of CC's worst
+short = {m: cc_lo["mnist"] - R.vals("mnist", m).max() for m in LUCKY}
+lucky_gap = max(short["dec"], short["idec"])
+scan_over = -short["scan"]
 other_gap = min(cc_lo["mnist"] - sorted(R.vals("mnist", m))[1] for m in LUCKY)
-assert mn_lucky["idec"] == mn_lucky["dec"] and lucky_gap < 0.015 and other_gap > 0.15  # one seed near CC's worst, the other two far below
+assert mn_lucky["idec"] == mn_lucky["dec"] and 0 < lucky_gap < 0.015 and 0 < scan_over < 0.005
+assert other_gap > 0.15  # one seed near CC's worst, the other two far below
 # Fashion-MNIST: who leads on which score
 fm_lead = {k: leader("fmnist", k) for k in ("acc", "nmi", "ari")}
 assert fm_lead["acc"] == "cc" and fm_lead["nmi"] != "cc"
@@ -259,7 +263,7 @@ The table puts every method of the series side by side: the same 70,000 images p
 R.table(["mnist", "fmnist"], ["kmeans_raw", "ae_kmeans", "dec", "idec", "vade", "simclr_kmeans", "scan", "cc"])
 ```
 
-On MNIST, CC leads on all three scores: accuracy `{python} R.acc("mnist", "cc")`, NMI `{python} R.num("mnist", "cc", "nmi")`, ARI `{python} R.num("mnist", "cc", "ari")`. Its *worst* seed, `{python} R.pct(cc_lo["mnist"], 1)`, beats every other method's mean. DEC, IDEC and SCAN each come within `{python} f"{100 * lucky_gap:.1f}"` points of that worst seed once (DEC and IDEC on seed `{python} mn_lucky["dec"]`, SCAN on seed `{python} mn_lucky["scan"]`), and fall at least `{python} f"{100 * other_gap:.0f}"` points short of it on their other two seeds.
+On MNIST, CC leads on all three scores: accuracy `{python} R.acc("mnist", "cc")`, NMI `{python} R.num("mnist", "cc", "nmi")`, ARI `{python} R.num("mnist", "cc", "ari")`. Its *worst* seed, `{python} R.pct(cc_lo["mnist"], 1)`, beats every other method's mean. Three methods reach CC's level on one seed each. DEC and IDEC come within `{python} f"{100 * lucky_gap:.1f}"` points of that worst seed on seed `{python} mn_lucky["dec"]`, and SCAN's seed `{python} mn_lucky["scan"]` edges past it, by `{python} f"{100 * scan_over:.1f}"` points. On their other two seeds all three fall at least `{python} f"{100 * other_gap:.0f}"` points short of it.
 
 The structure behind those numbers differs by method:
 
@@ -305,7 +309,7 @@ CC's only training signal is our list of distortions that do not change the clas
 
 The same list fits clothing less well. A shirt, a coat and a pullover differ in collars, buttons and the cut of the sleeve, and nothing in our augmentations points at those details. One likely consequence is visible in the purity figure: our SimCLR features kept less of the clothing classes than the autoencoder's codes did. A better list, or a much longer training run, might change that. We did not test either.
 
-For data where nobody can write the list, there is no contrastive signal to train on at all: tabular records, gene counts, or the 20 Newsgroups embedding vectors of Part 2. There, the strongest method we found was k-means on a good pretrained embedding. Reconstruction asks for nothing but the data, which is why the autoencoder methods of Parts 1 and 2 still run anywhere.
+For data where nobody can write the list, there is no contrastive signal to train on at all: tabular records, gene counts, or the 20 Newsgroups embedding vectors of Part 2. On the one such data set here, 20 Newsgroups, the strongest method we ran was k-means on a good pretrained embedding; SCAN and CC were not run on it. Reconstruction asks for nothing but the data, which is why the autoencoder methods of Parts 1 and 2 still run anywhere.
 
 ## What clustering needs is a definition of "the same"
 
@@ -317,7 +321,7 @@ Three habits carry over to your own data:
 
 - **Run several seeds and report them all.** On MNIST, changing the seed moved DEC and IDEC by more than switching between any of the autoencoder methods did on a given seed.
 - **Inspect the starting clusters before trusting a DEC-style method.** It will sharpen what it is given, wrong clusters included.
-- **Before training anything, try k-means on the best pretrained embedding you can get.** On text it beat every deep method in this series on two seeds of three.
+- **Before training anything, try k-means on the best pretrained embedding you can get.** On text it beat every deep method we ran there (all of them autoencoder-based) on two seeds of three.
 
 Pixels. Distract. Augmentations. Define. Sameness. Contrast. Learns. Clusters. Seeds. Matter.
 

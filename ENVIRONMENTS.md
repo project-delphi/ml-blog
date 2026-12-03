@@ -262,7 +262,8 @@ Four things are not obvious:
   `data/models/`, none of which a clone has, and a plain `run_experiments.py` skips
   every run because the committed `runs/` JSONs exist. Pass `--force` to retrain and
   write them all: it deletes that data set and seed's saved networks so they are
-  pretrained afresh, and it overwrites `runs/` too, so the posts' numbers will move by the
+  pretrained afresh (so it refuses `--methods`: every method built on them must rerun),
+  and it overwrites `runs/` too, so the posts' numbers will move by the
   run-to-run noise below.
 - **MPS is not bit-deterministic.** A seed fixes initialisation, batch order and
   augmentations, but a same-seed rerun still moves accuracy: by under 0.1 point for
