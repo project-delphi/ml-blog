@@ -1,0 +1,1240 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.6.40">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+<meta name="author" content="Ravi Kalia">
+<meta name="dcterms.date" content="2026-12-02">
+<meta name="description" content="Why autoencoder codes spend their capacity on details that do not decide the class, how SimCLR learns from augmented pairs which differences to ignore, how SCAN mines neighbours and makes them agree, and how Contrastive Clustering (CC) contrasts both the rows and the columns of a soft-assignment matrix. ARI, NMI and accuracy for k-means, DEC, IDEC, VaDE, SCAN and CC on MNIST and Fashion-MNIST, three seeds each, with a three.js stage of CC’s two heads.">
+
+<title>Deep Clustering, Part 3: Reconstruction Is Dead, Long Live Contrastive Clustering – Synthetic Musings</title>
+<style>
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { display: inline-block; text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../../">
+<link href="../../favicon.png" rel="icon" type="image/png">
+<script src="../../site_libs/quarto-html/quarto.js"></script>
+<script src="../../site_libs/quarto-html/popper.min.js"></script>
+<script src="../../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-549806ee2085284f45b00abea8c6df48.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-dark-8ea72dc5fed832574809a9c94082fbbb.css" rel="prefetch" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<script src="../../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../../site_libs/bootstrap/bootstrap-a9fbfb7a887b62f4d313264b6afc3d0d.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../../site_libs/bootstrap/bootstrap-dark-784891f9eaa39f9ffae573c9e0f86e17.min.css" rel="prefetch" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<style>html{ scroll-behavior: smooth; }</style>
+<script>
+// MathJax 4 configuration for every page (included from _quarto.yml, which also pins
+// the MathJax version). Quarto 1.6 writes no MathJax configuration of its own.
+//
+// - The font is STIX Two, not MathJax 4's default New Computer Modern. The body face
+//   is Inter, whose x-height is unusually tall (about 0.55 em). New Computer Modern's
+//   is about 0.43 em and its strokes are thin, so inline maths read a fifth shorter
+//   and visibly lighter than the words around it. STIX Two's taller x-height and
+//   heavier strokes sit level with Inter at the sizes in theme/math.css, and a
+//   display still reads as typeset maths. (A sans maths face, Fira, matched the body
+//   more closely still but made maths and prose hard to tell apart.)
+// - The font is a separate package. Pin it to the same release as MathJax, or
+//   MathJax fetches the unversioned latest font and warns.
+// - A display wider than the column (a phone, mostly) is scaled down to fit, so an
+//   aligned derivation keeps its alignment and its equation number.
+//
+// Not "linebreak", which looks like the better choice for long one-line displays:
+// in MathJax 4.0.0 (and 4.1.3), once one display on a page has been broken, every
+// aligned/cases/matrix table typeset after it lays out with its columns overlapping
+// (k_p(x,x') printed on top of the next cell). The posts lean on aligned blocks, so
+// one broken display would garble the rest of the page on a phone.
+//
+// Size is set on Quarto's span.math wrappers (theme/math.css), never with an
+// !important font-size on mjx-container: MathJax scales a display through that
+// element's inline font-size, and an !important rule silently cancels it. With
+// matchFontHeight off, MathJax does not rescale the maths to the body face's tall
+// x-height either, so those percentages are the sizes the reader sees.
+window.MathJax = {
+  loader: {
+    paths: { "mathjax-stix2": "https://cdn.jsdelivr.net/npm/@mathjax/mathjax-stix2-font@4.0.0" },
+  },
+  output: { font: "mathjax-stix2", displayOverflow: "scale", matchFontHeight: false },
+};
+</script>
+<script src="../../widget-kit/kit.js"></script>
+
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mathjax@4.0.0/tex-chtml.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN") {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+
+<link rel="stylesheet" href="../../theme/math.css">
+<link rel="stylesheet" href="../deep-clustering-dec/post.css">
+<meta property="og:title" content="Deep Clustering, Part 3: Reconstruction Is Dead, Long Live Contrastive Clustering – Synthetic Musings">
+<meta property="og:description" content="Why autoencoder codes spend their capacity on details that do not decide the class, how SimCLR learns from augmented pairs which differences to ignore, how SCAN mines neighbours and makes them agree, and how Contrastive Clustering (CC) contrasts both the rows and the columns of a soft-assignment matrix. ARI, NMI and accuracy for k-means, DEC, IDEC, VaDE, SCAN and CC on MNIST and Fashion-MNIST, three seeds each, with a three.js stage of CC’s two heads.">
+<meta property="og:image" content="https://project-delphi.github.io/ml-blog/posts/deep-clustering-contrastive/cover.png">
+<meta property="og:site_name" content="Synthetic Musings">
+<meta property="og:image:height" content="630">
+<meta property="og:image:width" content="1200">
+<meta name="twitter:title" content="Deep Clustering, Part 3: Reconstruction Is Dead, Long Live Contrastive Clustering – Synthetic Musings">
+<meta name="twitter:description" content="Why autoencoder codes spend their capacity on details that do not decide the class, how SimCLR learns from augmented pairs which differences to ignore, how SCAN mines neighbours and makes them agree, and how Contrastive Clustering (CC) contrasts both the rows and the columns of a soft-assignment matrix. ARI, NMI and accuracy for k-means, DEC, IDEC, VaDE, SCAN and CC on MNIST and Fashion-MNIST, three seeds each, with a three.js stage of CC’s two heads.">
+<meta name="twitter:image" content="https://project-delphi.github.io/ml-blog/posts/deep-clustering-contrastive/cover.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image-height" content="630">
+<meta name="twitter:image-width" content="1200">
+</head>
+
+<body class="nav-fixed">
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top quarto-banner">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a class="navbar-brand" href="../../index.html">
+    <span class="navbar-title">Synthetic Musings</span>
+    </a>
+  </div>
+            <div id="quarto-search" class="" title="Search"></div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" role="menu" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../../index.html"> 
+<span class="menu-text">Posts</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../about.html"> 
+<span class="menu-text">About</span></a>
+  </li>  
+</ul>
+            <ul class="navbar-nav navbar-nav-scroll ms-auto">
+  <li class="nav-item compact">
+    <a class="nav-link" href="../../index.xml"> <i class="bi bi-rss" role="img" aria-label="RSS feed">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/project-delphi/ml-blog"> <i class="bi bi-github" role="img" aria-label="GitHub">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://www.linkedin.com/in/ravi-kalia-phd"> <i class="bi bi-linkedin" role="img" aria-label="LinkedIn">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://project-delphi.github.io"> <i class="bi bi-house-fill" role="img" aria-label="Home">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+  <a href="" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode"><i class="bi"></i></a>
+</div>
+      </div> <!-- /container-fluid -->
+    </nav>
+</header>
+<!-- content -->
+<header id="title-block-header" class="quarto-title-block default page-columns page-full">
+  <div class="quarto-title-banner page-columns page-full">
+    <div class="quarto-title column-body">
+      <h1 class="title">Deep Clustering, Part 3: Reconstruction Is Dead, Long Live Contrastive Clustering</h1>
+            <p class="subtitle lead">SCAN and CC stop rebuilding pixels and learn what to ignore instead. A scoreboard of every method in the series on the same data, and where reconstruction still earns its keep.</p>
+                  <div>
+        <div class="description">
+          Why autoencoder codes spend their capacity on details that do not decide the class, how SimCLR learns from augmented pairs which differences to ignore, how SCAN mines neighbours and makes them agree, and how Contrastive Clustering (CC) contrasts both the rows and the columns of a soft-assignment matrix. ARI, NMI and accuracy for k-means, DEC, IDEC, VaDE, SCAN and CC on MNIST and Fashion-MNIST, three seeds each, with a three.js stage of CC’s two heads.
+        </div>
+      </div>
+                          <div class="quarto-categories">
+                <div class="quarto-category">Clustering</div>
+                <div class="quarto-category">Deep Learning</div>
+                <div class="quarto-category">Machine Learning</div>
+              </div>
+                  </div>
+  </div>
+    
+  
+  <div class="quarto-title-meta">
+
+      <div>
+      <div class="quarto-title-meta-heading">Author</div>
+      <div class="quarto-title-meta-contents">
+               <p>Ravi Kalia </p>
+            </div>
+    </div>
+      
+      <div>
+      <div class="quarto-title-meta-heading">Published</div>
+      <div class="quarto-title-meta-contents">
+        <p class="date">December 2, 2026</p>
+      </div>
+    </div>
+    
+      
+    </div>
+    
+  
+  </header><div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#on-digits-reconstruction-pays-for-details-that-do-not-decide-the-class" id="toc-on-digits-reconstruction-pays-for-details-that-do-not-decide-the-class" class="nav-link active" data-scroll-target="#on-digits-reconstruction-pays-for-details-that-do-not-decide-the-class">On digits, reconstruction pays for details that do not decide the class</a></li>
+  <li><a href="#simclr-learns-what-to-ignore-from-pairs-of-distorted-copies" id="toc-simclr-learns-what-to-ignore-from-pairs-of-distorted-copies" class="nav-link" data-scroll-target="#simclr-learns-what-to-ignore-from-pairs-of-distorted-copies">SimCLR learns what to ignore from pairs of distorted copies</a></li>
+  <li><a href="#scan-mine-neighbours-then-make-neighbours-agree" id="toc-scan-mine-neighbours-then-make-neighbours-agree" class="nav-link" data-scroll-target="#scan-mine-neighbours-then-make-neighbours-agree">SCAN: mine neighbours, then make neighbours agree</a></li>
+  <li><a href="#cc-contrast-the-rows-and-contrast-the-columns" id="toc-cc-contrast-the-rows-and-contrast-the-columns" class="nav-link" data-scroll-target="#cc-contrast-the-rows-and-contrast-the-columns">CC: contrast the rows, and contrast the columns</a></li>
+  <li><a href="#on-digits-cc-wins-on-every-seed-on-clothing-nothing-clearly-wins" id="toc-on-digits-cc-wins-on-every-seed-on-clothing-nothing-clearly-wins" class="nav-link" data-scroll-target="#on-digits-cc-wins-on-every-seed-on-clothing-nothing-clearly-wins">On digits CC wins on every seed; on clothing nothing clearly wins</a>
+  <ul class="collapse">
+  <li><a href="#is-the-gap-bigger-than-the-noise" id="toc-is-the-gap-bigger-than-the-noise" class="nav-link" data-scroll-target="#is-the-gap-bigger-than-the-noise">Is the gap bigger than the noise?</a></li>
+  </ul></li>
+  <li><a href="#caveat-contrastive-clustering-is-only-as-good-as-its-augmentations" id="toc-caveat-contrastive-clustering-is-only-as-good-as-its-augmentations" class="nav-link" data-scroll-target="#caveat-contrastive-clustering-is-only-as-good-as-its-augmentations">Caveat: contrastive clustering is only as good as its augmentations</a></li>
+  <li><a href="#what-clustering-needs-is-a-definition-of-the-same" id="toc-what-clustering-needs-is-a-definition-of-the-same" class="nav-link" data-scroll-target="#what-clustering-needs-is-a-definition-of-the-same">What clustering needs is a definition of “the same”</a></li>
+  <li><a href="#references" id="toc-references" class="nav-link" data-scroll-target="#references">References</a></li>
+  </ul>
+<div class="toc-actions"><ul><li><a href="https://github.com/project-delphi/ml-blog/edit/main/posts/deep-clustering-contrastive/index.qmd" class="toc-action"><i class="bi bi-github"></i>Edit this page</a></li></ul></div></nav>
+    </div>
+<!-- main -->
+<main class="content quarto-banner-title-block" id="quarto-document-content">
+
+
+
+
+
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="./cover.png" class="img-fluid figure-img"></p>
+<figcaption>Deep Clustering, Part 3: Reconstruction Is Dead, Long Live Contrastive Clustering</figcaption>
+</figure>
+</div>
+<p>This post asks whether deep clustering needs reconstruction at all, and answers with a scoreboard of every method in the series on the same data. <a href="../deep-clustering-dec/">Part 1</a> and <a href="../deep-clustering-idec-vade/">Part 2</a> built clusters on top of an autoencoder. DEC sharpened the clusters it was handed, IDEC kept the decoder as an anchor, and VaDE wrapped the clusters in a generative model. DEC and IDEC shared one weakness: whatever their starting clusters got wrong, they kept wrong. On two MNIST seeds of three, the autoencoder’s codes put the 4s and the 9s in one cluster, and neither method ever pulled them apart.</p>
+<p>You have probably used the alternative already, without calling it clustering. If you have trained an image model with data augmentation, or searched photos with an embedding model, you have relied on a representation trained to ignore the differences that do not matter, rather than to rebuild every pixel. Contrastive learning makes that the whole training signal. We cover three methods built on it:</p>
+<ul>
+<li><strong>SimCLR</strong> learns such a representation.</li>
+<li><strong>SCAN</strong> mines neighbours in it and makes them agree.</li>
+<li><strong>Contrastive Clustering (CC)</strong> learns the representation and the clusters together.</li>
+</ul>
+<p>Then comes the scoreboard: every method of the series, the same two image sets, three seeds each, with the seed-to-seed noise set against the gaps. The title is the bet SCAN and CC make, that a model which never rebuilds a pixel clusters better than one that does. On handwritten digits the scoreboard backs the bet. On clothing it backs it only partly, and the caveat at the end says where reconstruction still earns its keep.</p>
+<section id="on-digits-reconstruction-pays-for-details-that-do-not-decide-the-class" class="level2">
+<h2 class="anchored" data-anchor-id="on-digits-reconstruction-pays-for-details-that-do-not-decide-the-class">On digits, reconstruction pays for details that do not decide the class</h2>
+<p>Part 1’s autoencoder had one instruction: rebuild every pixel. A code of ten numbers that rebuilds a 7 has to record where the stroke starts, how thick it is, how far it leans and how much it wobbles, because the decoder is graded on all of them. None of those details changes which digit it is. The code spends its ten numbers on whatever explains the most pixels, and the class is only one of those things, often not the largest.</p>
+<p>One way to see what a representation pays attention to is to look at its neighbourhoods. If an image’s nearest neighbours in some space mostly share its class, then that space has put the class first. We measure that <em>neighbour purity</em> on 10,000 images for three spaces: raw pixels, the autoencoder’s codes, and the features of a contrastive network, SimCLR, which the next section describes.</p>
+<div id="cell-fig-purity" class="cell" data-execution_count="2">
+<details class="code-fold">
+<summary>Code</summary>
+<div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>fig, axes <span class="op">=</span> plt.subplots(<span class="dv">1</span>, <span class="dv">2</span>, figsize<span class="op">=</span>(<span class="fl">9.2</span>, <span class="fl">3.2</span>), sharey<span class="op">=</span><span class="va">True</span>)</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>lab <span class="op">=</span> {<span class="st">"pixels"</span>: (<span class="st">"pixels"</span>, P.MUTED, <span class="st">":"</span>), <span class="st">"ae_codes"</span>: (<span class="st">"autoencoder codes"</span>, P.MUTED, <span class="st">"-"</span>),</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>       <span class="st">"simclr"</span>: (<span class="st">"SimCLR features"</span>, P.C5, <span class="st">"-"</span>)}</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> ax, ds <span class="kw">in</span> <span class="bu">zip</span>(axes, [<span class="st">"mnist"</span>, <span class="st">"fmnist"</span>]):</span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> sp, (name, c, ls) <span class="kw">in</span> lab.items():</span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>        d <span class="op">=</span> pur[ds][sp]</span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>        ks <span class="op">=</span> <span class="bu">sorted</span>(<span class="bu">int</span>(k) <span class="cf">for</span> k <span class="kw">in</span> d)</span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>        ax.plot(ks, [d[<span class="bu">str</span>(k)] <span class="cf">for</span> k <span class="kw">in</span> ks], color<span class="op">=</span>c, ls<span class="op">=</span>ls, marker<span class="op">=</span><span class="st">"o"</span>, label<span class="op">=</span>name)</span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    ax.set_xscale(<span class="st">"log"</span>)</span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>    ax.set_title(P.DATASETS[ds])</span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    ax.set_xlabel(<span class="st">"k nearest neighbours"</span>)</span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">0</span>].set_ylabel(<span class="st">"neighbour purity"</span>)</span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">0</span>].legend(loc<span class="op">=</span><span class="st">"lower left"</span>, fontsize<span class="op">=</span><span class="dv">8</span>)</span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>plt.show()</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</details>
+<div class="cell-output cell-output-display">
+<div id="fig-purity" class="quarto-float quarto-figure quarto-figure-center anchored" alt="Two line charts, MNIST and Fashion-MNIST, of neighbour purity against k on a log axis from 1 to 100. On MNIST the SimCLR line sits highest, near 0.98 at k = 10, and falls least as k grows. On Fashion-MNIST the three lines sit close together, with SimCLR slightly below the autoencoder codes and level with the pixels.">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-purity-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="index_files/figure-html/fig-purity-output-1.png" class="img-fluid figure-img" alt="Two line charts, MNIST and Fashion-MNIST, of neighbour purity against k on a log axis from 1 to 100. On MNIST the SimCLR line sits highest, near 0.98 at k = 10, and falls least as k grows. On Fashion-MNIST the three lines sit close together, with SimCLR slightly below the autoencoder codes and level with the pixels.">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-purity-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;1: Neighbour purity: the share of each image’s k nearest neighbours that share its class, on 10,000 images. Contrastive features (SimCLR) are compared by cosine similarity, pixels and autoencoder codes by Euclidean distance. Seed 0.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<p>On MNIST the ordering is the one the argument predicts. With 10 neighbours, 90.2% of an image’s neighbours share its digit in pixel space, 95.1% in the autoencoder’s codes and 97.9% in SimCLR’s features. SimCLR’s line also falls least as the neighbourhood widens, to 95.3% at 100 neighbours.</p>
+<p>On Fashion-MNIST the ordering does not hold. The three spaces sit within a few points of each other, and our SimCLR features (75.4% at 10 neighbours) trail the autoencoder’s codes (78.9%). Our SimCLR network is small and trained for 40 epochs, where the papers train ResNets for hundreds. On clothing at this budget, contrastive features alone do not put the class first, and that matters for the scoreboard.</p>
+</section>
+<section id="simclr-learns-what-to-ignore-from-pairs-of-distorted-copies" class="level2">
+<h2 class="anchored" data-anchor-id="simclr-learns-what-to-ignore-from-pairs-of-distorted-copies">SimCLR learns what to ignore from pairs of distorted copies</h2>
+<p>Every augmentation is an instruction about what does not matter. A random crop says position does not matter; a brightness change says lighting does not matter. In a classifier those instructions only supplement the labels. Contrastive learning makes them the whole training signal, with no labels at all.</p>
+<p>SimCLR (Chen, Kornblith, Norouzi and Hinton, 2020) works on a batch of <span class="math inline">\(N\)</span> images. Each image is distorted twice at random, giving <span class="math inline">\(2N\)</span> views. A network maps every view to a vector, and the loss asks each view to find its twin among the other <span class="math inline">\(2N - 1\)</span>: the two views of one image are a <em>positive pair</em>, every other view is a <em>negative</em>. With cosine similarity <span class="math inline">\(s\)</span> and a temperature <span class="math inline">\(\tau\)</span>, the loss for view <span class="math inline">\(i\)</span> whose twin is <span class="math inline">\(j\)</span> is</p>
+<p><span class="math display">\[
+\ell_i = -\log \frac{\exp(s_{ij}/\tau)}{\sum_{k \ne i} \exp(s_{ik}/\tau)},
+\]</span></p>
+<p>which is a cross-entropy whose “correct class” is the twin. The smallest case is two images, A and B, so four views. Take view <span class="math inline">\(a_1\)</span>, with similarity 0.9 to its twin <span class="math inline">\(a_2\)</span> and 0.2 and 0.1 to the views of B, and <span class="math inline">\(\tau = 0.5\)</span>:</p>
+<div id="ntxent-example" class="cell" data-execution_count="3">
+<details class="code-fold">
+<summary>Code</summary>
+<div class="sourceCode cell-code" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>s <span class="op">=</span> np.array([<span class="fl">0.9</span>, <span class="fl">0.2</span>, <span class="fl">0.1</span>])          <span class="co"># a1 vs a2 (twin), b1, b2</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>tau <span class="op">=</span> <span class="fl">0.5</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>loss <span class="op">=</span> <span class="op">-</span>np.log(np.exp(s[<span class="dv">0</span>] <span class="op">/</span> tau) <span class="op">/</span> np.exp(s <span class="op">/</span> tau).<span class="bu">sum</span>())</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="bu">round</span>(<span class="bu">float</span>(loss), <span class="dv">3</span>))</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</details>
+<div class="cell-output cell-output-stdout">
+<pre><code>0.371</code></pre>
+</div>
+</div>
+<p>The loss is 0.37. It falls as the twin’s similarity rises or the others’ fall, and the only way to push it down for every view at once is to map the two distortions of one image together while keeping different images apart. Whatever the augmentations change, the network learns to ignore.</p>
+<p>The augmentations are therefore the method’s prior knowledge. For 28 × 28 greyscale images we use, per image: a random zoom (0.75–1.25), shift (up to 7.5% of the width, about 2 pixels), rotation (up to 20°) and shear; a random brightness and contrast change, four times in five; a blacked-out square of 7–13 pixels at a random spot, half the time; and, for Fashion-MNIST only, a horizontal flip, because a mirrored shoe is still a shoe and a mirrored 2 is not a 2. The network is a five-layer convolutional net with 256 output features, much smaller than the ResNets of the papers, trained for 40 epochs with batches of 512 and <span class="math inline">\(\tau = 0.5\)</span>:</p>
+<div id="cell-aug-source" class="cell" data-execution_count="4">
+<div id="aug-source" class="cell-output cell-output-display cell-output-markdown" data-execution_count="4">
+<div class="sourceCode" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> nt_xent(a: torch.Tensor, b: torch.Tensor, tau: <span class="bu">float</span>) <span class="op">-&gt;</span> torch.Tensor:</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""SimCLR's loss: row i of ``a`` and row i of ``b`` are a positive pair; every</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="co">    other row of either matrix is a negative. Rows are L2-normalised here.</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a><span class="co">    """</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>    n <span class="op">=</span> a.shape[<span class="dv">0</span>]</span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>    z <span class="op">=</span> F.normalize(torch.cat([a, b]).<span class="bu">float</span>(), dim<span class="op">=</span><span class="dv">1</span>)</span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    sim <span class="op">=</span> z <span class="op">@</span> z.T <span class="op">/</span> tau</span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>    sim.fill_diagonal_(<span class="bu">float</span>(<span class="st">"-inf"</span>))</span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>    target <span class="op">=</span> torch.cat([torch.arange(n, <span class="dv">2</span> <span class="op">*</span> n), torch.arange(<span class="dv">0</span>, n)]).to(a.device)</span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> F.cross_entropy(sim, target)</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</div>
+</div>
+<p>SimCLR on its own does not cluster. Running k-means on its features is the obvious baseline, and the two methods that follow do better by building the clustering into the training.</p>
+</section>
+<section id="scan-mine-neighbours-then-make-neighbours-agree" class="level2">
+<h2 class="anchored" data-anchor-id="scan-mine-neighbours-then-make-neighbours-agree">SCAN: mine neighbours, then make neighbours agree</h2>
+<p>SCAN (Van Gansbeke, Vandenhende, Georgoulis, Proesmans and Van Gool, 2020) splits clustering into two steps, and the split is its main idea.</p>
+<p>The first step is the one just described: train SimCLR, then, for every image, find its 20 nearest neighbours in the feature space. Neighbour purity says how much to trust them, and in our runs the mined neighbours share the image’s class 98.4% of the time on MNIST and 78.6% on Fashion-MNIST.</p>
+<p>The second step trains a classifier head <span class="math inline">\(\Phi\)</span>, which outputs probabilities over <span class="math inline">\(K\)</span> clusters, so that an image and its neighbours land in the same cluster:</p>
+<p><span class="math display">\[
+L = -\frac{1}{|B|} \sum_{x \in B} \log \langle \Phi(x), \Phi(n_x) \rangle \;-\; \lambda \, H\!\left(\frac{1}{|B|}\sum_{x \in B} \Phi(x)\right),
+\]</span></p>
+<p>where <span class="math inline">\(n_x\)</span> is a randomly chosen mined neighbour of <span class="math inline">\(x\)</span>, <span class="math inline">\(\langle\cdot,\cdot\rangle\)</span> is a dot product and <span class="math inline">\(H\)</span> is entropy. The dot product of two probability vectors is the probability that the two images would draw the same cluster. With two clusters, an image at <span class="math inline">\((0.8, 0.2)\)</span> and a neighbour at <span class="math inline">\((0.7, 0.3)\)</span> agree with probability <span class="math inline">\(0.8 \cdot 0.7 + 0.2 \cdot 0.3 = 0.62\)</span>; a neighbour at <span class="math inline">\((0.2, 0.8)\)</span> only <span class="math inline">\(0.32\)</span>.</p>
+<p>The first term alone has a cheap way out: put every image in cluster 1, and every pair agrees with probability 1. The entropy term blocks that. It rewards a batch whose <em>average</em> assignment is spread across all the clusters, so the head must use all <span class="math inline">\(K\)</span> of them. We use <span class="math inline">\(\lambda = 5\)</span> as in the paper, train five heads at once for 15 epochs, fine-tuning the backbone at a learning rate of <span class="math inline">\(10^{-4}\)</span>, and keep the head with the lowest loss, a choice that needs no labels. The paper adds a third step, self-labelling on its confident predictions; we stop before it, so these SCAN numbers are for its clustering step alone.</p>
+</section>
+<section id="cc-contrast-the-rows-and-contrast-the-columns" class="level2">
+<h2 class="anchored" data-anchor-id="cc-contrast-the-rows-and-contrast-the-columns">CC: contrast the rows, and contrast the columns</h2>
+<p>Contrastive Clustering (Li, Hu, Liu, Peng, Zhou and Peng, 2021) builds the clustering into the contrastive training itself, with one observation about a matrix.</p>
+<p>Give the network two heads on top of one backbone. Feed it a batch of <span class="math inline">\(N\)</span> images, each viewed twice.</p>
+<ul>
+<li><strong>Rows are instances.</strong> The instance head maps each view to a 128-number vector, so a batch gives two <span class="math inline">\(N \times 128\)</span> matrices, one per view. Row <span class="math inline">\(i\)</span> of the first and row <span class="math inline">\(i\)</span> of the second are the same image, a positive pair; every other row is a negative. This is SimCLR’s loss, unchanged.</li>
+<li><strong>Columns are clusters.</strong> The cluster head maps each view to <span class="math inline">\(K\)</span> probabilities, giving two <span class="math inline">\(N \times K\)</span> matrices, <span class="math inline">\(Y^a\)</span> and <span class="math inline">\(Y^b\)</span>. Read down column <span class="math inline">\(k\)</span> and you get how strongly each image in the batch belongs to cluster <span class="math inline">\(k\)</span>: the cluster’s <em>profile</em> over the batch. Cluster <span class="math inline">\(k\)</span> seen through the two views should have the same profile, and different clusters different ones. So CC runs the same NT-Xent loss over the <span class="math inline">\(K\)</span> columns, with column <span class="math inline">\(k\)</span> of <span class="math inline">\(Y^a\)</span> and column <span class="math inline">\(k\)</span> of <span class="math inline">\(Y^b\)</span> as the positive pair.</li>
+</ul>
+<p>Columns can cheat the way SCAN’s pairs could: a cluster that claims no images has an all-zero profile that is easy to tell apart from the others. CC subtracts the entropy of the cluster sizes (the column sums), as SCAN does, so every column has to carry some of the batch. We train CC from scratch with the same network, augmentations and 40-epoch budget as SimCLR, temperature 0.5 for rows and 1.0 for columns as in the paper:</p>
+<div id="cell-cc-source" class="cell" data-execution_count="5">
+<div id="cc-source" class="cell-output cell-output-display cell-output-markdown" data-execution_count="5">
+<div class="sourceCode" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> cc_loss(za, zb, ca, cb, tau_i<span class="op">=</span><span class="fl">0.5</span>, tau_c<span class="op">=</span><span class="fl">1.0</span>):</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""CC: instance-level NT-Xent on the rows of the projection, cluster-level</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="co">    NT-Xent on the *columns* of the soft-assignment matrix, minus the entropy of</span></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="co">    the cluster-size distribution so no column empties.</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a><span class="co">    """</span></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>    li <span class="op">=</span> nt_xent(za, zb, tau_i)</span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a>    lc <span class="op">=</span> nt_xent(ca.T, cb.T, tau_c)</span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a>    pa, pb <span class="op">=</span> ca.<span class="bu">sum</span>(<span class="dv">0</span>) <span class="op">/</span> ca.<span class="bu">sum</span>(), cb.<span class="bu">sum</span>(<span class="dv">0</span>) <span class="op">/</span> cb.<span class="bu">sum</span>()</span>
+<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a>    h <span class="op">=</span> math.log(ca.shape[<span class="dv">1</span>]) <span class="op">-</span> entropy(pa) <span class="op">+</span> math.log(cb.shape[<span class="dv">1</span>]) <span class="op">-</span> entropy(pb)</span>
+<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> li, lc <span class="op">+</span> h</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</div>
+</div>
+<p>The stage shows those two matrices for 20 images (two per digit), each seen through two fixed random distortions, at saved epochs of the seed-0 MNIST run. The two slabs of cubes are <span class="math inline">\(Y^a\)</span> and <span class="math inline">\(Y^b\)</span>: one row per image, one column per cluster, cube size the probability. The heat maps underneath compare the instance head’s rows across the two views (20 × 20) and the cluster head’s columns across the two views (10 × 10). Training pushes both towards a bright diagonal.</p>
+<div id="widget-cc-dual">
+
+</div>
+<script src="../../widget-kit/stage.js"></script>
+<script src="widget-data/data.js"></script>
+<script src="widgets.js"></script>
+<p>Drag the epoch slider through training. The second slider lights up one cluster’s column in both slabs. Four tiles summarise the state: accuracy on all 70,000 images, row confidence (the mean of each row’s largest probability), column balance (the entropy of the cluster sizes, 1 when all ten are equal), and the column similarity gap (how much more each column resembles its own twin than the other columns).</p>
+<ul>
+<li><strong>At the start nothing has been learnt.</strong> Every row spreads its probability evenly over the ten clusters, so row confidence reads 0.10, and the two views’ columns are indistinguishable: the gap is 0.00.</li>
+<li><strong>The columns separate before they mean anything.</strong> After one epoch the gap is already 0.64 while accuracy is only 34.9%. The ten clusters are already distinct from one another, but they do not yet line up with digits. Column balance never drops below 0.96, which is the entropy term at work.</li>
+<li><strong>Watch the 4s and the 9s.</strong> At epoch 20 (accuracy 88.5%), highlight cluster 3: the two 4s and the two 9s light up together. By epoch 30 the 4s have a column of their own and accuracy is 96.4%. This is the merge that DEC and IDEC inherited from their starting clusters on two MNIST seeds of three, and never undid. CC starts from no clusters at all, and it makes the merge and then undoes it.</li>
+</ul>
+<p>By epoch 40, each digit’s two images share a column and the ten digits use ten different columns. Row confidence reads 0.99, and both heat maps show a bright diagonal.</p>
+</section>
+<section id="on-digits-cc-wins-on-every-seed-on-clothing-nothing-clearly-wins" class="level2">
+<h2 class="anchored" data-anchor-id="on-digits-cc-wins-on-every-seed-on-clothing-nothing-clearly-wins">On digits CC wins on every seed; on clothing nothing clearly wins</h2>
+<p>The table puts every method of the series side by side: the same 70,000 images per data set, the same three seeds, and the same three scores as Part 1.</p>
+<div class="cell" data-execution_count="7">
+<details class="code-fold">
+<summary>Code</summary>
+<div class="sourceCode cell-code" id="cb6"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>R.table([<span class="st">"mnist"</span>, <span class="st">"fmnist"</span>], [<span class="st">"kmeans_raw"</span>, <span class="st">"ae_kmeans"</span>, <span class="st">"dec"</span>, <span class="st">"idec"</span>, <span class="st">"vade"</span>, <span class="st">"simclr_kmeans"</span>, <span class="st">"scan"</span>, <span class="st">"cc"</span>])</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</details>
+<div id="tbl-scoreboard" class="cell quarto-float quarto-figure quarto-figure-center anchored" data-execution_count="7">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-scoreboard-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;1: Every method in the series on MNIST and Fashion-MNIST. Mean of three seeds, seed range in brackets.
+</figcaption>
+<div aria-describedby="tbl-scoreboard-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<div class="cell-output cell-output-display cell-output-markdown" data-execution_count="7">
+<table class="do-not-create-environment cell caption-top table table-sm table-striped small">
+<colgroup>
+<col style="width: 14%">
+<col style="width: 14%">
+<col style="width: 14%">
+<col style="width: 14%">
+<col style="width: 14%">
+<col style="width: 14%">
+<col style="width: 14%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Method</th>
+<th>MNIST ACC</th>
+<th>MNIST NMI</th>
+<th>MNIST ARI</th>
+<th>Fashion-MNIST ACC</th>
+<th>Fashion-MNIST NMI</th>
+<th>Fashion-MNIST ARI</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>k-means on inputs</td>
+<td>0.54 (0.53–0.54)</td>
+<td>0.49 (0.48–0.50)</td>
+<td>0.37</td>
+<td>0.50 (0.47–0.54)</td>
+<td>0.51</td>
+<td>0.36 (0.35–0.37)</td>
+</tr>
+<tr class="even">
+<td>k-means on AE codes</td>
+<td>0.80 (0.74–0.90)</td>
+<td>0.78 (0.75–0.82)</td>
+<td>0.71 (0.66–0.80)</td>
+<td>0.54 (0.52–0.57)</td>
+<td>0.62 (0.60–0.63)</td>
+<td>0.42 (0.40–0.45)</td>
+</tr>
+<tr class="odd">
+<td>DEC</td>
+<td>0.85 (0.78–0.96)</td>
+<td>0.86 (0.83–0.91)</td>
+<td>0.80 (0.74–0.92)</td>
+<td>0.58 (0.57–0.59)</td>
+<td>0.63 (0.62–0.63)</td>
+<td>0.45 (0.44–0.46)</td>
+</tr>
+<tr class="even">
+<td>IDEC</td>
+<td>0.84 (0.78–0.96)</td>
+<td>0.85 (0.82–0.90)</td>
+<td>0.79 (0.72–0.91)</td>
+<td>0.57 (0.56–0.57)</td>
+<td>0.62 (0.62–0.63)</td>
+<td>0.44 (0.44–0.45)</td>
+</tr>
+<tr class="odd">
+<td>VaDE</td>
+<td>0.79 (0.75–0.83)</td>
+<td>0.80 (0.76–0.84)</td>
+<td>0.71 (0.65–0.76)</td>
+<td>0.56 (0.48–0.62)</td>
+<td>0.63 (0.57–0.68)</td>
+<td>0.44 (0.36–0.50)</td>
+</tr>
+<tr class="even">
+<td>k-means on SimCLR features</td>
+<td>0.81 (0.80–0.82)</td>
+<td>0.74 (0.72–0.76)</td>
+<td>0.68 (0.66–0.70)</td>
+<td>0.53 (0.51–0.53)</td>
+<td>0.46 (0.45–0.47)</td>
+<td>0.34 (0.33–0.34)</td>
+</tr>
+<tr class="odd">
+<td>SCAN</td>
+<td>0.86 (0.79–0.97)</td>
+<td>0.84 (0.79–0.93)</td>
+<td>0.78 (0.68–0.93)</td>
+<td>0.52 (0.43–0.57)</td>
+<td>0.51 (0.48–0.53)</td>
+<td>0.36 (0.29–0.40)</td>
+</tr>
+<tr class="even">
+<td>CC</td>
+<td>0.97 (0.97–0.98)</td>
+<td>0.94 (0.93–0.94)</td>
+<td>0.94 (0.93–0.95)</td>
+<td>0.61 (0.54–0.66)</td>
+<td>0.57 (0.51–0.61)</td>
+<td>0.45 (0.37–0.51)</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</figure>
+</div>
+</div>
+<p>On MNIST, CC leads on all three scores: accuracy 97% (97–98%), NMI 0.94 (0.93–0.94), ARI 0.94 (0.93–0.95). Its <em>worst</em> seed, 96.9%, beats every other method’s mean. Three methods reach CC’s level on one seed each. DEC and IDEC come within 1.1 points of that worst seed on seed 1, and SCAN’s seed 2 edges past it, by 0.1 points. On their other two seeds all three fall at least 15 points short of it.</p>
+<p>The structure behind those numbers differs by method:</p>
+<ul>
+<li><strong>CC</strong> finds all ten digits on every seed.</li>
+<li><strong>SCAN’s</strong> two weak seeds both cut the 2s and 3s by stroke weight. One cluster holds heavy 2s and 3s, about 134 inked pixels per image, and another holds light ones, about 99. Both seeds treat the 6s and 8s the same way.</li>
+<li><strong>DEC and IDEC</strong> keep their starting clusters’ merged 4s and 9s, on the two seeds of three that start that way.</li>
+</ul>
+<p>On Fashion-MNIST the picture is mixed:</p>
+<ul>
+<li><strong>Accuracy:</strong> CC has the best mean, 61% (54–66%), and beats DEC on 2 seeds of three.</li>
+<li><strong>NMI:</strong> VaDE leads instead, 0.63 (0.57–0.68) against CC’s 0.57 (0.51–0.61).</li>
+<li><strong>ARI:</strong> CC leads narrowly, with 0.45 (0.37–0.51).</li>
+</ul>
+<p>Most methods have trouble with the upper-body garments. k-means on the autoencoder’s codes, DEC and IDEC leave both coats and shirts without a cluster of their own on all three seeds, and CC leaves coats without one on 2 seeds of three. On clothing, no method in the series clearly wins.</p>
+<section id="is-the-gap-bigger-than-the-noise" class="level3">
+<h3 class="anchored" data-anchor-id="is-the-gap-bigger-than-the-noise">Is the gap bigger than the noise?</h3>
+<p>Two kinds of randomness sit under every number in the table, as Part 1’s callout explained. Rerunning with the seed held fixed is the GPU’s noise alone, and it is small. Over all 19 reruns, accuracy moved by at most 1.1 points, the largest change being IDEC on Fashion-MNIST. CC’s rerun gave 96.87% against 96.87% the first time. Changing the seed is a different matter, and it moves the methods unequally:</p>
+<ul>
+<li><strong>DEC on MNIST</strong> spans 18 points across seeds, and SCAN spans 18.</li>
+<li><strong>CC on MNIST</strong> spans 0.7 points.</li>
+<li><strong>CC on Fashion-MNIST</strong> spans 12 points, because its seed-1 run settles on a different and worse way to cut the clothes, at almost the same training loss.</li>
+</ul>
+<p>So the test for each gap in the table is whether it is bigger than the spread over seeds. On MNIST, CC’s lead passes: its three seeds sit together, above the others’ typical seeds. The gaps among DEC, IDEC and SCAN on MNIST do not pass, because each has one seed near CC and two far below, which says as much about luck as about method. On Fashion-MNIST no gap between the leading methods is bigger than CC’s own spread.</p>
+<div id="cell-fig-scoreboard-seeds" class="cell" data-execution_count="8">
+<details class="code-fold">
+<summary>Code</summary>
+<div class="sourceCode cell-code" id="cb7"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a>order <span class="op">=</span> [<span class="st">"kmeans_raw"</span>, <span class="st">"ae_kmeans"</span>, <span class="st">"dec"</span>, <span class="st">"idec"</span>, <span class="st">"vade"</span>, <span class="st">"simclr_kmeans"</span>, <span class="st">"scan"</span>, <span class="st">"cc"</span>]</span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>fig, axes <span class="op">=</span> plt.subplots(<span class="dv">1</span>, <span class="dv">2</span>, figsize<span class="op">=</span>(<span class="fl">10.5</span>, <span class="fl">3.8</span>), sharey<span class="op">=</span><span class="va">True</span>)</span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> ax, ds <span class="kw">in</span> <span class="bu">zip</span>(axes, [<span class="st">"mnist"</span>, <span class="st">"fmnist"</span>]):</span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a>    P.seed_strip(ax, R.RUNS, ds, order, <span class="st">"acc"</span>, rr.get(ds))</span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">1</span>].legend(loc<span class="op">=</span><span class="st">"upper left"</span>, bbox_to_anchor<span class="op">=</span>(<span class="fl">1.01</span>, <span class="fl">1.0</span>), fontsize<span class="op">=</span><span class="dv">7</span>, frameon<span class="op">=</span><span class="va">False</span>)</span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a>plt.tight_layout()</span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a>plt.show()</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</details>
+<div class="cell-output cell-output-display">
+<div id="fig-scoreboard-seeds" class="quarto-float quarto-figure quarto-figure-center anchored" alt="Two dot plots, MNIST and Fashion-MNIST, with one row per method from k-means on inputs to CC. On MNIST, CC's three seeds sit together near 0.97, at the right edge; DEC, IDEC and SCAN each have one seed near 0.96 to 0.97 and two near 0.78 to 0.82. On Fashion-MNIST every row sits between about 0.43 and 0.66, CC's seeds are spread from about 0.54 to 0.66, and the rows overlap. The hollow rerun circles sit on or near seed 0's dots.">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-scoreboard-seeds-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="index_files/figure-html/fig-scoreboard-seeds-output-1.png" class="img-fluid figure-img" alt="Two dot plots, MNIST and Fashion-MNIST, with one row per method from k-means on inputs to CC. On MNIST, CC's three seeds sit together near 0.97, at the right edge; DEC, IDEC and SCAN each have one seed near 0.96 to 0.97 and two near 0.78 to 0.82. On Fashion-MNIST every row sits between about 0.43 and 0.66, CC's seeds are spread from about 0.54 to 0.66, and the rows overlap. The hollow rerun circles sit on or near seed 0's dots.">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-scoreboard-seeds-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;2: Every method, every seed. Marker shape = seed, bar = mean of the three seeds. Hollow circles repeat seed 0 with everything fixed (same seed, same pretrained network where there is one), so their distance from seed 0’s dot is the GPU’s run-to-run noise alone.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+</section>
+</section>
+<section id="caveat-contrastive-clustering-is-only-as-good-as-its-augmentations" class="level2">
+<h2 class="anchored" data-anchor-id="caveat-contrastive-clustering-is-only-as-good-as-its-augmentations">Caveat: contrastive clustering is only as good as its augmentations</h2>
+<p>CC’s only training signal is our list of distortions that do not change the class. Zoom, shift, rotation, shear, brightness changes and erased patches are a fair description of how handwriting varies. Learning to ignore them leaves mostly the digit, and on MNIST that was enough for CC to find all ten digits on every seed.</p>
+<p>The same list fits clothing less well. A shirt, a coat and a pullover differ in collars, buttons and the cut of the sleeve, and nothing in our augmentations points at those details. One likely consequence is visible in the purity figure: our SimCLR features kept less of the clothing classes than the autoencoder’s codes did. A better list, or a much longer training run, might change that. We did not test either.</p>
+<p>For data where nobody can write the list, there is no contrastive signal to train on at all: tabular records, gene counts, or the 20 Newsgroups embedding vectors of Part 2. On the one such data set here, 20 Newsgroups, the strongest method we ran was k-means on a good pretrained embedding; SCAN and CC were not run on it. Reconstruction asks for nothing but the data, which is why the autoencoder methods of Parts 1 and 2 still run anywhere.</p>
+</section>
+<section id="what-clustering-needs-is-a-definition-of-the-same" class="level2">
+<h2 class="anchored" data-anchor-id="what-clustering-needs-is-a-definition-of-the-same">What clustering needs is a definition of “the same”</h2>
+<p>k-means on pixels failed in Part 1 because its objective preferred a different split from the digits. Every method since has tried to change the space until that objective and the labels agree.</p>
+<p>Autoencoders change it by asking the space to explain the pixels, and the digits come along partly by accident. They come along well enough for DEC, IDEC and VaDE to sharpen good starting clusters, but not well enough to repair bad ones, and which kind of start a run gets depends on the seed. Contrastive methods change the space by asking it to ignore what we say does not matter, which amounts to writing down what “the same digit” means. On MNIST that definition was good enough for CC to land between 96.9% and 97.5% on every seed.</p>
+<p>Three habits carry over to your own data:</p>
+<ul>
+<li><strong>Run several seeds and report them all.</strong> On MNIST, changing the seed moved DEC and IDEC by more than switching between any of the autoencoder methods did on a given seed.</li>
+<li><strong>Inspect the starting clusters before trusting a DEC-style method.</strong> It will sharpen what it is given, wrong clusters included.</li>
+<li><strong>Before training anything, try k-means on the best pretrained embedding you can get.</strong> On text it beat every deep method we ran there (all of them autoencoder-based) on two seeds of three.</li>
+</ul>
+<p>Pixels. Distract. Augmentations. Define. Sameness. Contrast. Learns. Clusters. Seeds. Matter.</p>
+</section>
+<section id="references" class="level2">
+<h2 class="anchored" data-anchor-id="references">References</h2>
+<ul>
+<li>Chen, T., Kornblith, S., Norouzi, M. and Hinton, G. (2020). <a href="https://proceedings.mlr.press/v119/chen20j.html">A simple framework for contrastive learning of visual representations</a>. <em>ICML</em>.</li>
+<li>Guo, X., Gao, L., Liu, X. and Yin, J. (2017). <a href="https://www.ijcai.org/proceedings/2017/243">Improved deep embedded clustering with local structure preservation</a>. <em>IJCAI</em>.</li>
+<li>Jiang, Z., Zheng, Y., Tan, H., Tang, B. and Zhou, H. (2017). <a href="https://www.ijcai.org/proceedings/2017/273">Variational deep embedding: an unsupervised and generative approach to clustering</a>. <em>IJCAI</em>.</li>
+<li>Li, Y., Hu, P., Liu, Z., Peng, D., Zhou, J. T. and Peng, X. (2021). <a href="https://ojs.aaai.org/index.php/AAAI/article/view/17037">Contrastive clustering</a>. <em>AAAI</em>.</li>
+<li>Van Gansbeke, W., Vandenhende, S., Georgoulis, S., Proesmans, M. and Van Gool, L. (2020). <a href="https://arxiv.org/abs/2005.12320">SCAN: learning to classify images without labels</a>. <em>ECCV</em>.</li>
+<li>Xiao, H., Rasul, K. and Vollgraf, R. (2017). <a href="https://arxiv.org/abs/1708.07747">Fashion-MNIST: a novel image dataset for benchmarking machine learning algorithms</a>.</li>
+<li>Xie, J., Girshick, R. and Farhadi, A. (2016). <a href="https://proceedings.mlr.press/v48/xieb16.html">Unsupervised deep embedding for clustering analysis</a>. <em>ICML</em>.</li>
+</ul>
+
+
+</section>
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+window.document.addEventListener("DOMContentLoaded", function (event) {
+  const toggleBodyColorMode = (bsSheetEl) => {
+    const mode = bsSheetEl.getAttribute("data-mode");
+    const bodyEl = window.document.querySelector("body");
+    if (mode === "dark") {
+      bodyEl.classList.add("quarto-dark");
+      bodyEl.classList.remove("quarto-light");
+    } else {
+      bodyEl.classList.add("quarto-light");
+      bodyEl.classList.remove("quarto-dark");
+    }
+  }
+  const toggleBodyColorPrimary = () => {
+    const bsSheetEl = window.document.querySelector("link#quarto-bootstrap");
+    if (bsSheetEl) {
+      toggleBodyColorMode(bsSheetEl);
+    }
+  }
+  toggleBodyColorPrimary();  
+  const disableStylesheet = (stylesheets) => {
+    for (let i=0; i < stylesheets.length; i++) {
+      const stylesheet = stylesheets[i];
+      stylesheet.rel = 'prefetch';
+    }
+  }
+  const enableStylesheet = (stylesheets) => {
+    for (let i=0; i < stylesheets.length; i++) {
+      const stylesheet = stylesheets[i];
+      stylesheet.rel = 'stylesheet';
+    }
+  }
+  const manageTransitions = (selector, allowTransitions) => {
+    const els = window.document.querySelectorAll(selector);
+    for (let i=0; i < els.length; i++) {
+      const el = els[i];
+      if (allowTransitions) {
+        el.classList.remove('notransition');
+      } else {
+        el.classList.add('notransition');
+      }
+    }
+  }
+  const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+    const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+    const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+    let newTheme = '';
+    if(darkModeDefault) {
+      newTheme = isAlternate ? baseTheme : alternateTheme;
+    } else {
+      newTheme = isAlternate ? alternateTheme : baseTheme;
+    }
+    const changeGiscusTheme = () => {
+      // From: https://github.com/giscus/giscus/issues/336
+      const sendMessage = (message) => {
+        const iframe = document.querySelector('iframe.giscus-frame');
+        if (!iframe) return;
+        iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+      }
+      sendMessage({
+        setConfig: {
+          theme: newTheme
+        }
+      });
+    }
+    const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+    if (isGiscussLoaded) {
+      changeGiscusTheme();
+    }
+  }
+  const toggleColorMode = (alternate) => {
+    // Switch the stylesheets
+    const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+    manageTransitions('#quarto-margin-sidebar .nav-link', false);
+    if (alternate) {
+      enableStylesheet(alternateStylesheets);
+      for (const sheetNode of alternateStylesheets) {
+        if (sheetNode.id === "quarto-bootstrap") {
+          toggleBodyColorMode(sheetNode);
+        }
+      }
+    } else {
+      disableStylesheet(alternateStylesheets);
+      toggleBodyColorPrimary();
+    }
+    manageTransitions('#quarto-margin-sidebar .nav-link', true);
+    // Switch the toggles
+    const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+    for (let i=0; i < toggles.length; i++) {
+      const toggle = toggles[i];
+      if (toggle) {
+        if (alternate) {
+          toggle.classList.add("alternate");     
+        } else {
+          toggle.classList.remove("alternate");
+        }
+      }
+    }
+    // Hack to workaround the fact that safari doesn't
+    // properly recolor the scrollbar when toggling (#1455)
+    if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+      manageTransitions("body", false);
+      window.scrollTo(0, 1);
+      setTimeout(() => {
+        window.scrollTo(0, 0);
+        manageTransitions("body", true);
+      }, 40);  
+    }
+  }
+  const isFileUrl = () => { 
+    return window.location.protocol === 'file:';
+  }
+  const hasAlternateSentinel = () => {  
+    let styleSentinel = getColorSchemeSentinel();
+    if (styleSentinel !== null) {
+      return styleSentinel === "alternate";
+    } else {
+      return false;
+    }
+  }
+  const setStyleSentinel = (alternate) => {
+    const value = alternate ? "alternate" : "default";
+    if (!isFileUrl()) {
+      window.localStorage.setItem("quarto-color-scheme", value);
+    } else {
+      localAlternateSentinel = value;
+    }
+  }
+  const getColorSchemeSentinel = () => {
+    if (!isFileUrl()) {
+      const storageValue = window.localStorage.getItem("quarto-color-scheme");
+      return storageValue != null ? storageValue : localAlternateSentinel;
+    } else {
+      return localAlternateSentinel;
+    }
+  }
+  const darkModeDefault = false;
+  let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+  // Dark / light mode switch
+  window.quartoToggleColorScheme = () => {
+    // Read the current dark / light value 
+    let toAlternate = !hasAlternateSentinel();
+    toggleColorMode(toAlternate);
+    setStyleSentinel(toAlternate);
+    toggleGiscusIfUsed(toAlternate, darkModeDefault);
+  };
+  // Ensure there is a toggle, if there isn't float one in the top right
+  if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+    const a = window.document.createElement('a');
+    a.classList.add('top-right');
+    a.classList.add('quarto-color-scheme-toggle');
+    a.href = "";
+    a.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+    const i = window.document.createElement("i");
+    i.classList.add('bi');
+    a.appendChild(i);
+    window.document.body.appendChild(a);
+  }
+  // Switch to dark mode if need be
+  if (hasAlternateSentinel()) {
+    toggleColorMode(true);
+  } else {
+    toggleColorMode(false);
+  }
+  const icon = "";
+  const anchorJS = new window.AnchorJS();
+  anchorJS.options = {
+    placement: 'right',
+    icon: icon
+  };
+  anchorJS.add('.anchored');
+  const isCodeAnnotation = (el) => {
+    for (const clz of el.classList) {
+      if (clz.startsWith('code-annotation-')) {                     
+        return true;
+      }
+    }
+    return false;
+  }
+  const onCopySuccess = function(e) {
+    // button target
+    const button = e.trigger;
+    // don't keep focus
+    button.blur();
+    // flash "checked"
+    button.classList.add('code-copy-button-checked');
+    var currentTitle = button.getAttribute("title");
+    button.setAttribute("title", "Copied!");
+    let tooltip;
+    if (window.bootstrap) {
+      button.setAttribute("data-bs-toggle", "tooltip");
+      button.setAttribute("data-bs-placement", "left");
+      button.setAttribute("data-bs-title", "Copied!");
+      tooltip = new bootstrap.Tooltip(button, 
+        { trigger: "manual", 
+          customClass: "code-copy-button-tooltip",
+          offset: [0, -8]});
+      tooltip.show();    
+    }
+    setTimeout(function() {
+      if (tooltip) {
+        tooltip.hide();
+        button.removeAttribute("data-bs-title");
+        button.removeAttribute("data-bs-toggle");
+        button.removeAttribute("data-bs-placement");
+      }
+      button.setAttribute("title", currentTitle);
+      button.classList.remove('code-copy-button-checked');
+    }, 1000);
+    // clear code selection
+    e.clearSelection();
+  }
+  const getTextToCopy = function(trigger) {
+      const codeEl = trigger.previousElementSibling.cloneNode(true);
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+  }
+  const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+    text: getTextToCopy
+  });
+  clipboard.on('success', onCopySuccess);
+  if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+    const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+      text: getTextToCopy,
+      container: window.document.getElementById('quarto-embedded-source-code-modal')
+    });
+    clipboardModal.on('success', onCopySuccess);
+  }
+    var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+    var mailtoRegex = new RegExp(/^mailto:/);
+      var filterRegex = new RegExp("https:\/\/project-delphi\.github\.io\/ml-blog\/");
+    var isInternal = (href) => {
+        return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+    }
+    // Inspect non-navigation links and adorn them if external
+ 	var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+    for (var i=0; i<links.length; i++) {
+      const link = links[i];
+      if (!isInternal(link.href)) {
+        // undo the damage that might have been done by quarto-nav.js in the case of
+        // links that we want to consider external
+        if (link.dataset.originalHref !== undefined) {
+          link.href = link.dataset.originalHref;
+        }
+          // target, if specified
+          link.setAttribute("target", "_blank");
+          if (link.getAttribute("rel") === null) {
+            link.setAttribute("rel", "noopener");
+          }
+      }
+    }
+  function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+    const config = {
+      allowHTML: true,
+      maxWidth: 500,
+      delay: 100,
+      arrow: false,
+      appendTo: function(el) {
+          return el.parentElement;
+      },
+      interactive: true,
+      interactiveBorder: 10,
+      theme: 'quarto',
+      placement: 'bottom-start',
+    };
+    if (contentFn) {
+      config.content = contentFn;
+    }
+    if (onTriggerFn) {
+      config.onTrigger = onTriggerFn;
+    }
+    if (onUntriggerFn) {
+      config.onUntrigger = onUntriggerFn;
+    }
+    window.tippy(el, config); 
+  }
+  const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+  for (var i=0; i<noterefs.length; i++) {
+    const ref = noterefs[i];
+    tippyHover(ref, function() {
+      // use id or data attribute instead here
+      let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+      try { href = new URL(href).hash; } catch {}
+      const id = href.replace(/^#\/?/, "");
+      const note = window.document.getElementById(id);
+      if (note) {
+        return note.innerHTML;
+      } else {
+        return "";
+      }
+    });
+  }
+  const xrefs = window.document.querySelectorAll('a.quarto-xref');
+  const processXRef = (id, note) => {
+    // Strip column container classes
+    const stripColumnClz = (el) => {
+      el.classList.remove("page-full", "page-columns");
+      if (el.children) {
+        for (const child of el.children) {
+          stripColumnClz(child);
+        }
+      }
+    }
+    stripColumnClz(note)
+    if (id === null || id.startsWith('sec-')) {
+      // Special case sections, only their first couple elements
+      const container = document.createElement("div");
+      if (note.children && note.children.length > 2) {
+        container.appendChild(note.children[0].cloneNode(true));
+        for (let i = 1; i < note.children.length; i++) {
+          const child = note.children[i];
+          if (child.tagName === "P" && child.innerText === "") {
+            continue;
+          } else {
+            container.appendChild(child.cloneNode(true));
+            break;
+          }
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(container);
+        }
+        return container.innerHTML
+      } else {
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        return note.innerHTML;
+      }
+    } else {
+      // Remove any anchor links if they are present
+      const anchorLink = note.querySelector('a.anchorjs-link');
+      if (anchorLink) {
+        anchorLink.remove();
+      }
+      if (window.Quarto?.typesetMath) {
+        window.Quarto.typesetMath(note);
+      }
+      if (note.classList.contains("callout")) {
+        return note.outerHTML;
+      } else {
+        return note.innerHTML;
+      }
+    }
+  }
+  for (var i=0; i<xrefs.length; i++) {
+    const xref = xrefs[i];
+    tippyHover(xref, undefined, function(instance) {
+      instance.disable();
+      let url = xref.getAttribute('href');
+      let hash = undefined; 
+      if (url.startsWith('#')) {
+        hash = url;
+      } else {
+        try { hash = new URL(url).hash; } catch {}
+      }
+      if (hash) {
+        const id = hash.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note !== null) {
+          try {
+            const html = processXRef(id, note.cloneNode(true));
+            instance.setContent(html);
+          } finally {
+            instance.enable();
+            instance.show();
+          }
+        } else {
+          // See if we can fetch this
+          fetch(url.split('#')[0])
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.getElementById(id);
+            if (note !== null) {
+              const html = processXRef(id, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      } else {
+        // See if we can fetch a full url (with no hash to target)
+        // This is a special case and we should probably do some content thinning / targeting
+        fetch(url)
+        .then(res => res.text())
+        .then(html => {
+          const parser = new DOMParser();
+          const htmlDoc = parser.parseFromString(html, "text/html");
+          const note = htmlDoc.querySelector('main.content');
+          if (note !== null) {
+            // This should only happen for chapter cross references
+            // (since there is no id in the URL)
+            // remove the first header
+            if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+              note.children[0].remove();
+            }
+            const html = processXRef(null, note);
+            instance.setContent(html);
+          } 
+        }).finally(() => {
+          instance.enable();
+          instance.show();
+        });
+      }
+    }, function(instance) {
+    });
+  }
+      let selectedAnnoteEl;
+      const selectorForAnnotation = ( cell, annotation) => {
+        let cellAttr = 'data-code-cell="' + cell + '"';
+        let lineAttr = 'data-code-annotation="' +  annotation + '"';
+        const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+        return selector;
+      }
+      const selectCodeLines = (annoteEl) => {
+        const doc = window.document;
+        const targetCell = annoteEl.getAttribute("data-target-cell");
+        const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+        const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+        const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+        const lineIds = lines.map((line) => {
+          return targetCell + "-" + line;
+        })
+        let top = null;
+        let height = null;
+        let parent = null;
+        if (lineIds.length > 0) {
+            //compute the position of the single el (top and bottom and make a div)
+            const el = window.document.getElementById(lineIds[0]);
+            top = el.offsetTop;
+            height = el.offsetHeight;
+            parent = el.parentElement.parentElement;
+          if (lineIds.length > 1) {
+            const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+            const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+            height = bottom - top;
+          }
+          if (top !== null && height !== null && parent !== null) {
+            // cook up a div (if necessary) and position it 
+            let div = window.document.getElementById("code-annotation-line-highlight");
+            if (div === null) {
+              div = window.document.createElement("div");
+              div.setAttribute("id", "code-annotation-line-highlight");
+              div.style.position = 'absolute';
+              parent.appendChild(div);
+            }
+            div.style.top = top - 2 + "px";
+            div.style.height = height + 4 + "px";
+            div.style.left = 0;
+            let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+            if (gutterDiv === null) {
+              gutterDiv = window.document.createElement("div");
+              gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+              gutterDiv.style.position = 'absolute';
+              const codeCell = window.document.getElementById(targetCell);
+              const gutter = codeCell.querySelector('.code-annotation-gutter');
+              gutter.appendChild(gutterDiv);
+            }
+            gutterDiv.style.top = top - 2 + "px";
+            gutterDiv.style.height = height + 4 + "px";
+          }
+          selectedAnnoteEl = annoteEl;
+        }
+      };
+      const unselectCodeLines = () => {
+        const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+        elementsIds.forEach((elId) => {
+          const div = window.document.getElementById(elId);
+          if (div) {
+            div.remove();
+          }
+        });
+        selectedAnnoteEl = undefined;
+      };
+        // Handle positioning of the toggle
+    window.addEventListener(
+      "resize",
+      throttle(() => {
+        elRect = undefined;
+        if (selectedAnnoteEl) {
+          selectCodeLines(selectedAnnoteEl);
+        }
+      }, 10)
+    );
+    function throttle(fn, ms) {
+    let throttle = false;
+    let timer;
+      return (...args) => {
+        if(!throttle) { // first call gets through
+            fn.apply(this, args);
+            throttle = true;
+        } else { // all the others get throttled
+            if(timer) clearTimeout(timer); // cancel #2
+            timer = setTimeout(() => {
+              fn.apply(this, args);
+              timer = throttle = false;
+            }, ms);
+        }
+      };
+    }
+      // Attach click handler to the DT
+      const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+      for (const annoteDlNode of annoteDls) {
+        annoteDlNode.addEventListener('click', (event) => {
+          const clickedEl = event.target;
+          if (clickedEl !== selectedAnnoteEl) {
+            unselectCodeLines();
+            const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+            if (activeEl) {
+              activeEl.classList.remove('code-annotation-active');
+            }
+            selectCodeLines(clickedEl);
+            clickedEl.classList.add('code-annotation-active');
+          } else {
+            // Unselect the line
+            unselectCodeLines();
+            clickedEl.classList.remove('code-annotation-active');
+          }
+        });
+      }
+  const findCites = (el) => {
+    const parentEl = el.parentElement;
+    if (parentEl) {
+      const cites = parentEl.dataset.cites;
+      if (cites) {
+        return {
+          el,
+          cites: cites.split(' ')
+        };
+      } else {
+        return findCites(el.parentElement)
+      }
+    } else {
+      return undefined;
+    }
+  };
+  var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+  for (var i=0; i<bibliorefs.length; i++) {
+    const ref = bibliorefs[i];
+    const citeInfo = findCites(ref);
+    if (citeInfo) {
+      tippyHover(citeInfo.el, function() {
+        var popup = window.document.createElement('div');
+        citeInfo.cites.forEach(function(cite) {
+          var citeDiv = window.document.createElement('div');
+          citeDiv.classList.add('hanging-indent');
+          citeDiv.classList.add('csl-entry');
+          var biblioDiv = window.document.getElementById('ref-' + cite);
+          if (biblioDiv) {
+            citeDiv.innerHTML = biblioDiv.innerHTML;
+          }
+          popup.appendChild(citeDiv);
+        });
+        return popup.innerHTML;
+      });
+    }
+  }
+});
+</script>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+<p>Synthetic Musings, by Ravi Kalia</p>
+</div>   
+    <div class="nav-footer-center">
+      &nbsp;
+    <div class="toc-actions d-sm-block d-md-none"><ul><li><a href="https://github.com/project-delphi/ml-blog/edit/main/posts/deep-clustering-contrastive/index.qmd" class="toc-action"><i class="bi bi-github"></i>Edit this page</a></li></ul></div></div>
+    <div class="nav-footer-right">
+<p>Built with <a href="https://quarto.org/">Quarto</a></p>
+</div>
+  </div>
+</footer>
+
+
+
+
+<script src="../../site_libs/quarto-html/zenscroll-min.js"></script>
+</body></html>
