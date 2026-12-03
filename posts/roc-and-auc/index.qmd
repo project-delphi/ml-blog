@@ -38,13 +38,11 @@ produces a different confusion matrix and a different accuracy. So which confusi
 belongs to the model? None of them on its own. What the model really produced is the list
 of numbers, and every cut-off we might put through that list gives another matrix.
 
-An ROC curve is a way to look at all of those matrices at once, and AUC, the area under
-the curve, is a one-number summary of them. The summary has a precise meaning, a
-probability about pairs of cases, and that meaning is often stated wrongly: AUC is not an
-accuracy, and it is not the chance that a case is positive. The precise meaning is also what
-tells us what AUC cannot see: how common the positive cases are, what each kind of mistake
-costs, and whether the scores are honest probabilities. Radar engineers, psychologists and
-radiologists worked all of this out long before machine learning borrowed it.
+An ROC curve looks at all of those matrices at once, and AUC, the area under it, summarises
+them in one number with a precise meaning, a probability about pairs of cases. That meaning
+also tells us what AUC cannot see: how common positives are, what each mistake costs, and
+whether the scores are honest probabilities. Radar engineers, psychologists and radiologists
+worked this out long before machine learning borrowed it.
 
 ```{python}
 #| label: setup
@@ -122,8 +120,8 @@ def md(df):
     return Markdown(df.to_markdown(index=False, disable_numparse=True))
 
 
-def roc_axes(ax, title=""):
-    ax.plot([0, 1], [0, 1], ls=(0, (3, 3)), color=MUTED, lw=1)
+def roc_axes(ax, title="", diag_ls=(0, (3, 3))):
+    ax.plot([0, 1], [0, 1], ls=diag_ls, color=MUTED, lw=1 if diag_ls != "-" else 0.7)
     ax.set_xlim(-0.01, 1.01)
     ax.set_ylim(-0.01, 1.01)
     ax.set_aspect("equal")
@@ -135,11 +133,9 @@ def roc_axes(ax, title=""):
 
 ## A classifier gives a score, and a threshold turns it into a decision {#sec-score}
 
-Start with what the model hands back before any decision is made. Call it a **score**: one
-number per case, arranged so that a bigger number means "more likely to be positive". A
-predicted probability is one kind of score, but a score does not have to be a probability.
-A distance, a vote count, or a raw blood measurement works as long as larger means more
-suspicious.
+Call what the model hands back a **score**: one number per case, where bigger means "more
+likely to be positive". A predicted probability is one kind of score, but a distance, a vote
+count or a raw blood measurement works too, as long as larger means more suspicious.
 
 A **threshold** $t$ turns the score into a yes-or-no decision. We use one rule throughout:
 a case is **flagged** (called positive) when its score is at least $t$, and called
@@ -151,10 +147,9 @@ four cells of a confusion matrix:
 - **false positives (FP)**: negative cases that were flagged, the false alarms;
 - **true negatives (TN)**: negative cases that were left alone.
 
-To make this concrete we use eight cases with made-up scores, standing in for a model's
-output on eight biopsies. They are synthetic, chosen to be small enough to count by hand and
-to include one tie between a positive and a negative case, because ties are where formulas
-for AUC usually go wrong.
+To make this concrete we use eight synthetic cases, standing in for a model's scores on eight
+biopsies: few enough to count by hand, with one tie between a positive and a negative, because
+ties are where AUC formulas usually go wrong.
 
 ```{python}
 #| label: tbl-toy
@@ -183,14 +178,15 @@ flagged. A and B are positive, so TP = 2; C is negative, so FP = 1. The positive
 are missed, so FN = 2, and the negatives E, F and H are left alone, so TN = 3. That is one
 confusion matrix.
 
-Move the threshold and the matrix changes. It changes only when the threshold crosses one
-of the observed scores, though: any $t$ between 0.7 and 0.8 flags A and B and nothing else.
-Eight cases with seven distinct scores therefore give eight distinct matrices, one for each
-distinct score used as the threshold, plus "flag nothing".
+Move the threshold and the matrix changes, but only when the threshold crosses one of the
+observed scores: any $t$ above 0.7 and up to 0.8 flags A and B and nothing else, and
+$t = 0.65$ gives the same matrix as the table's row $t = 0.7$, since no score lies between
+them. Seven distinct scores therefore give eight distinct matrices (the seven thresholds
+plus flag-nothing).
 
 ```{python}
 #| label: tbl-sweep
-#| tbl-cap: "Every distinct confusion matrix the eight scores allow. A case is flagged when its score is at least the threshold; the first row's threshold sits above every score."
+#| tbl-cap: "Every distinct confusion matrix the eight scores allow. A case is flagged when its score is at least the threshold; the first row's threshold sits above every score. The row t = 0.7 is also the matrix at the worked threshold t = 0.65, since no score lies between them."
 P, N = int(ty.sum()), int((1 - ty).sum())
 rows = []
 for t in [1.0, 0.9, 0.8, 0.7, 0.6, 0.4, 0.3, 0.2]:
@@ -212,13 +208,13 @@ sweep = pd.DataFrame(rows)
 md(sweep.astype(str))
 ```
 
-The last two columns are the subject of the next section. They turn each confusion matrix
-into two numbers, and those two numbers are the coordinates of a point on the ROC curve.
+The last two columns turn each matrix into two numbers, the coordinates of a point on the
+ROC curve.
 
 ## Two rates, each counted inside one true class {#sec-rates}
 
-A confusion matrix has four counts, which is too many to compare at a glance. The ROC curve
-keeps two rates, and each one asks a question about one group of cases only.
+The ROC curve keeps two rates from the four counts, and each asks about one group of cases
+only.
 
 The **true positive rate** asks: of the cases that really are positive, what share did we
 flag?
@@ -228,9 +224,8 @@ $$
 $$
 
 where $P$ is the number of positive cases. Medicine calls it **sensitivity**, information
-retrieval calls it **recall**, and signal detection theory, the mathematics of deciding
-whether a faint signal is present in noise (@sec-history tells its story), calls it the
-**hit rate**. At
+retrieval **recall**, and signal detection theory, the mathematics of spotting a faint
+signal in noise (@sec-history), the **hit rate**. At
 $t = 0.65$ we flagged 2 of the 4 positives, so TPR = 2/4 = 0.50.
 
 The **false positive rate** asks: of the cases that really are negative, what share did we
@@ -245,11 +240,9 @@ alarm rate**. Medicine more often reports its complement, **specificity**, the s
 negatives correctly left alone: $\text{TN}/N = 1 - \text{FPR}$. At $t = 0.65$ we flagged 1
 of the 4 negatives, so FPR = 1/4 = 0.25 and specificity is 0.75.
 
-Both denominators count cases of one true class. That choice has a consequence we lean on
-later: neither rate depends on how many positives there are compared with negatives. Copy
-every negative case ten times and FP and $N$ both grow tenfold, so FPR does not move; TPR
-never looks at the negatives at all. The rates describe how the scores of each class are
-spread, not how common each class is.
+Both denominators count cases of one true class, so neither rate depends on how common
+positives are. Copy every negative case ten times and FP and $N$ both grow tenfold, so FPR
+does not move; TPR never looks at the negatives at all.
 
 A common slip is to read the false positive rate as "the share of our alarms that were
 false". That quantity has a different denominator, the number of flagged cases:
@@ -259,11 +252,10 @@ $$
 \text{precision} = \frac{\text{TP}}{\text{TP} + \text{FP}}.
 $$
 
-At $t = 0.65$ one of three alarms was false, so this share is 1/3, while FPR is 1/4. The
-two answer different questions. FPR asks how often a healthy person gets flagged.
-Precision asks how often a flagged person is sick, and because its denominator mixes the
-two classes, it does depend on how common positives are. Keep the two apart; the
-difference decides the lesson about rare positives later on.
+At $t = 0.65$ one of three alarms was false, so this share is 1/3, while FPR is 1/4. FPR asks
+how often a healthy person gets flagged; precision asks how often a flagged person is sick.
+Because precision's denominator mixes the two classes, it does depend on how common
+positives are, and that difference drives @sec-prevalence.
 
 ## Sweeping the threshold traces the ROC curve {#sec-sweep}
 
@@ -332,45 +324,32 @@ Read the curve by walking the threshold down the score line, one case at a time.
 - **Below every score**, everything is flagged: TPR = 1 and FPR = 1. Every ROC curve ends
   at $(1, 1)$.
 
-Lowering a threshold can only add flagged cases, never remove them, so the curve never
-moves down or to the left. With more cases the steps get smaller and the staircase starts
-to look like a smooth curve, but it is always this staircase underneath.
+Lowering a threshold only adds flagged cases, so the curve never moves down or to the left.
+With more cases the steps shrink and the staircase looks smooth. Three reference shapes help
+to read any ROC curve.
 
-Three reference shapes help to read any ROC curve.
+**Random guessing lies on the diagonal.** A coin that flags any case with probability $q$
+gives TPR = FPR = $q$ on average, and sliding $q$ from 0 to 1 traces the line TPR = FPR. A score unrelated to the class does the same, since
+every threshold then flags the same share of each class. The diagonal is reachable without
+looking at the data, so a useful score must sit above it.
 
-**Random guessing lies on the diagonal.** Suppose a "classifier" ignores the case and flags
-it with probability $q$, by flipping a biased coin. A positive case is flagged with
-probability $q$ and so is a negative one, so on average TPR = $q$ and FPR = $q$. Sliding $q$
-from 0 to 1 traces the line TPR = FPR. The same happens with any score that has nothing to do
-with the class: positives and negatives then have the same spread of scores, so every
-threshold flags the same share of each. Any point on the diagonal can be reached without
-looking at the data, which is why it is the baseline: a useful score must sit above it.
-
-**A perfect classifier hugs the top-left corner.** If every positive scores higher than
-every negative, the walk passes all the positives first, climbing straight up to
-$(0, 1)$: every positive flagged, no false alarm. It then runs right along the top to
-$(1, 1)$.
+**A perfect classifier hugs the top-left corner.** If every positive outscores every
+negative, the walk climbs straight up to $(0, 1)$, then runs right along the top.
 
 **A curve below the diagonal points the wrong way.** If negatives tend to score higher than
 positives, the curve sags under the diagonal. Such a score still carries information; it is
-just upside down. Flip its sign and every flag becomes a non-flag. Take the row for
-threshold 0.65: the original scores flag A, B and C, giving TPR 0.50 and FPR 0.25. Negate
-every score and use the threshold −0.65; now a case is flagged when $-\text{score} \ge -0.65$,
-that is, when its original score is at most 0.65. That flags D, E, F, G and H: two of the four
-positives (D, G) and three of the four negatives (E, F, H), so TPR = 0.50 and FPR = 0.75. The
-point $(0.25, 0.50)$ has moved to $(1 - 0.25, 1 - 0.50)$. Every point moves the same way, a
-half-turn about the centre of the square, which lifts a sagging curve above the diagonal.
-The half-turn also swaps the area under the curve with the area over it, so once we define
-AUC in @sec-auc, flipping a score turns its AUC into $1 - \text{AUC}$: our eight cases'
-0.71875 would become 0.28125. In practice, an AUC well below 0.5 on a large sample rarely means
-a model learned something backwards. Far more often a label or a sign is flipped somewhere,
-such as a dataset that codes the disease as 0, which the breast-cancer data in @sec-wdbc does.
+just upside down. Negate every score and use the threshold −0.65: a case is now flagged when
+its original score is at most 0.65, which flags D, E, F, G and H, so TPR = 2/4 = 0.50 and
+FPR = 3/4 = 0.75. The point $(0.25, 0.50)$ has moved to $(1 - 0.25, 1 - 0.50)$. Every point
+moves the same way, a half-turn about the centre of the square, which swaps the area under
+the curve with the area over it: flipping a score turns its AUC (@sec-auc) into
+$1 - \text{AUC}$. In practice an AUC well below 0.5 on a large sample usually means a label or
+sign is flipped somewhere, such as a dataset that codes the disease as 0, as the
+breast-cancer data in @sec-wdbc does.
 
-The widget lets you drive this with scores you can control. It uses the oldest model in
-signal detection theory: negative scores follow a bell curve centred at 0, and positive
-scores follow the same bell curve shifted right by a **separation** $d'$ (read "d-prime"),
-measured in standard deviations. The scores are synthetic; the model stands in for any score
-whose two classes overlap.
+The widget uses the oldest model in signal detection theory, with synthetic scores: negatives
+follow a bell curve centred at 0, and positives the same bell curve shifted right by a
+**separation** $d'$ (read "d-prime"), in standard deviations.
 
 ::: {#widget-threshold}
 :::
@@ -380,85 +359,64 @@ whose two classes overlap.
 <script src="widgets.js"></script>
 ```
 
-Under the plots, tiles report the threshold, the two rates, the precision from
-@sec-rates, and the AUC, the area of the shaded region under the curve, which @sec-auc
-defines. Four things to try:
+Tiles report the threshold, the two rates, precision, and the AUC, the shaded area that
+@sec-auc defines. Four things to try:
 
 1. **Drag the threshold from the far right to the far left.** The dot on the ROC curve
    travels from $(0, 0)$ to $(1, 1)$. At the default setting, threshold 1.00 and separation
-   2.0, it sits at TPR 0.841 and FPR 0.159.
-2. **Set the separation to 0.** The two bell curves sit on top of each other, the curve
-   lies on the dashed diagonal, and AUC reads 0.500: the score is no better than a coin.
-3. **Set the separation below 0**, say to −1.0. The positives now score lower than the
-   negatives, the curve sags under the diagonal, and AUC drops to 0.240.
-4. **Raise the separation to 4.0.** The bell curves barely overlap, the curve hugs the
-   top-left corner, and AUC reaches 0.998.
+   2.0, it sits at TPR 0.841 and FPR 0.159. The positives are centred at 2, one standard
+   deviation above the threshold, so the share above it is $\Phi(1) = 0.841$, where $\Phi$ is
+   the standard normal cumulative distribution function; the negatives sit one standard
+   deviation below it, so $1 - \Phi(1) = 0.159$ of them are flagged.
+2. **Set the separation to 0.** The bell curves coincide, the curve lies on the dashed
+   diagonal, and AUC reads 0.500.
+3. **Set the separation to −1.0.** The curve sags under the diagonal and AUC drops to 0.240.
+4. **Raise the separation to 4.0.** The curve hugs the top-left corner and AUC reaches
+   0.998.
 
-We have used the widget's AUC tile without saying what it measures. Before we define it, it
-helps to know why anyone drew this curve in the first place, and why it has such an odd
-name.
+Before defining the AUC tile, here is where the curve and its odd name come from.
 
 ## The curve was drawn first for radar receivers {#sec-history}
 
-The problem the curve solves is older than machine learning. A radar set listens for faint
-echoes buried in electrical noise. Set its alarm level low and it reports every aircraft,
-along with a stream of phantom ones; set it high and the phantoms stop, but so do some real
-echoes. During the Second World War, engineers working on radar detection began to treat
-this as a statistical question: given what the receiver measured, was a target there? D. O.
-North at RCA worked out the best filter for pulling a known signal out of noise in a 1943
-report (reprinted in 1963), and J. I. Marcum's 1947 RAND memorandum computed how the
-probability of detecting a target trades against the probability of a false alarm for pulsed
-radar.
+A radar set listens for faint echoes in electrical noise. Set its alarm level low and it
+reports every aircraft along with phantom ones; set it high and the phantoms stop, but so do
+some real echoes. Wartime radar research treated this as a statistical question, from D. O.
+North's 1943 RCA report on the best filter for a signal in noise (reprinted 1963) to J. I.
+Marcum's 1947 RAND memorandum trading detection against false alarms. In 1954 W. W. Peterson,
+T. G. Birdsall and W. C. Fox of the University of Michigan showed that the best receiver
+compares a likelihood ratio with a threshold, and named the curve: "Graphs of these quantities
+called receiver operating characteristic, or ROC, curves are convenient for evaluating a
+receiver." The **receiver** is the radio equipment, and its **operating characteristic** is
+how it performs at each threshold setting, each **operating point**. A popular story ties
+the invention to radar operators missing the aircraft approaching Pearl Harbor in 1941; we
+found no historian or paper supporting it.[^pearl]
 
-The name comes from the paper that put these pieces into one theory. In 1954 W. W. Peterson,
-T. G. Birdsall and W. C. Fox of the University of Michigan's Electronic Defense Group
-published "The theory of signal detectability", building on a 1953 technical report. They
-showed that the best possible receiver computes a likelihood ratio, how much more likely the
-measurement is under "target" than under "noise", and compares it with a threshold. Their
-abstract names the curve: "Graphs of these quantities called receiver operating
-characteristic, or ROC, curves are convenient for evaluating a receiver." The **receiver** is
-the radio equipment, not a person. Its **operating characteristic** is how it performs at
-each setting of its threshold, each **operating point**. Moritz Hardt and Benjamin Recht, in
-their machine-learning textbook *Patterns, Predictions, and Actions*, are careful to say
-Peterson, Birdsall and Fox "may have been the first" to propose the curves, and we keep that
-hedge.
+[^pearl]: The story also misdescribes the event. The National Park Service's account of the
+    Opana radar site records that the operators did detect the incoming planes and reported
+    them; the officer on duty took them for American B-17s expected that morning.
 
-A popular story says ROC analysis was invented because American radar operators failed to
-recognise the Japanese aircraft approaching Pearl Harbor in 1941. We could not find a
-historian, textbook or peer-reviewed paper that supports that link, so treat it as unsourced
-folklore. The story also gets the event wrong: the National Park Service's account records
-that the two privates at the Opana radar site did detect the incoming planes and reported
-them, and the officer who received the report took them for a flight of American B-17s
-expected that morning. The failure was in judging the report, not in the radar.
-
-Psychologists took the idea next. In 1954 Wilson Tanner and John Swets proposed treating a
-human observer, straining to see a faint light, as a receiver of the same kind. An observer
-who says "yes" more readily catches more real flashes and reports more imaginary ones, and
-the ROC curve separates how well the observer can see from how willing they are to say yes.
-David Green, who later wrote the field's textbook with Swets (1966), stated in 1964 the result
-that matters most here. In a **two-alternative forced-choice** task the observer sees two
-intervals, one of which contains the signal, and must say which. The share of correct answers
-equals the area under that observer's ROC curve from ordinary yes-or-no trials.
+Psychologists took the idea next. Wilson Tanner and John Swets (1954) treated a human
+observer straining to see a faint light as the same kind of receiver, and the ROC curve
+separated how well they see from how willing they are to say yes. David Green, who wrote the
+field's textbook with Swets (1966), stated in 1964 the result that matters here. In a
+**two-alternative forced-choice** task the observer sees two intervals, one containing the
+signal, and must say which. The share of correct answers equals the area under that
+observer's ROC curve.
 
 Radiologists adopted the curve from the 1960s, led by Lee Lusted, with Charles Metz's 1978
-tutorial as the standard introduction. In 1982 James Hanley and Barbara McNeil gave the area a
-meaning a clinician could use: it "represents the probability that a randomly chosen diseased
-subject is (correctly) rated or ranked with greater suspicion than a randomly chosen
-non-diseased subject", "the same quantity that is estimated by the … Wilcoxon statistic", a
-link David Bamber (1975) had recognised first. Machine learning arrived last, with Kent
-Spackman (1989) among the earliest users, and Tom Fawcett's 2006 "An introduction to ROC
-analysis" is the tutorial most machine-learning readers meet.
-
-Green's forced-choice result and Hanley and McNeil's Wilcoxon link say the same thing in
-different words, and the next section proves it.
+tutorial as the standard introduction, and machine learning followed from Kent Spackman (1989)
+to Tom Fawcett's 2006 tutorial. In 1982 James Hanley and Barbara McNeil gave the area a meaning
+a clinician could use: the probability "that a randomly chosen diseased subject is (correctly)
+rated or ranked with greater suspicion than a randomly chosen non-diseased subject", "the same
+quantity that is estimated by the … Wilcoxon statistic", a link David Bamber (1975) had made
+first. Green's forced-choice result and that Wilcoxon link say the same thing, and the next
+section proves it.
 
 ## The area under the curve is the chance a positive outranks a negative {#sec-auc}
 
-The **area under the ROC curve (AUC)** is what its name says: the area of the part of the
-unit square that lies under the curve. A perfect classifier's curve encloses the whole
-square, area 1. The diagonal of random guessing cuts the square in half, area 0.5. For our
-eight cases, the area of the staircase in @fig-toy is a sum of four vertical strips, one per
-negative case, each 0.25 wide:
+The **area under the ROC curve (AUC)** is the area of the unit square under the curve: 1 for
+a perfect classifier, 0.5 for the diagonal of random guessing. For our eight cases it is a sum
+of four vertical strips in @fig-toy, one per negative case, each 0.25 wide:
 
 $$
 0.25 \times 0.5 \;+\; 0.25 \times \frac{0.5 + 0.75}{2} \;+\; 0.25 \times 0.75 \;+\; 0.25 \times 1
@@ -467,8 +425,8 @@ $$
 
 The second strip is a trapezoid, because the tie made that step diagonal.
 
-That number has a second meaning, and it is the more useful one. Pick one positive case
-and one negative case at random and compare their scores. The **ranking probability** is the
+That number has a second, more useful meaning. Pick one positive case and one negative case
+at random and compare their scores. The **ranking probability** is the
 chance that the positive has the higher score, with a tie counted as half a win. Our cases
 give $4 \times 4 = 16$ positive–negative pairs, which are the 16 cells of @fig-toy:
 
@@ -478,14 +436,18 @@ give $4 \times 4 = 16$ positive–negative pairs, which are the 16 cells of @fig
 - G (0.3) beats only H: 1 win.
 
 That is $4 + 4 + 2.5 + 1 = 11.5$ wins out of 16 pairs, or 11.5/16 = 0.71875, the same as the
-area. The match is not a coincidence of these eight numbers, and the figure shows why: the
-grid cells **are** the pairs, and the curve passes over a cell exactly when the positive in
-that pair wins.
+area. The figure shows why this is no coincidence. Its grid has one row per positive, from
+the highest score at the bottom (A) to the lowest at the top (G), and one column per
+negative, from the highest score on the left (C) to the lowest on the right (H). Walking the
+threshold down, the staircase climbs one row for each positive and moves one column right for
+each negative, so it passes above cell (positive $i$, negative $j$) exactly when it has climbed
+past positive $i$ before moving right past negative $j$: that is, when the positive outscores
+the negative. The cells under the curve are the pairs the positive wins.
 
 ### Why the area and the ranking probability are always equal
 
-Write the positive cases' scores as $x_1, \dots, x_P$ and the negative cases' scores as
-$y_1, \dots, y_N$. For one pair, define the pair score
+Write the positives' scores as $x_1, \dots, x_P$ and the negatives' as $y_1, \dots, y_N$,
+and define the pair score
 
 $$
 \psi(x, y) =
@@ -502,11 +464,10 @@ $$
 \text{AUC} = \frac{1}{PN} \sum_{i=1}^{P} \sum_{j=1}^{N} \psi(x_i, y_j).
 $$
 
-The proof follows the walk down the staircase. Split the area into vertical strips, one
-per negative case. The curve moves right only when the threshold passes a negative case, by
-$1/N$ each time. Take negative case $y_j$ with no positive tied to it. When the threshold
-passes $y_j$, the positives already flagged are those with scores above $y_j$, so the curve's
-height during that step is
+The proof walks down the staircase, one vertical strip per negative case: the curve moves
+right, by $1/N$, only when the threshold passes a negative. Take a negative $y_j$ with no
+positive tied to it. When the threshold passes it, the flagged positives are those scoring
+above $y_j$, so the curve's height during that step is
 
 $$
 \text{TPR} = \frac{\#\{i : x_i > y_j\}}{P},
@@ -544,16 +505,20 @@ $$
 \text{AUC} = \Pr(X > Y) + \tfrac12 \Pr(X = Y).
 $$
 
-For the widget's bell curves, $X - Y$ is normal with mean $d'$ and variance $1 + 1 = 2$, so
-$\Pr(X > Y) = \Phi(d'/\sqrt2)$, where $\Phi$ is the standard normal cumulative distribution
-function. At the default separation $d' = 2$ that is $\Phi(1.414) = 0.921$, the value in the
-widget's AUC tile.
+For the widget's bell curves, $X - Y$ is normal with mean $d'$ and variance $1 + 1 = 2$.
+Standardising, with $Z$ a standard normal variable,
+
+$$
+\Pr(X - Y > 0) = \Pr\Big(Z > \frac{-d'}{\sqrt2}\Big) = \Phi\Big(\frac{d'}{\sqrt2}\Big).
+$$
+
+At the default separation $d' = 2$ that is $\Phi(1.414) = 0.921$, the widget's AUC tile.
 
 ### Statisticians had already named this number: Mann–Whitney U
 
-The sum of pair scores is older than ROC analysis. In 1945 Frank Wilcoxon proposed a test of
-whether one group's values tend to be larger than another's, and in 1947 Henry Mann and
-Donald Whitney studied the statistic
+The sum of pair scores is older than ROC analysis. Frank Wilcoxon (1945) and Henry Mann and
+Donald Whitney (1947) built tests of whether one group's values tend to be larger than
+another's on the statistic
 
 $$
 U = \sum_{i=1}^{P} \sum_{j=1}^{N} \psi(x_i, y_j),
@@ -563,7 +528,7 @@ the number of (positive, negative) pairs the positive wins, ties counted half. S
 $U$ statistic, rescaled to lie between 0 and 1. For our cases, $U = 11.5$ and
 $11.5 / 16 = 0.71875$.
 
-Wilcoxon's version uses ranks, which gives a fast way to compute AUC. Sort all $P + N$ scores
+Wilcoxon's version uses ranks, a fast way to compute AUC. Sort all $P + N$ scores
 from lowest to highest and number them $1, 2, \dots$; tied scores share the average of the
 ranks they occupy. Add up the ranks of the positives and call the total $R_+$. Then
 
@@ -571,48 +536,36 @@ $$
 U = R_+ - \frac{P(P+1)}{2}.
 $$
 
-Here is why. A positive's rank is one plus the number of cases below it, with every case
-tied to it counted as half. Summing over all positives, the cases below can be negatives or
-other positives. The negatives contribute $\sum_{i,j}\psi(x_i, y_j) = U$. Every pair of
-positives contributes 1 in total, whether one sits below the other or the two tie at half
-each, and there are $P(P-1)/2$ such pairs. Finally, the "one plus" in each of the $P$ ranks
-adds $P$. So
+Here is why. A positive's rank is one plus the number of cases below it, ties counting half.
+Summed over the positives, the negatives below contribute $U$, each of the $P(P-1)/2$ pairs
+of positives contributes 1, and the "one plus" adds $P$, so
 $R_+ = P + P(P-1)/2 + U = P(P+1)/2 + U$.
 
 For our eight cases, the ranks from lowest are H 1, G 2, F 3, D and E 4.5 each, C 6, B 7,
 A 8. The positives A, B, D, G hold ranks 8, 7, 4.5 and 2, so $R_+ = 21.5$, and
 $U = 21.5 - 4 \times 5/2 = 21.5 - 10 = 11.5$. The same 11.5 a third way.
 
-Green's forced-choice result is the same statement in a laboratory. Showing the observer one
-noise interval and one signal interval is drawing one negative and one positive at random,
-and choosing the interval that looks more like signal is ranking the pair. The share of
-correct choices estimates $\Pr(X > Y)$, which is the area.
+Green's forced-choice task is the same statement in a laboratory: one noise interval and one
+signal interval is a random negative and a random positive, and picking the more signal-like
+one is ranking the pair. Three readings this rules out:
 
-Three readings of AUC that this rules out:
-
-- **AUC is not accuracy.** An AUC of 0.9 does not mean 90% of cases are classified
-  correctly. Accuracy needs a threshold; AUC averages over all of them, and a model with AUC
-  0.9 can have poor accuracy at a badly placed threshold.
-- **AUC is not the probability that a case is positive.** It is a statement about pairs, one
-  from each class, not about any single case.
-- **Chance is 0.5, not 0.** A score unrelated to the class earns 0.5. A score near 0 is
-  nearly perfect, but backwards.
+- **AUC is not accuracy.** Accuracy needs a threshold; AUC averages over all of them, and a
+  model with AUC 0.9 can have poor accuracy at a badly placed threshold.
+- **AUC is not the probability that a case is positive.** It is about pairs, one from each
+  class.
+- **Chance is 0.5, not 0.** A score near 0 is nearly perfect, but backwards.
 
 ## On real biopsies, stronger scores bend the curve toward the corner {#sec-wdbc}
 
-Eight made-up cases proved the identity; real data shows what curves look like when there are
-hundreds of cases and the models differ. Medical diagnosis is where ROC analysis became
-standard, so we start there.
-
-The **Wisconsin Diagnostic Breast Cancer** data (WDBC) come from the University of Wisconsin
-Hospitals in Madison. W. Nick Street, William Wolberg and Olvi Mangasarian (1993) wanted to
-make the reading of fine-needle aspirates, a few cells drawn from a breast lump through a
-thin needle, less dependent on the judgement of one pathologist. They digitised a microscope
-image of every sample, traced the outlines of the cell nuclei, and measured ten properties
-of them, such as radius, texture (the spread of grey levels) and concavity (how deep the
-dents in the outline are). Each property is recorded three ways, as the mean over the nuclei,
-its standard error, and the average of the three largest values ("worst"), giving 30
-numbers per sample, and every sample carries its diagnosis, malignant or benign.[^wdbc]
+Real data shows what curves look like with hundreds of cases, and medical diagnosis, where
+ROC analysis became standard, is the natural place to start. The **Wisconsin Diagnostic
+Breast Cancer** data (WDBC) come from the University of Wisconsin Hospitals. W. Nick Street,
+William Wolberg and Olvi Mangasarian (1993) wanted to make the reading of fine-needle
+aspirates, a few cells drawn from a breast lump through a thin needle, less dependent on one
+pathologist's judgement. They digitised an image of every sample and measured ten properties
+of the cell nuclei, such as radius, texture (the spread of grey levels) and concavity (how
+deep the dents in the outline are), each as a mean, a standard error and a "worst" value: 30
+numbers per sample, plus its diagnosis.[^wdbc]
 
 [^wdbc]: The data are on the UCI Machine Learning Repository under a CC BY 4.0 licence
     (<https://doi.org/10.24432/C5DW2B>) and ship with scikit-learn as `load_breast_cancer`.
@@ -627,31 +580,22 @@ names = list(bc.feature_names)
 nb, Pb, Nb = len(yb), int(yb.sum()), int((1 - yb).sum())
 r_all = Xb[:, names.index("mean radius")]
 n_radius_tied = int(pd.Series(r_all).duplicated(keep=False).sum())
-auc_symm = roc_auc_score(yb, Xb[:, names.index("symmetry error")])
 ```
 
 There are `{python} nb` samples: `{python} Pb` malignant, which we call positive, and
-`{python} Nb` benign. scikit-learn codes malignant as 0 and benign as 1, so the code flips the
-labels first; skipping that step would turn every AUC in this section into one minus itself.
-We ask one thing of them: how well does a score separate malignant
-from benign lumps, at every threshold? A wrong answer has two costs. A missed cancer
-(a false negative) delays treatment; a false alarm (a false positive) sends a woman to a
-surgical biopsy she did not need. Those are the two axes of the ROC curve, which is why the
-curve fits this data. One caution: `{python} f"{Pb / nb:.0%}"` of these lumps are malignant,
-far more than among all women screened, because these are lumps that were already suspicious
-enough to be sampled. The rates on the ROC axes do not depend on that share; precision would.
+`{python} Nb` benign. scikit-learn codes malignant as 0, so the code flips the labels;
+skipping that would turn every AUC here into one minus itself. We ask how well a score
+separates malignant from benign lumps at every threshold. A missed cancer delays treatment;
+a false alarm sends a woman to a surgical biopsy she did not need. Those two errors are the
+two axes of the ROC curve, which is why it fits this data. These lumps were already
+suspicious enough to be sampled, so `{python} f"{Pb / nb:.0%}"` are malignant, far more than
+in screening; the ROC rates do not depend on that share, but precision would.
 
-We fit three logistic regressions, chosen so their curves differ visibly:
-
-- **mean texture only**, a weak single measurement;
-- **mean radius only**, a strong single measurement, since malignant nuclei tend to be
-  larger;
-- **all 30 features**, standardised.
-
-Each model is trained on 70% of the samples and scored on the held-out 30%. One random split
-gives one AUC, and a different split would give a different one, so we repeat the split 200
-times (seeds 0 to 199, stratified so every test set keeps the same share of malignant cases)
-and report the median and the middle 90% of the 200 test-set AUCs.
+We fit three logistic regressions so the curves differ visibly: **mean texture only** (a
+weak measurement), **mean radius only** (a strong one: malignant nuclei tend to be larger),
+and **all 30 features**. Each is trained on 70% of the samples and scored on the other 30%.
+One split gives one AUC, so we repeat the stratified split 200 times and report the median
+and the middle 90% of the test-set AUCs.
 
 ```{python}
 #| label: wdbc-splits
@@ -674,9 +618,6 @@ for seed in range(200):
         f, t, _ = roc_curve(yte, s)
         tpr_runs[k].append(np.interp(grid, f, t))
 auc_runs = {k: np.array(v) for k, v in auc_runs.items()}
-# width of the middle 90% of the 200 curves, up and down, at each false positive rate
-band = {k: np.percentile(v, 95, axis=0) - np.percentile(v, 5, axis=0) for k, v in tpr_runs.items()}
-band_at = {k: (grid[np.argmax(b)], b.max(), b[np.searchsorted(grid, 0.5)]) for k, b in band.items()}
 wd = {k: dict(med=np.median(v), lo=np.percentile(v, 5), hi=np.percentile(v, 95)) for k, v in auc_runs.items()}
 n_test = len(yte)
 
@@ -716,28 +657,12 @@ plt.show()
 The three models fall in the expected order. On held-out data the median AUC is
 `{python} wtxt("mean texture only")` for mean texture alone,
 `{python} wtxt("mean radius only")` for mean radius alone, and
-`{python} wtxt("all 30 features")` for all 30 features. Every test set holds only
-`{python} n_test` samples, so the curves move from split to split, and the bundles in
-@fig-wdbc are widest, measured up and down, near the left edge where the curves climb
-steeply. The middle 90% of texture curves spans `{python} f"{band_at['mean texture only'][1]:.2f}"`
-in true positive rate at its widest, near FPR `{python} f"{band_at['mean texture only'][0]:.2f}"`,
-and `{python} f"{band_at['mean texture only'][2]:.2f}"` at FPR 0.5; for radius the figures are
-`{python} f"{band_at['mean radius only'][1]:.2f}"` (at FPR `{python} f"{band_at['mean radius only'][0]:.2f}"`)
-and `{python} f"{band_at['mean radius only'][2]:.2f}"`. Where a curve is steep, a small sideways
-shift between splits is a large vertical one.
+`{python} wtxt("all 30 features")` for all 30 features. Each test set holds only
+`{python} n_test` samples, so the curves move from split to split, most where they climb
+steeply.
 
-Not every measurement points the way we expect. The standard error of nucleus symmetry, used
-raw as a score, has an AUC of `{python} f"{auc_symm:.3f}"` on all `{python} nb` samples: its
-curve sags slightly under the diagonal, because malignant lumps tend to have the smaller
-values. Flipping its sign gives `{python} f"{1 - auc_symm:.3f}"`, a weak score pointing the
-other way, as the half-turn rule says.
-
-We can check the identity of the last section on real data with no fitting at all. The raw
-mean radius is itself a score: a bigger nucleus is more suspicious. On all `{python} nb`
-samples we compute its AUC four ways: scikit-learn's `roc_auc_score`, which integrates the
-curve; SciPy's Mann–Whitney $U$ divided by $PN$; Wilcoxon's rank sum, with average ranks for
-the `{python} n_radius_tied` samples whose radius repeats another sample's; and a direct count
-of every pair.
+The raw mean radius is itself a score, which lets us check the identity of @sec-auc with no
+fitting at all.
 
 ```{python}
 #| label: mwu
@@ -747,50 +672,39 @@ U_scipy = stats.mannwhitneyu(r_all[yb == 1], r_all[yb == 0]).statistic
 R_plus = stats.rankdata(r_all)[yb == 1].sum()
 U_rank = R_plus - Pb * (Pb + 1) / 2
 auc_pairs = auc_by_pairs(yb, r_all)
-md(
-    pd.DataFrame(
-        {
-            "method": [
-                "area under the curve (roc_auc_score)",
-                "Mann–Whitney U / (P·N)",
-                "(rank sum − P(P+1)/2) / (P·N)",
-                "share of pairs won, ties half",
-            ],
-            "AUC of raw mean radius": [f"{v:.12f}" for v in (auc_area, U_scipy / (Pb * Nb), U_rank / (Pb * Nb), auc_pairs)],
-        }
-    )
-)
+four = [auc_area, U_scipy / (Pb * Nb), U_rank / (Pb * Nb), auc_pairs]
+mwu_gap = max(four) - min(four)
+assert mwu_gap == 0  # the prose says they agree exactly
 ```
 
-The four agree to every printed digit: `{python} f"{auc_area:.4f}"`, from
-`{python} f"{Pb * Nb:,}"` positive–negative pairs.
+On all `{python} nb` samples, scikit-learn's `roc_auc_score` (the area), SciPy's
+Mann–Whitney $U/(PN)$, the rank-sum formula with average ranks for the
+`{python} n_radius_tied` tied samples, and a direct count of all `{python} f"{Pb * Nb:,}"`
+pairs all give the same AUC, `{python} f"{auc_area:.4f}"`, with no difference even in the
+last floating-point digit.
 
 ## AUC sees only the order of the scores {#sec-order}
 
-The pair-counting formula has a consequence that is easy to state and easy to forget. It
-compares scores only through $x > y$, $x = y$ and $x < y$. Any change to the scores that
-keeps every comparison the same leaves every $\psi$, and so the AUC, unchanged.
+The pair-counting formula compares scores only through $x > y$, $x = y$ and $x < y$, so any
+change to the scores that keeps every comparison leaves the AUC unchanged.
 
 A **strictly increasing transformation** is such a change: a function $g$ with $g(a) > g(b)$
 whenever $a > b$. Squaring a positive score, taking its logarithm, cubing it, adding 7, or
-replacing it by its rank all qualify. AUC cannot tell any of them apart. That has two
-consequences, one helpful and one that catches people out.
+replacing it by its rank all qualify, and AUC cannot tell them apart.
 
-The helpful one: a model whose output is a strictly increasing function of one feature has
-the same AUC as that feature. Logistic regression on mean radius alone outputs
+One consequence is helpful: a model whose output is a strictly increasing function of one
+feature has the same AUC as that feature. Logistic regression on mean radius alone outputs
 $1 / (1 + e^{-(a + b\,r)})$, increasing in the radius $r$ whenever $b > 0$, so as far as AUC is
 concerned the fitted model added nothing to the raw measurement.
 
-The catch: AUC says nothing about whether the scores are good **probabilities**. A
-forecast is **calibrated** when, among the cases it gives probability 0.3, about 30% turn out
-positive. To see the gap, we take the mean-radius model from the first of the 200 splits and
-bend its probabilities with two increasing functions, both of which still look like
-probabilities because they stay between 0 and 1. The raw radius goes in the last row. The
-table judges the probabilities with two standard scores, where lower is better. The **Brier
-score** is the average of $(p - y)^2$, the squared gap between the forecast $p$ and the
-outcome $y$ (1 or 0). The **log loss** is the average of $-\ln$ of the probability the
-forecast gave to the outcome that happened, so a confident forecast that turns out wrong
-costs a lot.
+The other catches people out: AUC says nothing about whether the scores are good
+**probabilities**. A forecast is **calibrated** when, among the cases it gives probability
+0.3, about 30% turn out positive. We take the mean-radius model from the first of the 200
+splits and bend its probabilities with two increasing functions that keep them between 0 and
+1, and add the raw radius as a last row. Two standard scores judge the probabilities, lower
+being better: the **Brier score**, the average of $(p - y)^2$ for forecast $p$ and outcome
+$y$ (1 or 0), and the **log loss**, the average of $-\ln$ of the probability given to what
+happened.
 
 ```{python}
 #| label: tbl-invariance
@@ -823,29 +737,29 @@ share_malignant_test = yte.mean()
 md(pd.DataFrame(rows))
 ```
 
-All four rows share an AUC of `{python} f"{roc_auc_score(yte, p0):.4f}"`, and the last row
-confirms the claim about logistic regression: the raw radius scores the same as the fitted
-model (its coefficient here is `{python} f"{coef_rad:.2f}"`, positive). Yet only the first
-row's numbers behave like probabilities. In this test set `{python} f"{share_malignant_test:.1%}"`
+All four rows share an AUC of `{python} f"{roc_auc_score(yte, p0):.4f}"`, the AUC on this
+split's test set (@sec-wdbc's `{python} f"{np.median(auc_runs['mean radius only']):.3f}"` is
+the median over the 200 test sets, and `{python} f"{auc_area:.4f}"` is the raw radius on all
+`{python} nb` samples). The last row confirms the claim about logistic regression: the raw
+radius scores the same as the fitted model, whose coefficient here is
+`{python} f"{coef_rad:.2f}"`, positive. Yet only the first row's numbers behave like
+probabilities. In this test set `{python} f"{share_malignant_test:.1%}"`
 of cases are malignant. The fitted model's average forecast, `{python} f"{p0.mean():.3f}"`,
 is close to that; raising $p$ to the 4th power drags the average down to
 `{python} f"{(p0**4).mean():.3f}"`, and taking the 4th root pushes it up to
-`{python} f"{(p0**0.25).mean():.3f}"`. The Brier score and log loss, two scoring rules that
-reward honest probabilities, both get worse. AUC cannot see the damage. If a decision uses the
-probability itself, such as "operate when the risk is above 10%", calibration matters and has
-to be checked separately; the [calibration post](../calibration-and-proper-scoring-rules/index.qmd)
+`{python} f"{(p0**0.25).mean():.3f}"`, and the Brier score and log loss both get worse while
+AUC cannot see the damage. If a decision uses the probability itself, such as "operate when
+the risk is above 10%", calibration has to be checked separately; the [calibration post](../calibration-and-proper-scoring-rules/index.qmd)
 covers how, with reliability diagrams and proper scoring rules.
 
-AUC has a second blind spot with a different cause. It is built from TPR and FPR, and each of
-those counts inside one class (@sec-rates), so AUC cannot see **how many** positives there
-are. The next section shows what that hides.
+AUC has a second blind spot: built from two rates that each count inside one class
+(@sec-rates), it cannot see **how many** positives there are.
 
 ## A high AUC can still mean most alarms are false {#sec-prevalence}
 
-AUC's indifference to how common positives are comes straight from the two rates it is built
-on, which each count inside one class. Most real uses of a classifier, though, ask a
-question that mixes the classes: of the cases we flagged, how many were real? That is
-precision, and it depends on the **prevalence** $\pi$, the share of cases that are positive.
+Most real uses of a classifier ask a question that mixes the classes: of the cases we
+flagged, how many were real? That is precision, and it depends on the **prevalence** $\pi$,
+the share of cases that are positive.
 
 Start with a screening test small enough to do in our heads. Suppose a disease affects 1% of
 the people screened, and the test catches 90% of those who have it (TPR 0.90) while flagging
@@ -856,11 +770,9 @@ the people screened, and the test catches 90% of those who have it (TPR 0.90) wh
 - so 585 people are flagged, and only 90 of them are ill: precision is $90/585 = 15.4\%$.
 
 Five out of six alarms are false, from a test whose ROC point, (0.05, 0.90), sits close to
-the top-left corner. Nothing went wrong with the test. The healthy people outnumber the sick
-99 to 1, so a small rate of false alarms among the many swamps a high rate of hits among the
-few.
-
-The general formula follows the same steps. Per case screened, the expected number of true
+the top-left corner. The healthy outnumber the sick 99 to 1, so a small rate of false alarms
+among the many swamps a high rate of hits among the few. The general formula follows the
+same steps. Per case screened, the expected number of true
 positives is $\pi \cdot \text{TPR}$ and of false positives $(1 - \pi) \cdot \text{FPR}$, so
 
 $$
@@ -868,32 +780,27 @@ $$
 $$
 
 With $\pi = 0.01$, TPR = 0.90 and FPR = 0.05 this gives $0.009 / (0.009 + 0.0495) = 0.154$, as
-the head count did. The ROC curve fixes TPR and FPR; the prevalence is a third input it never
-sees.
-
-The widget has a prevalence control for this. Go back to it, set the threshold to 1.00 and
-the separation to 2.0, and try two things:
+the head count did. The prevalence is a third input the ROC curve never sees. Back in the
+widget, at threshold 1.00 and separation 2.0:
 
 1. **Click through the prevalence buttons from 50% down to 0.17%.** The dot on the ROC
    curve does not move, and neither do the TPR (0.841), FPR (0.159) and AUC (0.921) tiles.
-   Precision falls from 0.841 at 50% to 0.371 at 10%, 0.051 at 1%, and 0.009 at 0.17%,
-   where fewer than one alarm in a hundred is real.
-2. **Tick "Draw each class in proportion to its share of cases".** The bell curves are now
-   drawn to scale. At 1% the positive bump is a ripple, and at 0.17% it vanishes, while the
-   shaded tail of the negatives, the false alarms, stays large. That picture is the formula.
-
-At 1% prevalence, pushing precision up to one half means raising the threshold to about
-2.95, where the TPR tile reads 0.171: we would catch about one case in six.
+   Precision starts at 0.841, equal to TPR: at 50% prevalence the formula reduces to
+   TPR/(TPR + FPR), and this threshold sits midway between the two bell curves, so
+   FPR = 1 − TPR and the denominator is 1. It then falls to 0.371 at 10%, 0.051 at 1%, and
+   0.009 at 0.17%, where fewer than one alarm in a hundred is real.
+2. **Tick "Draw each class in proportion to its share of cases".** At 1% the positive bump
+   is a ripple and at 0.17% it vanishes, while the shaded tail of the negatives, the false
+   alarms, stays large. That picture is the formula. At 1%, getting precision up to one
+   half takes a threshold of about 2.95, where TPR reads 0.171: one case in six caught.
 
 ### Card fraud: two excellent AUCs, very different alarm queues
 
-Fraud detection lives at that end of the prevalence scale. The **credit-card fraud** data
-were released by the Machine Learning Group of the Université Libre de Bruxelles from a
-research collaboration with the payments company Worldline, and are described in Andrea Dal
-Pozzolo and colleagues' (2015) study of classifiers trained on rare positives. They hold card
-transactions made by European cardholders over two days in September 2013. To protect the
-cardholders, every original feature except the time and the amount was replaced by its principal
-components, V1 to V28, so the features have no readable meaning.[^fraud]
+Fraud detection lives at that end of the prevalence scale. The **credit-card fraud** data,
+released by the Machine Learning Group of the Université Libre de Bruxelles with the payments
+company Worldline and described by Andrea Dal Pozzolo and colleagues (2015), hold two days of
+European card transactions from September 2013. To protect the cardholders, every feature
+except the time and amount was replaced by principal components, V1 to V28.[^fraud]
 
 [^fraud]: We use the copy on OpenML (dataset 1597, <https://www.openml.org/d/1597>), which
     omits the time stamp. The original on Kaggle (`mlg-ulb/creditcardfraud`) is under the Open
@@ -913,21 +820,14 @@ ratio_f = round((nf - Pf) / Pf)  # legitimate transactions per fraud, whole data
 
 Of `{python} f"{nf:,}"` transactions, `{python} Pf` are fraud, a prevalence of
 `{python} f"{prev_f:.3%}"`, or about `{python} ratio_f` legitimate transactions for every
-fraud. We ask what an
-AUC near 1 promises a fraud team. A missed fraud costs the stolen amount; a false alarm
-costs an analyst's time and a customer whose card was blocked for nothing, and a team
-swamped with false alarms stops trusting the flags. The data suit the question because the
-prevalence is so low that precision and AUC come apart sharply.
+fraud. We ask what an AUC near 1 promises a fraud team, for whom a false alarm is an
+analyst's time and a customer's blocked card.
 
-We compare two logistic regressions: one on **V14 alone**, the single feature with the
-highest AUC, and one on **all 29 features**. As with WDBC we repeat a stratified 70/30 split,
-here 20 times (seeds 0 to 19), since every fit uses about 200,000 rows. To compare the models
-at one operating point, we lower the threshold on each test set until it catches 80% of that
-set's frauds and record what else it flags. Choosing the threshold while looking at the test
-set's own labels flatters both models a little: the threshold is fitted to the very frauds it
-is then scored on, so it lands on 80% recall at the lowest possible cost, which a threshold
-chosen on other data would not. A real system would set it on separate data. The comparison
-between the two models is what matters here.
+We compare two logistic regressions, one on **V14 alone** (the single feature with the
+highest AUC) and one on **all 29 features**, over 20 stratified 70/30 splits. On each test set
+we lower the threshold until it catches 80% of the frauds and record what else it flags.
+Setting the threshold on the test labels flatters both models a little; a real system would
+set it on separate data, but the comparison between the two is what matters here.
 
 ```{python}
 #| label: fraud-splits
@@ -986,53 +886,43 @@ md(
 ```
 
 The table gives the median over the 20 splits, with the smallest and largest value in
-brackets. Every test set holds `{python} Pf_test` frauds among `{python} f"{Nf_test:,}"`
-legitimate transactions. By AUC the two models are close: `{python} rng_txt("V14 only", "auc", f3)`
-for V14 alone against `{python} rng_txt("all 29 features", "auc", f3)` for all features.
-Both would be called excellent. At 80% recall they are not close at all. The V14 model flags
-legitimate transactions at a rate of only `{python} pc1(fr["V14 only"]["fpr"].median())`, yet
-because legitimate transactions outnumber frauds by about `{python} ratio_f` to 1, that
-small rate buys `{python} f"{fr['V14 only']['fa_per_tp'].median():.1f}"` false
-alarms for every fraud caught, a precision of
-`{python} pc(fr["V14 only"]["prec"].median())`. Most of its alarms are false, in
-`{python} int((fr["V14 only"]["prec"] < 0.5).sum())` of the 20 splits. The all-features model
-gets its false positive rate down to
-`{python} f"{fr['all 29 features']['fpr'].median():.4f}"`, and its median precision is
-`{python} pc(fr["all 29 features"]["prec"].median())`.
-
-The ranges in the table are wide, and that is a finding in itself. With
-`{python} Pf_test` frauds per test set, 80% recall means about
-`{python} round(0.8 * Pf_test)` caught frauds. Near that point the curves in @fig-fraud turn
-almost flat: the next few frauds score no higher than a crowd of legitimate transactions.
-Which frauds land in the test set therefore moves the false positive rate at 80% recall a
-long way, from `{python} f"{fr['V14 only']['fpr'].min():.4f}"` to
-`{python} f"{fr['V14 only']['fpr'].max():.4f}"` for V14 across the splits, and precision
-with it, while AUC, an average over every threshold, moves much less.
-
-The two false positive rates differ by a fraction of a percentage point, a horizontal gap
-too narrow to see on an ROC plot, and that gap separates a usable alarm from an unusable
-one. AUC weights every false positive rate from 0 to 1 equally, while a team that can review,
-say, a few hundred alarms among these 85,000 transactions works in the first half-percent of
-that axis.
+brackets; each test set holds `{python} Pf_test` frauds among `{python} f"{Nf_test:,}"`
+legitimate transactions. By AUC the two models are close and both excellent. At 80% recall
+they are not: the V14 model's median precision is `{python} pc(fr["V14 only"]["prec"].median())`,
+against `{python} pc(fr["all 29 features"]["prec"].median())` for all features. V14 flags
+legitimate transactions at a rate of only `{python} pc1(fr["V14 only"]["fpr"].median())`, but
+at about `{python} ratio_f` legitimate transactions per fraud that buys
+`{python} f"{fr['V14 only']['fa_per_tp'].median():.1f}"` false alarms per fraud caught. The
+ranges in the table are wide because the curves are nearly flat near 80% recall, so which
+frauds land in a test set moves the false positive rate there a long way. A gap of a fraction
+of a percentage point in that rate, invisible on an ROC plot, separates a usable alarm queue
+from an unusable one.
 
 ### Precision–recall curves magnify the corner that matters
 
 A **precision–recall (PR) curve** sweeps the same thresholds but plots precision against
-recall (recall is TPR under another name). Because precision mixes the classes, the PR curve
-shows the false-alarm swamp directly. Its baseline is different too: a score unrelated to the
-class has precision equal to the prevalence at every recall, so the PR curve of random
-guessing is a flat line at $\pi$, not a diagonal. Unlike an ROC curve, a PR curve need not
-move in one direction. Lowering the threshold can add a run of frauds with no legitimate
-transactions among them, and then precision rises while recall grows, so the curve climbs.
-Its usual one-number summary is **average precision (AP)**: rank the cases by score, and at
-the rank of each positive case compute the precision of flagging every case down to that
-rank; AP is the mean of those precisions over all the positives. A model that puts every
-fraud first scores 1.
+recall (TPR under another name), so it shows the false-alarm swamp directly. A score
+unrelated to the class has precision equal to the prevalence at every recall, so random
+guessing is a flat line at $\pi$, not a diagonal. A PR curve can also climb: a run of
+positives with no negatives among them raises precision as recall grows.
+
+Its usual one-number summary is **average precision (AP)**: at each positive case, compute
+the precision of flagging every case scored at least as high, and average over the
+positives. On our eight cases, A is flagged alone (precision 1/1) and B with A (2/2). D ties
+with E, so the threshold 0.6 flags both at once, five cases of which three are positive
+(3/5). G comes seventh, with four positives among the seven (4/7). So
+
+$$
+\text{AP} = \tfrac14\Big(1 + 1 + \tfrac35 + \tfrac47\Big) = 0.793,
+$$
+
+which is what scikit-learn's `average_precision_score` returns. A model that ranks every
+positive first scores 1.
 
 ```{python}
 #| label: fig-fraud
-#| fig-cap: "The two fraud models on one test set, the split whose V14 precision at 80% recall is closest to the median over 20 splits. Left: ROC curves; the inset magnifies false positive rates from 0 to 0.01, where both models reach 80% of frauds caught. Right: precision–recall curves of the same scores; the dotted line at the bottom is the precision of random guessing, equal to the fraud rate. Dots mark the threshold that catches 80% of the frauds."
-#| fig-alt: "Two panels. In the left ROC panel a brown V14-only curve and a blue all-features curve both shoot up at the left edge and run near the top, the brown slightly lower; their dots at a true positive rate of 0.8 sit on the left edge, and an inset magnifying false positive rates from 0 to 0.01 shows the blue dot at about 0.0005 and the brown dot at about 0.0035. In the right precision-recall panel the blue curve stays high and its dot at 0.8 recall is labelled precision 76%, while the brown curve falls much faster and its dot at 0.8 recall is labelled precision 29%; both curves rise again in places as recall grows, and a dotted line at the fraud rate lies along the bottom."
+#| fig-cap: "The two fraud models on one test set, split 9, whose V14 precision at 80% recall is closest to the median over 20 splits. Every number in this figure (AUC, AP, precision) is split 9's; the table above gives medians over all 20 splits. Left: ROC curves; at the scale of the main panel the two 80%-recall points nearly coincide, so the brown ring surrounds the blue dot, and the inset magnifies false positive rates from 0 to 0.01 to separate them. Right: precision–recall curves of the same scores; the dotted line at the bottom is the precision of random guessing, equal to the fraud rate. Dots mark the threshold that catches 80% of the frauds."
+#| fig-alt: "Two panels. In the left ROC panel a brown V14-only curve and a blue all-features curve both shoot up at the left edge and run near the top, the brown slightly lower; at a true positive rate of 0.8 on the left edge a brown ring surrounds a blue dot, labelled as both 80%-recall points at a false positive rate below 0.004, and an inset magnifying false positive rates from 0 to 0.01 shows the blue dot at about 0.0005 and the brown dot at about 0.0035. In the right precision-recall panel the blue curve stays high and its dot at 0.8 recall is labelled precision 76%, while the brown curve falls much faster and its dot at 0.8 recall is labelled precision 29%; both curves rise again in places as recall grows, and a dotted line at the fraud rate lies along the bottom."
 fig, (a0, a1) = plt.subplots(1, 2, figsize=(9.6, 4.6))
 roc_axes(a0, "ROC curves")
 ins = a0.inset_axes([0.36, 0.22, 0.58, 0.45])
@@ -1041,7 +931,10 @@ for k, (yy, s) in fraud_scores[fig_seed].items():
     a0.plot(f, t, color=FCOL[k], label=f"{k}: AUC {roc_auc_score(yy, s):.3f}")
     ins.plot(f, t, color=FCOL[k], drawstyle="steps-post")
     op = at_recall(yy, s)
-    a0.plot(op["fpr"], op["tpr"], "o", color=FCOL[k], ms=7, mec="white", mew=1.5)
+    if k == "V14 only":  # a ring round the all-features dot: the two sit 0.003 apart in FPR
+        a0.plot(op["fpr"], op["tpr"], "o", ms=13, mfc="none", mec=FCOL[k], mew=2.2, zorder=6, clip_on=False)
+    else:
+        a0.plot(op["fpr"], op["tpr"], "o", color=FCOL[k], ms=6, mec="white", mew=1, zorder=7, clip_on=False)
     ins.plot(op["fpr"], op["tpr"], "o", color=FCOL[k], ms=7, mec="white", mew=1.5, zorder=5)
     pr, rc, _ = precision_recall_curve(yy, s)
     a1.plot(rc, pr, color=FCOL[k], label=f"{k}: AP {average_precision_score(yy, s):.3f}")
@@ -1062,6 +955,18 @@ ins.set_ylim(0.5, 1.0)
 ins.set_xticks([0, 0.005, 0.01])
 ins.tick_params(labelsize=7)
 ins.set_title("FPR 0 to 0.01", fontsize=8, color=INK)
+a0.annotate(
+    "80% recall:\nboth dots at\nFPR < 0.004",
+    (0.018, 0.79),
+    xytext=(0.07, 0.66),
+    textcoords="data",
+    fontsize=8,
+    color=INK,
+    va="center",
+    bbox=dict(boxstyle="round,pad=0.2", fc="white", ec="none"),
+    arrowprops=dict(arrowstyle="-", color=MUTED, lw=0.8),
+)
+assert fig_seed == 9  # the caption names the split
 a0.legend(loc="lower right", fontsize=8)
 a1.axhline(yy.mean(), color=MUTED, ls=":", lw=1.2)
 a1.text(0.02, yy.mean() + 0.02, f"random guessing: precision = {yy.mean():.2%}", color=MUTED, fontsize=8)
@@ -1081,37 +986,28 @@ precision at 80% recall is `{python} pc(fr["V14 only"].loc[fig_seed, "prec"])` a
 median `{python} pc(fr["V14 only"]["prec"].median())`, and its AP is
 `{python} f3(fr["V14 only"].loc[fig_seed, "ap"])` against the median
 `{python} f3(fr["V14 only"]["ap"].median())`. On the left the two models look like near
-relatives, as their AUCs suggest. Both dots sit at the left edge, at false positive rates too
-small to see without the inset, and the visible gap between the main curves lies at false
-positive rates of a few percent and more, which would flag thousands of legitimate
-transactions. On the right, the same scores separate. Over the 20 splits the average
-precision is `{python} rng_txt("V14 only", "ap", f3)` for V14 alone and
-`{python} rng_txt("all 29 features", "ap", f3)` for all features.
+relatives; both dots sit at the left edge, and the visible gap between the main curves lies
+at false positive rates that would flag thousands of legitimate transactions. On the right,
+the same scores separate.
 
-The two plots carry the same information, read differently. Jesse Davis and Mark Goadrich
-(2006) proved that one curve dominates another in ROC space if and only if it dominates in
-PR space. A curve **dominates** another when it is at least as high at every point along the
-horizontal axis: for any false positive rate we accept, it catches at least as many
-positives. Neither plot can reverse such a win. What changes is where the eye goes: the PR
-plot stretches out the far-left corner of the ROC plot, where a rare-positive problem lives.
-Takaya Saito and Marc Rehmsmeier (2015) recommend PR plots over ROC plots for imbalanced
-data for that reason. The price is that a PR curve is tied to one prevalence: the same
-model's PR curve changes if the share of fraud changes, while its ROC curve does not. Report
-the prevalence beside any PR curve, and use ROC when the prevalence where the model will run
-is unknown or differs from the test set's.
+Jesse Davis and Mark Goadrich
+(2006) proved that one curve **dominates** another (is at least as high everywhere along the
+horizontal axis) in ROC space if and only if it does in PR space, so neither plot can reverse
+such a win. The PR plot stretches out the far-left corner of the ROC plot, where a
+rare-positive problem lives, which is why Takaya Saito and Marc Rehmsmeier (2015) recommend
+it for imbalanced data. But a PR curve is tied to one prevalence: report it beside any PR
+curve, and use ROC when the deployment prevalence is unknown.
 
 ## The operating point is a separate decision from the curve {#sec-operating}
 
-The fraud models showed that the part of the curve that matters can be a thin sliver of it.
-That is a general point. A deployed classifier runs at one threshold, so it lives at one
-point on its ROC curve, the **operating point**, and AUC is an average over points we will
-never use. Choosing the point is a separate decision, and it needs two inputs the curve does
-not have: the prevalence and the costs.
+A deployed classifier runs at one threshold, so it lives at one point on its ROC curve, the
+**operating point**, and AUC averages over points we will never use. Choosing the point needs
+two inputs the curve does not have: the prevalence and the costs.
 
 ### Costs and prevalence set the slope of the best point
 
-Say a missed positive costs $C_{\text{FN}}$ and a false alarm costs $C_{\text{FP}}$, in any
-common unit: money, hours, harm. Per case, a miss happens with probability
+Say a missed positive costs $C_{\text{FN}}$ and a false alarm $C_{\text{FP}}$, in any common
+unit. Per case, a miss happens with probability
 $\pi(1 - \text{TPR})$ and a false alarm with probability $(1 - \pi)\,\text{FPR}$, so the
 expected cost per case is
 
@@ -1119,51 +1015,49 @@ $$
 \text{cost} = C_{\text{FN}}\,\pi\,(1 - \text{TPR}) + C_{\text{FP}}\,(1 - \pi)\,\text{FPR}.
 $$
 
-Three short steps turn this into something we can read off the ROC plot. First, multiply out
-the bracket:
+Three steps put this on the ROC plot. First, multiply out the bracket:
 
 $$
 \text{cost} = C_{\text{FN}}\,\pi \;-\; C_{\text{FN}}\,\pi\cdot\text{TPR} \;+\; C_{\text{FP}}\,(1 - \pi)\cdot\text{FPR}.
 $$
 
-The first term, $C_{\text{FN}}\pi$, is the same at every threshold, so dropping it does not
-change which threshold is cheapest. Second, making what is left as small as possible is the
-same as making its negative as large as possible, so flip the sign and maximise
+The first term is the same at every threshold, so drop it. Second, minimising what is left is
+maximising its negative:
 
 $$
 C_{\text{FN}}\,\pi\cdot\text{TPR} \;-\; C_{\text{FP}}\,(1 - \pi)\cdot\text{FPR}.
 $$
 
-Third, divide by $C_{\text{FN}}\pi$. It is a positive number, so dividing by it does not change
-which point wins. What we maximise is
+Third, divide by the positive number $C_{\text{FN}}\pi$, which does not change the winner.
+What we maximise is
 
 $$
 \text{TPR} - m \cdot \text{FPR}, \qquad m = \frac{C_{\text{FP}}\,(1 - \pi)}{C_{\text{FN}}\,\pi}.
 $$
 
-Read $m$ as an exchange rate: moving right by 0.01 in false positive rate is worth it only if
-it buys more than $m \times 0.01$ in true positive rate. Points where $\text{TPR} - m \cdot
-\text{FPR}$ takes one value $k$ lie on the straight line $\text{TPR} = k + m \cdot
-\text{FPR}$, of slope $m$. These **iso-cost lines** are parallel, and a higher line means a
-lower cost. The best operating point lies on the highest iso-cost line that still touches
-the curve, and on a staircase that touch happens at a corner.
+Read $m$ as an exchange rate: 0.01 more false positive rate is worth it only if it buys more
+than $m \times 0.01$ in true positive rate. Points where $\text{TPR} - m \cdot \text{FPR}$
+equals some $k$ lie on the line $\text{TPR} = k + m \cdot \text{FPR}$. These **iso-cost
+lines** are parallel, a higher one means a lower cost, and the best operating point lies on
+the highest one that still touches the curve, at a corner of a staircase.
 
 ```{python}
 #| label: fig-isocost
-#| fig-cap: "The eight toy cases' ROC staircase with iso-cost lines of slope m (dotted), for two cost settings with equally common classes. The solid line is the highest one that still touches the staircase, and the ringed corner is the cheapest threshold. Left: false alarms cost twice as much as misses, m = 2. Right: misses cost twice as much, m = 0.5."
-#| fig-alt: "Two panels, each showing the same black ROC staircase through (0,0), (0,0.5), (0.25,0.5), (0.5,0.75), (0.75,0.75), (0.75,1) and (1,1). In the left panel, dotted parallel lines of slope 2 run above and below; the solid pink line of slope 2 touches the staircase at the corner (0, 0.5), which is ringed and labelled flag A, B. In the right panel, dotted lines of slope 0.5 run above and below; the solid pink line touches the staircase at the corner (0.75, 1), which is ringed and labelled flag A to G."
+#| fig-cap: "The eight toy cases' ROC staircase with iso-cost lines of slope m (blue, dotted), for two cost settings with equally common classes. The thin solid grey diagonal is random guessing. The solid pink line is the highest one that still touches the staircase, and the ringed corner is the cheapest threshold. Left: false alarms cost twice as much as misses, m = 2. Right: misses cost twice as much, m = 0.5."
+#| fig-alt: "Two panels, each showing the same black ROC staircase through (0,0), (0,0.5), (0.25,0.5), (0.5,0.75), (0.75,0.75), (0.75,1) and (1,1). A thin solid grey diagonal marks chance. In the left panel, blue dotted parallel lines of slope 2 run above and below; the solid pink line of slope 2 touches the staircase at the corner (0, 0.5), which is ringed and labelled flag A, B. In the right panel, blue dotted lines of slope 0.5 run above and below; the solid pink line touches the staircase at the corner (0.75, 1), which is ringed and labelled flag A to G."
 th_toy = roc_curve(ty, ts, drop_intermediate=False)[2]
 flag_label = {0.8: "flag A, B (t = 0.8)", 0.3: "flag A to G (t = 0.3)"}
 fig, axes = plt.subplots(1, 2, figsize=(9.2, 4.5))
 iso_best = {}
 xx = np.array([0.0, 1.0])
 for ax, (m, title) in zip(axes, [(2.0, "m = 2: a false alarm costs twice a miss"), (0.5, "m = 0.5: a miss costs twice a false alarm")]):
-    roc_axes(ax, title)
+    roc_axes(ax, title, diag_ls="-")
+    ax.text(0.66, 0.60, "chance", color=MUTED, fontsize=8, rotation=45, ha="center", va="center")
     vals = t_t - m * f_t
     b = int(np.argmax(vals))
     iso_best[m] = dict(fpr=f_t[b], tpr=t_t[b], value=vals[b], t=th_toy[b], vals=vals)
     for off in (-0.5, -0.25, 0.25):
-        ax.plot(xx, vals[b] + off + m * xx, color=MUTED, ls=":", lw=1.1)
+        ax.plot(xx, vals[b] + off + m * xx, color=C5, ls=(0, (1, 2)), lw=1.6)
     ax.plot(xx, vals[b] + m * xx, color=C4, lw=1.8)
     ax.plot(f_t, t_t, color=INK, lw=2.2, marker="o", ms=4.5, zorder=4)
     ax.plot(f_t[b], t_t[b], "o", ms=14, mfc="none", mec=C4, mew=2.2, zorder=5)
@@ -1186,18 +1080,15 @@ corners of the staircase score $\text{TPR} - 2\,\text{FPR}$ = 0, 0.25, 0.50, 0, 
 −0.50 and −1. The best is 0.50 at $(0, 0.5)$: flag only A and B. With misses twice as costly,
 $m = 0.5$, the same corners score 0, 0.25, 0.50, 0.375, 0.50, 0.375, 0.625 and 0.50, and the
 best is 0.625 at $(0.75, 1)$: flag every case except H. One curve, two costs, two different
-best thresholds. In general, rare positives (small $\pi$) or cheap misses make $m$ large and
-push the best point toward the strict, bottom-left end; expensive misses make $m$ small and
-push it toward the lenient, top-right end.
+best thresholds. Rare positives or cheap misses make $m$ large and push the best point toward
+the strict, bottom-left end.
 
-A smooth curve has no corners, so there the touch happens where the curve's own slope equals
-$m$. The widget's bell curves give that slope in closed form. Lower the threshold from $t$ by a
-small step $\delta$. The newly flagged cases are the ones scoring between $t - \delta$ and $t$,
-and the share of all positives in that sliver is about the height of the positives' bell curve
-at $t$ times the width, $\varphi(t - d')\,\delta$, where $\varphi(z) = e^{-z^2/2}/\sqrt{2\pi}$ is
-the standard normal density. The share of negatives in it is $\varphi(t)\,\delta$. So TPR rises
-by $\varphi(t - d')\,\delta$ while FPR rises by $\varphi(t)\,\delta$, and the slope is their
-ratio. The $\sqrt{2\pi}$ cancels, and the exponents subtract:
+A smooth curve touches where its own slope equals $m$, and the widget's bell curves give that
+slope in closed form. Lower the threshold from $t$ by a small step $\delta$. The share of
+positives newly flagged is about the height of their bell curve at $t$ times the width,
+$\varphi(t - d')\,\delta$, where $\varphi(z) = e^{-z^2/2}/\sqrt{2\pi}$ is the standard normal
+density; the share of negatives is $\varphi(t)\,\delta$. The slope is the ratio, in which the
+$\sqrt{2\pi}$ cancels:
 
 $$
 \frac{d\,\text{TPR}}{d\,\text{FPR}} = \frac{\varphi(t - d')}{\varphi(t)}
@@ -1206,38 +1097,33 @@ $$
 = e^{\,d' t - d'^2/2}.
 $$
 
-That ratio is the likelihood ratio, the quantity Peterson, Birdsall and Fox's best receiver
-compares with a threshold. Setting it equal to $m$ and taking logarithms gives
+That ratio is the likelihood ratio that Peterson, Birdsall and Fox's best receiver compares
+with a threshold. Setting it equal to $m$ and taking logarithms gives
 $d't - d'^2/2 = \ln m$, so $t^* = \ln(m)/d' + d'/2$.
 
-A worked case. Screen for a condition with prevalence 1%, where a miss is judged 50 times as
-costly as a false alarm. Then $m = (1 \times 0.99)/(50 \times 0.01) = 1.98$. With separation
-$d' = 2$, $t^* = \ln(1.98)/2 + 1 = 1.34$. In the widget, set the separation to 2.0, the
-prevalence to 1% and the threshold to 1.35, the nearest slider step: the tiles read TPR
-0.742, FPR 0.089 and precision 0.078. The cost-minimising point still makes about twelve
-false alarms per real case found, and that is correct for these costs: each false alarm is
-cheap next to a miss.
+Say prevalence is 1% and a miss is judged 50 times as costly as a false alarm. Then $m = (1 \times 0.99)/(50 \times 0.01) = 1.98$. With separation
+$d' = 2$, $t^* = \ln(1.98)/2 + 1 = 1.34$. In the widget, at separation 2.0, prevalence 1% and
+threshold 1.35 (the nearest slider step), the tiles read TPR
+0.742, FPR 0.089 and precision 0.078: about twelve false alarms per real case found, which
+is right for these costs.
 
-One special case has a name. **Youden's index** (1950) picks the point that maximises
-$\text{TPR} - \text{FPR}$, which is $m = 1$, that is,
+**Youden's index** (1950) maximises $\text{TPR} - \text{FPR}$, which is $m = 1$, that is,
 
 $$
 C_{\text{FN}}\,\pi = C_{\text{FP}}\,(1 - \pi).
 $$
 
-When the classes are equally common that means equal costs. At 1% prevalence it means
-$C_{\text{FN}} = 99\,C_{\text{FP}}$: a miss is treated as 99 times as costly as a false
-alarm, whether or not anyone believes that. For the bell curves at $d' = 2$, $m = 1$ gives
-$t^* = 1$, the widget's default setting. Youden's point is a common default, and it is only as
-right as that equation.
+With equally common classes that means equal costs; at 1% prevalence it treats a miss as 99
+times as costly as a false alarm, whether or not anyone believes that. (For the bell curves at
+$d' = 2$, $m = 1$ gives $t^* = 1$, the widget's default.) Youden's point is a common default,
+and only as right as that equation.
 
 ### Two models with the same AUC can differ where it matters
 
-Since a curve is used at one point, two models with the same area are not interchangeable.
-Their curves can cross: one wins at strict thresholds, the other at lenient ones, and the
-areas balance. **Partial AUC**, introduced for this by Donna McClish (1989), measures the
-area over only the range of false positive rates we would operate in, such as
-$0 \le \text{FPR} \le 0.1$. Its largest possible value is the width of that range, here 0.1.
+Two models with the same area can have crossing curves, one winning at strict thresholds and
+the other at lenient ones. **Partial AUC** (Donna McClish, 1989) measures the area over only
+the false positive rates we would operate in, such as $0 \le \text{FPR} \le 0.1$; its largest
+possible value is the width of that range, here 0.1.
 
 ```{python}
 #| label: cross
@@ -1319,20 +1205,16 @@ fig.tight_layout()
 plt.show()
 ```
 
-The left panel is exact, because it is computed from the bell-curve formulas rather than
-sampled. Model A has negatives and positives with equal spreads and separation 1.5; model B's
-positive scores are twice as spread out, and its separation,
-`{python} f"{bn['muB']:.2f}"`, is set so the two areas match. For negatives drawn from a bell
-curve with spread 1 and positives from one with centre $d'$ and spread $s$, the difference
-$X - Y$ has mean $d'$ and variance $1 + s^2$, so the argument of @sec-auc gives
-$\text{AUC} = \Phi\big(d'/\sqrt{1 + s^2}\big)$; A has $d' = 1.5, s = 1$ and B has $s = 2$,
-which needs $d' = 1.5\sqrt{5}/\sqrt{2}$. Both areas are
-`{python} f"{bn['aucA']:.3f}"`. At a false positive rate of 1%, A catches
+The left panel is computed exactly from bell-curve formulas. Model A has equal spreads and
+separation 1.5; model B's positive scores are twice as spread out ($s = 2$). With positives of
+spread $s$, $X - Y$ has variance $1 + s^2$, so the argument of @sec-auc gives
+$\text{AUC} = \Phi\big(d'/\sqrt{1 + s^2}\big)$, and B's separation,
+`{python} f"{bn['muB']:.2f}"`, is set so both areas are `{python} f"{bn['aucA']:.3f}"`. At a false positive rate of 1%, A catches
 `{python} f"{bn['tprA01']:.0%}"` of positives and B catches `{python} f"{bn['tprB01']:.0%}"`.
 The curves cross near FPR `{python} f"{bn['cross']:.2f}"`, after which A is ahead. Over
 FPR from 0 to 0.1 the partial AUC is `{python} f"{bn['pA']:.3f}"` for A and
 `{python} f"{bn['pB']:.3f}"` for B, out of a possible 0.1. For a screening programme that can
-afford few false alarms, B is the better test, and the total area hides it.
+afford few false alarms, B is better, and the total area hides it.
 
 The right panel shows the same pattern in real data. On all `{python} nb` WDBC samples, the
 raw mean radius and the raw mean concavity have AUCs of
@@ -1344,40 +1226,18 @@ concavity `{python} f"{wp['mean concavity']['t01']:.1%}"`. Allowing 20%, the ord
 Their partial AUCs over FPR from 0 to 0.1 are `{python} f"{wp['mean radius']['p10']:.4f}"` and
 `{python} f"{wp['mean concavity']['p10']:.4f}"`.
 
-The practical lesson: decide the range of false positive rates, or the cost ratio, before
-comparing curves, and compare them there. David Hand (2009) makes the case against comparing
-classifiers by total AUC at length, and proposes an alternative summary, the H-measure.
+So decide the range of false positive rates, or the cost ratio, before comparing curves, and
+compare them there. David Hand (2009) makes the case against comparing classifiers by total
+AUC at length.
 
-There is a catch in the WDBC comparison. At 1% we are counting at most three benign samples,
-and a handful of cases moving one way or the other would change the numbers. Before reading
-anything into a difference between two curves, we need to know how much an AUC, or a piece of
-one, would move with a different sample.
+There is a catch: at 1% we are counting at most three benign samples. Before reading anything
+into a difference between two curves, we need to know how much it would move with a different
+sample.
 
 ## An AUC from a finite sample has an error bar {#sec-uncertainty}
 
-An AUC computed from data is an estimate. Draw a different set of patients and the same
-score would earn a slightly different area, just as a sample mean moves from sample to
-sample. The 200 WDBC splits showed one version of this spread, but resplitting mixes two
-sources of change, a new training set and a new test set. Here we hold the score fixed and
-ask only about the sample it is evaluated on.
-
-There are two standard ways to put an error bar on an AUC: one built on its pair-counting
-form, and one that resamples the data.
-
-**DeLong's method** (DeLong, DeLong and Clarke-Pearson 1988) gives every case a personal
-score. For a positive case, its **placement** is the share of negatives it beats, ties half:
-$V_i = \frac1N \sum_j \psi(x_i, y_j)$. For a negative case, it is the share of positives that
-beat it: $W_j = \frac1P \sum_i \psi(x_i, y_j)$. The AUC is the average of the $V_i$, and also
-the average of the $W_j$. An average of $P$ numbers has variance about $s_V^2/P$, where
-$s_V^2$ is their sample variance, so DeLong's estimate of the variance of the AUC is
-
-$$
-\widehat{\operatorname{Var}}(\text{AUC}) = \frac{s_V^2}{P} + \frac{s_W^2}{N},
-$$
-
-and a 95% interval is the AUC plus or minus 1.96 standard errors. For two scores measured on
-the same cases, the same placements give the covariance between the two AUCs, which is what
-makes a paired comparison possible.
+An AUC computed from data is an estimate: a different set of patients would give the same
+score a slightly different area, just as a sample mean moves from sample to sample.
 
 ```{python}
 #| label: delong
@@ -1400,19 +1260,16 @@ toy_W = psi(ts[ty == 1], ts[ty == 0]).mean(axis=0)
 toy_se = float(np.sqrt(toy_cov[0, 0]))
 ```
 
-The eight toy cases show the arithmetic and a warning. The positives' placements are A
-`{python} f"{toy_V[0]:g}"`, B `{python} f"{toy_V[1]:g}"`, D `{python} f"{toy_V[2]:g}"` and
-G `{python} f"{toy_V[3]:g}"`, which average to 0.71875. The negatives' placements are C
-`{python} f"{toy_W[0]:g}"`, E `{python} f"{toy_W[1]:g}"`, F `{python} f"{toy_W[2]:g}"` and
-H `{python} f"{toy_W[3]:g}"`, which also average to 0.71875. The standard error comes out at
+With few cases the error bar is enormous. DeLong's method, the standard formula (the box
+below shows how it works), gives our eight toy cases' AUC of 0.71875 a standard error of
 `{python} f"{toy_se:.2f}"`, so the 95% interval runs from
-`{python} f"{0.71875 - 1.96 * toy_se:.2f}"` to `{python} f"{0.71875 + 1.96 * toy_se:.2f}"`,
-past 1, the largest value AUC can take. Eight cases cannot tell a coin from a perfect test, and
-the normal approximation behind the interval is poor at that size anyway.
+`{python} f"{0.71875 - 1.96 * toy_se:.2f}"` to `{python} f"{0.71875 + 1.96 * toy_se:.2f}"`:
+past 1, the largest value AUC can take. Eight cases cannot tell a coin from a perfect test.
 
-The **bootstrap** takes a different route to the same question. It builds new samples by
-drawing cases at random, with replacement, from the ones we have, recomputes the AUC on every
-new sample, and reads the interval off the spread of those AUCs.
+The **bootstrap** gives an interval without a formula. Treat the sample as a stand-in for the
+population: draw a same-sized sample from it with replacement (some cases twice, some not at
+all), compute the AUC, repeat 2,000 times, and take the middle 95% of those AUCs. We draw
+positives and negatives separately, so each resample keeps the class counts.
 
 ```{python}
 #| label: uncertainty
@@ -1441,29 +1298,10 @@ def ci(lo, hi):
 ```
 
 On all `{python} nb` WDBC samples the raw mean radius has an AUC of `{python} f"{auc_r:.3f}"`,
-and three methods give nearly the same 95% interval: DeLong
-`{python} ci(auc_r - 1.96 * se_r, auc_r + 1.96 * se_r)`, the bootstrap
-`{python} ci(b_lo, b_hi)`, and Hanley and McNeil's 1982 closed-form formula, which needs only
-the AUC, $P$ and $N$, `{python} ci(auc_r - 1.96 * se_hm, auc_r + 1.96 * se_hm)`. With a
-standard error near `{python} f"{se_r:.2f}"`, the second decimal place is uncertain and the
-third is noise.
-
-Now the question left open by the crossing curves: is the difference between radius and
-concavity real? Here pairing matters. Both AUCs are measured on the same 569 lumps, so an
-unlucky sample that happens to contain hard cases pulls both of them down together. Their
-errors move together, and much of that shared error cancels when we subtract one AUC from the
-other. The variance of a difference says so in symbols:
-
-$$
-\operatorname{Var}(A_1 - A_2) = \operatorname{Var}(A_1) + \operatorname{Var}(A_2) - 2\operatorname{Cov}(A_1, A_2).
-$$
-
-When the two errors move together the covariance is positive, and the difference is less
-uncertain than the two separate intervals suggest. DeLong's placements supply the covariance
-in the same way they supply the variance: with $V^{(1)}_i, V^{(2)}_i$ the two scores'
-placements for positive $i$, and $W^{(1)}_j, W^{(2)}_j$ for negative $j$,
-$\widehat{\operatorname{Cov}}(A_1, A_2) = \operatorname{cov}(V^{(1)}, V^{(2)})/P +
-\operatorname{cov}(W^{(1)}, W^{(2)})/N$.
+with a bootstrap 95% interval from `{python} ci(b_lo, b_hi)`. DeLong's method gives
+essentially the same interval analytically, `{python} ci(auc_r - 1.96 * se_r, auc_r + 1.96 * se_r)`.
+With a standard error near `{python} f"{se_r:.2f}"`, the second decimal place is uncertain and
+the third is noise.
 
 ```{python}
 #| label: paired
@@ -1479,42 +1317,74 @@ p_obs = wp["mean radius"]["p10"] - wp["mean concavity"]["p10"]
 bp_lo, bp_hi = np.percentile(boot_pdiff, [2.5, 97.5])
 ```
 
-For radius and concavity the two AUC errors are only mildly correlated
-(`{python} f"{corr_rc:.2f}"`), so pairing shrinks the standard error of the difference only a
-little, from `{python} f"{se_unpaired:.4f}"` to `{python} f"{se_d:.4f}"`. Two models built
-from overlapping features can correlate much more strongly, and then pairing matters a great
-deal.
-The AUC difference, radius minus concavity, is `{python} f"{d_auc:.4f}"` (two-sided
-$p$ = `{python} f"{p_d:.2f}"`), and the bootstrap's 95% interval for it runs from
-`{python} f"{bd_lo:.3f}"` to `{python} f"{bd_hi:.3f}"`. The areas are indistinguishable, as
-expected. The partial-AUC difference over FPR from 0 to 0.1 is `{python} f"{p_obs:.4f}"` in
-radius's favour, out of a possible 0.1, and its bootstrap 95% interval runs from
-`{python} f"{bp_lo:.4f}"` to `{python} f"{bp_hi:.4f}"`. That interval includes zero, so with
-569 samples we cannot claim that radius is better at strict thresholds. The bell-curve example
-shows that equal areas can hide a real difference; this one shows that a difference seen in a
-sample also needs its error bar before anyone acts on it.
+Is the difference between radius and concavity real? Both AUCs are measured on the same 569
+lumps, so their errors partly move together, and comparing them needs a **paired** test that
+accounts for that. DeLong's paired test puts the AUC difference, radius minus concavity, at
+`{python} f"{d_auc:.4f}"` with two-sided $p$ = `{python} f"{p_d:.2f}"`: the areas are
+indistinguishable. The partial-AUC difference over FPR from 0 to 0.1 is
+`{python} f"{p_obs:.4f}"` in radius's favour, but its bootstrap 95% interval, from
+`{python} f"{bp_lo:.4f}"` to `{python} f"{bp_hi:.4f}"`, includes zero, so 569 samples cannot
+show that radius is better at strict thresholds. Equal areas can hide a real difference, and a
+difference seen in a sample needs its error bar before anyone acts on it.
+
+::: {.callout-note collapse="true"}
+## How DeLong's interval is computed
+
+DeLong, DeLong and Clarke-Pearson (1988) give each positive a **placement**, the share of
+negatives it beats, ties half: $V_i = \frac1N \sum_j \psi(x_i, y_j)$; and each negative the
+share of positives that beat it, $W_j = \frac1P \sum_i \psi(x_i, y_j)$. The AUC is the average
+of either set. For the toy cases the positives' placements are A
+`{python} f"{toy_V[0]:g}"`, B `{python} f"{toy_V[1]:g}"`, D `{python} f"{toy_V[2]:g}"` and
+G `{python} f"{toy_V[3]:g}"`, and the negatives' are C `{python} f"{toy_W[0]:g}"`,
+E `{python} f"{toy_W[1]:g}"`, F `{python} f"{toy_W[2]:g}"` and H `{python} f"{toy_W[3]:g}"`;
+both sets average to 0.71875.
+
+AUC is an average over pairs, and both members of a pair are random draws: a new study would
+bring different positives **and** different negatives, each sample adding its own noise, so
+the two variances add. An average of $P$ numbers has variance about $s_V^2/P$, with $s_V^2$
+their sample variance, which gives
+
+$$
+\widehat{\operatorname{Var}}(\text{AUC}) = \frac{s_V^2}{P} + \frac{s_W^2}{N},
+$$
+
+and a 95% interval of the AUC plus or minus 1.96 standard errors. Hanley and McNeil's 1982
+formula approximates the same variance from the AUC, $P$ and $N$ alone; for mean radius it
+gives `{python} ci(auc_r - 1.96 * se_hm, auc_r + 1.96 * se_hm)`.
+
+For two scores on the same cases, the variance of the difference is
+
+$$
+\operatorname{Var}(A_1 - A_2) = \operatorname{Var}(A_1) + \operatorname{Var}(A_2) - 2\operatorname{Cov}(A_1, A_2),
+$$
+
+and the placements supply the covariance the same way:
+$\widehat{\operatorname{Cov}}(A_1, A_2) = \operatorname{cov}(V^{(1)}, V^{(2)})/P +
+\operatorname{cov}(W^{(1)}, W^{(2)})/N$. A sample full of hard cases pulls both AUCs down
+together, so the covariance is positive and the difference is less uncertain than two
+separate intervals suggest. For radius and concavity the correlation is only
+`{python} f"{corr_rc:.2f}"`, so pairing shrinks the standard error of the difference just from
+`{python} f"{se_unpaired:.4f}"` to `{python} f"{se_d:.4f}"`; models built from overlapping
+features correlate far more. The paired $p$-value is the difference over this standard error,
+read off the normal distribution.
+:::
 
 ## What the area tells us, and what it leaves to us
 
-We started with a model that produced a column of scores and a confusion matrix that depended
-on an arbitrary cut-off. The ROC curve answers the question that cut-off raised: it draws every
-confusion matrix the scores allow, as a hit rate against a false-alarm rate, and the area
-under it is the probability that the score puts a random positive above a random negative.
-That reading is exact: the area is the Mann–Whitney statistic, Green's forced-choice
-accuracy, and the count of shaded cells in a grid of pairs.
+The ROC curve draws every confusion matrix a column of scores allows, as a hit rate against a
+false-alarm rate, and the area under it is exactly the probability that the score puts a
+random positive above a random negative: the Mann–Whitney statistic, Green's forced-choice
+accuracy, and the count of cells under the curve in a grid of pairs.
 
-Knowing what AUC is tells us what it cannot be. It only sees order, so it cannot judge
-whether scores are honest probabilities. It counts within each class, so it cannot see the
-prevalence, and with rare positives a model with an excellent AUC can still send mostly false
-alarms. It averages over every threshold, while a deployed model runs at one, chosen from the
-costs and the prevalence; two models with the same area can differ sharply there. And it is
-an estimate, with an error bar that is wider than the third decimal place most reports
-print.
+That meaning tells us what AUC cannot see. It sees only order, so it cannot judge whether
+scores are honest probabilities. It counts within each class, so with rare positives an
+excellent AUC can still send mostly false alarms. It averages over every threshold, while a
+deployed model runs at one, chosen from the costs and the prevalence. And it is an estimate,
+with an error bar wider than the third decimal most reports print.
 
-AUC is a good first question to ask of a score: does it rank positives above negatives at
-all, and how reliably? The next questions, how many alarms we can afford, what a miss costs,
-and whether the probabilities can be taken at face value, need the operating point, the
-precision at the real prevalence, and a calibration check. The
+AUC is a good first question to ask of a score: does it rank positives above negatives, and
+how reliably? The next questions need the operating point, the precision at the real
+prevalence, and a calibration check. The
 [evaluation metrics post](../evaluation-metrics/index.qmd) follows that thread on the same
 breast-cancer data.
 
@@ -1531,7 +1401,6 @@ Thresholds. Make. Matrices. Area. Counts. Pairs. Prevalence. Drowns. Precision. 
 - Green, D. M. & Swets, J. A. (1966). *Signal Detection Theory and Psychophysics*. New York: Wiley.
 - Hand, D. J. (2009). Measuring classifier performance: a coherent alternative to the area under the ROC curve. *Machine Learning*, 77(1), 103–123. <https://doi.org/10.1007/s10994-009-5119-5>
 - Hanley, J. A. & McNeil, B. J. (1982). The meaning and use of the area under a receiver operating characteristic (ROC) curve. *Radiology*, 143(1), 29–36. <https://doi.org/10.1148/radiology.143.1.7063747>
-- Hardt, M. & Recht, B. (2022). *Patterns, Predictions, and Actions: Foundations of Machine Learning*, chapter 2 notes. Princeton University Press. <https://arxiv.org/abs/2102.05242>
 - Lusted, L. B. (1960). Logical analysis in roentgen diagnosis. *Radiology*, 74(2), 178–193. <https://doi.org/10.1148/74.2.178>
 - Mann, H. B. & Whitney, D. R. (1947). On a test of whether one of two random variables is stochastically larger than the other. *Annals of Mathematical Statistics*, 18(1), 50–60. <https://doi.org/10.1214/aoms/1177730491>
 - Marcum, J. I. (1947). *A Statistical Theory of Target Detection by Pulsed Radar*. RAND Research Memorandum RM-754. <https://www.rand.org/pubs/research_memoranda/RM754.html>
