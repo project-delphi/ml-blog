@@ -128,6 +128,7 @@ def get_simclr(ds, Ximg, flip, seed):
         return bb
     t0 = time.time()
     bb, hist = C.train_simclr(Ximg, flip, seed, CONTRASTIVE_EPOCHS, log=log)
+    p.parent.mkdir(parents=True, exist_ok=True)
     torch.save(bb.state_dict(), p)
     (CACHE / "runs" / ds / f"simclr_pretrain_s{seed}.json").write_text(
         json.dumps({"loss": hist, "seconds": round(time.time() - t0, 1)})
@@ -135,7 +136,7 @@ def get_simclr(ds, Ximg, flip, seed):
     return bb
 
 
-def run(ds: str, methods: list[str], seed: int) -> None:
+def run(ds: str, methods: list[str], seed: int, force: bool = False) -> None:
     dev = device()
     Xnp, y = data.load(ds)
     k = data.n_clusters(ds)
@@ -150,7 +151,7 @@ def run(ds: str, methods: list[str], seed: int) -> None:
     snapdir.mkdir(parents=True, exist_ok=True)
 
     for m in methods:
-        if out_path(ds, m, seed).exists():
+        if not force and out_path(ds, m, seed).exists():
             continue
         t0 = time.time()
         log(f"== {ds} {m} seed {seed}")
@@ -275,6 +276,12 @@ def main() -> None:
     ap.add_argument("--datasets", nargs="+", default=["mnist", "fmnist", "20ng"])
     ap.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2])
     ap.add_argument("--methods", nargs="+", default=None)
+    ap.add_argument(
+        "--force",
+        action="store_true",
+        help="rerun even when cache/runs/<ds>/<method>_s<seed>.json exists (a clone has"
+        " them committed, but not the snapshots, predictions and models a run writes)",
+    )
     a = ap.parse_args()
     for seed in a.seeds:
         for ds in a.datasets:
@@ -283,7 +290,7 @@ def main() -> None:
             )
             if ds == "20ng":
                 ms = [m for m in ms if m in VECTOR_METHODS]
-            run(ds, ms, seed)
+            run(ds, ms, seed, a.force)
 
 
 if __name__ == "__main__":

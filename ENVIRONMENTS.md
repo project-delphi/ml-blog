@@ -257,8 +257,12 @@ Four things are not obvious:
   file: a `cache/runs/<dataset>/<method>_s<seed>.json` that exists is skipped, so
   delete it to rerun one. Raw downloads, the 20 Newsgroups embeddings and the saved
   models go to the git-ignored `data/`. Of `cache/`, only what a render reads is
-  committed (`runs/`, `analysis/`, `snaps/mnist_dec.npz`); `analysis.py` and the
-  widget export need the other snapshots, which a fresh `run_experiments.py` writes.
+  committed (`runs/`, `analysis/`, `snaps/mnist_dec.npz`). `analysis.py` and the
+  widget export also need the other snapshots, `cache/preds/` and the models in
+  `data/models/`, none of which a clone has, and a plain `run_experiments.py` skips
+  every run because the committed `runs/` JSONs exist. Pass `--force` to retrain and
+  write them all; it overwrites `runs/` too, so the posts' numbers will move by the
+  run-to-run noise below.
 - **MPS is not bit-deterministic.** A seed fixes initialisation, batch order and
   augmentations, but a same-seed rerun still moves accuracy: by under 0.1 point for
   most methods, and by up to about a point on Fashion-MNIST (IDEC, and DEC under Adam,

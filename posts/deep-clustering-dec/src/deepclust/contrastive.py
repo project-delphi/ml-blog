@@ -51,7 +51,8 @@ def augment(
         (a[:, None, None, None] * out + b[:, None, None, None]),
         out,
     )
-    # random erase: one square of side 6-12 px with probability 0.5
+    # tx, ty are in affine_grid's [-1, 1] coordinates: 0.15 shifts 7.5% of the width.
+    # random erase with probability 0.5: an odd square of side 7-13 px (2 * (side // 2) + 1)
     side = torch.randint(6, 13, (n,), generator=gen).to(dev)
     cx = torch.randint(0, 28, (n,), generator=gen).to(dev)
     cy = torch.randint(0, 28, (n,), generator=gen).to(dev)

@@ -82,7 +82,7 @@ WK.mount("widget-dec-stage", function (root) {
       return { at: at, size: mine ? 0.16 : 0.1, token: mine ? "accent" : "ink" };
     }));
     s.mu.forEach(function (m, j) {
-      tags[j].set(from ? lerp(from.mu[j], m, t) : m, String(s.mu_class[j]));
+      tags[j].set(from ? lerp(from.mu[j], m, t) : m, s.mu_class[j] < 0 ? "–" : String(s.mu_class[j]));
     });
     stage.render();
   }

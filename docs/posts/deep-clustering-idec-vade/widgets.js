@@ -87,7 +87,7 @@ WK.mount("widget-vade-mesh", function (root) {
     dOther.set(other); dOk.set(ok); dBad.set(bad);
     q.forEach(function (c, j) {
       var h = Math.min(M.density(q, c.m[0], c.m[1]) * HZ, 2.6);
-      tags[j].set([c.m[0] * XY, c.m[1] * XY, h + 0.15], String(s.comp_class[j]));
+      tags[j].set([c.m[0] * XY, c.m[1] * XY, h + 0.15], s.comp_class[j] < 0 ? "–" : String(s.comp_class[j]));
     });
     stage.render();
   }
