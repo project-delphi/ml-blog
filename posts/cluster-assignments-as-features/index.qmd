@@ -1,0 +1,158 @@
+---
+title: "Cluster Assignments as Features"
+subtitle: "Many k-means runs, one-hot encoded, with a linear model on top"
+description: "Stack the one-hot assignments of many k-means clusterings and fit a linear model to them. On two rings, handwritten digits and California housing, measured against a linear model on the inputs and gradient boosting."
+author: "Ravi Kalia"
+date: "2026-12-04"
+categories: [Machine Learning, Clustering]
+image: "./cover.png"
+tags: [representation learning, k-means, feature engineering, clustering, linear models, California housing, digits]
+jupyter: replearn-blog
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+    number-sections: true
+execute:
+  warning: false
+---
+
+![Cluster Assignments as Features](./cover.png)
+
+A linear model fitted to the one-hot assignments of many k-means clusterings can predict well without labels ever shaping its features. How well depends on the data.
+
+[Supervised Learning as Clustering, Then a Straight Line](../supervised-learning-as-clustering/) showed that a decision tree is a clustering of its inputs plus a linear map. The tree chose its clusters by looking at the labels. A postcode is the label-free version: it was drawn for delivering mail, yet it predicts house prices. The question is whether clusters drawn from the inputs alone can do that job.
+
+## Method
+
+1. Rescale the inputs. Rings and digits are standardised. California housing is mapped to a standard normal by quantiles, because its population and occupancy columns have long tails and their outliers would otherwise claim clusters of their own.
+2. Fit $M$ k-means clusterings with $k$ clusters each. They differ only in their random starts.
+3. One-hot encode every assignment: $Mk$ binary columns, with $M$ ones per row.
+4. Fit a linear head on those columns: ridge regression or logistic regression, with the penalty chosen on a validation split of the training data.
+
+One clustering gives a prediction that is constant inside each cluster. Several clusterings with offset boundaries cut the space into many smaller overlapping pieces. The head then sums one weight per piece, which gives a finer fit than any one clustering (Coates and Ng, 2012).
+
+## Data
+
+- **Rings.** The synthetic two-ring data from [What Is Representation Learning?](../what-is-representation-learning/): 2,000 points, two noisy circles, class is the ring. A linear model on the inputs is at chance, so this tests whether clusters supply the nonlinearity.
+- **Digits.** scikit-learn's copy of the UCI optical handwritten digits (Alpaydin and Kaynak, 1998): 1,797 images of 8 × 8 pixels, written by 43 people, ten classes. Collected to train digit readers; a linear model already does well on it, so this tests whether clusters lose information.
+- **California housing.** 20,640 block groups from the 1990 US census (Pace and Barry, 1997). Eight inputs, including median income, house age, latitude and longitude; the target is median house value in units of \$100,000, capped at 5. Price depends on location and income together, so this tests a realistic regression.
+
+Each dataset is split 70/30 into training and test sets, with three seeds. Classification is scored by accuracy, regression by $R^2$. The baselines are the same tuned linear head on the transformed inputs, and scikit-learn's histogram gradient boosting at its defaults.
+
+```{python}
+import warnings
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from IPython.display import Markdown
+
+warnings.filterwarnings("ignore")
+plt.rcParams.update(
+    {
+        "figure.dpi": 140,
+        "savefig.dpi": 140,
+        "figure.facecolor": "white",
+        "axes.facecolor": "white",
+        "font.size": 9,
+        "axes.titlesize": 9,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+    }
+)
+INK, MUTED = "#1F2430", "#5F6672"
+SERIES = ["#4A3AA7", "#1D6E6E", "#9A5B00", "#A8437A"]
+
+# Written by src/run_sweep.py; see its docstring.
+sweep = pd.read_csv("cache/sweep.csv")
+DATA = ["rings", "digits", "california"]
+LABEL = {"rings": "Rings (accuracy)", "digits": "Digits (accuracy)", "california": "California housing ($R^2$)"}
+agg = sweep.groupby(["data", "rep", "k", "M"])["score"].agg(["min", "median", "max"]).reset_index()
+
+
+def get(data, rep, k=0, M=0, stat="median"):
+    row = agg[(agg.data == data) & (agg.rep == rep) & (agg.k == k) & (agg.M == M)]
+    return float(row[stat].iloc[0])
+
+
+def fmt(v):
+    return f"{v:.3f}"
+
+
+def span(data, rep, k=0, M=0):
+    return f"{get(data, rep, k, M, 'min'):.3f}–{get(data, rep, k, M, 'max'):.3f}"
+```
+
+```{python}
+#| label: fig-sweep
+#| fig-cap: "Held-out score against the number of clusterings $M$, one line per cluster count $k$; median over three seeds. Dashed: linear head on the inputs. Dotted: gradient boosting. On rings the $k$ = 32 and 128 lines lie together at 1.0."
+fig, axes = plt.subplots(1, 3, figsize=(10, 3))
+for ax, d in zip(axes, DATA):
+    sub = agg[(agg.data == d) & (agg.rep == "clusters")]
+    for colour, (k, g) in zip(SERIES, sub.groupby("k")):
+        ax.plot(g.M, g["median"], marker="o", ms=3, color=colour, label=f"k = {k}")
+    ax.axhline(get(d, "linear on inputs"), color=MUTED, ls="--", lw=1)
+    ax.axhline(get(d, "gradient boosting"), color=INK, ls=":", lw=1)
+    ax.set_xscale("log", base=4)
+    ax.set_xticks([1, 4, 16, 64], ["1", "4", "16", "64"])
+    ax.set_xlabel("clusterings $M$")
+    ax.set_title(LABEL[d], color=INK)
+handles, labels = [], []
+for ax in axes:
+    for h, lab in zip(*ax.get_legend_handles_labels()):
+        if lab not in labels:
+            handles.append(h)
+            labels.append(lab)
+fig.legend(handles, labels, frameon=False, ncol=len(labels), loc="lower center", labelcolor=MUTED)
+fig.tight_layout(rect=(0, 0.1, 1, 1))
+```
+
+```{python}
+#| label: tbl-best
+#| tbl-cap: "Held-out score, range over three seeds. Cluster rows use the largest $k$ run on that dataset and $M = 64$ clusterings."
+KMAX = {"rings": 128, "digits": 128, "california": 512}
+rows = []
+for d in DATA:
+    k = KMAX[d]
+    rows.append(
+        {
+            "Dataset": LABEL[d],
+            "Linear on inputs": span(d, "linear on inputs"),
+            "Clusters": f"{span(d, 'clusters', k, 64)} (k = {k})",
+            "Clusters + inputs": span(d, "clusters + inputs", k, 64),
+            "Gradient boosting": span(d, "gradient boosting"),
+        }
+    )
+Markdown(pd.DataFrame(rows).to_markdown(index=False, disable_numparse=True))
+```
+
+## Results
+
+```{python}
+ca_k512_m1 = fmt(get("california", "clusters", 512, 1))
+ca_k512_m64 = fmt(get("california", "clusters", 512, 64))
+ca_cols = f"{512 * 64:,}"
+ca_gap = f"{get('california', 'gradient boosting') - get('california', 'clusters + inputs', 512, 64):.2f}"
+```
+
+- **Rings.** One clustering with 32 clusters already scores `{python} span("rings", "clusters", 32, 1)`, against `{python} span("rings", "linear on inputs")` for the linear model on the inputs. Clusters supply the nonlinearity.
+- **Digits.** Clusters alone score about what the inputs alone do. Clusters plus inputs reach `{python} span("digits", "clusters + inputs", 128, 64)`, level with boosting at `{python} span("digits", "gradient boosting")`.
+- **California housing.** More clusters help on both axes: at $k = 512$ the median $R^2$ rises from `{python} ca_k512_m1` with one clustering to `{python} ca_k512_m64` with 64, still rising at `{python} ca_cols` columns. That beats the linear model and falls short of boosting (@tbl-best).
+- **Many small clusterings or one big one.** In @fig-sweep, on rings and digits extra clusterings help most when $k$ is small, and $k = 128$ gains about one point after four. On California housing every $k$ keeps gaining up to 64 clusterings.
+
+## Constraints
+
+- **k-means puts clusters where the inputs are dense, not where the target changes.** Boosting chooses every split by the label, and on California housing it leads the best cluster features by `{python} ca_gap` of $R^2$.
+- **Width.** 64 clusterings of 512 clusters is a `{python} ca_cols`-column sparse matrix for an eight-column table, and 64 k-means fits to make it.
+- **The rescaling matters.** k-means distances depend on it. In a trial run the quantile map also lowered the linear baseline on digits, which is why digits keep plain standardisation.
+
+Unsupervised. Clusters. Straighten. Rings. Match. Boosting. On. Digits. Trail. On. Housing.
+
+## References
+
+- Alpaydin, E. and Kaynak, C. (1998). [Optical Recognition of Handwritten Digits](https://archive.ics.uci.edu/dataset/80/optical+recognition+of+handwritten+digits). UCI Machine Learning Repository.
+- Coates, A. and Ng, A. Y. (2012). Learning feature representations with k-means. In *Neural Networks: Tricks of the Trade*, 2nd ed., LNCS 7700, 561–580. Springer.
+- Pace, R. K. and Barry, R. (1997). Sparse spatial autoregressions. *Statistics & Probability Letters* 33(3), 291–297.

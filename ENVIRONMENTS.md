@@ -278,6 +278,25 @@ Four things are not obvious:
 
 Tests: `.venv-deep-clustering/bin/python -m pytest posts/deep-clustering-dec/tests -q`.
 
+## The representation posts share one venv
+
+`what-is-representation-learning`, `supervised-learning-as-clustering` and
+`cluster-assignments-as-features` pin the kernel **`replearn-blog`** over
+`.venv-replearn`: numpy, pandas, matplotlib and scikit-learn only.
+
+```bash
+uv venv .venv-replearn --python 3.12
+uv pip install --python .venv-replearn/bin/python numpy pandas matplotlib scikit-learn \
+  tabulate ipykernel jupyter nbclient nbformat pyyaml
+.venv-replearn/bin/python -m ipykernel install --user --name replearn-blog
+```
+
+The first two train their small models inside the render, in seconds. The third reads
+`cache/sweep.csv`, written by its `src/run_sweep.py` (a few minutes: hundreds of k-means
+fits on California housing), and `data/california_housing.csv.gz`, written by
+`src/fetch_data.py` so a render never downloads. Quarto hashes `index.qmd` alone, so a
+rerun of the sweep needs an explicit re-render of that post.
+
 ## The AlphaTensor posts run no Python and share one model
 
 `alphatensor-matmul-cube`, `alphatensor-seven-multiplications` and

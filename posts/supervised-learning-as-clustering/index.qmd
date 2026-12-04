@@ -1,0 +1,220 @@
+---
+title: "Supervised Learning as Clustering, Then a Straight Line"
+subtitle: "A tree and a neural network both group inputs by their output, then read the answer off with a linear map"
+description: "Most supervised models split into an encoder that groups inputs with similar outputs and a linear map from those groups to the answer. A decision tree and a small neural network on a synthetic surface, checked over ten seeds."
+author: "Ravi Kalia"
+date: "2026-12-04"
+categories: [Machine Learning, Deep Learning]
+image: "./cover.png"
+tags: [representation learning, supervised learning, clustering, decision trees, neural networks, toy data]
+jupyter: replearn-blog
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+    number-sections: true
+execute:
+  warning: false
+---
+
+![Supervised Learning as Clustering, Then a Straight Line](./cover.png)
+
+Most supervised models split into two parts: a map that moves inputs into a space where inputs with similar outputs sit together, and a linear map from that space to the output.
+
+An estate agent pricing a house does the manual version. They find houses like it, which is a grouping step, then read a price off that group, which is a weighted average. The grouping is the hard part. The read-off is arithmetic.
+
+## Decomposition
+
+$$
+\hat y = W \phi(x) + b
+$$
+
+- **Encoder** $\phi$: moves $x$ into a new space, of lower or higher dimension.
+- **Head** $W, b$: a linear map. Classification adds a sigmoid or softmax after it; the boundary is still a straight line in $\phi$-space.
+
+Familiar models fill in $\phi$ differently:
+
+- **Linear regression**: $\phi(x) = x$.
+- **Decision tree**: $\phi(x)$ is a one-hot vector naming the leaf $x$ lands in. Leaves are hard clusters, and $W$ holds the leaf values. The dimension is the leaf count, usually above the input's.
+- **Kernel machine**: $\phi$ is a fixed feature map, often of very high dimension.
+- **Neural network**: $\phi$ is the last hidden layer and $W$ is the output layer. Both are fitted. This is the learned representation of [What Is Representation Learning?](../what-is-representation-learning/).
+
+## Toy dataset
+
+The data are synthetic:
+
+- $x$ uniform on $[-2, 2]^2$, 2,000 points, half for training and half held out.
+- Regression target $y = \sin(2x_1) + 0.5x_2^2 + \varepsilon$, with $\varepsilon \sim N(0, 0.1^2)$.
+- Classification target: $y$ above its median.
+- Ten seeds.
+
+The surface stands in for a smooth response with no straight-line trend, such as yield against temperature and dose.
+
+```{python}
+import warnings
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from IPython.display import Markdown
+from sklearn.cluster import KMeans
+from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.metrics import r2_score
+from sklearn.model_selection import train_test_split
+from sklearn.neural_network import MLPClassifier, MLPRegressor
+from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
+
+warnings.filterwarnings("ignore")
+plt.rcParams.update(
+    {
+        "figure.dpi": 140,
+        "savefig.dpi": 140,
+        "figure.facecolor": "white",
+        "axes.facecolor": "white",
+        "font.size": 9,
+        "axes.titlesize": 9,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+    }
+)
+INK = "#1F2430"
+LEAVES, K = 32, 32
+
+
+def make(seed, n=2000):
+    rng = np.random.default_rng(seed)
+    X = rng.uniform(-2, 2, (n, 2))
+    y = np.sin(2 * X[:, 0]) + 0.5 * X[:, 1] ** 2 + rng.normal(0, 0.1, n)
+    return X, y
+
+
+def last_hidden(net, X):
+    h = X
+    for W, b in list(zip(net.coefs_, net.intercepts_))[:-1]:
+        h = np.tanh(h @ W + b)
+    return h
+
+
+def cluster_r2(Ztr, ytr, Zte, yte, seed):
+    # Predict each held-out point by the training mean of its k-means cluster.
+    km = KMeans(K, n_init=4, random_state=seed).fit(Ztr)
+    means = np.array([ytr[km.labels_ == j].mean() if (km.labels_ == j).any() else ytr.mean() for j in range(K)])
+    return r2_score(yte, means[km.predict(Zte)])
+
+
+def run(seed):
+    X, y = make(seed)
+    Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.5, random_state=seed)
+    ctr, cte = ytr > np.median(ytr), yte > np.median(ytr)
+
+    tree = DecisionTreeRegressor(max_leaf_nodes=LEAVES, random_state=seed).fit(Xtr, ytr)
+    ids = np.unique(tree.apply(Xtr))
+    onehot = lambda Z: (tree.apply(Z)[:, None] == ids[None, :]).astype(float)
+    head = LinearRegression().fit(onehot(Xtr), ytr)
+    gap = np.abs(head.predict(onehot(Xte)) - tree.predict(Xte)).max()
+
+    net = MLPRegressor(
+        hidden_layer_sizes=(64, 2), activation="tanh", solver="lbfgs", max_iter=5000, random_state=seed
+    ).fit(Xtr, ytr)
+    H_tr, H_te = last_hidden(net, Xtr), last_hidden(net, Xte)
+
+    netc = MLPClassifier(
+        hidden_layer_sizes=(64, 2), activation="tanh", solver="lbfgs", max_iter=5000, random_state=seed
+    ).fit(Xtr, ctr)
+    Ctr, Cte = last_hidden(netc, Xtr), last_hidden(netc, Xte)
+
+    return dict(
+        seed=seed,
+        lin_r2=LinearRegression().fit(Xtr, ytr).score(Xte, yte),
+        tree_r2=tree.score(Xte, yte),
+        tree_gap=gap,
+        net_r2=net.score(Xte, yte),
+        head_r2=LinearRegression().fit(H_tr, ytr).score(H_te, yte),
+        km_x=cluster_r2(Xtr, ytr, Xte, yte, seed),
+        km_h=cluster_r2(H_tr, ytr, H_te, yte, seed),
+        lin_acc=LogisticRegression().fit(Xtr, ctr).score(Xte, cte),
+        tree_acc=DecisionTreeClassifier(max_leaf_nodes=LEAVES, random_state=seed).fit(Xtr, ctr).score(Xte, cte),
+        net_acc=netc.score(Xte, cte),
+        head_acc=LogisticRegression().fit(Ctr, ctr).score(Cte, cte),
+        _plot=(Xte, yte, tree.predict(Xte), H_te),
+    )
+
+
+runs = [run(s) for s in range(10)]
+res = pd.DataFrame([{k: v for k, v in r.items() if k != "_plot"} for r in runs])
+
+
+def span(col, d=3):
+    return f"{res[col].min():.{d}f}–{res[col].max():.{d}f}"
+```
+
+## Checks
+
+1. **Tree.** Refit a linear regression on the one-hot leaf vector and compare with the tree's own prediction.
+2. **Network.** Refit a linear model on the 2-unit last layer and compare with the network's score.
+3. **Clustering.** Run k-means with `{python} K` clusters, once on the raw inputs and once on the network's 2-unit layer. Predict each held-out point by its cluster's training mean. If the encoder groups inputs by output, the second does better.
+
+```{python}
+#| label: fig-spaces
+#| fig-cap: "Held-out points of seed 0, coloured by the target $y$. Left: input space. Middle: input space coloured by the tree's leaf value, one colour per leaf. Right: the network's 2-unit last layer."
+Xte, yte, leafval, H_te = runs[0]["_plot"]
+fig, axes = plt.subplots(1, 3, figsize=(9, 3))
+for ax, (Z, c, title) in zip(
+    axes,
+    [(Xte, yte, "Input space"), (Xte, leafval, f"Tree, {LEAVES} leaves"), (H_te, yte, "Network's last layer")],
+):
+    sc = ax.scatter(*Z.T, c=c, s=5, cmap="viridis", vmin=yte.min(), vmax=yte.max())
+    ax.set_title(title, color=INK)
+    ax.set_xticks([])
+    ax.set_yticks([])
+fig.colorbar(sc, ax=axes, shrink=0.8, label="$y$")
+```
+
+```{python}
+#| label: tbl-scores
+#| tbl-cap: "Held-out scores, range over 10 seeds."
+rows = [
+    ("Linear regression on $x$", "R²", "lin_r2"),
+    ("Tree", "R²", "tree_r2"),
+    ("Network", "R²", "net_r2"),
+    ("Linear head refit on network's layer", "R²", "head_r2"),
+    (f"k-means ({K}) on $x$, cluster means", "R²", "km_x"),
+    (f"k-means ({K}) on network's layer, cluster means", "R²", "km_h"),
+    ("Logistic regression on $x$", "accuracy", "lin_acc"),
+    ("Tree classifier", "accuracy", "tree_acc"),
+    ("Network classifier", "accuracy", "net_acc"),
+    ("Logistic head refit on network's layer", "accuracy", "head_acc"),
+]
+Markdown(
+    pd.DataFrame([(a, b, span(c)) for a, b, c in rows], columns=["Model", "Metric", "Range"]).to_markdown(
+        index=False, disable_numparse=True
+    )
+)
+```
+
+## Results
+
+```{python}
+tree_gap = f"{res['tree_gap'].max():.0e}"
+```
+
+- **Tree.** The linear head on leaf indicators matches the tree to within `{python} tree_gap` on every seed. A regression tree is a clustering of the inputs plus a linear map.
+- **Network.** A linear head refit on the 2-unit layer scores R² `{python} span("head_r2")`, the network's own `{python} span("net_r2")`. Two numbers per point carry the prediction.
+- **Clustering.** k-means on the network's layer explains `{python} span("km_h", 2)` of the variance of $y$; the same k-means on the raw inputs explains `{python} span("km_x", 2)`. Nearby points in the learned space share an output more often than nearby points in the input.
+- **Classification** follows the same pattern, with logistic heads (@tbl-scores).
+
+In @fig-spaces the network's layer pushes most points onto the edges of its tanh square. $y$ falls from the left-hand corners to the right-hand edge, which is the direction the linear head reads.
+
+## Constraints
+
+- **The network's clusters are soft.** It places points along a continuum. A tree makes hard groups.
+- **A linear head needs the output to be linear in $\phi$.** For regression that means $\phi$ orders points by output, which is stronger than grouping them.
+- **The encoder was fitted to labels.** [Cluster Assignments as Features](../cluster-assignments-as-features/) tests whether unsupervised clusterings can stand in for it.
+
+Encoders. Group. Inputs. Heads. Draw. Lines. Trees. And. Networks. Agree.
+
+## References
+
+- Hastie, T., Tibshirani, R. and Friedman, J. (2009). [*The Elements of Statistical Learning*](https://hastie.su.domains/ElemStatLearn/), 2nd ed., chapters 5 (basis expansions) and 9.2 (trees). Springer.

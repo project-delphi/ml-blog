@@ -1,0 +1,192 @@
+---
+title: "What Is Representation Learning?"
+subtitle: "Two rings, one straight line, and the layer that learns where to draw it"
+description: "Representation learning fits the features a model works with instead of choosing them by hand. Two noisy rings, a linear probe and a random-weights control show what that means and how to measure it."
+author: "Ravi Kalia"
+date: "2026-12-04"
+categories: [Machine Learning, Deep Learning]
+image: "./cover.png"
+tags: [representation learning, features, linear probe, neural networks, toy data]
+jupyter: replearn-blog
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+    number-sections: true
+execute:
+  warning: false
+---
+
+![What Is Representation Learning?](./cover.png)
+
+Representation learning means fitting the features a model works with, where the usual alternative is choosing them by hand.
+
+Anyone who has fitted a regression in a spreadsheet has done the manual version. You add a column, say log income or price per square metre, and a straight-line model suddenly fits. The new column did the work, and someone had to think of it. Representation learning moves that column-building step into training.
+
+## Definition
+
+- **Representation** $z$: the numbers a model sees for one example.
+- **Encoder** $f$: the function from raw input $x$ to $z = f(x)$.
+- **Representation learning**: fitting the parameters of $f$ to data, with a simple model on top of $z$.
+
+A representation is good for a task when a simple model on $z$ does that task well. The usual simple model is a linear classifier, called a **linear probe** (Alain and Bengio, 2016). It can only draw a straight boundary, so any accuracy it reaches belongs to $z$.
+
+## Toy dataset
+
+The data are synthetic, from scikit-learn's `make_circles`:
+
+- 400 points in the plane: half on a circle of radius 1, half on a circle of radius 0.4, both with Gaussian noise of standard deviation 0.08.
+- Class is the ring. 200 points fit the encoders and probes; 200 are held out for scoring.
+- Twenty datasets, one per seed, so no result rests on one draw.
+
+The rings stand in for data whose label depends on a quantity that no input column holds. Here that quantity is distance from the centre. In a photo, "contains a cat" is the same kind of quantity: no single pixel holds it.
+
+```{python}
+import warnings
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from IPython.display import Markdown
+from sklearn.datasets import make_circles
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import train_test_split
+from sklearn.neural_network import MLPClassifier
+
+warnings.filterwarnings("ignore")
+plt.rcParams.update(
+    {
+        "figure.dpi": 140,
+        "savefig.dpi": 140,
+        "figure.facecolor": "white",
+        "axes.facecolor": "white",
+        "font.size": 9,
+        "axes.titlesize": 9,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+    }
+)
+INK, MUTED = "#1F2430", "#5F6672"
+PURPLE, AMBER = "#4A3AA7", "#9A5B00"
+SIZES = (2, 16, 2)  # input -> 16 tanh units -> 2 tanh units (the representation)
+
+
+def encode(weights, X):
+    h = X
+    for W, b in weights:
+        h = np.tanh(h @ W + b)
+    return h
+
+
+def random_weights(rng):
+    # Glorot-uniform, the initialisation MLPClassifier itself uses for tanh.
+    out = []
+    for fan_in, fan_out in zip(SIZES[:-1], SIZES[1:]):
+        bound = np.sqrt(6 / (fan_in + fan_out))
+        out.append((rng.uniform(-bound, bound, (fan_in, fan_out)), rng.uniform(-bound, bound, fan_out)))
+    return out
+
+
+def run(seed):
+    X, y = make_circles(n_samples=400, factor=0.4, noise=0.08, random_state=seed)
+    Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.5, random_state=seed, stratify=y)
+    net = MLPClassifier(
+        SIZES[1:], activation="tanh", learning_rate_init=0.01, max_iter=5000, random_state=seed
+    ).fit(Xtr, ytr)
+    learned = list(zip(net.coefs_, net.intercepts_))[:2]
+    rand = random_weights(np.random.default_rng(seed))
+    reps = {
+        "Raw": (Xtr, Xte),
+        "Hand-built": (Xtr**2, Xte**2),
+        "Random encoder": (encode(rand, Xtr), encode(rand, Xte)),
+        "Learned encoder": (encode(learned, Xtr), encode(learned, Xte)),
+    }
+    out = {}
+    for name, (ztr, zte) in reps.items():
+        probe = LogisticRegression().fit(ztr, ytr)
+        out[name] = dict(acc=probe.score(zte, yte), z=zte, y=yte, probe=probe)
+    return out
+
+
+runs = [run(s) for s in range(20)]
+NAMES = list(runs[0])
+acc = pd.DataFrame({k: [r[k]["acc"] for r in runs] for k in NAMES})
+```
+
+## Four representations
+
+The same logistic regression probes four representations:
+
+1. **Raw**: $z = (x_1, x_2)$.
+2. **Hand-built**: $z = (x_1^2, x_2^2)$. Squared radius is $z_1 + z_2$, so a straight line in $z$ is a circle in $x$.
+3. **Random encoder**: a network with 2 inputs, 16 tanh units, then 2 tanh units, left at its random starting weights. $z$ is the last layer.
+4. **Learned encoder**: the same network trained to predict the ring, with an output unit on top. $z$ is the same 2-unit layer.
+
+```{python}
+#| label: fig-reps
+#| fig-cap: "Held-out points of seed 0 in each representation, coloured by ring, with the linear probe's boundary. Panel titles give probe accuracy."
+fig, axes = plt.subplots(1, 4, figsize=(10, 2.8))
+for ax, name in zip(axes, NAMES):
+    r = runs[0][name]
+    z, y = r["z"], r["y"]
+    ax.scatter(*z[y == 0].T, s=8, color=AMBER, label="outer ring")
+    ax.scatter(*z[y == 1].T, s=8, color=PURPLE, label="inner ring")
+    (w1, w2), b = r["probe"].coef_[0], r["probe"].intercept_[0]
+    lo, hi = z[:, 0].min(), z[:, 0].max()
+    xs = np.linspace(lo, hi, 2)
+    if abs(w2) > 1e-9:
+        ax.plot(xs, -(b + w1 * xs) / w2, color=INK, lw=1)
+    ax.set_ylim(z[:, 1].min() - 0.1, z[:, 1].max() + 0.1)
+    ax.set_title(f"{name}: {r['acc']:.0%}", color=INK)
+    ax.set_xticks([])
+    ax.set_yticks([])
+handles, labels = axes[0].get_legend_handles_labels()
+fig.legend(handles, labels, frameon=False, ncol=2, loc="lower center", labelcolor=MUTED)
+fig.tight_layout(rect=(0, 0.08, 1, 1))
+```
+
+```{python}
+#| label: tbl-acc
+#| tbl-cap: "Linear-probe accuracy on held-out points, 20 seeds."
+summary = acc.agg(["min", "median", "max"]).T
+Markdown(
+    summary.map(lambda v: f"{v:.3f}")
+    .rename_axis("Representation")
+    .reset_index()
+    .to_markdown(index=False, disable_numparse=True)
+)
+```
+
+## Results
+
+```{python}
+good = int((acc["Learned encoder"] >= 0.99).sum())
+worst = acc["Learned encoder"].idxmin()
+worst_acc = f"{acc['Learned encoder'].min():.2f}"
+raw_med = f"{acc['Raw'].median():.2f}"
+rand_med = f"{acc['Random encoder'].median():.2f}"
+rand_max = f"{acc['Random encoder'].max():.2f}"
+```
+
+- **Raw**: median `{python} raw_med`, which is chance. No straight line separates a ring from the ring around it.
+- **Hand-built**: perfect on every seed. Whoever wrote $x^2$ already knew the label depends on radius.
+- **Random encoder**: median `{python} rand_med`, best `{python} rand_max`. Bending the plane is not enough; the bend has to follow the label.
+- **Learned encoder**: at least 0.99 on `{python} good` of 20 seeds. Training found a coordinate that separates the rings without being told about radius. In @fig-reps the two rings land at opposite corners of the learned layer.
+
+The random and learned encoders share an architecture, so the gap between them is the learning.
+
+## Constraints
+
+- **Optimisation can fail.** Seed `{python} int(worst)` stalls at `{python} worst_acc`. A hand-built feature cannot get stuck, but it needs someone who knows the answer.
+- **These labels were supervised.** Self-supervised methods replace labels with a task made from the data itself: predict a masked word, match two crops of one image. The probe test does not change. [An Embedding Makes Similarity a Distance](../embeddings/) covers those methods.
+- **Two dimensions flatter the hand.** Anyone can see the radius in a plane. Nobody can see it in the 150,528 numbers of a 224 × 224 colour image, and that is where learned encoders replaced hand-built features (Bengio, Courville and Vincent, 2013).
+
+Features. Fitted. Not. Designed. Probes. Judge. Them. Training. Not. Shape. Matters.
+
+## References
+
+- Alain, G. and Bengio, Y. (2016). [Understanding intermediate layers using linear classifier probes](https://arxiv.org/abs/1610.01644). arXiv:1610.01644.
+- Bengio, Y., Courville, A. and Vincent, P. (2013). [Representation Learning: A Review and New Perspectives](https://arxiv.org/abs/1206.5538). *IEEE TPAMI* 35(8).
+- scikit-learn. [`sklearn.datasets.make_circles`](https://scikit-learn.org/stable/modules/generated/sklearn.datasets.make_circles.html).
