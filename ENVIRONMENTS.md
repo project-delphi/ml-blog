@@ -313,19 +313,29 @@ uv pip install --python .venv-contrasting-clusters/bin/python numpy scipy pandas
   scikit-bio gglasso palmerpenguins pyarrow pyyaml pytest ipykernel jupyter nbclient nbformat
 uv pip install --python .venv-contrasting-clusters/bin/python -e series/contrasting-clusters/python
 .venv-contrasting-clusters/bin/python -m ipykernel install --user --name contrasting-clusters-blog
-conda env create -p .renv-contrasting-clusters -f series/contrasting-clusters/R/environment.yml
-.renv-contrasting-clusters/bin/Rscript series/contrasting-clusters/R/install.R
+CONDA_SUBDIR=osx-arm64 conda env create -p .renv-contrasting-clusters \
+  -f series/contrasting-clusters/R/environment.yml
+PATH="$PWD/.renv-contrasting-clusters/bin:$PATH" \
+  .renv-contrasting-clusters/bin/Rscript series/contrasting-clusters/R/install.R
 .venv-contrasting-clusters/bin/python -m contrasting.data   # PBMC 3k, 20 Newsgroups
 ```
 
-Four things are not obvious:
+Five things are not obvious:
 
 - **R runs from Python, not as a second kernel.** Methods that exist only in R
-  (clusterpval's selective tests, vegan) are scripts in `series/contrasting-clusters/R/`
+  (the selective tests in clusterpval, KmeansInference and CADET; vegan) are scripts in `series/contrasting-clusters/R/`
   that read and write JSON; `contrasting.rbridge.run` calls them with the R 4.5 in the
   conda environment `.renv-contrasting-clusters`, because the system R (4.0.5) is too
   old for current CRAN. A post that uses R therefore needs both environments to
   re-execute.
+- **The R environment is native arm64, built from an x86_64 conda.** This machine's
+  Miniconda is an x86_64 build, and an x86_64 R cannot compile packages against the
+  arm64 Command Line Tools, so `CONDA_SUBDIR` picks arm64 packages and the `PATH`
+  prefix puts the environment's own compilers in front of R CMD INSTALL. The
+  environment cannot be moved with `mv`, because R records its prefix; rebuild it at
+  the new path. Don't run an R install while Quarto renders: Quarto walks the folder
+  and fails on R's transient `00LOCK-*` directories. ClusterDE does not install yet
+  (its graphics dependencies fail to compile; see `series-progress.md`).
 - **Quarto hashes `index.qmd` alone**, so an edit to the package or an R script
   re-executes nothing. Re-render every part that calls the changed function.
 - **The requirements.txt omits the package itself**: `uv pip freeze` writes it as an

@@ -9,8 +9,8 @@ phases stop at 🛑 checkpoints for approval.
 | Phase | State |
 |---|---|
 | 0. Recon | done 2026-12-06, approved ("yes, use R and Python") |
-| 1. Infrastructure | done 2026-12-06, awaiting approval |
-| 2. Pilot posts (Parts 1–2) | not started |
+| 1. Infrastructure | done 2026-12-06, approved ("yes": install KmeansInference + ClusterDE, start Phase 2) |
+| 2. Pilot posts (Parts 1–2) | done 2026-12-06, awaiting approval ("yes, with CADET" for the install) |
 | 3. Parts 3–12 (pauses after 6 and 9) | not started |
 
 ## Decisions
@@ -63,13 +63,27 @@ not a dead link.
 
 ## Open items for the author
 
-1. **KmeansInference** (Chen & Witten 2023, needed for Part 2's k-means selective
-   test) is no longer on CRAN for R 4.5. Installing it from GitHub
-   (`yiqunchen/KmeansInference`) was blocked by the permission layer; it needs your
-   OK. clusterpval (hierarchical clustering) installed fine from GitHub.
-2. **ClusterDE** (Song et al. 2025) is likewise GitHub/Bioconductor-only and not yet
-   installed. Same question.
-3. Audience (decision 9) is an assumption.
+1. **ClusterDE** needs Cairo and textshaping (graphics libraries) through CellMixS →
+   scater → ggrastr/ragg; both failed to compile from source. Next try: conda-forge
+   binaries `r-cairo r-textshaping r-ragg`, then ClusterDE with required
+   dependencies only (`dependencies=TRUE` pulled in arrow and ran 40+ minutes).
+   Parts 1–2 only cite ClusterDE, so this does not block Phase 2.
+2. Audience (decision 9) is an assumption.
+
+## R environment notes (2026-12-06)
+
+- Miniconda here is x86_64; an x86_64 R cannot compile against the arm64 Command
+  Line Tools. The env is built with `CONDA_SUBDIR=osx-arm64` plus `compilers`, and
+  installs run with its `bin/` first on `PATH` (recipe in `R/environment.yml`).
+- A conda env cannot be moved with `mv`: R hard-codes its prefix. Rebuild instead.
+- Quarto walks the project folder during a render, including `.renv-*`, so a render
+  fails if an R install is writing there at the same moment. Do not overlap them.
+- Installed and working: clusterpval 1.0.1, KmeansInference 0.1.0 (CADET's sibling,
+  all-features test), CADET 0.1.0 (per-feature test; installed after "yes, with
+  CADET"), vegan 2.7.5, energy 1.7.12.
+- Render time: a single-post render costs about 55 s before any cell runs (Quarto
+  1.6.40 indexing the project), so a part has about 60 s of computation to spend.
+  Part 2 renders in 116 s; its CADET calls are 44 s of that.
 
 ## Reference verification log (2026-12-06)
 
@@ -115,7 +129,33 @@ Nothing unverifiable: no entry was left out.
 - Single-post renders rewrite `docs/index.html` and `docs/listings.json`; the final
   ship needs a project render (AGENTS.md).
 
+## Phase 2: pilot posts (2026-12-06)
+
+| Part | Words (body + captions + callouts) | Render |
+|---|---|---|
+| 1. What does it mean to differ? | 881 (727 + 44 + 110) | ~63 s |
+| 2. The double-dipping trap | 793 (714 + 27 + 52) | ~116 s |
+
+- Part 1: penguins, k-means k = 3 (stable over 10 seeds; ARI 0.80 against species).
+  Clusters B and C have the same mean bill length but different dependence
+  (r = 0.09 vs 0.65) and B's spread is wider. Cover: the dependence scatter.
+- Part 2: 200 null blobs (n = 100, q = 5) through CADET. Naive 70% rejections,
+  selective 5.5%; CV logistic AUC ≥ 0.988 on every null dataset; the two halves of
+  one blob skew in opposite directions (1.08, −0.86). Power at a 3 SD shift 98%, at
+  1.5 SD 37% (naive 100%). Cover: the p-value histograms.
+- Caught by the posts' own asserts: Part 2's first draft said conditioning "does not
+  throw the signal away"; at 1.5 SD the selective test finds 37%. The sentence now
+  states the cost, checked against an independent seed sweep (1 SD 9%, 1.5 SD 35%,
+  2 SD 79%, 3 SD 97%).
+- Part 1's earlier draft said B is wide "because B mixes two kinds of bird"; B holds
+  three groups (Chinstrap females and males, Adélie males), so the claim became a
+  measured SD comparison.
+- Cut for length: Part 2 gives the alternatives to selective inference (count
+  splitting, data thinning, data fission, ClusterDE) one sentence each, with no
+  worked example. An exploratory dip test on cluster B's bill length (p = 0.04)
+  was left out of Part 1; it belongs to Part 9.
+
 ## Next
 
-Await approval of Phase 1, then Phase 2: write Parts 1 and 2 in full, render, count,
-check figures, and report.
+Await approval of Phase 2, then Phase 3: Parts 3–12, one at a time (write, render,
+count, commit), pausing after Parts 6 and 9.

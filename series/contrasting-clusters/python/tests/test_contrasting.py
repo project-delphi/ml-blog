@@ -72,3 +72,24 @@ def test_loaders_return_fresh_objects():
     a = data.penguins()
     a.loc[0, "bill_length_mm"] = -1.0
     assert data.penguins().loc[0, "bill_length_mm"] != -1.0
+
+
+def _r_has(pkg):
+    if not rbridge.available():
+        return False
+    import subprocess
+
+    code = f'cat(requireNamespace("{pkg}", quietly=TRUE))'
+    out = subprocess.run(
+        [str(rbridge.rscript()), "-e", code], capture_output=True, text=True
+    )
+    return out.stdout.strip() == "TRUE"
+
+
+@pytest.mark.skipif(not _r_has("CADET"), reason="CADET not installed")
+def test_kmeans_feature_tests_shapes_and_null_behaviour():
+    X = simulate.null_blob(60, 3, seed=2)
+    (out,) = rbridge.kmeans_feature_tests([X], k=2, sig=1.0, seed=1)
+    assert out["clusters"].shape == (60,) and set(out["clusters"]) == {1, 2}
+    assert out["p_naive"].shape == out["p_selective"].shape == (3,)
+    assert ((out["p_selective"] >= 0) & (out["p_selective"] <= 1)).all()

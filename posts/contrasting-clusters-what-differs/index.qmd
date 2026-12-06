@@ -1,11 +1,13 @@
 ---
 title: "Contrasting Clusters, Part 1: What Does It Mean for Two Clusters to Differ?"
-description: "Pipeline stub for the Contrasting Clusters series. Phase 2 replaces it with Part 1."
+subtitle: "Two questions and four layers, and why the usual table of cluster averages answers only one of each"
+description: "Asking how two clusters differ splits into which features differ and how far apart the clusters sit, and difference comes in layers: location, spread, shape and dependence. Palmer penguins show a pair of clusters with the same mean bill length and a different relationship between bill length and depth."
 author: "Ravi Kalia"
 date: "2026-12-06"
 draft: true
 categories: [Contrasting Clusters, Clustering, Statistics]
-tags: [clustering, cluster profiles, effect sizes, palmer penguins]
+image: "./cover.png"
+tags: [clustering, cluster profiles, effect sizes, k-means, palmer penguins]
 jupyter: contrasting-clusters-blog
 series-dir: ../../series/contrasting-clusters
 bibliography: ../../series/contrasting-clusters/references.bib
@@ -20,54 +22,205 @@ execute:
   warning: false
 ---
 
+![What Does It Mean for Two Clusters to Differ?](./cover.png)
+
 {{< series-nav top >}}
 
-This page is a stub that checks the series pipeline end to end; Part 1's text
-replaces it.
+Saying how two clusters differ means answering two questions, which features differ
+and how far apart the clusters sit, at four depths: where the values sit, how widely
+they spread, what shape they take, and how the features move together.
 
 ```{python}
 #| label: setup
 #| include: false
+import numpy as np
+import pandas as pd
+from sklearn.cluster import KMeans
+from sklearn.metrics import adjusted_rand_score
+from sklearn.preprocessing import StandardScaler
+
 import contrasting as cc
+from contrasting import effects as E
 from contrasting import plot as P
 from contrasting import report as R
 
 P.setup()
-peng = cc.data.penguins()
-n_birds = len(peng)
-selective = cc.rbridge.hier_selective_test(
-    cc.simulate.null_blob(60, 2, seed=cc.SEED), k=3, k1=1, k2=2
-)
 ```
-
-The penguins table has `{python} n_birds` complete rows [@gorman2014]. On one
-Gaussian blob cut into three clusters, the naive test gives
-`{python} R.pval(selective["naive_pval"])` and the selective test of
-@gao2024 gives `{python} R.pval(selective["pval"])`.
 
 ```{python}
-#| label: fig-stub
-#| fig-cap: "Flipper length by species in the Palmer penguins data."
-#| fig-alt: "Three violin plots of flipper length in millimetres, one per species. Gentoo flippers are clearly the longest; Adelie and Chinstrap overlap heavily."
-colors = P.colors(peng["species"].cat.categories)
-fig, ax = P.plt.subplots(figsize=(6, 2.6))
-for i, (species, rows) in enumerate(peng.groupby("species", observed=True)):
-    parts = ax.violinplot(rows["flipper_length_mm"], positions=[i], showmedians=True)
-    for body in parts["bodies"]:
-        body.set_facecolor(colors[species])
-        body.set_alpha(0.7)
-ax.set_xticks(range(3), peng["species"].cat.categories)
-ax.set_ylabel("flipper length (mm)")
-P.plt.show()
+#| label: cluster
+peng = cc.data.penguins()
+F = cc.data.PENGUIN_FEATURES
+Z = StandardScaler().fit_transform(peng[F])
+
+# k-means on the standardised measurements; ten seeds find the same partition
+runs = [KMeans(3, n_init=20, random_state=s).fit_predict(Z) for s in range(10)]
+assert all(adjusted_rand_score(runs[0], r) == 1.0 for r in runs)
+
+# k-means numbers clusters arbitrarily: name them A, B, C by mean flipper length
+order = peng.groupby(runs[0])["flipper_length_mm"].mean().sort_values().index
+name = {k: "ABC"[i] for i, k in enumerate(order)}
+peng["cluster"] = pd.Categorical([name[k] for k in runs[0]], categories=list("ABC"))
+B, C = peng[peng.cluster == "B"], peng[peng.cluster == "C"]
+
+bill_B, bill_C = B.bill_length_mm.mean(), C.bill_length_mm.mean()
+r_B = np.corrcoef(B.bill_length_mm, B.bill_depth_mm)[0, 1]
+r_C = np.corrcoef(C.bill_length_mm, C.bill_depth_mm)[0, 1]
+auc_flipper = E.auc(C.flipper_length_mm, B.flipper_length_mm)
+sd_A = peng.loc[peng.cluster == "A", "bill_length_mm"].std()
+sd_B = B.bill_length_mm.std()
+# claims the prose states in words
+assert abs(bill_C - bill_B) < 0.5 and r_C > 0.5 and abs(r_B) < 0.2 and auc_flipper > 0.95
+assert sd_B > 1.5 * sd_A
 ```
+
+You cluster a table, get three groups, and print the average of every feature in
+every group. That table is how most analyses describe clusters. Do it for three
+clusters of penguins, and two of them, B and C, have mean bill lengths of
+`{python} R.num(bill_B, 1)` and `{python} R.num(bill_C, 1)` mm. Bill length looks
+irrelevant to telling B from C. Yet inside C, a bird with a longer bill has a deeper
+one (correlation `{python} R.num(r_C)`), and inside B bill length says almost nothing
+about depth (`{python} R.num(r_B)`). The averages agree and the relationship does not.
+
+## Which features differ, and how far apart: two questions
+
+The first question is about features, one at a time. For feature $j$, the usual
+summary is the standardised mean difference between clusters $A$ and $B$:
+
+$$
+d_j = \frac{\bar x_{A,j} - \bar x_{B,j}}{s_j},
+$$
+
+where $\bar x_{A,j}$ is the mean of feature $j$ in cluster $A$ and $s_j$ is its
+pooled standard deviation within the two clusters. The answer is a list: one number
+per feature, ranked.
+
+The second question is about the clusters as wholes: how often would a point of one
+be mistaken for the other, using every feature at once? The answer is one number per
+pair of clusters.
+
+The two answers need not agree. Clusters B and C differ by almost nothing in mean
+bill length, yet a random C bird has a longer flipper than a random B bird with
+probability `{python} R.num(auc_flipper)`: one feature fails to separate two clusters
+that another separates almost perfectly. The reverse also happens. Many features can
+each shift a little while the clusters overlap heavily, and a combination of features
+can separate clusters that no single feature does. Interpretable clustering, the
+field that studies how to explain clusters, keeps the two questions apart for this
+reason [@hu2026].
+
+## Difference comes in four layers
+
+Even for one feature, "differ" can mean four things:
+
+- **Location**: the values sit higher or lower (means, medians).
+- **Scale**: they spread more or less (standard deviations).
+- **Shape**: skew, heavy tails, or two peaks where the other cluster has one.
+- **Dependence**: the features move together differently, as bill length and depth
+  do in B and C.
+
+A profile table of means and standard deviations reports the first layer and part of
+the second.
 
 {{< include ../../series/contrasting-clusters/includes/_synthesis.qmd >}}
 
+## The penguins' profile table shows the first layer
+
+```{python}
+#| label: data-facts
+years = f"{peng.year.min()}–{peng.year.max()}"
+ari = adjusted_rand_score(peng.species, peng.cluster)
+comp = pd.crosstab(peng.cluster, [peng.species, peng.sex])
+adelie_males_in_B = int(comp.loc["B", ("Adelie", "male")])
+chinstraps_in_B = int(comp.loc["B", "Chinstrap"].sum())
+assert (C.species == "Gentoo").all() and (peng[peng.species == "Gentoo"].cluster == "C").all()
+```
+
+The data are the Palmer penguins: adult Adélie, Chinstrap and Gentoo penguins
+measured at Palmer Station, Antarctica, in `{python} years`, for a study of how
+males and females differ within each species [@gorman2014; @horst2020].
+`{python} len(peng)` birds have all four measurements: bill length and depth,
+flipper length and body mass. The question here is what tells clusters apart when
+the clusters are found without the species labels; a wrong answer would name a
+feature that does not separate them. k-means on the standardised measurements gives
+the same three clusters from ten random starts. They are not the species (adjusted
+Rand index `{python} R.num(ari)`): C is every Gentoo, and B holds
+`{python} chinstraps_in_B` Chinstraps and `{python} adelie_males_in_B` Adélie males.
+
+```{python}
+#| label: tbl-profile
+#| tbl-cap: "Mean (standard deviation) of each measurement in each cluster and overall, with cluster sizes."
+labels = {"bill_length_mm": "Bill length (mm)", "bill_depth_mm": "Bill depth (mm)",
+          "flipper_length_mm": "Flipper length (mm)", "body_mass_g": "Body mass (g)"}
+R.md_table(E.profile_table(peng, peng.cluster, F).rename(index=labels))
+```
+
+The table puts B and C level on bill length and apart on everything else. The
+violins in @fig-violins add the second and third layers: B's bill lengths spread
+wider than A's, with a standard deviation of `{python} R.num(sd_B, 1)` mm against
+`{python} R.num(sd_A, 1)`.
+
+```{python}
+#| label: fig-violins
+#| fig-cap: "Each measurement by cluster. Width shows how many birds take each value."
+#| fig-alt: "Four panels of violin plots, one per measurement, each with clusters A, B and C. In the bill-length panel, B and C are centred at the same height and B is wider than A. Cluster C sits apart from A and B in the other three panels."
+colors = P.colors("ABC")
+fig, axes = P.plt.subplots(1, 4, figsize=(9, 2.6))
+for ax, f in zip(axes, F):
+    for i, c in enumerate("ABC"):
+        body = ax.violinplot(peng.loc[peng.cluster == c, f], positions=[i], showmedians=True)
+        for b in body["bodies"]:
+            b.set_facecolor(colors[c])
+            b.set_alpha(0.75)
+        for key in ("cbars", "cmins", "cmaxes", "cmedians"):
+            body[key].set_color(P.INK)
+            body[key].set_linewidth(0.8)
+    ax.set_xticks(range(3), list("ABC"))
+    ax.set_title(labels[f])
+fig.tight_layout()
+P.plt.show()
+```
+
+Neither the table nor the violins show dependence, the fourth layer. @fig-dependence
+does.
+
+```{python}
+#| label: fig-dependence
+#| fig-cap: "Bill depth against bill length in clusters B and C, with each cluster's least-squares line and correlation r."
+#| fig-alt: "Scatter plot of bill depth against bill length for clusters B and C. Both clouds are centred at the same bill length. Cluster C's points rise along a clear slope; cluster B's line is nearly flat."
+fig, ax = P.plt.subplots(figsize=(5.2, 3.4))
+for c, rows, r in (("B", B, r_B), ("C", C, r_C)):
+    x, y = rows.bill_length_mm, rows.bill_depth_mm
+    ax.scatter(x, y, s=12, color=colors[c], alpha=0.7, label=f"{c} (r = {r:.2f})")
+    slope, intercept = np.polyfit(x, y, 1)
+    xs = np.linspace(x.min(), x.max(), 2)
+    ax.plot(xs, intercept + slope * xs, color=colors[c], linewidth=1.5)
+ax.set_xlabel("bill length (mm)")
+ax.set_ylabel("bill depth (mm)")
+ax.legend()
+P.plt.show()
+```
+
+The two clouds share a centre on the horizontal axis, and only C's has a slope.
+
 {{< include ../../series/contrasting-clusters/includes/_double-dipping.qmd >}}
+
+## The table is where the comparison starts
+
+- "How do the clusters differ?" is two questions: which features, one at a time, and
+  how separated, all at once. They can disagree.
+- Difference has layers. Equal means can hide a different spread, shape or
+  dependence, as bill length does in clusters B and C.
+- The profile table is the baseline: it shows location and some of the spread, and
+  nothing beyond.
+
+{{< series-link 2 >}} starts with a problem that affects every number in this post:
+the clusters were found in the same data that is being compared.
 
 {{< include ../../series/contrasting-clusters/includes/_companion-code.qmd >}}
 
 {{< series-nav bottom >}}
+
+Two. Questions. Four. Layers. Averages. Agree. Relationships. Differ.
 
 ## References
 

@@ -1,11 +1,18 @@
-# Packages the conda environment does not carry. Run once after creating it
-# (see environment.yml). Pinned to the commit tested on 2026-12-06.
-options(repos = c(CRAN = "https://cloud.r-project.org"))
-remotes::install_github("lucylgao/clusterpval", upgrade = "never")  # 1.0.1
+# Packages the conda environment does not carry. Run once after creating it, with
+# the environment's bin/ first on PATH (see environment.yml). Tested 2026-12-06.
+options(repos = c(CRAN = "https://cloud.r-project.org"), Ncpus = 4)
 
-# Pending author approval (see series-progress.md): KmeansInference (Chen and
-# Witten 2023) is no longer on CRAN for R 4.5, and ClusterDE (Song et al. 2025)
-# is GitHub-only. Neither is installed yet.
-for (p in c("jsonlite", "clusterpval", "vegan", "energy")) {
-  cat(sprintf("%-12s %s\n", p, as.character(packageVersion(p))))
+install.packages("rdist") # compiled; a KmeansInference dependency
+BiocManager::install(
+  c("SummarizedExperiment", "SingleCellExperiment", "CellMixS"),
+  ask = FALSE, update = FALSE
+)
+remotes::install_github("lucylgao/clusterpval", upgrade = "never") # Gao, Bien & Witten
+remotes::install_github("yiqunchen/KmeansInference", upgrade = "never") # Chen & Witten
+remotes::install_github("yiqunchen/CADET", upgrade = "never") # Chen & Gao
+remotes::install_github("SONGDONGYUAN1994/ClusterDE", upgrade = "never", dependencies = TRUE)
+
+for (p in c("jsonlite", "clusterpval", "KmeansInference", "CADET", "ClusterDE", "vegan", "energy")) {
+  v <- tryCatch(as.character(packageVersion(p)), error = function(e) "MISSING")
+  cat(sprintf("%-16s %s\n", p, v))
 }
