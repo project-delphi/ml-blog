@@ -67,6 +67,18 @@ def profile_table(
     return out
 
 
+def cohens_d_columns(A, B):
+    """Cohen's d of every column of ``A`` against the same column of ``B``.
+
+    NaN where both groups are constant in that column.
+    """
+    A, B = np.asarray(A, float), np.asarray(B, float)
+    na, nb = len(A), len(B)
+    pooled = ((na - 1) * A.var(0, ddof=1) + (nb - 1) * B.var(0, ddof=1)) / (na + nb - 2)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return (A.mean(0) - B.mean(0)) / np.sqrt(pooled)
+
+
 def per_feature(A, B, names=None) -> pd.DataFrame:
     """Every feature's effect sizes, detection rates and tests, ``A`` against ``B``.
 
@@ -80,10 +92,9 @@ def per_feature(A, B, names=None) -> pd.DataFrame:
     """
     A, B = np.asarray(A, float), np.asarray(B, float)
     na, nb = len(A), len(B)
-    pooled = ((na - 1) * A.var(0, ddof=1) + (nb - 1) * B.var(0, ddof=1)) / (na + nb - 2)
+    d = cohens_d_columns(A, B)
     with np.errstate(invalid="ignore", divide="ignore"):
         u, p = stats.mannwhitneyu(A, B, axis=0)
-        d = (A.mean(0) - B.mean(0)) / np.sqrt(pooled)
     q = np.full_like(p, np.nan)
     ok = np.isfinite(p)
     q[ok] = stats.false_discovery_control(p[ok])

@@ -149,3 +149,10 @@ def test_energy_distance_matches_dcor():
         a, b, num_resamples=499, random_state=1
     ).pvalue
     assert abs(ours - theirs) < 0.03
+
+
+def test_cohens_d_columns_matches_cohens_d():
+    rng = np.random.default_rng(8)
+    A, B = rng.normal(0.5, 1, (20, 3)), rng.normal(0, 2, (30, 3))
+    d = effects.cohens_d_columns(A, B)
+    assert d == pytest.approx([effects.cohens_d(A[:, j], B[:, j]) for j in range(3)])
