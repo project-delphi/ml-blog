@@ -198,3 +198,40 @@ def test_module_score_finds_planted_features_and_shrinkage_drops_features():
     kept = [m.sum() for m in masks]
     assert kept[0] > kept[1] > kept[2] >= 1
     assert set(np.flatnonzero(masks[2])) <= set(range(5))  # only planted survive
+
+
+def test_log_odds_dirichlet_is_antisymmetric_and_shrinks_rare_features():
+    from contrasting import text
+
+    a = np.array([500, 50, 5, 1, 1000])
+    b = np.array([100, 10, 1, 0, 1000])
+    d_ab, z_ab = text.log_odds_dirichlet(a, b)
+    d_ba, _ = text.log_odds_dirichlet(b, a)
+    assert d_ab == pytest.approx(-d_ba)
+    assert d_ab[0] > d_ab[1] > d_ab[2] > 0  # same 5:1 ratio, less evidence, less delta
+    assert abs(z_ab[0]) > abs(z_ab[2])
+
+
+def test_a_prior_from_the_clusters_own_counts_cannot_shrink_one_cluster_features():
+    from contrasting import text
+
+    a = np.array([1, 10, 100, 2000.0])  # first three are never seen in cluster B
+    b = np.array([0, 0, 0, 2000.0])
+    own = 1000 * (a + b) / (a + b).sum()
+    d_own, _ = text.log_odds_dirichlet(a, b, prior=own)
+    d_flat, _ = text.log_odds_dirichlet(a, b, prior=1.0)
+    assert d_own[0] == pytest.approx(d_own[1], rel=0.01)  # seen once = seen ten times
+    assert d_flat[0] < d_flat[1] < d_flat[2]
+
+
+def test_min_attainable_p_matches_fisher_exact():
+    from contrasting import text
+
+    n_a, n_b = 30, 20
+    for s in (1, 3, 6):
+        table = [
+            [s, n_a - s],
+            [0, n_b],
+        ]  # every one of s documents in the larger cluster
+        fisher = stats.fisher_exact(table, alternative="greater").pvalue
+        assert text.min_attainable_p(s, n_a, n_b) == pytest.approx(fisher)

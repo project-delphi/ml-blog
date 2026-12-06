@@ -14,6 +14,7 @@ from . import (
     report,
     select,
     simulate,
+    text,
     twosample,
 )
 
@@ -30,5 +31,6 @@ __all__ = [
     "report",
     "select",
     "simulate",
+    "text",
     "twosample",
 ]

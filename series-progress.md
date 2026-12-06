@@ -11,7 +11,7 @@ phases stop at 🛑 checkpoints for approval.
 | 0. Recon | done 2026-12-06, approved ("yes, use R and Python") |
 | 1. Infrastructure | done 2026-12-06, approved ("yes": install KmeansInference + ClusterDE, start Phase 2) |
 | 2. Pilot posts (Parts 1–2) | done 2026-12-06, approved ("yes") |
-| 3. Parts 3–12 (pauses after 6 and 9) | Parts 3–6 approved ("Yes, keep going"); Part 7 done |
+| 3. Parts 3–12 (pauses after 6 and 9) | Parts 3–6 approved ("Yes, keep going"); Parts 7–8 done |
 
 ## Decisions
 
@@ -164,6 +164,7 @@ Nothing unverifiable: no entry was left out.
 | 5. From two clusters to K | 704 (527 + 53 + 124) | ~69 s | PBMC 3k, all 8 clusters |
 | 6. Tens to hundreds of features | 727 (574 + 24 + 129) | ~85 s | PBMC 3k, CD14+ vs FCGR3A+ monocytes, 200 genes |
 | 7. Thousands of features | 724 (572 + 32 + 120) | ~71 s | PBMC 3k, 40 monocytes × 20 draws, real and random labels |
+| 8. Millions of features | 738 (631 + 41 + 66) | ~72 s | 20 Newsgroups, sci.* vs rec.*, 1.49M n-grams |
 
 - Part 3: 8,991 genes, 710 at q < 0.05, 578 of them |d| < 0.5. New helper
   `effects.per_feature` (vectorised d, AUC, detection, level where detected, BH q;
@@ -214,6 +215,21 @@ Nothing unverifiable: no entry was left out.
   to 3 SD. sklearn's NearestCentroid shrinkage read from source: Tibshirani et al.'s
   standardisation m_k (s_j + s_0), s_0 the median, then soft threshold.
 
+- Part 8: 1,486,813 word 1–3-grams over 7,931 posts; 84% in one post. Fisher's
+  smallest attainable p needs support ≥ 5, so 96% of features can never reach
+  p < 0.05 (helper `text.min_attainable_p`, tested equal to `fisher_exact`). Lasso on
+  all vs filtered: 718 each, 712 shared, the unfiltered fit spends 4 on features in
+  2–3 posts; same 88% held-out accuracy at a tenth of the time.
+- Caught by the figure, not the asserts: a Dirichlet prior proportional to the two
+  clusters' own counts (my first choice, α0 = 1000) gives every feature seen in only
+  one cluster the same δ (7.79 for 1 or 100 occurrences), so it shrinks nothing. The
+  post now uses a flat prior (one pseudo-count each; 0.49 vs 4.41) and says an
+  informative prior needs an independent background. `text.log_odds_dirichlet` takes
+  `prior=` explicitly; a test pins the pitfall. Prior strength matters: top 50 at
+  α = 1 share 46 with α = 0.1 and 24 with α = 10 (stated in the callout).
+- The clusters here are the newsgroup hierarchy, fixed in advance, so the
+  double-dipping include is replaced by a sentence pointing to Part 2.
+
 ## Next
 
-Part 8 (millions of features), then Part 9; pause after Part 9.
+Part 9 (shape, one feature), then pause for review.
