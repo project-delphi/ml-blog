@@ -1,0 +1,221 @@
+---
+title: "Contrasting Clusters, Part 10: Differences in Dependence"
+subtitle: "Two clusters can agree feature by feature and still differ in how their features move together"
+description: "Dependence is a layer of its own. Copulas separate it from each feature's distribution, Fisher's z compares two clusters' correlations, and distance correlation sees dependence that correlation misses. Simpson's paradox shows why: pooling groups can reverse or erase a relationship, and a cluster is a pool. Worked on Palmer penguins."
+author: "Ravi Kalia"
+date: "2026-12-06"
+draft: true
+categories: [Contrasting Clusters, Clustering, Statistics]
+image: "./cover.png"
+tags: [dependence, correlation, copula, distance correlation, Simpson's paradox, Palmer penguins]
+jupyter: contrasting-clusters-blog
+series-dir: ../../series/contrasting-clusters
+bibliography: ../../series/contrasting-clusters/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![Differences in Dependence](./cover.png)
+
+{{< series-nav top >}}
+
+Compare how features move together inside each cluster, on ranks as well as raw
+values, and with a measure that sees dependence correlation misses.
+
+```{python}
+#| label: setup
+#| include: false
+import dcor
+import numpy as np
+import pandas as pd
+from scipy import stats
+from sklearn.cluster import KMeans
+from sklearn.metrics import adjusted_rand_score
+from sklearn.preprocessing import StandardScaler
+
+import contrasting as cc
+from contrasting import plot as P
+from contrasting import report as R
+
+P.setup()
+```
+
+```{python}
+#| label: cluster
+# the clusters of Part 1: k-means on the standardised measurements
+peng = cc.data.penguins()
+F = cc.data.PENGUIN_FEATURES
+Z = StandardScaler().fit_transform(peng[F])
+runs = [KMeans(3, n_init=20, random_state=s).fit_predict(Z) for s in range(10)]
+assert all(adjusted_rand_score(runs[0], r) == 1.0 for r in runs)
+order = peng.groupby(runs[0])["flipper_length_mm"].mean().sort_values().index
+name = {k: "ABC"[i] for i, k in enumerate(order)}
+peng["cluster"] = [name[k] for k in runs[0]]
+B, C = peng[peng.cluster == "B"], peng[peng.cluster == "C"]
+
+x, y = "bill_length_mm", "bill_depth_mm"
+r_all = peng[x].corr(peng[y])
+r_species = peng.groupby("species", observed=True)[[x, y]].corr().xs(x, level=1)[y]
+r_cluster = peng.groupby("cluster")[[x, y]].corr().xs(x, level=1)[y]
+in_B = B.groupby("species", observed=True)
+r_in_B, mean_in_B = in_B[[x, y]].corr().xs(x, level=1)[y], in_B[[x, y]].mean()
+p_pearson_B = stats.pearsonr(B[x], B[y]).pvalue
+dcor_B = dcor.distance_correlation(B[x].to_numpy(), B[y].to_numpy())
+p_dcor_B = dcor.independence.distance_covariance_test(
+    B[x].to_numpy(), B[y].to_numpy(), num_resamples=9999, random_state=cc.SEED).pvalue
+fz = cc.dependence.fisher_z_test(r_cluster["B"], len(B), r_cluster["C"], len(C))
+
+labels = {"bill_length_mm": "bill length", "bill_depth_mm": "bill depth",
+          "flipper_length_mm": "flipper length", "body_mass_g": "body mass"}
+diff = cc.dependence.differential_correlation(B[F], C[F], [labels[f] for f in F])
+
+# k-means splitting one correlated cloud: what happens to the correlation
+rng = np.random.default_rng(cc.SEED)
+cut = []
+for s in range(200):
+    cloud = rng.multivariate_normal([0, 0], [[1, 0.6], [0.6, 1]], 400)
+    part = KMeans(2, n_init=10, random_state=s).fit_predict(cloud)
+    cut += [np.corrcoef(cloud[part == k].T)[0, 1] for k in (0, 1)]
+cut = np.array(cut)
+
+# claims the prose states in words
+assert r_all < 0 and (r_species > 0).all() and (r_cluster > 0).all()
+assert mean_in_B.loc["Adelie", x] < mean_in_B.loc["Chinstrap", x]
+assert mean_in_B.loc["Adelie", y] > mean_in_B.loc["Chinstrap", y]
+assert p_pearson_B > 0.2 and p_dcor_B < 0.05 and dcor_B > 3 * r_cluster["B"]
+assert (diff["r_a"] < diff["r_b"]).all() and (diff["rho_a"] < diff["rho_b"]).all()
+assert diff.loc["bill length – body mass", "r_a"] < 0 < diff.loc["bill length – body mass", "r_b"]
+assert np.quantile(cut, 0.95) < 0.4
+```
+
+Across all `{python} len(peng)` penguins, birds with longer bills have shallower
+ones (correlation `{python} R.num(r_all)`). Within each species the reverse holds:
+longer bills are deeper, with correlations from
+`{python} R.num(r_species.min())` to `{python} R.num(r_species.max())`. Pooling
+groups whose centres sit apart can reverse a relationship, or erase it. That is
+Simpson's paradox, and a cluster is a pool.
+
+## Dependence is a layer of its own
+
+Sklar's theorem splits any joint distribution into each feature's own distribution
+and a copula, which holds only how the features move together [@nelsen2006]. Ranking
+each feature within a cluster, and dividing by the number of rows plus one, estimates
+the copula's sample. Spearman's and Kendall's rank correlations depend on the copula
+alone; Pearson's correlation also depends on each feature's distribution. So
+comparing two clusters on ranks keeps the differences of {{< series-link 9 >}} out of
+the comparison of dependence.
+
+## Comparing two correlations
+
+Fisher's transform makes a correlation $r$ from $n$ rows roughly normal, so two
+clusters' correlations compare through
+
+$$
+z = \frac{\operatorname{artanh} r_A - \operatorname{artanh} r_B}
+         {\sqrt{1/(n_A - 3) + 1/(n_B - 3)}} .
+$$
+
+It assumes each cluster is bivariate normal, and across many pairs of features its
+p-values need the correction for multiple tests of {{< series-link 3 >}}.
+
+## Correlation is not dependence
+
+Pearson's and Spearman's correlations measure a trend in one direction. A
+relationship that rises then falls, or two blobs whose trends cancel, can have
+correlation near zero. Distance correlation is zero only when the features are
+independent, and a permutation test turns it into a p-value [@szekely2007].
+
+## Bill length and depth in three clusters
+
+The data are the Palmer penguins [@gorman2014; @horst2020], clustered as in
+{{< series-link 1 >}}. A study that read zero correlation as no relationship would
+miss what happens inside cluster B.
+
+{{< include ../../series/contrasting-clusters/includes/_double-dipping.qmd >}}
+
+```{python}
+#| label: fig-simpson
+#| fig-cap: "Bill depth against bill length. Left: all birds, coloured by cluster, with each cluster's least-squares line and the pooled line in black. Right: cluster B alone, coloured by species, with each species' line and B's line in black."
+#| fig-alt: "Two scatter panels. Left, three clouds of points, each with a rising line, and a black line through all of them that falls. Right, cluster B's birds in two groups: a smaller group of Adélies at shorter, deeper bills and a larger group of Chinstraps at longer, shallower bills, each group's line rising and the black line through both nearly flat."
+def lines(ax, frame, by, palette):
+    for (key, rows), color in zip(frame.groupby(by, observed=True), palette):
+        ax.scatter(rows[x], rows[y], s=8, alpha=0.6, color=color, label=key)
+        slope, icept = np.polyfit(rows[x], rows[y], 1)
+        xs = np.array([rows[x].min(), rows[x].max()])
+        ax.plot(xs, icept + slope * xs, color=color, linewidth=2)
+    slope, icept = np.polyfit(frame[x], frame[y], 1)
+    xs = np.array([frame[x].min(), frame[x].max()])
+    ax.plot(xs, icept + slope * xs, color=P.INK, linewidth=1.5)
+    ax.set_xlabel("bill length (mm)")
+    ax.legend(frameon=False, fontsize=8)
+    P.despine(ax)
+
+
+fig, (ax1, ax2) = P.plt.subplots(1, 2, figsize=(7.5, 3.4), sharey=True)
+lines(ax1, peng, "cluster", P.SERIES[:3])
+lines(ax2, B, "species", P.SERIES[3:5])
+ax1.set_ylabel("bill depth (mm)")
+fig.tight_layout()
+P.plt.show()
+```
+
+Every cluster's line rises, with correlations `{python} R.num(r_cluster["A"])`,
+`{python} R.num(r_cluster["B"])` and `{python} R.num(r_cluster["C"])`, while the
+pooled line falls. Cluster B is itself a pool:
+`{python} in_B.size()["Chinstrap"]` Chinstraps, whose bills are long and
+correlated `{python} R.num(r_in_B["Chinstrap"])`, and
+`{python} in_B.size()["Adelie"]` male Adélies, whose bills are shorter and deeper.
+The step between the two species runs against the trend within each, so B's
+correlation is `{python} R.num(r_cluster["B"])` (`{python} R.pval(p_pearson_B)`).
+Its distance correlation is `{python} R.num(dcor_B)`, with a permutation
+`{python} R.pval(p_dcor_B)`: the dependence is there, and correlation misses it.
+Fisher's test puts B's correlation below C's at $z =$ `{python} R.num(fz["z"])`.
+
+```{python}
+#| label: tbl-pairs
+#| tbl-cap: "Each pair of measurements: Pearson's r and Spearman's rank correlation ρ within clusters B and C."
+shown = diff[["r_a", "r_b", "rho_a", "rho_b"]].map(R.num)
+shown.columns = ["r in B", "r in C", "ρ in B", "ρ in C"]
+R.md_table(shown)
+```
+
+All six pairs are weaker in B than in C, on raw values and on ranks alike, and bill
+length against body mass changes sign.
+
+::: {.callout-warning title="Clustering on the features changes their dependence"}
+When k-means splits one normal cloud with correlation 0.6 in two, the halves'
+correlations fall between `{python} R.num(np.quantile(cut, 0.05))` and
+`{python} R.num(np.quantile(cut, 0.95))` in 90% of `{python} len(cut) // 2` simulated
+splits. A cluster
+boundary cuts across the trend, so within-cluster dependence on the features that
+defined the clusters is not the population's.
+:::
+
+## Pools can hide or reverse a relationship
+
+- Dependence is its own layer; compare it within clusters, on ranks as well as raw
+  values.
+- Zero correlation is not independence; distance correlation tests for any
+  dependence.
+- A cluster that mixes subgroups can hide or reverse the relationship within each.
+
+{{< series-link 11 >}} compares clusters on many features at once: dispersion,
+covariance and contrastive directions.
+
+{{< include ../../series/contrasting-clusters/includes/_companion-code.qmd >}}
+
+{{< series-nav bottom >}}
+
+Pools. Reverse. Trends.
+
+## References
+
+::: {#refs}
+:::

@@ -272,3 +272,39 @@ def test_beyond_the_mean_matches_scipy():
         stats.ttest_ind(a, b, equal_var=False).pvalue
     )
     assert 0.001 <= tests["Anderson-Darling"] <= 0.25
+
+
+def test_pseudo_observations_ignore_increasing_transforms():
+    from contrasting import dependence
+
+    X = np.random.default_rng(3).normal(size=(80, 2))
+    U = dependence.pseudo_observations(X)
+    assert ((U > 0) & (U < 1)).all()
+    assert dependence.pseudo_observations(
+        np.c_[np.exp(X[:, 0]), X[:, 1] ** 3]
+    ) == pytest.approx(U)
+
+
+def test_fisher_z_test_is_zero_for_equal_correlations_and_symmetric():
+    from contrasting import dependence
+
+    same = dependence.fisher_z_test(0.4, 50, 0.4, 80)
+    assert same["z"] == pytest.approx(0) and same["p"] == pytest.approx(1)
+    ab, ba = (
+        dependence.fisher_z_test(0.1, 85, 0.65, 119),
+        dependence.fisher_z_test(0.65, 119, 0.1, 85),
+    )
+    assert ab["z"] == pytest.approx(-ba["z"]) and ab["p"] == pytest.approx(ba["p"])
+    assert ab["p"] < 0.001
+
+
+def test_differential_correlation_lists_every_pair():
+    from contrasting import dependence
+
+    rng = np.random.default_rng(4)
+    A, B = rng.normal(size=(60, 4)), rng.normal(size=(70, 4))
+    table = dependence.differential_correlation(A, B, list("wxyz"))
+    assert len(table) == 6
+    assert table.loc["w – x", "r_a"] == pytest.approx(
+        np.corrcoef(A[:, 0], A[:, 1])[0, 1]
+    )

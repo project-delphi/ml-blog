@@ -6,6 +6,7 @@ number formatting. Code that teaches a post's idea stays in the post.
 
 from . import (
     data,
+    dependence,
     effects,
     highdim,
     paths,
@@ -24,6 +25,7 @@ SEED = 20261206  # the series' default seed; a post states any other it uses
 __all__ = [
     "SEED",
     "data",
+    "dependence",
     "effects",
     "highdim",
     "paths",

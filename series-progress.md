@@ -11,7 +11,7 @@ phases stop at 🛑 checkpoints for approval.
 | 0. Recon | done 2026-12-06, approved ("yes, use R and Python") |
 | 1. Infrastructure | done 2026-12-06, approved ("yes": install KmeansInference + ClusterDE, start Phase 2) |
 | 2. Pilot posts (Parts 1–2) | done 2026-12-06, approved ("yes") |
-| 3. Parts 3–12 (pauses after 6 and 9) | Parts 3–6 approved ("Yes, keep going"); Parts 7–9 done, awaiting review |
+| 3. Parts 3–12 (pauses after 6 and 9) | Parts 3–6 approved ("Yes, keep going"); Parts 7–9 done; Part 9 pause approved ("yes, continue"); Part 10 done |
 
 ## Decisions
 
@@ -166,6 +166,7 @@ Nothing unverifiable: no entry was left out.
 | 7. Thousands of features | 724 (572 + 32 + 120) | ~71 s | PBMC 3k, 40 monocytes × 20 draws, real and random labels |
 | 8. Millions of features | 738 (631 + 41 + 66) | ~72 s | 20 Newsgroups, sci.* vs rec.*, 1.49M n-grams |
 | 9. Shape, one feature | 961 (705 + 89 + 167) | ~61 s | Penguin clusters B vs C (Part 1), plus 3 × 1,000 simulated studies |
+| 10. Dependence | 673 (494 + 54 + 125) | ~79 s | Penguin clusters, bill length vs depth; 200 k-means splits of a normal cloud |
 
 - Part 3: 8,991 genes, 710 at q < 0.05, 578 of them |d| < 0.5. New helper
   `effects.per_feature` (vectorised d, AUC, detection, level where detected, BH q;
@@ -247,6 +248,16 @@ Nothing unverifiable: no entry was left out.
 - Synthesis guardrail: the post says ranking features by each Wasserstein part is
   the series' own suggestion, and carries `_synthesis.qmd`.
 
+- Part 10: pooled r(bill length, depth) −0.23; species 0.39–0.65; clusters A/B/C
+  0.14/0.09/0.65. B = 63 Chinstraps (r 0.58) + 22 male Adélies (shorter, deeper
+  bills), so the between-species step cancels the within trend: Pearson p 0.427,
+  distance correlation 0.31, permutation p 0.010 (9,999 resamples; 0.009–0.010 over
+  seeds; 999 resamples gave 0.006–0.011, so the assert is p < 0.05). All six pairs
+  weaker in B on r and on ρ; bill length–body mass changes sign. Caveat: k-means
+  halves of a r = 0.6 normal cloud have r 0.07–0.30 (90% of 200 splits).
+- New `contrasting.dependence` (pseudo_observations, fisher_z_test,
+  differential_correlation), 3 tests.
+
 ## Next
 
-Paused for review after Part 9. Then Parts 10–12 on approval.
+Part 11 (multivariate shape), then Part 12.
