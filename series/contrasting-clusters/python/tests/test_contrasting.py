@@ -93,3 +93,25 @@ def test_kmeans_feature_tests_shapes_and_null_behaviour():
     assert out["clusters"].shape == (60,) and set(out["clusters"]) == {1, 2}
     assert out["p_naive"].shape == out["p_selective"].shape == (3,)
     assert ((out["p_selective"] >= 0) & (out["p_selective"] <= 1)).all()
+
+
+def test_per_feature_matches_the_one_feature_helpers():
+    rng = np.random.default_rng(3)
+    A = np.maximum(rng.normal(0.3, 1, (40, 4)), 0)
+    B = np.maximum(rng.normal(0.0, 1, (60, 4)), 0)
+    out = effects.per_feature(A, B, names=list("wxyz"))
+    for j, name in enumerate("wxyz"):
+        assert out.loc[name, "d"] == pytest.approx(effects.cohens_d(A[:, j], B[:, j]))
+        assert out.loc[name, "auc"] == pytest.approx(effects.auc(A[:, j], B[:, j]))
+        detected = A[:, j][A[:, j] > 0]
+        assert out.loc[name, "pos_mean_a"] == pytest.approx(detected.mean())
+    assert (out["q"] >= out["p"]).all()
+
+
+def test_per_feature_leaves_constant_features_untested():
+    rng = np.random.default_rng(4)
+    A = np.column_stack([rng.normal(1, 1, 30), np.zeros(30)])
+    B = np.column_stack([rng.normal(0, 1, 30), np.zeros(30)])
+    out = effects.per_feature(A, B)
+    assert np.isnan(out.loc[1, ["d", "p", "q"]].astype(float)).all()
+    assert out.loc[0, "q"] == pytest.approx(out.loc[0, "p"])  # one testable feature

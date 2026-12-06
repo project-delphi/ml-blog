@@ -10,8 +10,8 @@ phases stop at 🛑 checkpoints for approval.
 |---|---|
 | 0. Recon | done 2026-12-06, approved ("yes, use R and Python") |
 | 1. Infrastructure | done 2026-12-06, approved ("yes": install KmeansInference + ClusterDE, start Phase 2) |
-| 2. Pilot posts (Parts 1–2) | done 2026-12-06, awaiting approval ("yes, with CADET" for the install) |
-| 3. Parts 3–12 (pauses after 6 and 9) | not started |
+| 2. Pilot posts (Parts 1–2) | done 2026-12-06, approved ("yes") |
+| 3. Parts 3–12 (pauses after 6 and 9) | in progress ("yes" to Parts 3–6): Part 3 done |
 
 ## Decisions
 
@@ -155,7 +155,23 @@ Nothing unverifiable: no entry was left out.
   worked example. An exploratory dip test on cluster B's bill length (p = 0.04)
   was left out of Part 1; it belongs to Part 9.
 
+## Phase 3: Parts 3–12
+
+| Part | Words | Render | Data |
+|---|---|---|---|
+| 3. One feature at a time | 998 (813 + 57 + 128) | ~67 s | PBMC 3k, CD8 vs CD4 T cells |
+
+- Part 3: 8,991 genes, 710 at q < 0.05, 578 of them |d| < 0.5. New helper
+  `effects.per_feature` (vectorised d, AUC, detection, level where detected, BH q;
+  untestable constant features get NaN). CD8B is a pure detection difference
+  (38% vs 16% detected, same level where detected). Cover: the volcano plot.
+- Caught before render: the first draft's hook said a p-value-sorted list puts
+  overlapping genes beside separating ones. Within one comparison every gene shares
+  n, so the two orders nearly agree (Spearman 0.97, 47 of the top 50 shared). The
+  post now says the sample size moves the cut-off and the meaning of p between
+  comparisons, shown by ten draws of 30 cells per cluster (4–26 genes pass; large
+  effects keep their d, r ≥ 0.93).
+
 ## Next
 
-Await approval of Phase 2, then Phase 3: Parts 3–12, one at a time (write, render,
-count, commit), pausing after Parts 6 and 9.
+Part 4 (all features at once), then 5 and 6; pause after Part 6.

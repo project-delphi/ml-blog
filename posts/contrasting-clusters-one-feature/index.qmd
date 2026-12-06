@@ -1,0 +1,249 @@
+---
+title: "Contrasting Clusters, Part 3: Two Clusters, One Feature at a Time"
+subtitle: "Rank features by how much they differ, not by how sure the test is"
+description: "Comparing two clusters one feature at a time: why effect sizes come before p-values once clusters are large, what a false discovery rate does and does not control, and why sparse features need their detection rates reported on their own. Worked on two T-cell clusters from PBMC 3k."
+author: "Ravi Kalia"
+date: "2026-12-06"
+draft: true
+categories: [Contrasting Clusters, Clustering, Statistics]
+image: "./cover.png"
+tags: [effect size, false discovery rate, Cohen's d, AUC, single-cell, detection rate]
+jupyter: contrasting-clusters-blog
+series-dir: ../../series/contrasting-clusters
+bibliography: ../../series/contrasting-clusters/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![Two Clusters, One Feature at a Time](./cover.png)
+
+{{< series-nav top >}}
+
+To say which features differ between two clusters, rank them by how much they differ
+rather than by their p-values, and report a sparse feature's detection rate on its
+own.
+
+```{python}
+#| label: setup
+#| include: false
+import numpy as np
+from scipy import stats
+
+import contrasting as cc
+from contrasting import plot as P
+from contrasting import report as R
+
+P.setup()
+```
+
+```{python}
+#| label: compare
+ad = cc.data.pbmc3k_processed()
+cell_type = ad.obs["louvain"].astype(str).to_numpy()
+X, genes = ad.raw.X.toarray(), np.asarray(ad.raw.var_names)  # log-normalised
+A, B = X[cell_type == "CD8 T cells"], X[cell_type == "CD4 T cells"]
+n_a, n_b = len(A), len(B)
+
+# genes detected in at least 1% of either cluster
+kept = ((A > 0).mean(0) >= 0.01) | ((B > 0).mean(0) >= 0.01)
+res = cc.effects.per_feature(A[:, kept], B[:, kept], names=genes[kept])
+n_tested = len(res)
+
+sig = res["q"] < 0.05
+n_sig = int(sig.sum())
+n_small = int((sig & (res["d"].abs() < 0.5)).sum())
+n_tiny = int((sig & (res["d"].abs() < 0.2)).sum())
+d_min = res.loc[sig, "d"].abs().min()
+
+# what the sample size does to a small difference
+mult = np.sqrt(n_a * n_b / (n_a + n_b))
+t_small = 0.2 * mult
+p_small = 2 * stats.norm.sf(t_small)
+overlap_small = 2 * stats.norm.cdf(-0.2 / 2)  # shared area of two normals 0.2 SD apart
+
+n_large = n_sig - n_small
+by_d = res["d"].abs().sort_values(ascending=False).index
+by_p = res["p"].sort_values().index
+same_top50 = len(set(by_d[:50]) & set(by_p[:50]))
+g = res.loc[["CD8B", "CD4", "GZMH"]]
+# claims the prose states in words
+assert n_small / n_sig > 0.5 and by_d[0] == by_p[0] == "NKG7" and same_top50 >= 45
+assert g.loc["CD8B", "detect_a"] > 2 * g.loc["CD8B", "detect_b"]
+assert abs(g.loc["CD8B", "pos_mean_a"] - g.loc["CD8B", "pos_mean_b"]) < 0.1
+assert g.loc["GZMH", "d"] > 1.2 and g.loc["GZMH", "auc"] < 0.7
+```
+
+```{python}
+#| label: subsample
+# the same two clusters, 30 cells drawn from each, ten times
+large = sig & (res["d"].abs() >= 0.5)
+n_pass, d_agree = [], []
+for draw in range(10):
+    pick = np.random.default_rng(cc.SEED + draw)
+    a = A[pick.choice(n_a, 30, replace=False)][:, kept]
+    b = B[pick.choice(n_b, 30, replace=False)][:, kept]
+    small = cc.effects.per_feature(a, b, names=genes[kept])
+    n_pass.append(int((small["q"] < 0.05).sum()))
+    d_agree.append(np.corrcoef(small.loc[large, "d"], res.loc[large, "d"])[0, 1])
+assert max(n_pass) < n_sig / 10 and min(d_agree) > 0.85
+```
+
+Split a blood sample's T cells into two clusters and there are thousands of genes to
+compare. A rank-sum test on each, corrected for the number of tests, calls
+`{python} f"{n_sig:,}"` of the `{python} f"{n_tested:,}"` genes different. That is
+too many to follow up, and `{python} n_small` of them differ by less than half a
+standard deviation. A p-value says how sure we can be that a difference is not zero,
+and that depends on how many cells there are. The question was how big the
+difference is.
+
+## A p-value grows with the clusters, and an effect size does not
+
+Cohen's $d$ is the difference in means divided by the pooled standard deviation. For
+clusters of $n_A$ and $n_B$ rows, the two-sample $t$ statistic is roughly
+
+$$
+t \approx d \sqrt{\frac{n_A n_B}{n_A + n_B}}.
+$$
+
+The square root grows with the clusters, so with enough rows any
+nonzero $d$ is significant. For the two T-cell clusters the multiplier is
+`{python} R.num(mult, 1)`, and $d = 0.2$ gives $t \approx$ `{python} R.num(t_small, 1)`
+and $p \approx$ `{python} R.num(p_small, 3)`, although two normal distributions 0.2
+standard deviations apart share `{python} R.pct(overlap_small)` of their area.
+
+Within one comparison every feature has the same $n_A$ and $n_B$, so ordering by $p$
+and ordering by $d$ nearly agree. The sample size moves the cut-off instead, and the
+meaning of a p-value between comparisons: the same $p$ is a large difference in small
+clusters and a negligible one in large clusters. So cut, as well as rank, by an
+effect size. Cohen's $d$ suits roughly symmetric features. The
+AUC, the probability that a random row of one cluster has a larger value than a random
+row of the other, is the rank-sum statistic rescaled: 0.5 means no difference and 1
+means complete separation, and skew and outliers do not move it much.
+
+## A false discovery rate controls the list, not each entry
+
+Benjamini and Hochberg's procedure keeps the expected share of false entries among
+the features declared different at 5% or below [@benjamini1995]. It says nothing
+about how large any difference is. It also needs valid p-values, and clusters found
+in the same data do not give them, so the share of false entries
+can be well above 5%.
+
+## Sparse features differ in how often as well as how much
+
+Many features are zero in most rows: a gene not detected in a cell, a word absent from
+a document. A difference in means mixes how often a feature is present with how large
+it is when present. Single-cell methods test these separately [@korthauer2016]; at the
+least, report each cluster's detection rate beside the mean among the rows where the
+feature is detected.
+
+## Two T-cell clusters from one blood sample
+
+The data are 2,638 blood cells from one healthy donor, sequenced by 10x Genomics and
+then filtered, normalised and clustered in Scanpy's tutorial, which named its clusters
+from known marker genes [@wolf2018]. We compare the `{python} n_a` cells labelled
+CD8 T cells with the `{python} f"{n_b:,}"` labelled CD4 T cells, on log-normalised
+expression of the genes detected in at least 1% of either. A wrong cut sends a
+laboratory to validate genes that barely differ.
+
+{{< include ../../series/contrasting-clusters/includes/_double-dipping.qmd >}}
+
+```{python}
+#| label: fig-volcano
+#| fig-cap: "Every gene's effect size (Cohen's d, positive when higher in CD8 T cells) against its significance. The dashed line is q = 0.05, the shaded band is |d| < 0.2, and q-values below 1e-60 are drawn at 60."
+#| fig-alt: "Scatter of thousands of genes in a V shape, effect size across and minus log ten of the q-value up: the further a gene is from zero effect, the more significant. Purple genes, significant but with effect sizes below 0.5, crowd both arms of the V just above the dashed line; fewer orange genes, with larger effects, sit higher up, and NKG7 and CCL5 are at the top right."
+fig, ax = P.plt.subplots(figsize=(7, 3.6))
+y = -np.log10(res["q"].clip(lower=1e-60))
+ax.axvspan(-0.2, 0.2, color=P.RULE, alpha=0.5, linewidth=0)
+groups = [
+    (~sig, P.MUTED, "q ≥ 0.05"),
+    (sig & (res["d"].abs() < 0.5), P.SERIES[0], "q < 0.05, |d| < 0.5"),
+    (sig & (res["d"].abs() >= 0.5), P.SERIES[2], "q < 0.05, |d| ≥ 0.5"),
+]
+for mask, color, label in groups:
+    ax.scatter(res.loc[mask, "d"], y[mask], s=6, color=color, alpha=0.6, label=label)
+ax.axhline(-np.log10(0.05), color=P.INK, linestyle="--", linewidth=1)
+for gene in ["NKG7", "CCL5", "CD8B", "LDHB"]:
+    ax.annotate(gene, (res.loc[gene, "d"], y[gene]), xytext=(4, 2),
+                textcoords="offset points", fontsize=8, color=P.INK)
+ax.set_xlabel("Cohen's d (CD8 T minus CD4 T)")
+ax.set_ylabel("−log10 q")
+ax.legend(frameon=False, fontsize=8, loc="upper left")
+P.despine(ax)
+P.plt.show()
+```
+
+`{python} n_small` of the `{python} n_sig` significant genes have $|d|$ below 0.5,
+and `{python} n_tiny` are below 0.2; the smallest that passes is
+`{python} R.num(d_min)`. Ordered by $p$ or by $d$, `{python} same_top50` of the first
+50 genes are the same, both lists led by NKG7, a gene of cytotoxic cells. The
+difference is where the list ends: a cut at $|d| \ge 0.5$ keeps
+`{python} n_large`.
+
+Ten draws of 30 cells per cluster show the sample size at work. Between
+`{python} min(n_pass)` and `{python} max(n_pass)` genes pass $q < 0.05$, yet the
+`{python} n_large` large differences keep their effect sizes: across the draws they
+correlate at least `{python} R.num(min(d_agree))` with the full data's.
+
+```{python}
+#| label: fig-detection
+#| fig-cap: "The share of cells in each cluster in which each gene is detected. Genes on the diagonal are detected equally often."
+#| fig-alt: "Scatter of genes, detection rate in CD4 T cells across and in CD8 T cells up, with a diagonal line. Most genes lie near the diagonal. NKG7 sits far above it, CD8B above it, and CD4 and LDHB below it."
+fig, ax = P.plt.subplots(figsize=(4.2, 4.2))
+ax.scatter(res["detect_b"], res["detect_a"], s=4, color=P.MUTED, alpha=0.4)
+ax.plot([0, 1], [0, 1], color=P.INK, linewidth=1)
+for gene in ["NKG7", "CD8B", "CD4", "LDHB"]:
+    xg, yg = res.loc[gene, "detect_b"], res.loc[gene, "detect_a"]
+    ax.scatter([xg], [yg], s=24, color=P.SERIES[0])
+    ax.annotate(gene, (xg, yg), xytext=(5, -3), textcoords="offset points", fontsize=8)
+ax.set_xlabel("detected in CD4 T cells")
+ax.set_ylabel("detected in CD8 T cells")
+ax.set_aspect("equal")
+P.despine(ax)
+P.plt.show()
+```
+
+CD8B is detected in `{python} R.pct(g.loc["CD8B", "detect_a"])` of CD8 T cells and
+`{python} R.pct(g.loc["CD8B", "detect_b"])` of CD4 T cells, and where it is detected
+its mean level is `{python} R.num(g.loc["CD8B", "pos_mean_a"])` against
+`{python} R.num(g.loc["CD8B", "pos_mean_b"])`. Its whole difference is in how often.
+The gene CD4 is detected in only `{python} R.pct(g.loc["CD4", "detect_b"])` of the
+cells labelled CD4 T cells, so a zero here can mean "not captured" as easily as "not
+expressed".
+
+::: {.callout-warning title="Choosing an effect size"}
+Cohen's $d$ is pulled about by the spike at zero in sparse features. The AUC counts
+ties as half, so for a sparse feature it mostly measures detection: GZMH has
+$d =$ `{python} R.num(g.loc["GZMH", "d"])` but an AUC of
+`{python} R.num(g.loc["GZMH", "auc"])`. A cut-off such as $|d| > 0.5$ is a
+convention; choose it before looking at the list.
+:::
+
+## A ranked list needs a size beside every name
+
+- A significance cut-off moves with cluster size; cut and rank by an effect size such
+  as $d$ or the AUC.
+- A false discovery rate bounds the share of false entries only when the p-values are
+  valid, and after clustering they are not.
+- For sparse features, report the detection rate in each cluster and the level where
+  detected, separately.
+
+{{< series-link 4 >}} compares all the features at once, which can find a difference
+that no single feature shows.
+
+{{< include ../../series/contrasting-clusters/includes/_companion-code.qmd >}}
+
+{{< series-nav bottom >}}
+
+Size. Before. Surety.
+
+## References
+
+::: {#refs}
+:::

@@ -65,3 +65,44 @@ def profile_table(
     )
     out.loc["n"] = [str(len(g)) for _, g in groups]
     return out
+
+
+def per_feature(A, B, names=None) -> pd.DataFrame:
+    """Every feature's effect sizes, detection rates and tests, ``A`` against ``B``.
+
+    ``A`` and ``B`` are (cells x features) arrays of the two groups. Returns one row
+    per feature: ``d`` (Cohen's d) and ``auc``, both signed towards ``A``; ``detect_a``
+    and ``detect_b``, the share of each group above zero; ``pos_mean_a`` and
+    ``pos_mean_b``, the mean among those detected (NaN where none are); and the
+    Mann-Whitney ``p`` with its Benjamini-Hochberg ``q``. A feature constant across
+    both groups cannot be tested: its ``d``, ``p`` and ``q`` are NaN, and the
+    correction counts only the features that can.
+    """
+    A, B = np.asarray(A, float), np.asarray(B, float)
+    na, nb = len(A), len(B)
+    pooled = ((na - 1) * A.var(0, ddof=1) + (nb - 1) * B.var(0, ddof=1)) / (na + nb - 2)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        u, p = stats.mannwhitneyu(A, B, axis=0)
+        d = (A.mean(0) - B.mean(0)) / np.sqrt(pooled)
+    q = np.full_like(p, np.nan)
+    ok = np.isfinite(p)
+    q[ok] = stats.false_discovery_control(p[ok])
+
+    def pos_mean(M):
+        hits = (M > 0).sum(0)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            return np.where(hits > 0, M.sum(0) / hits, np.nan)
+
+    return pd.DataFrame(
+        {
+            "d": d,
+            "auc": u / (na * nb),
+            "detect_a": (A > 0).mean(0),
+            "detect_b": (B > 0).mean(0),
+            "pos_mean_a": pos_mean(A),
+            "pos_mean_b": pos_mean(B),
+            "p": p,
+            "q": q,
+        },
+        index=names,
+    )
