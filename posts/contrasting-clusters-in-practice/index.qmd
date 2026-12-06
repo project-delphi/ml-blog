@@ -1,0 +1,210 @@
+---
+title: "Contrasting Clusters, Part 12: What Is Actually Done, and What Is Still Open"
+subtitle: "Each field has a habit for describing its clusters; a default workflow joins them, and some questions have no good answer yet"
+description: "Single-cell biology tests genes cluster by cluster, ecology runs PERMANOVA, text analysis scores words. This part sets out what each field does, a default workflow for contrasting two clusters assembled from the whole series, and the problems that remain open. Worked on the penguin clusters, all four layers at once."
+author: "Ravi Kalia"
+date: "2026-12-06"
+draft: true
+categories: [Contrasting Clusters, Clustering, Statistics]
+image: "./cover.png"
+tags: [workflow, single-cell, ecology, text analysis, double dipping, Wasserstein distance, Palmer penguins]
+jupyter: contrasting-clusters-blog
+series-dir: ../../series/contrasting-clusters
+bibliography: ../../series/contrasting-clusters/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![What Is Actually Done, and What Is Still Open](./cover.png)
+
+{{< series-nav top >}}
+
+Check that the clusters are stable, decide whether the comparison describes or
+infers, then go through location, spread, shape and dependence, and report which
+layer separates each feature.
+
+```{python}
+#| label: setup
+#| include: false
+import numpy as np
+import pandas as pd
+from sklearn.cluster import KMeans
+from sklearn.metrics import adjusted_rand_score
+from sklearn.preprocessing import StandardScaler
+
+import contrasting as cc
+from contrasting import plot as P
+from contrasting import report as R
+from contrasting import shape
+
+P.setup()
+```
+
+```{python}
+#| label: layers
+# the clusters of Part 1: k-means on the standardised measurements
+peng = cc.data.penguins()
+F = cc.data.PENGUIN_FEATURES
+Z = StandardScaler().fit_transform(peng[F])
+fit = KMeans(3, n_init=20, random_state=0).fit(Z)
+order = peng.groupby(fit.labels_)["flipper_length_mm"].mean().sort_values().index
+name = {k: "ABC"[i] for i, k in enumerate(order)}
+peng["cluster"] = [name[k] for k in fit.labels_]
+B, C = peng[peng.cluster == "B"], peng[peng.cluster == "C"]
+
+# step 1: are the clusters stable? refit on bootstrap resamples, compare labels
+rng = np.random.default_rng(cc.SEED)
+BOOTS = 100
+ari = np.array([
+    adjusted_rand_score(fit.labels_, KMeans(3, n_init=10, random_state=b)
+                        .fit(Z[rng.integers(0, len(Z), len(Z))]).predict(Z))
+    for b in range(BOOTS)
+])
+
+# steps 3-4: every layer for every measurement, B against C
+labels = {"bill_length_mm": "bill length", "bill_depth_mm": "bill depth",
+          "flipper_length_mm": "flipper length", "body_mass_g": "body mass"}
+parts = {}
+for f in F:
+    sd = pd.concat([B[f], C[f]]).std()
+    parts[labels[f]] = shape.wasserstein_parts(B[f] / sd, C[f] / sd)
+parts = pd.DataFrame(parts).T
+share = parts[["location", "size", "shape"]].div(parts["total"], axis=0)
+pairs = cc.dependence.differential_correlation(B[F], C[F], [labels[f] for f in F])
+pairs["gap"] = (pairs["rho_b"] - pairs["rho_a"]).abs()  # Spearman, C minus B
+
+# claims the prose states in words
+assert np.quantile(ari, 0.05) > 0.8
+assert share.loc["bill length", "location"] < 0.05 < share.loc["bill length", "size"]
+assert (share.drop("bill length")["location"] > 0.95).all()
+assert all(i.startswith("bill length") for i in pairs["gap"].nlargest(3).index)
+```
+
+The usual end of a cluster analysis is a table with one row per cluster and one
+column per feature, each cell an average. Over eleven parts this series has argued
+that such a table answers one question of several. It shows where clusters sit; it
+does not show how spread out they are, what shape they take, or how their features
+move together, and on clusters found in the same data even its differences are
+inflated. This part looks at what fields actually do, puts the series into one
+default workflow, and lists what is still open.
+
+## What fields do
+
+Single-cell biology finds marker genes by testing each gene in each cluster against
+the rest; a benchmark of 59 methods singled out simple ones, the Wilcoxon rank-sum
+test, the t-test and logistic regression [@pullin2024]. The field has also built
+fixes for double dipping, such as count splitting and synthetic null data
+[@neufeld2024count; @song2025; @lee2026]. Ecology compares communities with PERMANOVA
+and, at its most careful, checks dispersion beside it [@anderson2013]. Text analysis
+ranks words by shrunken log-odds [@monroe2008]. Interpretable clustering explains
+clusters with short decision trees [@moshkovitz2020; @hu2026]. Neuroscience named
+double dipping [@kriegeskorte2009].
+
+## A default workflow
+
+1. **Check the clusters are stable**: refit on resampled rows and compare labels
+   [@tibshirani2005]. A partition that moves describes noise.
+2. **Decide whether to describe or infer.** On found clusters, a test needs a
+   selective method or split observations ({{< series-link 2 >}}); otherwise call
+   the numbers a description of the partition.
+3. **Location first**, as effect sizes with uncertainty, one feature at a time and
+   all at once (Parts 3–5), choosing the contrast deliberately when there are more
+   than two clusters.
+4. **Then spread, shape and dependence** (Parts 9–11), especially where location is
+   silent or a cluster may mix subgroups.
+5. **With many features**, select inside cross-validation, filter rare features
+   first, and check stability (Parts 6–8).
+6. **Report per feature** which layer separates it.
+
+The six steps are this series' own assembly.
+
+{{< include ../../series/contrasting-clusters/includes/_synthesis.qmd >}}
+
+## Penguin clusters B and C, every layer
+
+The data are the Palmer penguins [@gorman2014; @horst2020], clustered as in
+{{< series-link 1 >}}. Refitting k-means on `{python} BOOTS` bootstrap resamples gives
+adjusted Rand indices with the original partition of
+`{python} R.num(np.quantile(ari, 0.05))` or more in 95% of resamples, so the clusters
+are stable enough to contrast.
+
+{{< include ../../series/contrasting-clusters/includes/_double-dipping.qmd >}}
+
+```{python}
+#| label: fig-layers
+#| fig-cap: "Clusters B and C, every layer. Left: each measurement's squared Wasserstein distance, in standard deviations, split into location, size and shape, with the total at the right of each bar. Right: the gap between B's and C's Spearman correlations for each pair of measurements."
+#| fig-alt: "Two panels. Left, four horizontal bars filled by share: bill depth, flipper length and body mass are almost entirely location, with totals between 2.5 and 3.1; bill length is split between size and shape, with a total under 0.1. Right, six horizontal bars of correlation gaps; the three longest all pair bill length with another measurement, the longest with body mass."
+fig, (ax1, ax2) = P.plt.subplots(1, 2, figsize=(7.5, 3.0), gridspec_kw={"width_ratios": [1.1, 1]})
+left = np.zeros(len(share))
+for part, color in zip(["location", "size", "shape"], P.SERIES[:3]):
+    ax1.barh(share.index, share[part], left=left, color=color, label=part)
+    left += share[part].to_numpy()
+for i, total in enumerate(parts["total"]):
+    ax1.text(1.02, i, R.num(total), va="center", fontsize=8)
+ax1.set_xlim(0, 1.2)
+ax1.set_xticks([0, 0.5, 1], ["0%", "50%", "100%"])
+ax1.set_xlabel("share of distance")
+ax1.legend(frameon=False, fontsize=7, ncol=3, loc="lower center", bbox_to_anchor=(0.45, 1.0))
+ax1.invert_yaxis()
+gap = pairs["gap"].sort_values()
+ax2.barh(gap.index, gap, color=P.SERIES[3])
+ax2.set_xlabel("|ρ in C − ρ in B|")
+ax2.tick_params(axis="y", labelsize=7)
+for ax in (ax1, ax2):
+    P.despine(ax)
+fig.tight_layout()
+P.plt.show()
+```
+
+Three measurements separate B from C almost entirely by location. Bill length is the
+exception: `{python} R.pct(share.loc["bill length", "size"])` of its small distance
+is size and `{python} R.pct(share.loc["bill length", "shape"])` shape, and it is also
+the measurement whose relationships with the others change most, up to a gap of
+`{python} R.num(pairs["gap"].max())` in Spearman correlation. A table of averages
+would have called it the one measurement on which B and C agree.
+
+## What is still open
+
+- **Inference beyond the mean.** Selective tests exist for a difference in means
+  after clustering [@gao2024; @chen2023; @chen2025]. This series found none for
+  spread, shape or dependence; splitting each observation covers them only when the
+  noise model is known [@neufeld2024thin; @leiner2025].
+- **One scale across layers.** Ranking features by each part of the Wasserstein
+  distance (Part 9) is a proposal, not an established method, and no common scale
+  yet puts dependence beside the other three.
+- **Power.** Shape and dependence differences need many rows (Parts 9 and 10).
+- **Choosing the contrast.** With many clusters, one against the rest and pairs
+  answer different questions (Part 5), and the choice rests on the question asked.
+
+::: {.callout-warning title="What this workflow does not settle"}
+The workflow organises established methods; it has not been tested as a whole
+against alternatives. Stability under resampling does not make clusters real, and
+every number on found clusters stays descriptive unless step 2 says otherwise.
+:::
+
+## Describe every layer, infer where you can
+
+- Each field has one habit for contrasting clusters; none covers every layer.
+- Check stability, choose between description and inference, then work through the
+  layers.
+- Valid inference after clustering exists for means and is open for the rest.
+
+{{< series-link 1 >}} is where the series starts.
+
+{{< include ../../series/contrasting-clusters/includes/_companion-code.qmd >}}
+
+{{< series-nav bottom >}}
+
+Stable. Describe. Layers. Open.
+
+## References
+
+::: {#refs}
+:::

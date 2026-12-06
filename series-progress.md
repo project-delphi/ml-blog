@@ -11,7 +11,7 @@ phases stop at 🛑 checkpoints for approval.
 | 0. Recon | done 2026-12-06, approved ("yes, use R and Python") |
 | 1. Infrastructure | done 2026-12-06, approved ("yes": install KmeansInference + ClusterDE, start Phase 2) |
 | 2. Pilot posts (Parts 1–2) | done 2026-12-06, approved ("yes") |
-| 3. Parts 3–12 (pauses after 6 and 9) | Parts 3–6 approved ("Yes, keep going"); Parts 7–9 done; Part 9 pause approved ("yes, continue"); Parts 10–11 done |
+| 3. Parts 3–12 (pauses after 6 and 9) | Parts 3–6 approved ("Yes, keep going"); Parts 7–9 done; Part 9 pause approved ("yes, continue"); Parts 10–12 done; all twelve drafted, awaiting review |
 
 ## Decisions
 
@@ -168,6 +168,7 @@ Nothing unverifiable: no entry was left out.
 | 9. Shape, one feature | 961 (705 + 89 + 167) | ~61 s | Penguin clusters B vs C (Part 1), plus 3 × 1,000 simulated studies |
 | 10. Dependence | 673 (494 + 54 + 125) | ~79 s | Penguin clusters, bill length vs depth; 200 k-means splits of a normal cloud |
 | 11. Multivariate shape | 794 (588 + 78 + 128) | ~90 s | Penguin clusters A vs B, 4 features; 4 × 1,000 simulated studies |
+| 12. In practice | ~860 | ~79 s (125 s once under an unrelated cache-cleanup load) | Penguin clusters B vs C, every layer; 100 bootstrap refits |
 
 - Part 3: 8,991 genes, 710 at q < 0.05, 578 of them |d| < 0.5. New helper
   `effects.per_feature` (vectorised d, AUC, detection, level where detected, BH q;
@@ -275,6 +276,18 @@ Nothing unverifiable: no entry was left out.
 - New `contrasting.multivariate` (permanova, permdisp, contrastive_directions,
   mmd_witness), 3 tests.
 
+- Part 12: practice by field (single-cell, ecology, text, interpretable clustering,
+  neuroscience), each claim sourced. Pullin & McCarthy wording checked against the
+  abstract: 59 methods; Wilcoxon, t-test and logistic regression singled out. Six-step
+  default workflow labelled the series' own assembly plus `_synthesis.qmd`. Bootstrap
+  ARI for k = 3: 5th percentile 0.85 over 100 refits. B vs C layers: bill length
+  58% size / 41% shape; the three largest Spearman gaps all involve bill length
+  (max 0.85). Open problems: inference beyond the mean, one scale across layers,
+  power, choosing the contrast.
+
 ## Next
 
-Part 12 (practice, default workflow, open problems), then a final report.
+All twelve parts drafted (`draft: true`), committed on `series/contrasting-clusters`,
+nothing pushed. Before any merge: a full project render (`make render`, or the
+`render-verify` agent) to rebuild listings, search and the feed, then
+`make docs-deleted`. Open items: ClusterDE install, audience assumption.
