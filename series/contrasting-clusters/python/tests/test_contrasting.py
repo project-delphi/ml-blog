@@ -229,12 +229,12 @@ def test_min_attainable_p_matches_fisher_exact():
 
     n_a, n_b = 30, 20
     for s in (1, 3, 6):
-        table = [
-            [s, n_a - s],
-            [0, n_b],
-        ]  # every one of s documents in the larger cluster
-        fisher = stats.fisher_exact(table, alternative="greater").pvalue
+        in_smaller = [[0, n_a], [s, n_b - s]]  # every one of s documents in cluster B
+        in_larger = [[s, n_a - s], [0, n_b]]
+        fisher = stats.fisher_exact(in_smaller, alternative="less").pvalue
         assert text.min_attainable_p(s, n_a, n_b) == pytest.approx(fisher)
+        assert fisher < stats.fisher_exact(in_larger, alternative="greater").pvalue
+        assert text.min_attainable_p(s, n_b, n_a) == pytest.approx(fisher)
 
 
 def test_wasserstein_parts_separate_shift_scale_and_shape():
@@ -348,3 +348,12 @@ def test_mmd_witness_is_positive_where_a_is_denser():
     A, B = rng.normal(-2, 1, size=(100, 2)), rng.normal(2, 1, size=(100, 2))
     w = mv.mmd_witness(np.array([[-2.0, -2.0], [2.0, 2.0]]), A, B)
     assert w[0] > 0 > w[1]
+
+
+def test_min_feature_test_ignores_features_constant_in_both_groups():
+    from contrasting import twosample
+
+    rng = np.random.default_rng(8)
+    A, B = rng.normal(2, 1, (40, 3)), rng.normal(0, 1, (40, 3))
+    A[:, 2] = B[:, 2] = 0.0
+    assert twosample.min_feature_test(A, B) < 1e-6

@@ -29,11 +29,12 @@ def log_odds_dirichlet(count_a, count_b, prior=1.0):
 def min_attainable_p(support, n_a: int, n_b: int):
     """The smallest one-sided p-value a feature in ``support`` documents can reach.
 
-    The most extreme split puts every one of its documents in the larger cluster;
-    Fisher's exact test then gives the hypergeometric probability of that split.
+    The most extreme split puts every one of its documents in the smaller cluster,
+    the least likely place for all of them to land by chance; Fisher's exact test
+    then gives the hypergeometric probability of that split.
     A feature whose smallest attainable p-value exceeds the threshold can never be
     called different, whatever its counts.
     """
     s = np.asarray(support)
-    big, n = max(n_a, n_b), n_a + n_b
-    return stats.hypergeom.pmf(s, n, big, s)
+    small, n = min(n_a, n_b), n_a + n_b
+    return stats.hypergeom.pmf(s, n, small, s)

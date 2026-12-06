@@ -106,11 +106,47 @@ def expand_includes(text: str, base: Path, depth: int = 0) -> str:
     return INCLUDE.sub(sub, text)
 
 
+def strip_outside_fences(text: str) -> str:
+    """Drop comments and display maths from the prose only.
+
+    Run over the whole text, the ``$$`` of a shell variable or a Makefile line
+    inside a code cell would pair with a later ``$$`` in the prose and delete
+    everything between, closing fence included.
+    """
+    out, prose = [], []
+    fence: str | None = None
+
+    def flush():
+        if prose:
+            chunk = "\n".join(prose)
+            out.append(DISPLAY_MATH.sub(" ", COMMENT.sub(" ", chunk)))
+            prose.clear()
+
+    for line in text.splitlines():
+        m = FENCE.match(line)
+        if fence:
+            out.append(line)
+            if (
+                m
+                and m.group(1)[0] == fence[0]
+                and len(m.group(1)) >= len(fence)
+                and not line.strip()[len(m.group(1)) :].strip()
+            ):
+                fence = None
+        elif m:
+            flush()
+            fence = m.group(1)
+            out.append(line)
+        else:
+            prose.append(line)
+    flush()
+    return "\n".join(out)
+
+
 def count_text(text: str, base: Path = Path(".")) -> Count:
     text = FRONT_MATTER.sub("", text, count=1)
     text = expand_includes(text, base)
-    text = COMMENT.sub(" ", text)
-    text = DISPLAY_MATH.sub(" ", text)
+    text = strip_outside_fences(text)
 
     out = Count()
     fence: str | None = None
@@ -197,7 +233,7 @@ def main(argv: list[str] | None = None) -> int:
         c = count_file(p)
         name = (p if p.is_dir() else p.parent).name
         flag = ""
-        if args.limit and c.total > args.limit:
+        if args.limit is not None and c.total > args.limit:
             over.append(name)
             flag = f"  over by {c.total - args.limit}"
         print(

@@ -94,3 +94,19 @@ def test_series_link_counts_as_its_rendered_words():
         'See {{< series-link 2 >}} and {{< series-link 9 text="the shape post" >}}.\n'
     )
     assert count(text).total == 1 + 2 + 1 + 3
+
+
+def test_dollar_signs_in_code_do_not_swallow_prose():
+    text = (
+        "```{bash}\necho $$\n```\n\n"
+        "Four words of prose.\n\n"
+        "$$\nx = 1\n$$\n\n"
+        "Two more.\n"
+    )
+    assert count(text).total == 6
+
+
+def test_limit_zero_flags_every_post(tmp_path):
+    post = tmp_path / "index.qmd"
+    post.write_text("One word.\n")
+    assert wc.main([str(post), "--limit", "0"]) == 1

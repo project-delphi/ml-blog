@@ -102,7 +102,7 @@ def per_feature(A, B, names=None) -> pd.DataFrame:
     def pos_mean(M):
         hits = (M > 0).sum(0)
         with np.errstate(invalid="ignore", divide="ignore"):
-            return np.where(hits > 0, M.sum(0) / hits, np.nan)
+            return np.where(hits > 0, np.where(M > 0, M, 0).sum(0) / hits, np.nan)
 
     return pd.DataFrame(
         {

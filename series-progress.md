@@ -1,7 +1,7 @@
 # Contrasting Clusters: series progress log
 
-Read this first in any new session. Branch: `series/contrasting-clusters` (local only,
-no upstream, never pushed). The brief is the 12-part plan pasted on 2026-12-06; its
+Read this first in any new session. Branch: `series/contrasting-clusters`, shipped as PR #328
+(project-delphi/ml-blog); check its state with `gh pr view 328` before acting. The brief is the 12-part plan pasted on 2026-12-06; its
 phases stop at 🛑 checkpoints for approval.
 
 ## Status
@@ -312,6 +312,20 @@ Neither had clustered. Clarity scores (analyst / student): 7/7, 6/4, 6/6, 6/5, 7
 - False alarm from my own tooling: text cut at "<" came from my markdown cleaner's
   tag-stripping regex, not the pages.
 - Parts 3 and 9 trimmed back to 999 words to fit the glosses.
+
+## Review of PR #328 (code-review, medium)
+
+- Important, fixed: `text.min_attainable_p` put every document in the larger
+  cluster; the smallest p puts them in the smaller one. Part 8's threshold is 5
+  either way (3,952 vs 3,979 posts), so no published number moved. Test now checks
+  both directions against `fisher_exact`.
+- Nits fixed: `min_feature_test` ignores features constant in both groups (was
+  returning p = 1); `pos_mean` counts only positive values; `ModuleScore` refuses
+  k > n_features / 2; `wordcount.py` strips comments and display maths outside code
+  fences only, and honours `--limit 0` (two new tests). Word counts unchanged.
+- Nit not acted on: `make test` does not run the series package tests (they run with
+  `.venv-contrasting-clusters/bin/python -m pytest series/contrasting-clusters/python/tests`).
+  Adding them to `make check` is a Makefile change; asked first per the brief.
 
 ## Next
 

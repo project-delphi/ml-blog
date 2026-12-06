@@ -17,6 +17,10 @@ class ModuleScore(BaseEstimator, TransformerMixin):
 
     def fit(self, X, y):
         X, y = np.asarray(X, float), np.asarray(y)
+        if 2 * self.k > X.shape[1]:
+            raise ValueError(
+                f"k={self.k} needs {2 * self.k} features, got {X.shape[1]}"
+            )
         a, b = X[y == 1], X[y == 0]
         se = np.sqrt(a.var(0, ddof=1) / len(a) + b.var(0, ddof=1) / len(b))
         with np.errstate(invalid="ignore", divide="ignore"):

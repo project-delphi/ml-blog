@@ -14,9 +14,13 @@ from sklearn.preprocessing import PolynomialFeatures, StandardScaler
 
 
 def min_feature_test(A, B) -> float:
-    """One t-test per feature, Bonferroni-corrected: the smallest p times the count."""
+    """One t-test per feature, Bonferroni-corrected: the smallest p times the count.
+
+    A feature constant in both groups has no t-test and is left out of both.
+    """
     p = stats.ttest_ind(A, B, axis=0).pvalue
-    return float(min(1.0, np.min(p) * np.shape(A)[1]))
+    p = p[np.isfinite(p)]
+    return float(min(1.0, p.min() * len(p))) if len(p) else float("nan")
 
 
 def hotelling(A, B) -> dict:
