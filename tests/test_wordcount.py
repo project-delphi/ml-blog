@@ -110,3 +110,13 @@ def test_limit_zero_flags_every_post(tmp_path):
     post = tmp_path / "index.qmd"
     post.write_text("One word.\n")
     assert wc.main([str(post), "--limit", "0"]) == 1
+
+
+def test_root_relative_include_resolves_against_project(tmp_path):
+    (tmp_path / "_quarto.yml").write_text("project: {}\n")
+    (tmp_path / "shared").mkdir()
+    (tmp_path / "shared" / "_note.qmd").write_text("Three shared words.\n")
+    post = tmp_path / "posts" / "p"
+    post.mkdir(parents=True)
+    text = "One.\n\n{{< include /shared/_note.qmd >}}\n"
+    assert count(text, post).total == 4

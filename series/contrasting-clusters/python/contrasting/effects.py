@@ -70,13 +70,14 @@ def profile_table(
 def cohens_d_columns(A, B):
     """Cohen's d of every column of ``A`` against the same column of ``B``.
 
-    NaN where both groups are constant in that column.
+    NaN where both groups are constant in that column, at the same value or not.
     """
     A, B = np.asarray(A, float), np.asarray(B, float)
     na, nb = len(A), len(B)
     pooled = ((na - 1) * A.var(0, ddof=1) + (nb - 1) * B.var(0, ddof=1)) / (na + nb - 2)
     with np.errstate(invalid="ignore", divide="ignore"):
-        return (A.mean(0) - B.mean(0)) / np.sqrt(pooled)
+        d = (A.mean(0) - B.mean(0)) / np.sqrt(pooled)
+    return np.where(pooled > 0, d, np.nan)
 
 
 def per_feature(A, B, names=None) -> pd.DataFrame:

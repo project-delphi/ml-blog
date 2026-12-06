@@ -98,7 +98,14 @@ def expand_includes(text: str, base: Path, depth: int = 0) -> str:
         raise RecursionError(f"include nesting too deep under {base}")
 
     def sub(m: re.Match) -> str:
-        path = (base / m.group(1)).resolve()
+        target = m.group(1)
+        if target.startswith("/"):  # Quarto reads a leading slash as the project root
+            root = next(
+                (d for d in (base, *base.parents) if (d / "_quarto.yml").exists()), base
+            )
+            path = (root / target.lstrip("/")).resolve()
+        else:
+            path = (base / target).resolve()
         if not path.exists():
             raise FileNotFoundError(f"include not found: {m.group(1)} (from {base})")
         return expand_includes(path.read_text(encoding="utf-8"), path.parent, depth + 1)

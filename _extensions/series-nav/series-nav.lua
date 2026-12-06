@@ -68,13 +68,24 @@ local function series_for(meta)
   return parts, series_title, series_dir, rel:gsub("/*$", "") .. "/"
 end
 
+-- The entry whose own `part:` field is n, not the nth in the list, so an
+-- interlude or a reordered parts.yml cannot send a link to the wrong post.
+local function find_part(parts, n)
+  for _, p in ipairs(parts) do
+    if tonumber(pandoc.utils.stringify(p.part or "")) == n then
+      return p
+    end
+  end
+  return nil
+end
+
 return {
   -- {{< series-link 2 >}} -> "Part 2", linked unless that part is planned.
   -- {{< series-link 2 text="the double-dipping post" >}} sets the link text.
   ["series-link"] = function(args, kwargs, meta)
     local n = tonumber(pandoc.utils.stringify(args[1] or ""))
     local parts = series_for(meta)
-    local part = n and parts[n]
+    local part = n and find_part(parts, n)
     if not part then
       error("series-link: no part " .. tostring(args[1]))
     end
@@ -106,7 +117,7 @@ return {
       return pandoc.Div(
         pandoc.Para({
           pandoc.Emph({
-            pandoc.Str("Part " .. here .. " of " .. #parts .. " in "),
+            pandoc.Str("Part " .. pandoc.utils.stringify(parts[here].part or here) .. " of " .. #parts .. " in "),
             pandoc.Link(series_title, home),
           }),
         }),

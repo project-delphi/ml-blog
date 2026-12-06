@@ -28,6 +28,10 @@ def rscript() -> Path | None:
     """The ``Rscript`` executable for the series' R steps, or None if absent."""
     override = os.environ.get("CONTRASTING_RSCRIPT")
     if override:
+        if not Path(override).exists():
+            raise FileNotFoundError(
+                f"CONTRASTING_RSCRIPT={override} does not exist; unset it or fix it"
+            )
         return Path(override)
     # The repo keeps one environment per series at its root; see README.md.
     for parent in SERIES_DIR.parents:

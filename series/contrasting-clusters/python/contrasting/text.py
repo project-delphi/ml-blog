@@ -37,4 +37,8 @@ def min_attainable_p(support, n_a: int, n_b: int):
     """
     s = np.asarray(support)
     small, n = min(n_a, n_b), n_a + n_b
-    return stats.hypergeom.pmf(s, n, small, s)
+    # with more documents than the smaller cluster holds, the extreme split fills it
+    # (or, rarer still, leaves it empty); take whichever end is less likely
+    full = stats.hypergeom.pmf(np.minimum(s, small), n, small, s)
+    empty = stats.hypergeom.pmf(np.maximum(0, s - (n - small)), n, small, s)
+    return np.minimum(full, empty)

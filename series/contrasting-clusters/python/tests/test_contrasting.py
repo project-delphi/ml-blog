@@ -357,3 +357,22 @@ def test_min_feature_test_ignores_features_constant_in_both_groups():
     A, B = rng.normal(2, 1, (40, 3)), rng.normal(0, 1, (40, 3))
     A[:, 2] = B[:, 2] = 0.0
     assert twosample.min_feature_test(A, B) < 1e-6
+
+
+def test_min_attainable_p_with_more_documents_than_the_smaller_cluster():
+    from contrasting import text
+
+    n_a, n_b, s = 10, 1000, 20
+    p = text.min_attainable_p(s, n_a, n_b)
+    table = [[n_a, 0], [s - n_a, n_b - (s - n_a)]]  # cluster A full of the feature
+    assert p > 0
+    assert p == pytest.approx(stats.fisher_exact(table, alternative="greater").pvalue)
+
+
+def test_cohens_d_is_nan_when_both_groups_are_constant():
+    from contrasting import effects
+
+    A = np.c_[np.zeros(5), np.arange(5.0)]
+    B = np.c_[np.ones(5), np.arange(5.0) + 1]
+    d = effects.cohens_d_columns(A, B)
+    assert np.isnan(d[0]) and np.isfinite(d[1])
