@@ -11,7 +11,7 @@ phases stop at 🛑 checkpoints for approval.
 | 0. Recon | done 2026-12-06, approved ("yes, use R and Python") |
 | 1. Infrastructure | done 2026-12-06, approved ("yes": install KmeansInference + ClusterDE, start Phase 2) |
 | 2. Pilot posts (Parts 1–2) | done 2026-12-06, approved ("yes") |
-| 3. Parts 3–12 (pauses after 6 and 9) | Parts 3–6 approved ("Yes, keep going"); Parts 7–9 done; Part 9 pause approved ("yes, continue"); Part 10 done |
+| 3. Parts 3–12 (pauses after 6 and 9) | Parts 3–6 approved ("Yes, keep going"); Parts 7–9 done; Part 9 pause approved ("yes, continue"); Parts 10–11 done |
 
 ## Decisions
 
@@ -167,6 +167,7 @@ Nothing unverifiable: no entry was left out.
 | 8. Millions of features | 738 (631 + 41 + 66) | ~72 s | 20 Newsgroups, sci.* vs rec.*, 1.49M n-grams |
 | 9. Shape, one feature | 961 (705 + 89 + 167) | ~61 s | Penguin clusters B vs C (Part 1), plus 3 × 1,000 simulated studies |
 | 10. Dependence | 673 (494 + 54 + 125) | ~79 s | Penguin clusters, bill length vs depth; 200 k-means splits of a normal cloud |
+| 11. Multivariate shape | 794 (588 + 78 + 128) | ~90 s | Penguin clusters A vs B, 4 features; 4 × 1,000 simulated studies |
 
 - Part 3: 8,991 genes, 710 at q < 0.05, 578 of them |d| < 0.5. New helper
   `effects.per_feature` (vectorised d, AUC, detection, level where detected, BH q;
@@ -258,6 +259,22 @@ Nothing unverifiable: no entry was left out.
 - New `contrasting.dependence` (pseudo_observations, fisher_z_test,
   differential_correlation), 3 tests.
 
+- Part 11: own vectorised PERMANOVA and PERMDISP (centroid), F equal to scikit-bio's
+  (tested). Equal centroids, 4-D, 1,000 studies, 99 permutations: PERMANOVA 5% / 5%
+  for equal sizes (equal or double SD), 33% when the 20-row cluster has double SD,
+  0% when the 80-row one does; dispersion test 100% whenever spreads differ (Anderson
+  & Walsh 2013 reproduced). A vs B: pseudo-F 167, p < 0.001; dispersion p 0.002,
+  spread 1.07 vs 0.91.
+- Caught by the figure: my first draft said the contrastive direction "ignores sex"
+  (overall sex AUC 0.53). That was composition: B's Adélies are all male. Within
+  Chinstraps it separates sex better than PC1 (0.88 vs 0.77). Rewritten: cPC is
+  almost pure bill length (|loading| 0.95; B's SD 1.7× A's, the largest ratio) and
+  puts B's species 3.1 SD apart against 2.6 along PC1; holds for α 1–5.
+- Witness (Gaussian, median bandwidth) r −0.95 with bill length; densest for A at
+  its female Adélies, for B at its male Chinstraps; B's male Adélies −0.06.
+- New `contrasting.multivariate` (permanova, permdisp, contrastive_directions,
+  mmd_witness), 3 tests.
+
 ## Next
 
-Part 11 (multivariate shape), then Part 12.
+Part 12 (practice, default workflow, open problems), then a final report.

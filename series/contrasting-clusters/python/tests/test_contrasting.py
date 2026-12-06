@@ -308,3 +308,43 @@ def test_differential_correlation_lists_every_pair():
     assert table.loc["w – x", "r_a"] == pytest.approx(
         np.corrcoef(A[:, 0], A[:, 1])[0, 1]
     )
+
+
+def test_permanova_and_permdisp_match_scikit_bio():
+    skbio = pytest.importorskip("skbio")
+    from contrasting import multivariate as mv
+    from scipy.spatial.distance import cdist
+    from skbio.stats.distance import permanova, permdisp
+
+    rng = np.random.default_rng(5)
+    A, B = rng.normal(size=(30, 3)), rng.normal(0.4, 1.5, size=(45, 3))
+    X = np.vstack([A, B])
+    dm = skbio.DistanceMatrix(cdist(X, X), ids=[str(i) for i in range(len(X))])
+    groups = ["a"] * len(A) + ["b"] * len(B)
+    ref_f = permanova(dm, groups, permutations=0)["test statistic"]
+    ref_d = permdisp(dm, groups, test="centroid", permutations=0)["test statistic"]
+    assert mv.permanova(A, B, 99)["F"] == pytest.approx(ref_f)
+    assert mv.permdisp(A, B, 99)["F"] == pytest.approx(ref_d)
+
+
+def test_contrastive_directions_reduce_to_pca_and_find_target_only_variance():
+    from contrasting import multivariate as mv
+
+    rng = np.random.default_rng(6)
+    shared = rng.normal(size=(200, 1)) * [3, 3, 0]
+    target = shared + rng.normal(size=(200, 3)) * [0.5, 0.5, 2]
+    background = rng.normal(size=(200, 1)) * [3, 3, 0] + rng.normal(size=(200, 3)) * 0.5
+    pc, _ = mv.contrastive_directions(target, background, alpha=0)
+    cpc, _ = mv.contrastive_directions(target, background, alpha=1)
+    top = np.linalg.eigh(np.cov(target, rowvar=False))[1][:, -1]
+    assert abs(pc[:, 0] @ top) == pytest.approx(1)
+    assert abs(cpc[2, 0]) > 0.95  # the third feature varies in the target only
+
+
+def test_mmd_witness_is_positive_where_a_is_denser():
+    from contrasting import multivariate as mv
+
+    rng = np.random.default_rng(7)
+    A, B = rng.normal(-2, 1, size=(100, 2)), rng.normal(2, 1, size=(100, 2))
+    w = mv.mmd_witness(np.array([[-2.0, -2.0], [2.0, 2.0]]), A, B)
+    assert w[0] > 0 > w[1]
