@@ -11,7 +11,7 @@ phases stop at 🛑 checkpoints for approval.
 | 0. Recon | done 2026-12-06, approved ("yes, use R and Python") |
 | 1. Infrastructure | done 2026-12-06, approved ("yes": install KmeansInference + ClusterDE, start Phase 2) |
 | 2. Pilot posts (Parts 1–2) | done 2026-12-06, approved ("yes") |
-| 3. Parts 3–12 (pauses after 6 and 9) | Parts 3–6 done 2026-12-06; paused for review after Part 6 |
+| 3. Parts 3–12 (pauses after 6 and 9) | Parts 3–6 approved ("Yes, keep going"); Part 7 done |
 
 ## Decisions
 
@@ -163,6 +163,7 @@ Nothing unverifiable: no entry was left out.
 | 4. All features at once | 755 (626 + 63 + 66) | ~78 s | simulated, 4 kinds × 1,000 studies |
 | 5. From two clusters to K | 704 (527 + 53 + 124) | ~69 s | PBMC 3k, all 8 clusters |
 | 6. Tens to hundreds of features | 727 (574 + 24 + 129) | ~85 s | PBMC 3k, CD14+ vs FCGR3A+ monocytes, 200 genes |
+| 7. Thousands of features | 724 (572 + 32 + 120) | ~71 s | PBMC 3k, 40 monocytes × 20 draws, real and random labels |
 
 - Part 3: 8,991 genes, 710 at q < 0.05, 578 of them |d| < 0.5. New helper
   `effects.per_feature` (vectorised d, AUC, detection, level where detected, BH q;
@@ -203,6 +204,16 @@ Nothing unverifiable: no entry was left out.
   equal to a one-split tree). scikit-learn 1.9 deprecates `penalty=`; the posts use
   `l1_ratio=` (checked: identical coefficients, no warnings).
 
+- Part 7: training accuracy 1 for real and random labels alike; screening 50 genes
+  on all rows gives 97% held-out accuracy on random labels; screening inside, module
+  score and shrunken centroids give 48–49% on random and 92–95% on real labels (all
+  genes unscreened 86%). Reference added: ambroise2002 (Ambroise & McLachlan, PNAS
+  99(10):6562–6566, 2002, doi 10.1073/pnas.102102699; checked against PMC124442).
+  New module `contrasting.highdim` (ModuleScore, shrunken_genes) with a test; the
+  test's first planted effect (2 SD, n = 20 a side) lost to noise by chance, raised
+  to 3 SD. sklearn's NearestCentroid shrinkage read from source: Tibshirani et al.'s
+  standardisation m_k (s_j + s_0), s_0 the median, then soft threshold.
+
 ## Next
 
-Await review after Part 6, then Parts 7–9; pause after Part 9.
+Part 8 (millions of features), then Part 9; pause after Part 9.

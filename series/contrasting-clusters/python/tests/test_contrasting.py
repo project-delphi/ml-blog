@@ -177,3 +177,24 @@ def test_stability_selection_splits_twins_and_grouping_rejoins_them():
     assert together[groups["signal"]] == 1.0
     assert min(alone["signal"], alone["twin"]) < together[groups["signal"]]
     assert alone[["n1", "n2", "n3", "n4"]].max() < 0.5
+
+
+def test_module_score_finds_planted_features_and_shrinkage_drops_features():
+    from contrasting import highdim
+    from sklearn.neighbors import NearestCentroid
+
+    rng = np.random.default_rng(10)
+    X = rng.standard_normal((40, 300))
+    y = np.repeat([0, 1], 20)
+    X[y == 1, :5] += 3.0  # five features raised in class 1
+    ms = highdim.ModuleScore(k=5).fit(X, y)
+    assert set(ms.up_) == set(range(5))
+    score = ms.transform(X)[:, 0]
+    assert score[y == 1].min() > score[y == 0].max()
+    masks = [
+        highdim.shrunken_genes(NearestCentroid(shrink_threshold=t).fit(X, y))
+        for t in (0.5, 2, 4)
+    ]
+    kept = [m.sum() for m in masks]
+    assert kept[0] > kept[1] > kept[2] >= 1
+    assert set(np.flatnonzero(masks[2])) <= set(range(5))  # only planted survive

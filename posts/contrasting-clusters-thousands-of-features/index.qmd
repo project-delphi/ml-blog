@@ -1,0 +1,239 @@
+---
+title: "Contrasting Clusters, Part 7: Thousands of Features"
+subtitle: "When features outnumber rows, any two clusters separate perfectly, so only held-out rows can judge"
+description: "With more features than rows, a classifier separates any labelling of the rows, real or random. Cross-validation is the judge, but only with gene screening inside it. Module scores and shrunken centroids cut thousands of features to a few honestly. Worked on forty monocytes from PBMC 3k, with real and random labels."
+author: "Ravi Kalia"
+date: "2026-12-06"
+draft: true
+categories: [Contrasting Clusters, Clustering, Machine Learning]
+image: "./cover.png"
+tags: [high-dimensional data, cross-validation, selection bias, shrunken centroids, module scores, single-cell]
+jupyter: contrasting-clusters-blog
+series-dir: ../../series/contrasting-clusters
+bibliography: ../../series/contrasting-clusters/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![Thousands of Features](./cover.png)
+
+{{< series-nav top >}}
+
+When features outnumber rows, any two clusters can be separated perfectly, so judge
+a separation only on held-out rows, with every selection step inside the held-out
+loop.
+
+```{python}
+#| label: setup
+#| include: false
+import warnings
+
+import numpy as np
+import pandas as pd
+from sklearn.feature_selection import SelectKBest, f_classif
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import GridSearchCV, StratifiedKFold, cross_val_score
+from sklearn.neighbors import NearestCentroid
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+import contrasting as cc
+from contrasting import plot as P
+from contrasting import report as R
+
+warnings.filterwarnings("ignore", message="Features .* are constant")
+warnings.filterwarnings("ignore", category=RuntimeWarning, module="sklearn.feature_selection")
+P.setup()
+```
+
+```{python}
+#| label: simulate
+ad = cc.data.pbmc3k_processed()
+cell_type = ad.obs["louvain"].astype(str).to_numpy()
+X_all = ad.raw.X.toarray()  # log-normalised, every gene
+cd14 = np.flatnonzero(cell_type == "CD14+ Monocytes")
+fcgr = np.flatnonzero(cell_type == "FCGR3A+ Monocytes")
+M, DRAWS, K_SCREEN = 20, 20, 50  # cells per group, draws, genes screened
+THRESHOLDS = [0.5, 1, 2, 3, 4]  # shrinkage grid
+
+
+def draw(seed, real):
+    """40 monocytes: 20 of each kind (real), or 40 CD14+ cells split at random."""
+    rng = np.random.default_rng(seed)
+    y = np.repeat([1, 0], M)
+    if real:
+        rows = np.r_[rng.choice(fcgr, M, replace=False), rng.choice(cd14, M, replace=False)]
+    else:
+        rows = rng.choice(cd14, 2 * M, replace=False)
+        y = rng.permutation(y)
+    X = X_all[rows]
+    return X[:, X.std(0) > 0], y  # genes that vary in this draw
+
+
+def logistic(C=1.0):
+    return make_pipeline(StandardScaler(), LogisticRegression(C=C, max_iter=5000))
+
+
+def scores(X, y, seed):
+    folds = StratifiedKFold(5, shuffle=True, random_state=seed)
+    inner = StratifiedKFold(4, shuffle=True, random_state=seed)
+    screened = SelectKBest(f_classif, k=K_SCREEN).fit(X, y).get_support()  # all rows
+    shrunk = GridSearchCV(NearestCentroid(), {"shrink_threshold": THRESHOLDS}, cv=inner)
+    return {
+        "Training rows, all genes": logistic(1e4).fit(X, y).score(X, y),
+        "Held out, all genes": cross_val_score(logistic(1e4), X, y, cv=folds).mean(),
+        "Held out, screened on all rows": cross_val_score(logistic(), X[:, screened], y, cv=folds).mean(),
+        "Held out, screened inside": cross_val_score(
+            make_pipeline(SelectKBest(f_classif, k=K_SCREEN), logistic()), X, y, cv=folds).mean(),
+        "Held out, module score": cross_val_score(
+            make_pipeline(cc.highdim.ModuleScore(k=K_SCREEN // 2), LogisticRegression()),
+            X, y, cv=folds).mean(),
+        "Held out, shrunken centroids": cross_val_score(shrunk, X, y, cv=folds).mean(),
+    }
+
+
+rows, n_genes = [], []
+for real in (False, True):
+    for s in range(DRAWS):
+        X, y = draw(cc.SEED + s, real)
+        n_genes.append(X.shape[1])
+        rows += [{"labels": "real" if real else "random", "method": k, "accuracy": v}
+                 for k, v in scores(X, y, s).items()]
+acc = pd.DataFrame(rows)
+mean = acc.groupby(["method", "labels"])["accuracy"].mean().unstack()
+lo = acc.groupby(["method", "labels"])["accuracy"].min().unstack()
+hi = acc.groupby(["method", "labels"])["accuracy"].max().unstack()
+
+# shrinkage on one real draw: genes kept at each threshold
+X0, y0 = draw(cc.SEED, True)
+kept = {t: int(cc.highdim.shrunken_genes(NearestCentroid(shrink_threshold=t).fit(X0, y0)).sum())
+        for t in THRESHOLDS}
+
+# claims the prose states in words
+r, f = mean["real"], mean["random"]
+assert lo.loc["Training rows, all genes"].min() == 1.0
+assert f["Held out, screened on all rows"] > 0.85 and f["Held out, screened inside"] < 0.6
+assert max(f[k] for k in f.index if "inside" in k or "module" in k or "shrunken" in k) < 0.6
+assert min(r["Held out, screened inside"], r["Held out, module score"],
+           r["Held out, shrunken centroids"]) > r["Held out, all genes"]
+assert min(n_genes) > 40 * M
+```
+
+Take `{python} 2 * M` cells of one kind from a blood sample and split them into two
+groups at random. Fit a logistic regression to tell the groups apart, on all
+`{python} f"{min(n_genes[:DRAWS]):,}"` or more genes that vary among them, and it labels
+every cell correctly. Now pick the `{python} K_SCREEN` genes that best separate the
+groups, then cross-validate a classifier on those genes: it is right
+`{python} R.pct(f["Held out, screened on all rows"])` of the time on cells it has not
+seen. The groups are random, so the true accuracy is one half, and both numbers
+describe a difference that does not exist.
+
+## More features than rows guarantees a separation
+
+With at least as many features as rows minus one, a flat boundary can put any
+labelling of rows in general position on its two sides. So a classifier that
+separates two clusters on the rows it was fitted to says nothing about whether they
+differ. Only rows held out from the fit can judge it, and cross-validation provides
+them.
+
+## Every selection step belongs inside the cross-validation
+
+Screening thousands of genes down to the best fifty is sensible, but if the fifty are
+chosen using every row, the held-out rows helped choose them, and the cross-validated
+accuracy is biased upwards. Ambroise and McLachlan showed how far in gene-expression
+data [@ambroise2002]. The fix is to screen afresh inside each training fold.
+
+## Fewer, pooled or shrunken features
+
+Two other ways reduce thousands of features to a few. A module score averages a set
+of features into one, here the genes most raised in one cluster minus those most
+lowered, so the classifier fits one number. Nearest shrunken centroids standardise
+each feature's difference $d_{jk}$ between cluster $k$'s centroid and the overall
+centroid, then shrink it towards zero by a threshold $\Delta$ [@tibshirani2002]:
+
+$$
+d'_{jk} = \operatorname{sign}(d_{jk})\,\big(|d_{jk}| - \Delta\big)_+ .
+$$
+
+A feature whose shrunken differences are all zero drops out. Cross-validation chooses
+$\Delta$, and the survivors are the gene list.
+
+## Forty monocytes, with real and random labels
+
+The data are the two monocyte types of {{< series-link 6 >}}, from one donor's blood
+sample [@wolf2018]. Each of `{python} DRAWS` draws takes `{python} M` cells of each
+type, and each of another `{python} DRAWS` takes `{python} 2 * M` CD14+ cells and
+splits them at random. A study this small that reports training accuracy, or
+screens before validating, reports a separation that random labels show too.
+
+{{< include ../../series/contrasting-clusters/includes/_double-dipping.qmd >}}
+
+```{python}
+#| label: fig-accuracy
+#| fig-cap: "Accuracy of six ways to judge a separation, over repeated draws with real and random labels. Each dot is one draw; the bar marks the mean. Random labels should score one half."
+#| fig-alt: "Dot plot of accuracy for six methods. Training accuracy is 1 for real and random labels alike. Screening on all rows scores near 1 for random labels too. The four honest held-out methods score near one half for random labels and well above it for real ones."
+order = list(acc["method"].unique())[::-1]
+fig, ax = P.plt.subplots(figsize=(7, 3.8))
+for offset, (labels, color) in zip((-0.15, 0.15), (("random", P.MUTED), ("real", P.SERIES[0]))):
+    for i, method in enumerate(order):
+        a = acc.query("labels == @labels and method == @method")["accuracy"]
+        ax.scatter(a, np.full(len(a), i + offset), s=10, alpha=0.5, color=color,
+                   label=f"{labels} labels" if i == 0 else None)
+        ax.plot([a.mean()] * 2, [i + offset - 0.12, i + offset + 0.12], color=color, linewidth=2.5)
+ax.axvline(0.5, color=P.INK, linestyle="--", linewidth=1)
+ax.set_yticks(range(len(order)), order)
+ax.set_xlabel("accuracy")
+ax.legend(frameon=False, fontsize=8, loc="center left", bbox_to_anchor=(1.01, 0.5))
+P.despine(ax)
+P.plt.show()
+```
+
+Training accuracy is 1 in every draw, real or random. Screened on all rows, the
+random labels score `{python} R.pct(f["Held out, screened on all rows"])` on average.
+Done honestly, screening, module scores and shrunken centroids score
+`{python} R.pct(f["Held out, screened inside"])`,
+`{python} R.pct(f["Held out, module score"])` and
+`{python} R.pct(f["Held out, shrunken centroids"])` on random labels, and
+`{python} R.pct(r["Held out, screened inside"])`,
+`{python} R.pct(r["Held out, module score"])` and
+`{python} R.pct(r["Held out, shrunken centroids"])` on real ones, better than the
+`{python} R.pct(r["Held out, all genes"])` of all genes unscreened. On one real draw,
+shrinkage keeps `{python} f"{kept[1]:,}"` genes at $\Delta = 1$,
+`{python} kept[3]` at 3 and `{python} kept[4]` at 4.
+
+::: {.callout-warning title="One accuracy from forty rows is noisy"}
+On random labels, one draw's honest held-out accuracy ranged from
+`{python} R.pct(lo.loc["Held out, screened inside", "random"])` to
+`{python} R.pct(hi.loc["Held out, screened inside", "random"])`. A single small study
+needs a permutation test, refitting on shuffled labels, to say what chance looks
+like, and the shrunken gene list changes from draw to draw.
+:::
+
+## Held-out rows are the only judge
+
+- With more features than rows, perfect training separation is guaranteed and means
+  nothing.
+- Screen, score and shrink inside the cross-validation, never before it.
+- Module scores and shrunken centroids cut thousands of features to a few, and here
+  they beat all genes unscreened.
+
+{{< series-link 8 >}} goes to millions of sparse features, such as the words of a
+document collection.
+
+{{< include ../../series/contrasting-clusters/includes/_companion-code.qmd >}}
+
+{{< series-nav bottom >}}
+
+Separable. Always. Validate. Inside.
+
+## References
+
+::: {#refs}
+:::
