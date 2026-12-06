@@ -4,7 +4,7 @@ Data loaders, the figure theme, effect sizes, null simulators, the R bridge and
 number formatting. Code that teaches a post's idea stays in the post.
 """
 
-from . import data, effects, paths, plot, rbridge, report, simulate, twosample
+from . import data, effects, paths, plot, rbridge, report, select, simulate, twosample
 
 SEED = 20261206  # the series' default seed; a post states any other it uses
 
@@ -16,6 +16,7 @@ __all__ = [
     "plot",
     "rbridge",
     "report",
+    "select",
     "simulate",
     "twosample",
 ]

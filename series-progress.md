@@ -11,7 +11,7 @@ phases stop at 🛑 checkpoints for approval.
 | 0. Recon | done 2026-12-06, approved ("yes, use R and Python") |
 | 1. Infrastructure | done 2026-12-06, approved ("yes": install KmeansInference + ClusterDE, start Phase 2) |
 | 2. Pilot posts (Parts 1–2) | done 2026-12-06, approved ("yes") |
-| 3. Parts 3–12 (pauses after 6 and 9) | in progress ("yes" to Parts 3–6): Parts 3–5 done |
+| 3. Parts 3–12 (pauses after 6 and 9) | Parts 3–6 done 2026-12-06; paused for review after Part 6 |
 
 ## Decisions
 
@@ -162,6 +162,7 @@ Nothing unverifiable: no entry was left out.
 | 3. One feature at a time | 998 (813 + 57 + 128) | ~67 s | PBMC 3k, CD8 vs CD4 T cells |
 | 4. All features at once | 755 (626 + 63 + 66) | ~78 s | simulated, 4 kinds × 1,000 studies |
 | 5. From two clusters to K | 704 (527 + 53 + 124) | ~69 s | PBMC 3k, all 8 clusters |
+| 6. Tens to hundreds of features | 727 (574 + 24 + 129) | ~85 s | PBMC 3k, CD14+ vs FCGR3A+ monocytes, 200 genes |
 
 - Part 3: 8,991 genes, 710 at q < 0.05, 578 of them |d| < 0.5. New helper
   `effects.per_feature` (vectorised d, AUC, detection, level where detected, BH q;
@@ -192,6 +193,16 @@ Nothing unverifiable: no entry was left out.
   pairs; CD4–CD8 T is the closest (14). New helper `effects.cohens_d_columns`.
   Cover: the marker dot plot.
 
+- Part 6: S100A8 and S100A9 (r 0.83, |d| 2.2 and 1.7) are kept by lasso stability
+  selection in 94% and 6% of half-samples; the elastic net keeps both; grouped by
+  correlation (average |r| ≥ 0.5) their group is kept in 100%. Top-10 agreement with
+  |d|: SHAP 6, elastic net 5, stability 7. New module `contrasting.select`
+  (correlation groups, stability selection) with a test. Cover: the rank heatmap.
+- Caught by the asserts: the depth-2 tree also splits on LYZ and on FCGR3A again,
+  so "splits only on FCGR3A" became "its predictions rest on one gene" (asserted
+  equal to a one-split tree). scikit-learn 1.9 deprecates `penalty=`; the posts use
+  `l1_ratio=` (checked: identical coefficients, no warnings).
+
 ## Next
 
-Part 6 (tens to hundreds of features), then pause for review.
+Await review after Part 6, then Parts 7–9; pause after Part 9.

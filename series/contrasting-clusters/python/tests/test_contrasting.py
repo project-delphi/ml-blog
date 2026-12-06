@@ -156,3 +156,24 @@ def test_cohens_d_columns_matches_cohens_d():
     A, B = rng.normal(0.5, 1, (20, 3)), rng.normal(0, 2, (30, 3))
     d = effects.cohens_d_columns(A, B)
     assert d == pytest.approx([effects.cohens_d(A[:, j], B[:, j]) for j in range(3)])
+
+
+def test_stability_selection_splits_twins_and_grouping_rejoins_them():
+    from contrasting import select
+
+    rng = np.random.default_rng(9)
+    n = 300
+    signal = rng.standard_normal(n)
+    twin = signal + 0.1 * rng.standard_normal(n)  # nearly a copy of the signal
+    noise = rng.standard_normal((n, 4))
+    Z = np.column_stack([signal, twin, noise])
+    Z = (Z - Z.mean(0)) / Z.std(0)
+    y = (signal + 0.5 * rng.standard_normal(n) > 0).astype(int)
+    names = ["signal", "twin", "n1", "n2", "n3", "n4"]
+    groups = select.correlation_groups(Z, names, cut=0.5)
+    assert groups["signal"] == groups["twin"] and groups.nunique() == 5
+    alone = select.stability_selection(Z, y, names, C=0.05, seed=1)
+    together = select.stability_selection(Z, y, names, C=0.05, seed=1, groups=groups)
+    assert together[groups["signal"]] == 1.0
+    assert min(alone["signal"], alone["twin"]) < together[groups["signal"]]
+    assert alone[["n1", "n2", "n3", "n4"]].max() < 0.5
