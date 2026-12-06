@@ -1,0 +1,225 @@
+---
+title: "Contrasting Clusters, Part 6: Tens to Hundreds of Features"
+subtitle: "A model ranks the features it needs to predict the cluster, which is not the same as the features that differ"
+description: "With tens to hundreds of features, shallow trees, boosting with SHAP, the elastic net and stability selection all rank features at once. They rank what a predictor needs, so correlated features split or lose their credit. Grouping correlated features first fixes it, and a plain effect-size ranking stays the baseline. Worked on two kinds of monocyte from PBMC 3k."
+author: "Ravi Kalia"
+date: "2026-12-06"
+draft: true
+categories: [Contrasting Clusters, Clustering, Machine Learning]
+image: "./cover.png"
+tags: [feature importance, SHAP, elastic net, stability selection, decision trees, single-cell]
+jupyter: contrasting-clusters-blog
+series-dir: ../../series/contrasting-clusters
+bibliography: ../../series/contrasting-clusters/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![Tens to Hundreds of Features](./cover.png)
+
+{{< series-nav top >}}
+
+With tens to hundreds of features, a model can rank them all at once, but it ranks
+what it needs to predict the cluster, so group correlated features before reading
+its ranking.
+
+```{python}
+#| label: setup
+#| include: false
+import numpy as np
+import pandas as pd
+import shap
+from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.linear_model import LogisticRegressionCV
+from sklearn.model_selection import cross_val_score
+from sklearn.preprocessing import StandardScaler
+from sklearn.tree import DecisionTreeClassifier
+
+import contrasting as cc
+from contrasting import plot as P
+from contrasting import report as R
+
+P.setup()
+```
+
+```{python}
+#| label: data
+ad = cc.data.pbmc3k_processed()
+cell_type = ad.obs["louvain"].astype(str).to_numpy()
+mono = np.isin(cell_type, ["CD14+ Monocytes", "FCGR3A+ Monocytes"])
+X, genes = ad.raw.X[mono].toarray(), np.asarray(ad.raw.var_names)  # log-normalised
+y = (cell_type[mono] == "FCGR3A+ Monocytes").astype(int)
+N_GENES = 200
+top = np.argsort(X.var(0))[::-1][:N_GENES]  # the most variable genes
+X, genes = X[:, top], genes[top]
+Z = StandardScaler().fit_transform(X)
+n_fcgr, n_cd14 = int(y.sum()), int((1 - y).sum())
+```
+
+```{python}
+#| label: rank
+d = pd.Series(cc.effects.cohens_d_columns(X[y == 1], X[y == 0]), index=genes)
+
+# a shallow tree
+tree = DecisionTreeClassifier(max_depth=2, random_state=0)
+tree_genes = [genes[f] for f in tree.fit(X, y).tree_.feature if f >= 0]  # root first
+stump = DecisionTreeClassifier(max_depth=1, random_state=0).fit(X, y)
+same_as_stump = bool((tree.predict(X) == stump.predict(X)).all())
+tree_acc = cross_val_score(tree, X, y, cv=5).mean()
+majority = max(y.mean(), 1 - y.mean())
+
+# boosting, explained with SHAP
+boost = HistGradientBoostingClassifier(max_iter=200, learning_rate=0.05, random_state=0)
+shap_values = shap.TreeExplainer(boost.fit(X, y)).shap_values(X)
+shap_imp = pd.Series(np.abs(shap_values).mean(0), index=genes)
+
+# elastic net, penalty chosen by cross-validation
+enet = LogisticRegressionCV(l1_ratios=[0.5], solver="saga", Cs=10, cv=5,
+                            scoring="neg_log_loss", max_iter=5000, random_state=0,
+                            use_legacy_attributes=False).fit(Z, y)
+enet_coef = pd.Series(enet.coef_[0], index=genes)
+
+# stability selection, gene by gene and in correlated groups
+stab = cc.select.stability_selection(Z, y, genes, C=0.05, seed=cc.SEED)
+groups = cc.select.correlation_groups(X, genes, cut=0.5)
+stab_grp = cc.select.stability_selection(Z, y, genes, C=0.05, seed=cc.SEED, groups=groups)
+
+ranks = pd.DataFrame({"|d|": d.abs(), "SHAP": shap_imp,
+                      "Elastic net": enet_coef.abs(), "Stability": stab})
+top10 = {c: set(ranks[c].nlargest(10).index) for c in ranks}
+agree = {c: len(top10["|d|"] & top10[c]) for c in ranks if c != "|d|"}
+
+pair = ["S100A8", "S100A9"]
+r_pair = np.corrcoef(X[:, genes == pair[0]].ravel(), X[:, genes == pair[1]].ravel())[0, 1]
+s100_group = groups.index[groups == groups["S100A8"]].tolist()
+LOOSE = 0.6  # members' average |r| of at least 0.4 instead of 0.5
+loose = cc.select.correlation_groups(X, genes, cut=LOOSE)
+fcgr_loose = int((loose == loose["FCGR3A"]).sum())
+fcgr_tight = int((groups == groups["FCGR3A"]).sum())
+
+# claims the prose states in words
+assert tree_genes[0] == "FCGR3A" and same_as_stump and tree_acc > majority + 0.1
+assert max(agree.values()) <= 8 and r_pair > 0.8
+assert stab["S100A8"] > 0.9 and stab["S100A9"] < 0.1 and d["S100A9"] / d["S100A8"] > 0.7
+assert (enet_coef[pair] != 0).all() and stab_grp[groups["S100A8"]] == 1.0
+assert stab_grp[groups["FCGR3A"]] == 1.0 and "S100A9" in s100_group
+assert fcgr_loose > 3 * fcgr_tight
+```
+
+Two kinds of monocyte in a blood sample are measured on hundreds of genes. Ask a
+lasso, a regression that sets most genes' weights to exactly zero, which genes tell
+them apart, refitting it on a hundred random halves of the cells,
+and it keeps S100A8 in `{python} R.pct(stab["S100A8"])` of the fits and S100A9 in
+`{python} R.pct(stab["S100A9"])`. Yet the two genes rise and fall together
+(correlation `{python} R.num(r_pair)`), and S100A9 differs between the clusters
+almost as much: both are higher in the CD14+ cells, S100A8 by
+`{python} R.num(abs(d["S100A8"]), 1)` standard deviations and S100A9 by
+`{python} R.num(abs(d["S100A9"]), 1)`. The lasso is not wrong. It needs only one of the
+two to predict the cluster.
+
+## A model ranks what it needs, not what differs
+
+Four tools rank many features at once. A shallow tree splits on a few thresholds, and
+with one leaf per cluster it can explain k-means clusters at a bounded cost in
+clustering quality [@moshkovitz2020]. A boosted model adds many small trees, each
+correcting the last, and its SHAP values split each prediction into one contribution
+per feature [@lundberg2017]. The elastic net mixes the
+lasso's penalty, which zeroes coefficients, with ridge's, which shrinks them, so
+correlated features share weight [@zou2005]. Stability selection refits a lasso on
+many half-samples and keeps the features chosen in most of them [@meinshausen2010].
+
+All four answer which features a predictor of the cluster label uses. When features
+are correlated, a tree or a lasso keeps one of them and drops the rest, and which one
+can turn on noise. A ranking of what differs needs either an effect size per feature
+or a model read at the level of groups.
+
+## Group correlated features first
+
+Cluster the features by correlation, then ask which groups matter. A group is kept
+whenever any of its members is, so the split between twins disappears. Simple
+per-feature rankings also hold up well: a benchmark of marker-gene methods found
+simple tests competitive with elaborate ones [@pullin2024]. A model earns its place
+when features act together or when prediction is the goal.
+
+## Two kinds of monocyte
+
+The data are the `{python} n_cd14` CD14+ and `{python} n_fcgr` FCGR3A+ monocytes of
+{{< series-link 3 >}}'s blood sample [@wolf2018], on the `{python} N_GENES` most
+variable genes. Monocytes are white blood cells that can become macrophages, and a
+gene list that names one twin and hides the other misdirects anyone following it
+up.
+
+{{< include ../../series/contrasting-clusters/includes/_double-dipping.qmd >}}
+
+```{python}
+#| label: fig-ranks
+#| fig-cap: "The twelve genes with the largest effect sizes, scored four ways. Each column is scaled so its largest score among all genes is 1."
+#| fig-alt: "A heatmap of twelve genes by four methods. The effect-size column shades evenly from dark at the top to medium at the bottom. The other three columns jump between dark and pale: S100A8 scores at least middling in every column while S100A9 is pale for SHAP and stability selection, and RPS19, FCER1G and MS4A7 are pale in all three model columns."
+show = ranks.loc[ranks["|d|"].nlargest(12).index]
+scaled = show / ranks.max()
+from matplotlib.colors import LinearSegmentedColormap
+
+cmap = LinearSegmentedColormap.from_list("seq", [P.PAPER, P.SERIES[0]])
+fig, ax = P.plt.subplots(figsize=(5.4, 5))
+ax.imshow(scaled, cmap=cmap, vmin=0, vmax=1, aspect="auto")
+ax.set_xticks(range(4), scaled.columns)
+ax.set_yticks(range(len(scaled)), scaled.index)
+for i in range(len(scaled)):
+    for j in range(4):
+        v = scaled.iat[i, j]
+        ax.text(j, i, R.num(v), ha="center", va="center", fontsize=8,
+                color="white" if v > 0.55 else P.INK)
+ax.tick_params(length=0)
+ax.xaxis.tick_top()
+for side in ax.spines.values():
+    side.set_visible(False)
+P.plt.show()
+```
+
+The depth-two tree's predictions rest on one gene, `{python} tree_genes[0]`, which
+names the smaller cluster. Its second level splits again, on
+`{python} " and ".join(tree_genes[1:])`, but changes no prediction. It is right `{python} R.pct(tree_acc)` of the time under
+cross-validation, against `{python} R.pct(majority)` for always guessing the larger
+cluster. Of the ten genes with the largest $|d|$, SHAP's top ten contains
+`{python} agree["SHAP"]`, the elastic net's `{python} agree["Elastic net"]` and
+stability selection's `{python} agree["Stability"]`. The elastic net keeps both
+S100A8 and S100A9, as its mixed penalty should. Grouped, S100A9 sits with
+`{python} ", ".join(g for g in s100_group if g != "S100A9")`, and that group is kept
+in `{python} R.pct(stab_grp[groups["S100A8"]])` of the half-samples.
+
+::: {.callout-warning title="Choices that move the ranking"}
+The grouping threshold matters: FCGR3A's group grows from `{python} fcgr_tight` genes
+to `{python} fcgr_loose` when the members' average correlation need only reach
+`{python} R.num(1 - LOOSE, 1)`.
+So do the lasso's penalty and the variance filter. SHAP values explain the model, not
+the cells; a gene the model does not need gets little credit, however much it
+differs.
+:::
+
+## Rank groups, then the features inside them
+
+- Models rank features by what predicts the cluster, so correlated features split or
+  lose credit.
+- Group correlated features first and read importance at the group level.
+- Check any model's ranking against a plain effect-size ranking, which is hard to
+  beat.
+
+{{< series-link 7 >}} goes to thousands of features, where they outnumber the rows.
+
+{{< include ../../series/contrasting-clusters/includes/_companion-code.qmd >}}
+
+{{< series-nav bottom >}}
+
+Needed. Not. Different.
+
+## References
+
+::: {#refs}
+:::

@@ -1,0 +1,243 @@
+---
+title: "Contrasting Clusters, Part 8: Millions of Features"
+subtitle: "Most sparse features can never be shown to differ, so filter them first, then score the rest for size"
+description: "Counting words and phrases gives millions of sparse features, most of them seen once. A feature seen in a handful of documents cannot reach significance however it splits, so filtering by support loses nothing. Log-odds with a Dirichlet prior then scores each survivor for size, and sparse logistic regression picks a short list. Worked on 20 Newsgroups."
+author: "Ravi Kalia"
+date: "2026-12-06"
+draft: true
+categories: [Contrasting Clusters, Clustering, Statistics]
+image: "./cover.png"
+tags: [sparse data, text, log-odds, Dirichlet prior, sparse logistic regression, 20 Newsgroups]
+jupyter: contrasting-clusters-blog
+series-dir: ../../series/contrasting-clusters
+bibliography: ../../series/contrasting-clusters/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![Millions of Features](./cover.png)
+
+{{< series-nav top >}}
+
+With millions of sparse features, drop those seen too rarely to ever differ, then
+score the rest by how much they differ, not how surely.
+
+```{python}
+#| label: setup
+#| include: false
+import numpy as np
+import pandas as pd
+from sklearn.feature_extraction.text import CountVectorizer
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import train_test_split
+
+import contrasting as cc
+from contrasting import plot as P
+from contrasting import report as R
+
+P.setup()
+```
+
+```{python}
+#| label: count
+ng = cc.data.newsgroups("all")
+top_level = np.array([n.split(".")[0] for n in ng.target_names])[ng.target]
+keep = np.isin(top_level, ["sci", "rec"])
+docs = [d for d, k in zip(ng.data, keep) if k]
+y = (top_level[keep] == "sci").astype(int)  # 1 = science, 0 = recreation
+n_sci, n_rec = int(y.sum()), int((1 - y).sum())
+
+vec = CountVectorizer(ngram_range=(1, 3))  # words and runs of two or three words
+X = vec.fit_transform(docs).tocsr()
+vocab = np.asarray(vec.get_feature_names_out())
+n_features = X.shape[1]
+support = np.asarray((X > 0).sum(0)).ravel()  # documents containing each feature
+once = (support == 1).mean()
+
+# the least support at which any split could reach p < 0.05
+ALPHA = 0.05
+s_min = next(s for s in range(1, 50) if cc.text.min_attainable_p(s, n_sci, n_rec) < ALPHA)
+hopeless = (support < s_min).mean()
+kept = np.flatnonzero(support >= s_min)
+```
+
+```{python}
+#| label: score
+count_sci = np.asarray(X[y == 1].sum(0)).ravel()
+count_rec = np.asarray(X[y == 0].sum(0)).ravel()
+total = count_sci + count_rec
+prop_diff = count_sci / count_sci.sum() - count_rec / count_rec.sum()
+delta, z = cc.text.log_odds_dirichlet(count_sci, count_rec, prior=1.0)  # flat prior
+
+# a prior taken from these clusters' own counts: features seen only in science
+own = 1000 * total / total.sum()
+delta_own, _ = cc.text.log_odds_dirichlet(count_sci, count_rec, prior=own)
+only_sci = {c: (count_rec == 0) & (count_sci == c) for c in (1, 100)}
+own_1, own_100 = (delta_own[only_sci[c]].mean() for c in (1, 100))
+flat_1, flat_100 = (delta[only_sci[c]].mean() for c in (1, 100))
+
+
+def tops(score, n=8):
+    order = np.argsort(score)
+    return ", ".join(vocab[order[::-1][:n]]), ", ".join(vocab[order[:n]])
+
+
+table = pd.DataFrame(
+    [tops(prop_diff), tops(z), tops(delta)],
+    index=["Difference in proportions", "Log-odds z-score", "Log-odds δ"],
+    columns=["Most raised in science", "Most raised in recreation"],
+)
+med_z, med_delta = (np.median(total[np.argsort(-np.abs(s))[:50]]) for s in (z, delta))
+# how much the prior's strength moves the top of the delta ranking
+top50 = {a: set(np.argsort(-np.abs(cc.text.log_odds_dirichlet(count_sci, count_rec, a)[0]))[:50])
+         for a in (0.1, 1.0, 10.0)}
+overlap_weak, overlap_strong = (len(top50[1.0] & top50[a]) for a in (0.1, 10.0))
+
+# sparse logistic regression on every feature, and on those that could differ
+train, test = train_test_split(np.arange(len(y)), test_size=0.3, random_state=0, stratify=y)
+fits = {}
+for name, cols in (("all", np.arange(n_features)), ("kept", kept)):
+    lasso = LogisticRegression(l1_ratio=1.0, solver="liblinear", C=0.5, random_state=0)
+    lasso.fit(X[train][:, cols], y[train])
+    fits[name] = {"chosen": set(cols[lasso.coef_[0] != 0]),
+                  "accuracy": lasso.score(X[test][:, cols], y[test])}
+shared = len(fits["all"]["chosen"] & fits["kept"]["chosen"])
+rare_chosen = sorted(vocab[i] for i in fits["all"]["chosen"] if support[i] < s_min)
+
+# claims the prose states in words
+assert n_features > 1_000_000 and once > 0.8 and hopeless > 0.9
+assert {"of", "is"} <= set(vocab[np.argsort(-z)[:12]]) & set(vocab[np.argsort(-prop_diff)[:12]])
+assert abs(own_1 - own_100) < 0.01 and flat_100 > 4 * flat_1
+assert med_z > 3 * med_delta and shared > 0.95 * len(fits["all"]["chosen"]) and rare_chosen
+assert R.pct(fits["all"]["accuracy"]) == R.pct(fits["kept"]["accuracy"])
+```
+
+Split `{python} f"{n_sci + n_rec:,}"` newsgroup posts into science and recreation and
+count every word and every run of two or three words. That makes
+`{python} f"{n_features:,}"` features, and `{python} R.pct(once)` of them appear in a
+single post. Test each for a difference between the two clusters and most of those
+tests are over before they start: a phrase in one post can sit in only one cluster,
+and no test can call that a difference.
+
+## A feature in a handful of documents can never differ
+
+A feature seen in $s$ documents can at best put all $s$ in one cluster. Fisher's
+exact test, the exact chance of so lopsided a split, gives that split its smallest
+possible p-value, and for small $s$ even
+that is too large: here, a feature must appear in at least `{python} s_min` posts
+before any split could reach $p < 0.05$. So `{python} R.pct(hopeless)` of the
+features cannot be called different, whatever their counts, and dropping them loses
+nothing. It also shrinks the correction for multiple tests to the
+`{python} f"{len(kept):,}"` that remain.
+
+## Score the survivors for size, with a prior
+
+The difference in two clusters' rates of a feature favours common features, where
+small relative differences are large absolute ones. A ratio of rates is undefined for
+a feature missing from one cluster. Monroe, Colaresi and Quinn's log-odds ratio with
+a Dirichlet prior first adds a small invented count, a pseudo-count $\alpha_w$, to
+every count, so a zero never gives an infinite ratio [@monroe2008]. Then $\delta_w$
+is the log of how much more often feature $w$ appears in A than in B:
+
+$$
+\delta_w = \log\frac{y_{wA} + \alpha_w}{n_A + \alpha_0 - y_{wA} - \alpha_w}
+         - \log\frac{y_{wB} + \alpha_w}{n_B + \alpha_0 - y_{wB} - \alpha_w},
+$$
+
+where $y_{wA}$ counts feature $w$ in cluster $A$, $n_A$ counts all its features, and
+$\alpha_0$ sums the pseudo-counts. With the same $\alpha_w$ for every feature, a
+flat prior, a feature seen once only in science scores
+`{python} R.num(flat_1)` and one seen 100 times scores
+`{python} R.num(flat_100)`. Monroe and colleagues also scale $\alpha_w$ with each
+feature's frequency in a background corpus. Taken from the two clusters themselves,
+that scaling grows a feature's pseudo-count in step with its own count, so the ratio
+never moves: both features score `{python} R.num(own_1)`. The background must come
+from elsewhere. Dividing $\delta_w$ by its standard error gives a z-score, which
+measures certainty, not size.
+
+## Science against recreation
+
+The data are the 20 Newsgroups collection of Usenet posts [@lang1995], with headers,
+signatures and quoted replies removed. Science is the cryptography, electronics, medicine and
+space groups, and recreation is autos, motorcycles, baseball and hockey. These two
+clusters are fixed in advance; on clusters found in the same documents,
+{{< series-link 2 >}} applies. Text comparisons like this one decide which words a
+report says set two groups of writers apart.
+
+```{python}
+#| label: tbl-words
+#| tbl-cap: "The eight features each score ranks highest for each cluster."
+R.md_table(table)
+```
+
+```{python}
+#| label: fig-funnel
+#| fig-cap: "Every feature's log-odds δ against how often it occurs, with the 20 top features by δ and by z-score marked. A random sample of the other features is shown in grey."
+#| fig-alt: "Scatter of log-odds against total count on a log scale, a funnel that opens out from left to right: features seen once sit near zero, and only features seen hundreds of times reach large log-odds. The top features by z-score sit far to the right with modest log-odds, several near zero; the top features by log-odds form the upper and lower edges, at a few hundred occurrences."
+rng = np.random.default_rng(cc.SEED)
+sample = rng.choice(n_features, 40_000, replace=False)
+fig, ax = P.plt.subplots(figsize=(7, 3.8))
+ax.scatter(total[sample], delta[sample], s=3, alpha=0.15, color=P.MUTED, linewidth=0)
+for score, color, label in ((z, P.SERIES[2], "top 20 by z-score"), (delta, P.SERIES[0], "top 20 by δ")):
+    best = np.argsort(-np.abs(score))[:20]
+    ax.scatter(total[best], delta[best], s=18, color=color, label=label)
+ax.set_xscale("log")
+ax.axhline(0, color=P.INK, linewidth=0.8)
+ax.set_xlabel("times the feature occurs, both clusters together")
+ax.set_ylabel("log-odds δ (science over recreation)")
+ax.legend(frameon=False, fontsize=8, loc="lower right")
+P.despine(ax)
+P.plt.show()
+```
+
+The difference in proportions ranks short function words highest, and so, mostly,
+does the z-score: across millions of tokens even a small difference in how often
+science posts say "of" is certain. The top 50 features by z-score occur a median of
+`{python} f"{med_z:,.0f}"` times, against `{python} f"{med_delta:,.0f}"` for the top
+50 by $\delta$, which are the topical words.
+
+A lasso logistic regression fitted to all `{python} f"{n_features:,}"` features
+chooses `{python} len(fits["all"]["chosen"])` of them, and one fitted to the
+`{python} f"{len(kept):,}"` that could differ chooses
+`{python} len(fits["kept"]["chosen"])`, `{python} shared` of them the same, from
+`{python} R.pct(len(kept) / n_features, 1)` of the columns. Both
+classify `{python} R.pct(fits["kept"]["accuracy"])` of held-out posts correctly. The unfiltered
+fit's extra choices include `{python} len(rare_chosen)` features, such as
+"`{python} rare_chosen[0]`", seen in too few posts to ever differ.
+
+::: {.callout-warning title="What the prior and the counts assume"}
+Counts in one long post are not independent, so a frequent phrase from one prolific
+writer can look like a cluster difference; counting documents rather than tokens
+guards against it. The prior's strength is a choice: the top 50 features by $\delta$
+with one pseudo-count each share `{python} overlap_weak` members with a tenth of a
+pseudo-count and `{python} overlap_strong` with ten.
+:::
+
+## Filter by support, then rank by size
+
+- A feature in too few documents can never be shown to differ; drop it first.
+- Rank survivors by a shrunken log-odds $\delta$; its z-score ranks certainty and
+  favours common words.
+- A sparse model fitted after filtering chooses nearly the same features from a
+  fraction of the columns, without spending any on features too rare to differ.
+
+{{< series-link 9 >}} turns from which features differ to how their distributions
+differ in shape.
+
+{{< include ../../series/contrasting-clusters/includes/_companion-code.qmd >}}
+
+{{< series-nav bottom >}}
+
+Rare. Then. Size.
+
+## References
+
+::: {#refs}
+:::

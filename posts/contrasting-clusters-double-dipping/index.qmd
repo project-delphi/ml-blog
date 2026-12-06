@@ -1,0 +1,206 @@
+---
+title: "Contrasting Clusters, Part 2: The Double-Dipping Trap"
+subtitle: "Cluster a blob of noise, test the clusters, and every check agrees they differ"
+description: "Testing clusters on the data that made them reports differences that are not there: p-values, classifier AUC and even distribution shape. Two hundred simulated blobs measure the inflation, and a selective test that conditions on the clustering removes it."
+author: "Ravi Kalia"
+date: "2026-12-06"
+draft: true
+categories: [Contrasting Clusters, Clustering, Statistics]
+image: "./cover.png"
+tags: [double dipping, selective inference, k-means, hypothesis testing, simulation]
+jupyter: contrasting-clusters-blog
+series-dir: ../../series/contrasting-clusters
+bibliography: ../../series/contrasting-clusters/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![The Double-Dipping Trap](./cover.png)
+
+{{< series-nav top >}}
+
+A test of whether two clusters differ, run on the data that made the clusters, finds
+differences that are not there; the fix is a test that knows the clusters were
+chosen.
+
+```{python}
+#| label: setup
+#| include: false
+import numpy as np
+from scipy import stats
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import cross_val_score
+
+import contrasting as cc
+from contrasting import plot as P
+from contrasting import report as R
+
+P.setup()
+```
+
+```{python}
+#| label: simulate
+N, Q, REPS, ALPHA = 100, 5, 200, 0.05
+rng = np.random.default_rng(cc.SEED)
+null = [rng.standard_normal((N, Q)) for _ in range(REPS)]  # one blob: nothing to find
+
+# Real differences, for power: two true groups, every feature shifted by a weak
+# (1.5 SD) or a strong (3 SD) amount
+truth = np.repeat([0.0, 1.0], N // 2)[:, None]
+WEAK, STRONG, N_REAL = 1.5, 3.0, REPS // 4
+real = {d: [rng.standard_normal((N, Q)) + d * truth for _ in range(N_REAL)] for d in (WEAK, STRONG)}
+
+# k-means into 2 clusters, then naive and selective tests per feature (R: CADET)
+res_null = cc.rbridge.kmeans_feature_tests(null, k=2, sig=1.0, seed=1)
+res_real = {d: cc.rbridge.kmeans_feature_tests(X, k=2, sig=1.0, seed=1) for d, X in real.items()}
+
+p_naive = np.concatenate([r["p_naive"] for r in res_null])
+p_sel = np.concatenate([r["p_selective"] for r in res_null])
+naive_rate, sel_rate = (p_naive < ALPHA).mean(), (p_sel < ALPHA).mean()
+power = {d: np.mean([(r["p_selective"] < ALPHA).mean() for r in rs]) for d, rs in res_real.items()}
+naive_weak = np.mean([(r["p_naive"] < ALPHA).mean() for r in res_real[WEAK]])
+```
+
+```{python}
+#| label: first-blob
+X0, lab0 = null[0], res_null[0]["clusters"]
+hits0 = int((res_null[0]["p_naive"] < ALPHA).sum())
+# a cross-validated classifier, asked to tell the two clusters apart
+auc = np.array([
+    cross_val_score(LogisticRegression(), X, r["clusters"], cv=5, scoring="roc_auc").mean()
+    for X, r in zip(null, res_null)
+])
+# shape: each cluster's spread along the line joining the two centroids
+direction = X0[lab0 == 1].mean(0) - X0[lab0 == 2].mean(0)
+along = X0 @ direction / np.linalg.norm(direction)
+skew_1, skew_2 = stats.skew(along[lab0 == 1]), stats.skew(along[lab0 == 2])
+# claims the prose states in words
+assert naive_rate > 0.5 and abs(sel_rate - ALPHA) < 0.02 and auc.min() > 0.95 and hits0 >= 1
+assert np.sign(skew_1) != np.sign(skew_2)
+assert power[STRONG] > 0.9 and power[WEAK] < 0.5 and naive_weak > 0.95
+```
+
+Draw `{python} N` points from one bell-shaped cloud in `{python} Q` dimensions.
+There are no clusters in it. Ask k-means for two anyway, and test each feature for a
+difference between them: `{python} hits0` of the `{python} Q` tests come back
+significant at `{python} ALPHA`. A logistic regression, fitted on some rows and scored on the others, tells the two
+clusters apart with an area under the ROC curve of `{python} R.num(auc[0], 3)`, where
+1 is perfect. Every check agrees on a difference the generator never put there.
+
+## The clustering chose the boundary the test examines
+
+k-means draws its boundary where the two groups' means are furthest apart. A t-test
+then asks whether the means differ. The test assumes the groups were fixed before
+anyone looked at the data, and here the data chose them. Neuroscience named the
+mistake *double dipping*, after it inflated brain-imaging results
+[@kriegeskorte2009]. It reaches everything computed from the cluster labels:
+
+- **Tests**: p-values pile up near zero.
+- **Classifier accuracy and AUC**: the labels are a function of the features, so a
+  classifier recovers them. Cross-validation does not help, because the held-out
+  rows' labels were also made from their own features.
+- **Shape**: cutting one symmetric bump in two leaves each half lopsided, so the shape
+  comparisons of {{< series-link 9 >}} are inflated too.
+
+## A test that knows the clusters were chosen
+
+*Selective inference* keeps the test and changes its question. For feature $j$, the
+selective p-value is
+
+$$
+p_j = \Pr_{H_0}\!\left(\,|\bar X_{1j} - \bar X_{2j}| \ge |\bar x_{1j} - \bar x_{2j}| \;\middle|\; \text{k-means takes the same steps}\right),
+$$
+
+the probability, if the two clusters had equal means on feature $j$, of a difference
+at least as large as the one observed, among datasets on which k-means, started the
+same way, makes the same assignments at every iteration. Gao, Bien and Witten built the test for hierarchical clustering
+[-@gao2024], Chen and Witten for k-means [-@chen2023], and Chen and Gao for one
+feature at a time [-@chen2025].
+
+Two other routes exist. Splitting the rows looks simpler than it is: held-out rows
+still need cluster labels, and assigning them to the nearest centre uses the very
+features being tested [@chen2025]. Splitting each observation into two independent
+parts instead, as count splitting, data thinning and data fission do, works when the
+noise model is known [@neufeld2024count; @neufeld2024thin; @leiner2025]. Count
+splitting, for instance, divides each count at random into two counts that are
+independent when the counts are Poisson: cluster on one, test on the other. ClusterDE compares single-cell results
+against synthetic data with no clusters [@song2025].
+
+## Two hundred blobs of noise
+
+The data are synthetic: `{python} REPS` datasets, each `{python} N` points from a
+standard normal in `{python} Q` dimensions, so every reported difference is false. They
+stand in for any table that is clustered and then compared, where a wrong answer
+sends someone to follow up features that separate nothing. The selective test uses
+Chen and Gao's R package, CADET, with the noise standard deviation known to be 1.
+
+```{python}
+#| label: fig-pvalues
+#| fig-cap: "P-values of every feature test on 200 datasets of pure noise. Left: the naive test. Right: the selective test. A calibrated test gives the flat dashed line."
+#| fig-alt: "Two histograms of p-values. The naive histogram has a tall spike at zero and little elsewhere. The selective histogram is close to flat, matching the dashed reference line."
+fig, axes = P.plt.subplots(1, 2, figsize=(8, 2.8), sharey=True)
+bins = np.linspace(0, 1, 21)
+for ax, p, title in ((axes[0], p_naive, "Naive"), (axes[1], p_sel, "Selective")):
+    ax.hist(p, bins=bins, density=True, color=P.SERIES[0], edgecolor="white")
+    ax.axhline(1, color=P.MUTED, linestyle="--", linewidth=1.2)
+    ax.set_title(f"{title}: {R.pct((p < ALPHA).mean(), 1)} below {ALPHA}")
+    ax.set_xlabel("p-value")
+axes[0].set_ylabel("density")
+fig.tight_layout()
+P.plt.show()
+```
+
+When nothing differs, a fair test's p-values are equally likely anywhere between 0
+and 1, so their histogram is flat and 5% fall below 0.05. The naive test calls
+`{python} R.pct(naive_rate)` of the null tests significant; the
+selective test calls `{python} R.pct(sel_rate, 1)`, against the
+`{python} R.pct(ALPHA)` a calibrated test should. The classifier's AUC is at least
+`{python} R.num(auc.min(), 3)` on every dataset. In the first one, the two halves'
+skewness along the line joining their centres is `{python} R.num(skew_1)` and
+`{python} R.num(skew_2)`, where a symmetric distribution has 0.
+
+Calibration has a price. On `{python} N_REAL` datasets with two true groups, every
+feature shifted by `{python} R.num(STRONG, 0)` standard deviations, the selective test
+rejects `{python} R.pct(power[STRONG])` of the feature tests. At a shift of
+`{python} WEAK` it rejects `{python} R.pct(power[WEAK])`, while the naive test rejects
+`{python} R.pct(naive_weak)` there, just as it rejects most tests on noise. A weak
+real difference looks much like the differences k-means makes out of noise, and the
+selective test misses most of them.
+
+::: {.callout-warning title="What the selective test assumes"}
+It needs Gaussian noise with a known or well-estimated variance, independent rows, and
+the clustering run exactly as the test replays it. Correlated features need their
+covariance matrix. It also answers a narrow question, whether these two clusters'
+means differ, and not whether the clusters are real.
+:::
+
+## Part 1's numbers describe; they do not test
+
+- Clustering then testing on the same rows inflates p-values, effect sizes,
+  classifier accuracy and shape differences, even on pure noise.
+- Selective tests condition on the clustering and stay calibrated, at the cost of
+  missing weak differences. Splitting rows is not a clean fix, because assigning
+  held-out rows reuses their features.
+- Part 1's profile table still describes the partition. It just is not evidence that
+  the partition is real.
+
+{{< series-link 3 >}} ranks features by effect size, the first step towards saying
+which ones differ.
+
+{{< include ../../series/contrasting-clusters/includes/_companion-code.qmd >}}
+
+{{< series-nav bottom >}}
+
+Same. Data. Chooses. Clusters. Tests. Agree. Condition. On. Choice.
+
+## References
+
+::: {#refs}
+:::

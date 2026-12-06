@@ -46,7 +46,7 @@ kernels-stub: install
 	          efferocytosis-blog efferocytosis-guide-blog cp-tucker-blog calibration-blog \
 	          collinearity-blog two-cultures-blog umap-blog umap-tsne-blog \
 	          when-umap-limits-blog pope-blog cluster-interpretation-blog deep-clustering-blog \
-	          replearn-blog \
+	          replearn-blog contrasting-clusters-blog \
 	          blog-base; do \
 	  if .venv/bin/python -c "import sys;from jupyter_client.kernelspec import KernelSpecManager as K;sys.exit(0 if '$$k' in K().find_kernel_specs() else 1)"; then \
 	    echo "kept     $$k (already registered)"; \
@@ -65,6 +65,11 @@ kernels-stub: install
 # if its frozen output has drifted from its source. See scripts/check_posts.py.
 check-posts:                   # ARGS=--no-categories while adding a category
 	python3 scripts/check_posts.py $(ARGS)
+# Prose words per post (code, YAML, comments and references excluded); see
+# scripts/wordcount.py. Stdlib only, like check-posts:
+#   make wordcount PATHS="posts/contrasting-clusters-*" ARGS="--limit 1000"
+wordcount:
+	python3 scripts/wordcount.py $(PATHS) $(ARGS)
 # Ask a bounded question about rendered output without reading any of it:
 #   make docs-query ARGS="post train-dev-test-splits"
 #   make docs-query ARGS="widget volcano-plots"
@@ -165,6 +170,7 @@ help:
 	@echo "kernel - register the blog-base Jupyter kernel"
 	@echo "kernels-stub - register every kernel the posts pin (no ML deps; lets a fresh clone render from _freeze/)"
 	@echo "check-posts - verify posts pin a kernel + requirements.txt and their frozen output is current"
+	@echo "wordcount PATHS=<posts> [ARGS=--limit N] - prose words per post, excluding code and references"
 	@echo "docs-query ARGS=\"post <slug>\" - a bounded question about rendered output, without reading it"
 	@echo "freeze-realign SLUG=<slug> [ARGS=--check|--legacy] - accept a prose-only edit to a freeze-backed post without re-executing it"
 	@echo "lint / fmt - ruff check + format (read-only / apply)"
@@ -179,4 +185,4 @@ help:
 	@echo "docs-deleted - list tracked docs/ files a render removed"
 	@echo "serve - static server for docs/ on :8000"
 
-.PHONY: venv install lock kernel kernels-stub check-posts docs-query freeze-realign lint fmt spell test check quarto check-quarto which-quarto render render-post preview docs-deleted serve help
+.PHONY: venv install lock kernel kernels-stub check-posts wordcount docs-query freeze-realign lint fmt spell test check quarto check-quarto which-quarto render render-post preview docs-deleted serve help

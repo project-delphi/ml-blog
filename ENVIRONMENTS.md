@@ -297,6 +297,55 @@ fits on California housing), and `data/california_housing.csv.gz`, written by
 `src/fetch_data.py` so a render never downloads. Quarto hashes `index.qmd` alone, so a
 rerun of the sweep needs an explicit re-render of that post.
 
+## The Contrasting Clusters posts share one venv, one R environment and one package
+
+The twelve parts (`contrasting-clusters-*`) pin the kernel
+**`contrasting-clusters-blog`** over `.venv-contrasting-clusters`. Their shared assets
+live outside `posts/`, in `series/contrasting-clusters/` (its `README.md` maps the
+folder): the `contrasting` package, which the venv installs editable, so posts write
+`import contrasting` with no `sys.path` line; the R scripts; the bibliography; and the
+data.
+
+```bash
+uv venv .venv-contrasting-clusters --python 3.12
+uv pip install --python .venv-contrasting-clusters/bin/python numpy scipy pandas \
+  scikit-learn matplotlib tabulate statsmodels scanpy anndata shap dcor diptest \
+  scikit-bio gglasso palmerpenguins pyarrow pyyaml pytest ipykernel jupyter nbclient nbformat
+uv pip install --python .venv-contrasting-clusters/bin/python -e series/contrasting-clusters/python
+.venv-contrasting-clusters/bin/python -m ipykernel install --user --name contrasting-clusters-blog
+CONDA_SUBDIR=osx-arm64 conda env create -p .renv-contrasting-clusters \
+  -f series/contrasting-clusters/R/environment.yml
+PATH="$PWD/.renv-contrasting-clusters/bin:$PATH" \
+  .renv-contrasting-clusters/bin/Rscript series/contrasting-clusters/R/install.R
+.venv-contrasting-clusters/bin/python -m contrasting.data   # PBMC 3k, 20 Newsgroups
+```
+
+Five things are not obvious:
+
+- **R runs from Python, not as a second kernel.** Methods that exist only in R
+  (the selective tests in clusterpval, KmeansInference and CADET; vegan) are scripts in `series/contrasting-clusters/R/`
+  that read and write JSON; `contrasting.rbridge.run` calls them with the R 4.5 in the
+  conda environment `.renv-contrasting-clusters`, because the system R (4.0.5) is too
+  old for current CRAN. A post that uses R therefore needs both environments to
+  re-execute.
+- **The R environment is native arm64, built from an x86_64 conda.** This machine's
+  Miniconda is an x86_64 build, and an x86_64 R cannot compile packages against the
+  arm64 Command Line Tools, so `CONDA_SUBDIR` picks arm64 packages and the `PATH`
+  prefix puts the environment's own compilers in front of R CMD INSTALL. The
+  environment cannot be moved with `mv`, because R records its prefix; rebuild it at
+  the new path. Don't run an R install while Quarto renders: Quarto walks the folder
+  and fails on R's transient `00LOCK-*` directories. ClusterDE does not install yet
+  (its graphics dependencies fail to compile; see `series-progress.md`).
+- **Quarto hashes `index.qmd` alone**, so an edit to the package or an R script
+  re-executes nothing. Re-render every part that calls the changed function.
+- **The requirements.txt omits the package itself**: `uv pip freeze` writes it as an
+  editable `file://` line with this machine's path, so each part's file drops that line
+  and says how to install it.
+- **Only `penguins.csv` is committed.** PBMC 3k (31 MB) and 20 Newsgroups (15 MB) are
+  over the pre-commit size cap, so they download to the git-ignored `data/`. A clone
+  renders the parts from `_freeze/` without them; re-executing a part that reads them
+  needs the fetch line above first.
+
 ## The AlphaTensor posts run no Python and share one model
 
 `alphatensor-matmul-cube`, `alphatensor-seven-multiplications` and

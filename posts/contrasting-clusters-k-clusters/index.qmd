@@ -1,0 +1,215 @@
+---
+title: "Contrasting Clusters, Part 5: From Two Clusters to K"
+subtitle: "Compare each cluster with the rest, with every other, or with its nearest neighbour, and get three different answers"
+description: "With more than two clusters, the question is what to compare each cluster with. One-vs-rest, pairwise and one-vs-nearest comparisons answer different questions, and a map of every pair shows which clusters are hard to tell apart. Worked on the eight cell types of PBMC 3k."
+author: "Ravi Kalia"
+date: "2026-12-06"
+draft: true
+categories: [Contrasting Clusters, Clustering, Statistics]
+image: "./cover.png"
+tags: [one-vs-rest, pairwise comparisons, marker genes, single-cell, effect size]
+jupyter: contrasting-clusters-blog
+series-dir: ../../series/contrasting-clusters
+bibliography: ../../series/contrasting-clusters/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![From Two Clusters to K](./cover.png)
+
+{{< series-nav top >}}
+
+With more than two clusters, decide what each cluster is compared with (the rest,
+every other cluster, or its nearest neighbour) before comparing, because each choice
+answers a different question.
+
+```{python}
+#| label: setup
+#| include: false
+import itertools
+
+import numpy as np
+import pandas as pd
+
+import contrasting as cc
+from contrasting import plot as P
+from contrasting import report as R
+
+P.setup()
+```
+
+```{python}
+#| label: compare
+ad = cc.data.pbmc3k_processed()
+cell_type = ad.obs["louvain"].astype(str).to_numpy()
+X, genes = ad.raw.X.toarray(), np.asarray(ad.raw.var_names)  # log-normalised
+order = ["CD4 T cells", "CD8 T cells", "NK cells", "B cells", "CD14+ Monocytes",
+         "FCGR3A+ Monocytes", "Dendritic cells", "Megakaryocytes"]
+K, n_pairs = len(order), len(order) * (len(order) - 1) // 2
+size = pd.Series(cell_type).value_counts()
+
+
+def d_between(a, b):
+    """Cohen's d of every gene, cluster(s) a against cluster(s) b."""
+    return pd.Series(cc.effects.cohens_d_columns(X[np.isin(cell_type, a)],
+                                                 X[np.isin(cell_type, b)]), index=genes)
+
+
+# pairwise: genes with |d| of at least 1 between each pair of clusters
+BIG = 1.0
+strong = pd.DataFrame(0, index=order, columns=order)
+for a, b in itertools.combinations(order, 2):
+    strong.loc[a, b] = strong.loc[b, a] = int((d_between([a], [b]).abs() >= BIG).sum())
+nearest = {k: strong.loc[k].drop(k).idxmin() for k in order}
+
+# NK cells against the rest, and against their nearest neighbour
+nk, nb = "NK cells", nearest["NK cells"]
+vs_rest = d_between([nk], [k for k in order if k != nk]).dropna()
+vs_near = d_between([nk], [nb]).dropna()
+top_rest = vs_rest.sort_values(ascending=False).index[:8]
+shrink = (vs_near[top_rest] / vs_rest[top_rest]).median()
+new_in_near = [g for g in vs_near.abs().sort_values(ascending=False).index[:8]
+               if g not in top_rest]
+cd4_share = size["CD4 T cells"] / (size.sum() - size[nk])  # of NK's "rest"
+
+# claims the prose states in words
+assert nb == "CD8 T cells" and nearest["CD4 T cells"] == "CD8 T cells"
+assert strong.loc["CD4 T cells", "CD8 T cells"] == strong.where(strong > 0).min().min()
+assert shrink < 0.6 and (vs_near[top_rest] > 0).all() and len(new_in_near) >= 3
+assert vs_near["CD3D"] < -1 and "CD3D" in new_in_near  # higher in CD8 T cells
+```
+
+Ask which genes mark the NK cells in a blood sample, and the standard method compares
+them with every other cell pooled together. The top genes come back with effect sizes
+of `{python} R.num(vs_rest[top_rest].min(), 1)` to
+`{python} R.num(vs_rest[top_rest].max(), 1)` standard deviations. Compare NK cells
+with CD8 T cells instead, the cells most like them, and the same genes' differences
+shrink to a median of `{python} R.pct(shrink)` of their size, while genes that never
+made the first list rise to the top. Both lists are correct, but they answer
+different questions.
+
+## "The rest" is mostly the largest clusters
+
+One-vs-rest compares cluster $k$ with all the others pooled. Their mean is a weighted
+average, each cluster counted by its size:
+
+$$
+\bar x_{\text{rest}} = \sum_{j \ne k} \frac{n_j}{n - n_k}\, \bar x_j .
+$$
+
+So the comparison is mostly with the largest clusters. Among the blood cells this
+post compares, CD4 T cells make up `{python} R.pct(cd4_share)` of the NK cells'
+"rest". One-vs-rest answers what sets a cluster apart from a typical row, which is what a label
+needs. It says little about what separates a cluster from its neighbours.
+
+## Pairs grow faster than clusters
+
+Comparing every pair gives the full picture: $K$ clusters make $K(K-1)/2$ pairs, so
+`{python} K` clusters make `{python} n_pairs`. That is too many lists to read, but
+one number per pair fits in a matrix, and the matrix shows which clusters are close.
+Comparing each cluster with its nearest neighbour then picks the one pair per
+cluster where a mistake is most likely and the distinguishing features are least
+obvious.
+
+## Eight cell types from one blood sample
+
+The data are the 2,638 blood cells of {{< series-link 3 >}}, from one healthy donor,
+in the eight clusters Scanpy's tutorial named from known marker genes [@wolf2018].
+The measure of separation between two clusters is the number of genes with
+$|d| \ge$ `{python} R.num(BIG, 0)`, where $d$ is Cohen's $d$ on log-normalised
+expression. Cells given the wrong label carry the error into every later analysis,
+and the likeliest mistake is between neighbours.
+
+{{< include ../../series/contrasting-clusters/includes/_double-dipping.qmd >}}
+
+```{python}
+#| label: fig-pairs
+#| fig-cap: "Genes with |d| ≥ 1 between each pair of the eight clusters. Lighter squares are pairs that are harder to tell apart."
+#| fig-alt: "An eight-by-eight heatmap of counts, symmetric about an empty diagonal. The lightest cells pair CD4 with CD8 T cells, NK cells with CD8 T cells, B cells with both T-cell types, and the two monocyte types; the darkest cells pair dendritic cells and megakaryocytes with the lymphocytes."
+from matplotlib.colors import LinearSegmentedColormap, LogNorm
+
+cmap = LinearSegmentedColormap.from_list("seq", [P.PAPER, P.SERIES[0]])
+shown = strong.where(~np.eye(K, dtype=bool))
+fig, ax = P.plt.subplots(figsize=(6.2, 5.2))
+ax.imshow(shown, cmap=cmap, norm=LogNorm(vmin=10, vmax=1000))
+short = ["CD4 T", "CD8 T", "NK", "B", "CD14 mono", "FCGR3A mono", "DC", "Mk"]
+ax.set_xticks(range(K), short, rotation=45, ha="right")
+ax.set_yticks(range(K), short)
+for i, j in itertools.product(range(K), range(K)):
+    if i != j:
+        v = int(strong.iat[i, j])
+        ax.text(j, i, v, ha="center", va="center", fontsize=8,
+                color="white" if v > 150 else P.INK)
+ax.tick_params(length=0)
+for side in ax.spines.values():
+    side.set_visible(False)
+P.plt.show()
+```
+
+CD4 and CD8 T cells are the closest pair in the sample, with
+`{python} int(strong.loc["CD4 T cells", "CD8 T cells"])` genes at $|d| \ge 1$, and
+CD8 T cells are also the NK cells' nearest neighbour, with
+`{python} int(strong.loc[nk, nb])`.
+
+```{python}
+#| label: fig-markers
+#| fig-cap: "NK cells' top genes against the rest, and the same genes against CD8 T cells, their nearest cluster. Below the line: genes that rank near the top only against CD8 T cells."
+#| fig-alt: "A dot plot of genes, with Cohen's d across. For the first eight genes, the dot for NK against the rest sits far to the right and the dot for NK against CD8 T cells sits well to its left. Below a line, the remaining genes have their largest effect against CD8 T cells; one, CD3D, is far to the left, meaning higher in CD8 T cells."
+rows = list(top_rest) + new_in_near
+fig, ax = P.plt.subplots(figsize=(6, 4.4))
+y = np.arange(len(rows))[::-1]
+ax.hlines(y, vs_near[rows], vs_rest[rows], color=P.RULE, linewidth=2)
+ax.scatter(vs_rest[rows], y, color=P.SERIES[0], label="NK vs rest", zorder=3)
+ax.scatter(vs_near[rows], y, color=P.SERIES[2], label="NK vs CD8 T", zorder=3)
+ax.axhline(y[len(top_rest) - 1] - 0.5, color=P.MUTED, linewidth=0.8, linestyle="--")
+ax.axvline(0, color=P.MUTED, linewidth=0.8)
+ax.set_yticks(y, rows)
+ax.set_xlabel("Cohen's d (positive: higher in NK cells)")
+ax.legend(frameon=False, fontsize=8, loc="lower right")
+P.despine(ax)
+P.plt.show()
+```
+
+Every one of those eight genes still points the same way against CD8 T cells, but by much less:
+`{python} R.pct(shrink)` of its one-vs-rest size at the median. The neighbour
+comparison also finds what the first missed. `{python} ", ".join(new_in_near[:-1])`
+and `{python} new_in_near[-1]` reach its top eight, CD3D, part of the T-cell
+receptor complex, among them at $d =$ `{python} R.num(vs_near["CD3D"], 1)`.
+
+::: {.callout-note title="What counts as near"}
+"Nearest" depends on the measure of separation. Counting genes with $|d| \ge 1$ is
+one choice; a distance between centroids along the principal components, the directions in
+which the rows vary most, or the confusion
+matrix of a classifier tested on new data are others. The threshold is also a
+choice, so fix it before looking at the matrix.
+:::
+
+## Choose the comparison before the test
+
+- One-vs-rest finds what labels a cluster, measured mostly against the largest
+  clusters.
+- One-vs-nearest finds what separates neighbours, often genes one-vs-rest never
+  ranks.
+- A matrix with one separation number per pair shows which clusters are hard to tell
+  apart.
+
+{{< series-link 6 >}} moves from listing features to ranking them with models, once
+there are tens to hundreds of them.
+
+{{< include ../../series/contrasting-clusters/includes/_companion-code.qmd >}}
+
+{{< series-nav bottom >}}
+
+Rest. Pairs. Neighbours.
+
+## References
+
+::: {#refs}
+:::

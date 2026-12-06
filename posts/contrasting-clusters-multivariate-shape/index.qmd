@@ -1,0 +1,245 @@
+---
+title: "Contrasting Clusters, Part 11: Differences in Multivariate Shape"
+subtitle: "A test on all features at once says that two clusters differ; dispersion, contrastive directions and a witness say how"
+description: "PERMANOVA tests whether two clusters share a centroid, but unequal spread can make it reject when they do, so it needs a dispersion test beside it. Contrastive PCA compares covariance matrices to find where one cluster varies and the other does not, and the MMD witness shows where each cluster is denser. Worked on two penguin clusters."
+author: "Ravi Kalia"
+date: "2026-12-06"
+draft: true
+categories: [Contrasting Clusters, Clustering, Statistics]
+image: "./cover.png"
+tags: [PERMANOVA, multivariate dispersion, contrastive PCA, covariance, MMD, Palmer penguins]
+jupyter: contrasting-clusters-blog
+series-dir: ../../series/contrasting-clusters
+bibliography: ../../series/contrasting-clusters/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![Differences in Multivariate Shape](./cover.png)
+
+{{< series-nav top >}}
+
+Test centroid and dispersion together, then ask where the clusters differ: in the
+directions one cluster varies and the other does not, and in the regions where one
+is denser.
+
+```{python}
+#| label: setup
+#| include: false
+import numpy as np
+import pandas as pd
+from sklearn.cluster import KMeans
+from sklearn.metrics import adjusted_rand_score
+from sklearn.preprocessing import StandardScaler
+
+import contrasting as cc
+from contrasting import multivariate as mv
+from contrasting import plot as P
+from contrasting import report as R
+
+P.setup()
+```
+
+```{python}
+#| label: simulate
+# equal centroids, unequal spread: how often does each test reject?
+rng = np.random.default_rng(cc.SEED)
+STUDIES, DIMS = 1000, 4
+designs = {  # (rows, SD) of the first cluster, then of the second
+    "Same spread": ((50, 1), (50, 1)),
+    "Different spread, equal sizes": ((50, 1), (50, 2)),
+    "Smaller cluster more spread": ((20, 2), (80, 1)),
+    "Larger cluster more spread": ((20, 1), (80, 2)),
+}
+rates = {}
+for label, ((n1, s1), (n2, s2)) in designs.items():
+    hits = np.zeros(2)
+    for i in range(STUDIES):
+        a, b = rng.normal(0, s1, (n1, DIMS)), rng.normal(0, s2, (n2, DIMS))
+        hits += [mv.permanova(a, b, 99, i)["p"] <= 0.05, mv.permdisp(a, b, 99, i)["p"] <= 0.05]
+    rates[label] = hits / STUDIES
+rates = pd.DataFrame(rates, index=["PERMANOVA", "Dispersion test"]).T
+```
+
+```{python}
+#| label: cluster
+# the clusters of Part 1: k-means on the standardised measurements
+peng = cc.data.penguins()
+F = cc.data.PENGUIN_FEATURES
+Z = StandardScaler().fit_transform(peng[F])
+runs = [KMeans(3, n_init=20, random_state=s).fit_predict(Z) for s in range(10)]
+assert all(adjusted_rand_score(runs[0], r) == 1.0 for r in runs)
+order = peng.groupby(runs[0])["flipper_length_mm"].mean().sort_values().index
+name = {k: "ABC"[i] for i, k in enumerate(order)}
+peng["cluster"] = np.array([name[k] for k in runs[0]])
+in_A, in_B = (peng.cluster == "A").to_numpy(), (peng.cluster == "B").to_numpy()
+A, B = Z[in_A], Z[in_B]
+pm = mv.permanova(A, B, 9999, cc.SEED)
+pd_ = mv.permdisp(A, B, 9999, cc.SEED)
+
+# B's leading direction alone, and against A as background
+species_B = peng.loc[in_B, "species"].astype(str).to_numpy() == "Chinstrap"
+
+
+def gap(direction):
+    """How far apart B's two species sit along a direction, in pooled SDs."""
+    x = B @ direction
+    return abs(cc.effects.cohens_d_columns(x[species_B, None], x[~species_B, None])[0])
+
+
+pc, _ = mv.contrastive_directions(B, A, alpha=0)  # alpha = 0 is plain PCA of B
+cpc, _ = mv.contrastive_directions(B, A, alpha=1)
+gaps = {"pc": gap(pc[:, 0]), "cpc": gap(cpc[:, 0])}
+cpc_alphas = [gap(mv.contrastive_directions(B, A, a)[0][:, 0]) for a in (1, 2, 5)]
+loading_pc, loading_cpc = (dict(zip(F, np.abs(v[:, 0]))) for v in (pc, cpc))
+sd_ratio = (B.std(0) / A.std(0))[F.index("bill_length_mm")]
+
+# the MMD witness at every bird of A and B
+AB = peng[in_A | in_B].copy()
+AB["witness"] = mv.mmd_witness(Z[in_A | in_B], A, B)
+w_bill = np.corrcoef(AB.witness, AB.bill_length_mm)[0, 1]
+by_group = AB.groupby(["cluster", "species", "sex"], observed=True).witness.mean()
+w_adelie_B = by_group[("B", "Adelie", "male")]
+
+# claims the prose states in words
+assert (rates["PERMANOVA"].iloc[:2] < 0.08).all() and (rates["Dispersion test"].iloc[1:] > 0.9).all()
+assert rates.loc["Smaller cluster more spread", "PERMANOVA"] > 0.25
+assert rates.loc["Larger cluster more spread", "PERMANOVA"] < 0.01
+assert pm["p"] < 0.001 and pd_["p"] < 0.01 and pd_["spread_b"] > pd_["spread_a"]
+assert min(loading_pc.values()) > 0.25 and loading_cpc["bill_length_mm"] > 0.9
+assert sd_ratio == max(B.std(0) / A.std(0)) and min(cpc_alphas) > gaps["pc"]
+assert w_bill < -0.9 and by_group.idxmax() == ("A", "Adelie", "female")
+assert by_group.idxmin() == ("B", "Chinstrap", "male") and abs(w_adelie_B) < 0.1
+```
+
+A test on all features at once, like those of {{< series-link 4 >}}, answers one
+question: do two clusters differ? Penguin clusters A and B do, with PERMANOVA's
+`{python} R.pval(pm["p"])`. But B is also more spread out than A, and a test built
+to compare centroids can reject on spread alone. Once the answer is yes, the useful
+questions are which kind of difference it is, along which directions, and where.
+
+## PERMANOVA needs a dispersion test beside it
+
+PERMANOVA, permutational multivariate analysis of variance, compares the squared
+distances between clusters with those within them,
+and permutes the cluster labels for a p-value. Its null hypothesis is equal
+centroids, but Anderson and Walsh showed that it also reacts to unequal dispersion
+[@anderson2013]. Anderson's dispersion test, often called PERMDISP, compares each
+row's distance to its own cluster's centroid, the mean of its rows [@anderson2006]. @tbl-dispersion
+simulates `{python} f"{STUDIES:,}"` studies in `{python} DIMS` dimensions where the
+clusters share a centroid.
+
+```{python}
+#| label: tbl-dispersion
+#| tbl-cap: "Share of simulated studies rejecting at the 5% level, when the two clusters share a centroid. Equal sizes are 50 rows each; unequal sizes are 20 and 80, and 'more spread' means twice the standard deviation."
+R.md_table(rates.map(R.pct))
+```
+
+With equal sizes, PERMANOVA holds its level whatever the spread. With unequal sizes
+it does not: when the smaller cluster is more spread out, it rejects in
+`{python} R.pct(rates.loc["Smaller cluster more spread", "PERMANOVA"])` of studies,
+and when the larger one is, almost never. A significant PERMANOVA beside a
+significant dispersion test does not say the centroids differ.
+
+## Directions one cluster has and the other lacks
+
+Comparing two covariance matrices element by element is hard to read. Principal
+component analysis (PCA) finds the direction along which a cluster's rows vary most;
+contrastive PCA asks for the direction $v$ along which the target cluster $T$ varies most,
+penalised by how much the background $G$ varies along it [@abid2018]:
+
+$$
+v = \arg\max_{\lVert v \rVert = 1} \; v^\top \big(\Sigma_T - \alpha\, \Sigma_G\big)\, v ,
+$$
+
+where $\Sigma$ is a covariance matrix and $\alpha$ sets the penalty. Variation the two
+clusters share cancels; what is left belongs to the target.
+
+## Where each cluster is denser
+
+The maximum mean discrepancy compares two clusters through a kernel, a similarity
+between two rows that falls as they move apart, and its witness
+function, the mean kernel similarity to A's rows minus that to B's, is positive where
+A is denser and negative where B is [@gretton2012].
+
+## Clusters A and B, all four measurements
+
+The data are the Palmer penguins [@gorman2014; @horst2020], clustered as in
+{{< series-link 1 >}}, all four measurements standardised. Reporting PERMANOVA alone
+would leave open whether A and B differ in place, spread, or both.
+
+{{< include ../../series/contrasting-clusters/includes/_double-dipping.qmd >}}
+
+Both tests reject here: PERMANOVA's pseudo-F is `{python} R.num(pm["F"], 0)`, and the
+dispersion test gives `{python} R.pval(pd_["p"])`, with B's rows a mean
+`{python} R.num(pd_["spread_b"])` standard units from its centroid against A's
+`{python} R.num(pd_["spread_a"])`.
+
+```{python}
+#| label: fig-contrast
+#| fig-cap: "Left: cluster B's birds on their leading principal component and on the leading contrastive direction against cluster A, α = 1. Right: the MMD witness at every bird of A and B against bill length; above zero A is denser, below it B."
+#| fig-alt: "Two panels. Left, a scatter of B's birds coloured by species: along the horizontal principal component Adélies and Chinstraps overlap a little; along the vertical contrastive direction they sit further apart, with almost no overlap. Right, witness values falling steadily as bill length increases, positive for short bills and negative for long ones, with cluster A's birds mostly above zero and B's below."
+fig, (ax1, ax2) = P.plt.subplots(1, 2, figsize=(7.5, 3.4))
+for rows, color, kind in ((~species_B, P.SERIES[3], "Adélie"), (species_B, P.SERIES[4], "Chinstrap")):
+    ax1.scatter(B[rows] @ pc[:, 0], B[rows] @ cpc[:, 0], s=12, color=color, label=kind)
+ax1.set_xlabel("leading principal component of B")
+ax1.set_ylabel("leading contrastive direction")
+ax1.legend(frameon=False, fontsize=7)
+for cl, color in (("A", P.SERIES[0]), ("B", P.SERIES[1])):
+    rows = AB.cluster == cl
+    ax2.scatter(AB.bill_length_mm[rows], AB.witness[rows], s=8, alpha=0.7, color=color,
+                label=f"cluster {cl}")
+ax2.axhline(0, color=P.INK, linewidth=0.8)
+ax2.set_xlabel("bill length (mm)")
+ax2.set_ylabel("witness (A minus B)")
+ax2.legend(frameon=False, fontsize=8)
+for ax in (ax1, ax2):
+    P.despine(ax)
+fig.tight_layout()
+P.plt.show()
+```
+
+B's leading principal component weighs all four measurements, and B's two species sit `{python} R.num(gaps["pc"], 1)` standard deviations apart
+along it. Against A as background, the leading contrastive direction is almost pure
+bill length, the measurement on which B varies most relative to A, with
+`{python} R.num(sd_ratio, 1)` times A's standard deviation. Along it the species sit
+`{python} R.num(gaps["cpc"], 1)` standard deviations apart. The witness falls with
+bill length, correlation `{python} R.num(w_bill)`: A, almost all Adélies, is densest
+at its female Adélies, B at its male Chinstraps, and B's male Adélies sit near zero
+(`{python} R.num(w_adelie_B)`), where neither cluster dominates.
+
+::: {.callout-warning title="Choices that move the answer"}
+The contrastive direction depends on $\alpha$; here it separates B's species
+further than the principal component for every $\alpha$ tried from 1 to 5, but it
+need not elsewhere. The witness depends on
+the kernel's bandwidth, here the median distance between rows. Both describe these
+clusters; neither comes with a p-value.
+:::
+
+## Test place and spread, then look
+
+- PERMANOVA reacts to unequal spread when cluster sizes differ; run a dispersion
+  test beside it.
+- Contrastive PCA finds variation one cluster has and the other lacks.
+- The MMD witness shows where each cluster is denser.
+
+{{< series-link 12 >}} turns from methods to practice: what each field does, a
+default workflow, and the open problems.
+
+{{< include ../../series/contrasting-clusters/includes/_companion-code.qmd >}}
+
+{{< series-nav bottom >}}
+
+Spread. Direction. Where.
+
+## References
+
+::: {#refs}
+:::
