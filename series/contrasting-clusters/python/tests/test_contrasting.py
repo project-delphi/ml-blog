@@ -1,0 +1,74 @@
+import itertools
+
+import numpy as np
+import pandas as pd
+import pytest
+from contrasting import data, effects, rbridge, report, simulate
+
+
+def brute_force_delta(a, b):
+    pairs = list(itertools.product(a, b))
+    return (sum(x > y for x, y in pairs) - sum(x < y for x, y in pairs)) / len(pairs)
+
+
+def test_cliffs_delta_matches_pair_counting():
+    rng = np.random.default_rng(0)
+    a, b = rng.normal(0.5, 1, 40), rng.integers(-2, 3, 30)  # ties included
+    assert effects.cliffs_delta(a, b) == pytest.approx(brute_force_delta(a, b))
+
+
+def test_cohens_d_on_a_known_shift():
+    a, b = np.array([1.0, 2, 3, 4, 5]), np.array([1.0, 2, 3, 4, 5]) - 1
+    assert effects.cohens_d(a, b) == pytest.approx(1 / np.std(a, ddof=1))
+
+
+def test_effects_are_signed_towards_a():
+    a, b = np.arange(10) + 5.0, np.arange(10.0)
+    assert effects.cohens_d(a, b) > 0
+    assert effects.auc(a, b) > 0.5
+    assert effects.detection_log_odds([1, 1, 1, 0], [0, 0, 0, 1]) > 0
+
+
+def test_profile_table_layout():
+    df = pd.DataFrame({"x": [1.0, 2, 3, 4], "y": [0.0, 0, 1, 1]})
+    table = effects.profile_table(df, ["a", "a", "b", "b"], ["x", "y"])
+    assert list(table.columns) == ["a", "b", "All"]
+    assert table.loc["n"].tolist() == ["2", "2", "4"]
+    assert table.loc["x", "a"] == "1.5 (0.7)"
+
+
+def test_null_generators_are_seeded():
+    X1, l1 = simulate.cluster_null(100, 5, 2, seed=3)
+    X2, l2 = simulate.cluster_null(100, 5, 2, seed=3)
+    assert np.array_equal(X1, X2) and np.array_equal(l1, l2)
+    X, g = simulate.shifted_groups(10, 4, shift=2.0, informative=1, seed=0)
+    assert X.shape == (10, 4) and g.sum() == 5
+
+
+def test_report_returns_plain_strings():
+    assert report.num(np.float64(0.123456)) == "0.12"
+    assert report.pval(1e-5) == "p < 0.001"
+    assert report.span([0.11, 0.114]) == "0.11"
+    assert report.span([0.1, 0.3]) == "0.10–0.30"
+
+
+def test_penguins_is_committed_and_complete():
+    df = data.penguins()
+    assert set(data.PENGUIN_FEATURES) <= set(df.columns)
+    assert df[data.PENGUIN_FEATURES].notna().all().all()
+    assert set(df["species"].cat.categories) == {"Adelie", "Chinstrap", "Gentoo"}
+
+
+@pytest.mark.skipif(not rbridge.available(), reason="no Rscript")
+def test_selective_test_is_less_extreme_than_naive_on_a_null():
+    X, _ = simulate.cluster_null(60, 2, 2, seed=1)
+    out = rbridge.hier_selective_test(X, k=3, k1=1, k2=2)
+    assert len(out["labels"]) == 60
+    assert out["naive_pval"] < 0.05  # clustering then testing "finds" a difference
+    assert out["pval"] > out["naive_pval"]
+
+
+def test_loaders_return_fresh_objects():
+    a = data.penguins()
+    a.loc[0, "bill_length_mm"] = -1.0
+    assert data.penguins().loc[0, "bill_length_mm"] != -1.0
