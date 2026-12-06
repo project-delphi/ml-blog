@@ -285,6 +285,34 @@ Nothing unverifiable: no entry was left out.
   (max 0.85). Open problems: inference beyond the mean, one scale across layers,
   power, choosing the contrast.
 
+## Pedagogy pass (newcomers to clustering)
+
+Asked for after Part 12 ("do a check for pedagogy, particularly for those new to
+clustering"). Two fresh readers read all twelve rendered parts in order: an analyst
+who knows t-tests and regression, and a biology PhD student with one stats course.
+Neither had clustered. Clarity scores (analyst / student): 7/7, 6/4, 6/6, 6/5, 7/7,
+5/4, 7/6, 5/4, 6/5, 5/4, 3/3, 7/7. Both flagged the same defects:
+
+- Real bugs: `np.int64(63)` printed in Parts 9 and 10 (inline counts not cast to
+  int); Part 4's "a direction in which the features seldom disagree" read as the
+  opposite of the figure; Part 6's "by 1.7 and 2.2" listed S100A9 before S100A8;
+  Part 12's caption said "standard deviations" where Part 9 says squared.
+- Never-defined terms, now glossed in one line where first used: k-means (Part 1,
+  which every later part leans on), adjusted Rand index (Parts 1, 12), AUC (named
+  in Part 1), q-value (Part 3), permutation test and kernel (Part 4), principal
+  component (Parts 5, 11), lasso and boosting (Part 6), cross-validation (Parts 2,
+  7), pseudo-count and Fisher's exact test (Part 8), quantile, bootstrap and
+  Wasserstein (Part 9), PERMANOVA and centroid (Part 11). Part 10's Sklar paragraph
+  replaced by its practical point (ranks strip each feature's own shape). Part 1
+  gains a one-sentence roadmap. Part 2 says why null p-values come out flat and what
+  count splitting does.
+- Not acted on: the one-word closers (readers found them odd; kept, as on
+  roc-and-auc); Part 5's "why is d larger against CD8 than the rest" (needs a
+  checked answer, not a guess).
+- False alarm from my own tooling: text cut at "<" came from my markdown cleaner's
+  tag-stripping regex, not the pages.
+- Parts 3 and 9 trimmed back to 999 words to fit the glosses.
+
 ## Next
 
 All twelve parts drafted (`draft: true`), committed on `series/contrasting-clusters`,
