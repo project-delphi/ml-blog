@@ -3,7 +3,8 @@ import itertools
 import numpy as np
 import pandas as pd
 import pytest
-from contrasting import data, effects, rbridge, report, simulate
+from contrasting import data, effects, rbridge, report, simulate, twosample
+from scipy import stats
 
 
 def brute_force_delta(a, b):
@@ -115,3 +116,36 @@ def test_per_feature_leaves_constant_features_untested():
     out = effects.per_feature(A, B)
     assert np.isnan(out.loc[1, ["d", "p", "q"]].astype(float)).all()
     assert out.loc[0, "q"] == pytest.approx(out.loc[0, "p"])  # one testable feature
+
+
+def test_hotelling_with_one_feature_is_the_t_test():
+    rng = np.random.default_rng(5)
+    a, b = rng.normal(0.4, 1, (30, 1)), rng.normal(0, 1, (45, 1))
+    out = twosample.hotelling(a, b)
+    t = stats.ttest_ind(a[:, 0], b[:, 0])
+    assert out["p"] == pytest.approx(t.pvalue)
+    assert out["T2"] == pytest.approx(t.statistic**2)
+
+
+def test_all_feature_tests_see_a_large_shift_and_not_a_null():
+    rng = np.random.default_rng(6)
+    a, b = rng.normal(0, 1, (80, 2)), rng.normal(0, 1, (80, 2))
+    shifted = b + 1.0
+    assert twosample.min_feature_test(a, shifted) < 0.001
+    assert twosample.hotelling(a, shifted)["p"] < 0.001
+    assert twosample.energy_test(a, shifted, seed=1)["p"] < 0.01
+    assert twosample.classifier_test(a, shifted, seed=1)["accuracy"] > 0.7
+    assert twosample.hotelling(a, b)["p"] > 0.01
+
+
+def test_energy_distance_matches_dcor():
+    import dcor
+
+    rng = np.random.default_rng(7)
+    a, b = rng.normal(0, 1, (25, 3)), rng.normal(0.5, 1.5, (35, 3))
+    assert twosample.energy_distance(a, b) == pytest.approx(dcor.energy_distance(a, b))
+    ours = twosample.energy_test(a, b, resamples=499, seed=1)["p"]
+    theirs = dcor.homogeneity.energy_test(
+        a, b, num_resamples=499, random_state=1
+    ).pvalue
+    assert abs(ours - theirs) < 0.03

@@ -11,7 +11,7 @@ phases stop at 🛑 checkpoints for approval.
 | 0. Recon | done 2026-12-06, approved ("yes, use R and Python") |
 | 1. Infrastructure | done 2026-12-06, approved ("yes": install KmeansInference + ClusterDE, start Phase 2) |
 | 2. Pilot posts (Parts 1–2) | done 2026-12-06, approved ("yes") |
-| 3. Parts 3–12 (pauses after 6 and 9) | in progress ("yes" to Parts 3–6): Part 3 done |
+| 3. Parts 3–12 (pauses after 6 and 9) | in progress ("yes" to Parts 3–6): Parts 3–4 done |
 
 ## Decisions
 
@@ -160,6 +160,7 @@ Nothing unverifiable: no entry was left out.
 | Part | Words | Render | Data |
 |---|---|---|---|
 | 3. One feature at a time | 998 (813 + 57 + 128) | ~67 s | PBMC 3k, CD8 vs CD4 T cells |
+| 4. All features at once | 755 (626 + 63 + 66) | ~78 s | simulated, 4 kinds × 1,000 studies |
 
 - Part 3: 8,991 genes, 710 at q < 0.05, 578 of them |d| < 0.5. New helper
   `effects.per_feature` (vectorised d, AUC, detection, level where detected, BH q;
@@ -172,6 +173,18 @@ Nothing unverifiable: no entry was left out.
   comparisons, shown by ten draws of 30 cells per cluster (4–26 genes pass; large
   effects keep their d, r ≥ 0.93).
 
+- Part 4: new module `contrasting.twosample` (Bonferroni min-t, Hotelling with D,
+  energy test, classifier two-sample test). The energy test is our own vectorised
+  permutation (27× faster than dcor's; statistic equal to `dcor.energy_distance`,
+  p within 0.03 of dcor's in the test). No test wins everywhere: Hotelling 100% on
+  the thin-direction shift where per-feature 24% and energy 30%; energy and
+  classifier 100% on flipped correlation where the mean tests are at the null rate;
+  per-feature 88% with one shifted feature of 30, classifier 8%.
+- Caught by the asserts: at 200 replicates the null row read 9.5–11% (Hotelling is
+  exact, so a seed run of bad luck: over 2,000 seeds it is 4.8%). Raised to 1,000
+  replicates, made possible by the faster energy test, rather than choosing seeds.
+  Null row now 5.5–6.0%, classifier 2.3% (conservative; the prose says so).
+
 ## Next
 
-Part 4 (all features at once), then 5 and 6; pause after Part 6.
+Part 5 (from two clusters to K), then Part 6; pause after Part 6.
