@@ -49,8 +49,7 @@ def profile_table(
     """
     labels = pd.Series(np.asarray(labels), index=df.index, name="cluster")
     groups = [
-        (str(k), df.loc[labels == k, features])
-        for k in sorted(labels.unique(), key=str)
+        (str(k), df.loc[labels == k, features]) for k in _ordered(labels.unique())
     ]
     groups.append(("All", df[features]))
     out = pd.DataFrame(
@@ -65,6 +64,14 @@ def profile_table(
     )
     out.loc["n"] = [str(len(g)) for _, g in groups]
     return out
+
+
+def _ordered(levels):
+    """Numbers in numeric order, then strings in text order (10 after 9, not 1)."""
+    return sorted(
+        levels,
+        key=lambda v: (isinstance(v, str), str(v) if isinstance(v, str) else float(v)),
+    )
 
 
 def cohens_d_columns(A, B):

@@ -48,7 +48,7 @@ end
 
 local function part_inlines(part, label)
   local text = label .. "Part " .. pandoc.utils.stringify(part.part) .. ": " .. pandoc.utils.stringify(part.title)
-  if pandoc.utils.stringify(part.status) == "planned" then
+  if pandoc.utils.stringify(part.status or "") == "planned" then
     return { pandoc.Str(text) }
   end
   return { pandoc.Link(text, "../" .. pandoc.utils.stringify(part.slug) .. "/") }
@@ -93,7 +93,7 @@ return {
     if text == "" then
       text = "Part " .. n
     end
-    if pandoc.utils.stringify(part.status) == "planned" then
+    if pandoc.utils.stringify(part.status or "") == "planned" then
       return pandoc.Str(text)
     end
     return pandoc.Link(text, "../" .. pandoc.utils.stringify(part.slug) .. "/")

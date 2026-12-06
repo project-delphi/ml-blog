@@ -88,8 +88,8 @@ def kmeans_feature_tests(
 
     Returns:
         One dict per array: ``clusters`` (labels from 1), ``p_naive`` and
-        ``p_selective`` (one per feature), and ``test_stat`` (the signed
-        difference in means, per feature).
+        ``p_selective`` (one per feature), and ``test_stat`` (CADET's test
+        statistic per feature, as ``kmeans_inference_1f`` returns it).
     """
     out = run(
         "kmeans_1f.R",

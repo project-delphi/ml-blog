@@ -42,7 +42,10 @@ def setup() -> None:
 
 def colors(labels) -> dict:
     """Map each distinct label, in sorted order, to a series colour."""
-    levels = sorted(set(labels), key=str)
+    levels = sorted(
+        set(labels),
+        key=lambda v: (isinstance(v, str), str(v) if isinstance(v, str) else float(v)),
+    )
     if len(levels) > len(SERIES):
         raise ValueError(f"{len(levels)} groups, but only {len(SERIES)} series colours")
     return dict(zip(levels, SERIES, strict=False))

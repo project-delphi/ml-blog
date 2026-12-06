@@ -376,3 +376,10 @@ def test_cohens_d_is_nan_when_both_groups_are_constant():
     B = np.c_[np.ones(5), np.arange(5.0) + 1]
     d = effects.cohens_d_columns(A, B)
     assert np.isnan(d[0]) and np.isfinite(d[1])
+
+
+def test_numeric_cluster_labels_sort_numerically():
+    from contrasting import effects
+
+    assert effects._ordered([10, 2, 1, 0]) == [0, 1, 2, 10]
+    assert effects._ordered(["B", "A", "C"]) == ["A", "B", "C"]
