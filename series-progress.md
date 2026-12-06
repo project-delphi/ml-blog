@@ -1,7 +1,7 @@
 # Contrasting Clusters: series progress log
 
-Read this first in any new session. Branch: `series/contrasting-clusters`, shipped as PR #328
-(project-delphi/ml-blog); check its state with `gh pr view 328` before acting. The brief is the 12-part plan pasted on 2026-12-06; its
+Read this first in any new session. The series merged as drafts in PR #328 and was
+un-drafted on `feat/contrasting-clusters-publish`; check `gh pr list` before acting. The brief is the 12-part plan pasted on 2026-12-06; its
 phases stop at 🛑 checkpoints for approval.
 
 ## Status
@@ -329,7 +329,9 @@ Neither had clustered. Clarity scores (analyst / student): 7/7, 6/4, 6/6, 6/5, 7
 
 ## Next
 
-All twelve parts drafted (`draft: true`), committed on `series/contrasting-clusters`,
-nothing pushed. Before any merge: a full project render (`make render`, or the
-`render-verify` agent) to rebuild listings, search and the feed, then
-`make docs-deleted`. Open items: ClusterDE install, audience assumption.
+Published 2026-12-06: `draft: true` removed from all twelve parts and the landing
+page, `parts.yml` statuses set to `published`, each part re-executed (the freeze
+cannot be realigned: inline values are spliced into it), then a project render to
+put them in the listing, search, sitemap and feed. Open items: ClusterDE install;
+`make test` skipping the series package tests (Makefile, ask first); two word-count
+edge cases (multi-line YAML captions, comments wrapping a fence).
