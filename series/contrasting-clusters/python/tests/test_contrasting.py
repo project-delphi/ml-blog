@@ -235,3 +235,40 @@ def test_min_attainable_p_matches_fisher_exact():
         ]  # every one of s documents in the larger cluster
         fisher = stats.fisher_exact(table, alternative="greater").pvalue
         assert text.min_attainable_p(s, n_a, n_b) == pytest.approx(fisher)
+
+
+def test_wasserstein_parts_separate_shift_scale_and_shape():
+    from contrasting import shape
+
+    a = np.random.default_rng(0).normal(size=400)
+    shifted = shape.wasserstein_parts(a + 2, a)
+    assert shifted["location"] == pytest.approx(4) and shifted[
+        "shape"
+    ] == pytest.approx(0, abs=1e-9)
+    scaled = shape.wasserstein_parts(3 * a, a)
+    assert scaled["size"] > 0 and scaled["shape"] == pytest.approx(0, abs=1e-9)
+    skewed = shape.wasserstein_parts(np.exp(a), a)
+    assert skewed["shape"] > 0.05
+    for w in (shifted, scaled, skewed):
+        assert w["location"] + w["size"] + w["shape"] == pytest.approx(w["total"])
+
+
+def test_shift_function_recovers_a_pure_shift():
+    from contrasting import shape
+
+    a = np.random.default_rng(1).normal(size=300)
+    sf = shape.shift_function(a - 1.5, a, resamples=200)
+    assert sf["diff"] == pytest.approx(np.full(9, -1.5))
+    assert (sf["lo"] <= sf["diff"]).all() and (sf["diff"] <= sf["hi"]).all()
+
+
+def test_beyond_the_mean_matches_scipy():
+    from contrasting import shape
+
+    rng = np.random.default_rng(2)
+    a, b = rng.normal(size=50), rng.normal(size=60)
+    tests = shape.beyond_the_mean(a, b, resamples=0)
+    assert tests["Welch t"] == pytest.approx(
+        stats.ttest_ind(a, b, equal_var=False).pvalue
+    )
+    assert 0.001 <= tests["Anderson-Darling"] <= 0.25

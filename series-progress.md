@@ -11,7 +11,7 @@ phases stop at 🛑 checkpoints for approval.
 | 0. Recon | done 2026-12-06, approved ("yes, use R and Python") |
 | 1. Infrastructure | done 2026-12-06, approved ("yes": install KmeansInference + ClusterDE, start Phase 2) |
 | 2. Pilot posts (Parts 1–2) | done 2026-12-06, approved ("yes") |
-| 3. Parts 3–12 (pauses after 6 and 9) | Parts 3–6 approved ("Yes, keep going"); Parts 7–8 done |
+| 3. Parts 3–12 (pauses after 6 and 9) | Parts 3–6 approved ("Yes, keep going"); Parts 7–9 done, awaiting review |
 
 ## Decisions
 
@@ -165,6 +165,7 @@ Nothing unverifiable: no entry was left out.
 | 6. Tens to hundreds of features | 727 (574 + 24 + 129) | ~85 s | PBMC 3k, CD14+ vs FCGR3A+ monocytes, 200 genes |
 | 7. Thousands of features | 724 (572 + 32 + 120) | ~71 s | PBMC 3k, 40 monocytes × 20 draws, real and random labels |
 | 8. Millions of features | 738 (631 + 41 + 66) | ~72 s | 20 Newsgroups, sci.* vs rec.*, 1.49M n-grams |
+| 9. Shape, one feature | 961 (705 + 89 + 167) | ~61 s | Penguin clusters B vs C (Part 1), plus 3 × 1,000 simulated studies |
 
 - Part 3: 8,991 genes, 710 at q < 0.05, 578 of them |d| < 0.5. New helper
   `effects.per_feature` (vectorised d, AUC, detection, level where detected, BH q;
@@ -230,6 +231,22 @@ Nothing unverifiable: no entry was left out.
 - The clusters here are the newsgroup hierarchy, fixed in advance, so the
   double-dipping include is replaced by a sentence pointing to Part 2.
 
+- Part 9: B vs C bill length, means 47.7/47.6, Welch p = 0.853, Levene 0.002,
+  KS 0.108, AD (9,999 permutations) 0.041 (0.040–0.046 over seeds). Shift function:
+  deciles 10–20% 1.3/1.7 mm below, 60–90% 1.1–1.3 above; the same three deciles
+  (10th, 70th, 80th) miss zero over ten bootstrap seeds. Wasserstein split on
+  standardised features: bill length 1% location, 58% size, 41% shape; the others
+  ≥ 99% location. B = 63 Chinstraps + 22 male Adélies; dip p 0.038 (C 0.643): the
+  Part 1 reservation, now used and labelled a hint.
+- Power at n = 60, matched mean and SD (1,000 studies, stable within ±1 point over
+  two seeds): two peaks → KS 23%, AD 14%, Levene 14%; heavy tails → Levene 32%,
+  AD 16%, KS 14%; t ≈ 4% throughout. The post says no test sees every departure
+  and does not crown Anderson–Darling.
+- New `contrasting.shape` (wasserstein_parts, shift_function, beyond_the_mean),
+  3 tests; the AD table's cap/floor warning is filtered inside the helper.
+- Synthesis guardrail: the post says ranking features by each Wasserstein part is
+  the series' own suggestion, and carries `_synthesis.qmd`.
+
 ## Next
 
-Part 9 (shape, one feature), then pause for review.
+Paused for review after Part 9. Then Parts 10–12 on approval.
