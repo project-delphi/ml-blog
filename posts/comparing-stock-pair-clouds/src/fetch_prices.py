@@ -45,12 +45,18 @@ def fetch(ticker: str) -> pd.DataFrame:
             time.sleep(2 ** (attempt + 1))
     tz = chart["meta"]["exchangeTimezoneName"]
     days = pd.to_datetime(chart["timestamp"], unit="s", utc=True).tz_convert(tz)
-    return pd.DataFrame(
+    frame = pd.DataFrame(
         {
             "date": days.strftime("%Y-%m-%d"),
             "adjclose": chart["indicators"]["adjclose"][0]["adjclose"],
         }
     )
+    # A missing close would be dropped later and turn the next return into a
+    # two-day move, so refuse it here.
+    missing = frame.date[frame.adjclose.isna()].tolist()
+    if missing:
+        raise RuntimeError(f"{ticker}: no adjusted close on {missing}")
+    return frame
 
 
 if __name__ == "__main__":

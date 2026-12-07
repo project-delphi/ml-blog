@@ -23,7 +23,7 @@ execute:
 
 Whether two pairs of stocks move alike is a question about two point clouds, one point per trading day, and this post tests whether the GOOGL–META and WMT–AMZN clouds differ, in which part, and by how much.
 
-The usual answer, a correlation coefficient, hides most of the comparison. Two clouds can share a correlation and still differ in width, in how far the stragglers reach, or in whether the bottom-left corner fills on bad days.
+The usual answer, a correlation coefficient, hides most of it. Two clouds can share a correlation and still differ in width, in how far the stragglers reach, or in whether the bottom-left corner fills on bad days.
 
 ## Data
 
@@ -62,7 +62,7 @@ growth = prices.iloc[-1] / prices.iloc[prices.index.get_loc(first) - 1]
 ```
 
 - **Source.** Daily split- and dividend-adjusted closes from Yahoo Finance's chart service, fetched by `src/fetch_prices.py`. Yahoo's terms forbid redistribution, so the prices stay out of the repository.
-- **Window.** The last 1,000 daily log returns, in percent, from `{python} first` to `{python} last`. Both pairs use the same days, so neither cloud gets a crash the other missed.
+- **Window.** The last 1,000 daily log returns, in percent, from `{python} first` to `{python} last`.
 - **Pairs.** GOOGL–META, two advertising businesses, and WMT–AMZN, two retailers. In each pair the calmer stock goes on the x axis: GOOGL (daily SD `{python} f"{sd.GOOGL:.2f}"`%) against META (`{python} f"{sd.META:.2f}"`%), WMT (`{python} f"{sd.WMT:.2f}"`%) against AMZN (`{python} f"{sd.AMZN:.2f}"`%).
 - **Stakes.** A hedge or a risk limit sized on one pair's behaviour and applied to the other fails in whichever part differs.
 
@@ -98,7 +98,7 @@ Sklar's theorem says any joint distribution of two variables splits into three p
 
 - **Energy distance** (Székely and Rizzo) compares whole distributions. It is twice the mean distance between points from different clouds, minus the mean distance within each cloud. It is zero only when the distributions match.
 - **Paired block permutation.** Both pairs trade on the same days, and calm and turbulent weeks cluster. Under "same distribution", swapping the pairs' labels on a day changes nothing, so the null swaps them in random 20-day blocks, 999 times. The smallest attainable p-value is 0.001.
-- **Seeds.** Every p-value is the range over five permutation seeds.
+- **Seeds.** Every p-value is the range over five seeds; every interval is the widest of five.
 
 ```{python}
 #| label: tests
@@ -123,14 +123,19 @@ def swap_test(X, Y, stat, block=20, R=999, seeds=range(5)):
 def fp(lo, hi):
     return f"p = {lo:.3f}" if lo == hi else f"p = {lo:.3f}–{hi:.3f}"
 
-def boot_ci(stat, n=len(A), L=20, B_=1000, seed=1):
-    """95% moving-block bootstrap interval; the same days for both pairs."""
-    rng = np.random.default_rng(seed)
-    out = []
-    for _ in range(B_):
-        idx = (rng.integers(0, n - L + 1, n // L)[:, None] + np.arange(L)).ravel()
-        out.append(stat(idx))
-    return np.quantile(out, [0.025, 0.975], axis=0)
+def boot_ci(stat, n=len(A), L=20, B_=1000, seeds=range(5)):
+    """95% moving-block bootstrap interval, widest over seeds; same days for both pairs."""
+    lo, hi = [], []
+    for seed in seeds:
+        rng = np.random.default_rng(seed)
+        out = []
+        for _ in range(B_):
+            idx = (rng.integers(0, n - L + 1, n // L)[:, None] + np.arange(L)).ravel()
+            out.append(stat(idx))
+        q = np.quantile(out, [0.025, 0.975], axis=0)
+        lo.append(q[0])
+        hi.append(q[1])
+    return np.array([np.min(lo, axis=0), np.max(hi, axis=0)])
 
 whole = swap_test(A, B, edist)
 ```
@@ -206,7 +211,7 @@ pd.DataFrame(
 )
 ```
 
-- **Strength.** Tau is `{python} f"{cop['A'][0]:.2f}"` against `{python} f"{cop['B'][0]:.2f}"`, a gap of `{python} f"{cop['A'][0] - cop['B'][0]:.2f}"` (95% interval `{python} f"{tau_ci[0]:.2f}"`–`{python} f"{tau_ci[1]:.2f}"`). The energy distance between the two copulas rejects equality (`{python} fp(*cop_test[1:])`).
+- **Strength.** Tau is `{python} f"{cop['A'][0]:.2f}"` against `{python} f"{cop['B'][0]:.2f}"`, a gap of `{python} f"{round(cop['A'][0], 2) - round(cop['B'][0], 2):.2f}"` (95% interval `{python} f"{tau_ci[0]:.2f}"`–`{python} f"{tau_ci[1]:.2f}"`). Energy distance on the copulas rejects equality (`{python} fp(*cop_test[1:])`).
 - **Tails.** On GOOGL's worst 5% of days, META is in its own worst 5% `{python} f"{100 * cop['A'][4]:.0f}"`% of the time; for WMT and AMZN the figure is `{python} f"{100 * cop['B'][4]:.0f}"`%, against 5% under independence.
 - **Form.** Both fitted ν are single digits (`{python} f"{cop['A'][2]:.1f}"` and `{python} f"{cop['B'][2]:.1f}"`), so both copulas have heavier joint tails than a Gaussian copula, and they differ mainly in ρ.
 
@@ -295,7 +300,7 @@ daily = swap_test(A, B, edist, block=1), swap_test(UA, UB, edist, block=1)
 ## Constraints
 
 - **One regime.** 1,000 days in which every one of the four stocks grew at least `{python} f"{growth.min():.1f}"`-fold. A window with a long fall can give a different copula.
-- **Exchangeable blocks.** The swap test assumes 20-day blocks capture the time dependence. Swapping single days instead gives the same verdicts: whole cloud `{python} fp(*daily[0][1:])`, copula `{python} fp(*daily[1][1:])`.
+- **Swap null.** The test assumes the two pairs' joint daily behaviour, cross-pair correlations included, is unchanged by swapping them, and that 20-day blocks capture the time dependence. Single-day swaps give the same verdicts: whole cloud `{python} fp(*daily[0][1:])`, copula `{python} fp(*daily[1][1:])`.
 - **Pairing of margins.** GOOGL meets WMT and META meets AMZN by rank of volatility within the pair. Tau, the t copula and the Gaussian copula ignore that choice; the margin rows and the copula energy test do not.
 
 Clouds. Differ. Scale. Tails. Dependence. Advertisers. Move. Together. Retailers. Barely.
