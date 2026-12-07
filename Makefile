@@ -46,7 +46,7 @@ kernels-stub: install
 	          efferocytosis-blog efferocytosis-guide-blog cp-tucker-blog calibration-blog \
 	          collinearity-blog two-cultures-blog umap-blog umap-tsne-blog \
 	          when-umap-limits-blog pope-blog cluster-interpretation-blog deep-clustering-blog \
-	          replearn-blog contrasting-clusters-blog \
+	          replearn-blog contrasting-clusters-blog stock-pairs-blog \
 	          blog-base; do \
 	  if .venv/bin/python -c "import sys;from jupyter_client.kernelspec import KernelSpecManager as K;sys.exit(0 if '$$k' in K().find_kernel_specs() else 1)"; then \
 	    echo "kept     $$k (already registered)"; \

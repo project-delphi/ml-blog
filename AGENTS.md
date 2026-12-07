@@ -87,6 +87,11 @@ they cannot be re-rendered at all. See [Why `_freeze/` is committed](#why-_freez
    `exclude` in `.pre-commit-config.yaml`, so the 500 kB cap and the whitespace fixers
    never touch them; nothing to add there. Because the cap does not apply under
    `cache/`, check sizes there yourself and keep each file to what the posts read.
+   The exception is data whose terms forbid redistribution, such as Yahoo Finance
+   prices (`comparing-stock-pair-clouds`, the Contrasting Clusters series): it stays
+   ignored, the post ships from `_freeze/`, and any edit that re-executes it needs the
+   post's fetch script run first, with that post's venv (`src/fetch_prices.py`;
+   `.venv-contrasting-clusters/bin/python -m contrasting.data`).
 6. **Finish with a project render.** A single-document render writes only
    `docs/posts/<slug>/`, so the post goes live at its own URL while staying invisible on
    the home page and in search. `make check-posts` fails when a post is missing from

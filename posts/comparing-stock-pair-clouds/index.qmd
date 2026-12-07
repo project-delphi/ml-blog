@@ -1,0 +1,315 @@
+---
+title: "Two Stock Pairs, Two Point Clouds"
+subtitle: "Google–Meta against Walmart–Amazon over 1,000 trading days, split into margins and dependence"
+description: "Plot one stock's daily return against another's and 1,000 trading days make a point cloud. The GOOGL–META and WMT–AMZN clouds differ, and splitting them into each stock's own distribution and a copula says how: scale on one side, tail shape on the other, and dependence four times as strong in the advertising pair. Energy distance, copulas and kernel Stein discrepancy each measure a different part."
+author: "Ravi Kalia"
+date: "2026-12-06"
+categories: [Statistics]
+image: "./cover.png"
+tags: [stock returns, point cloud, two-sample test, energy distance, copula, tail dependence, Stein's method, kernel Stein discrepancy, permutation test]
+jupyter: stock-pairs-blog
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+    number-sections: true
+execute:
+  warning: false
+---
+
+![Two Stock Pairs, Two Point Clouds](./cover.png)
+
+Whether two pairs of stocks move alike is a question about two point clouds, one point per trading day, and this post tests whether the GOOGL–META and WMT–AMZN clouds differ, in which part, and by how much.
+
+The usual answer, a correlation coefficient, hides most of it. Two clouds can share a correlation and still differ in width, in how far the stragglers reach, or in whether the bottom-left corner fills on bad days.
+
+## Data
+
+```{python}
+#| label: setup
+from pathlib import Path
+
+import matplotlib as mpl
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from scipy import optimize, special, stats
+
+# Light values of the site's --w-* tokens; figures sit on a white card.
+INK, MUTED, C1, C2 = "#1F2430", "#5F6672", "#4A3AA7", "#1D6E6E"
+mpl.rcParams.update({
+    "figure.dpi": 140, "savefig.dpi": 140, "font.size": 9,
+    "axes.titlesize": 9, "axes.titlelocation": "left", "axes.edgecolor": MUTED,
+    "axes.labelcolor": INK, "xtick.color": MUTED, "ytick.color": MUTED,
+    "text.color": INK, "axes.spines.top": False, "axes.spines.right": False,
+})
+
+# Prices: src/fetch_prices.py, cached in the git-ignored data/ (not redistributable).
+DATA = Path("data")
+prices = pd.concat(
+    {t: pd.read_csv(DATA / f"{t}.csv", index_col="date")["adjclose"]
+     for t in ["GOOGL", "META", "WMT", "AMZN"]},
+    axis=1,
+).dropna()
+returns = (100 * np.log(prices).diff()).dropna().iloc[-1000:]
+A = returns[["GOOGL", "META"]].to_numpy()   # calmer stock on the x axis
+B = returns[["WMT", "AMZN"]].to_numpy()
+first, last = returns.index[0], returns.index[-1]
+sd = returns.std()
+growth = prices.iloc[-1] / prices.iloc[prices.index.get_loc(first) - 1]
+```
+
+- **Source.** Daily split- and dividend-adjusted closes from Yahoo Finance's chart service, fetched by `src/fetch_prices.py`. Yahoo's terms forbid redistribution, so the prices stay out of the repository.
+- **Window.** The last 1,000 daily log returns, in percent, from `{python} first` to `{python} last`.
+- **Pairs.** GOOGL–META, two advertising businesses, and WMT–AMZN, two retailers. In each pair the calmer stock goes on the x axis: GOOGL (daily SD `{python} f"{sd.GOOGL:.2f}"`%) against META (`{python} f"{sd.META:.2f}"`%), WMT (`{python} f"{sd.WMT:.2f}"`%) against AMZN (`{python} f"{sd.AMZN:.2f}"`%).
+- **Stakes.** A hedge or a risk limit sized on one pair's behaviour and applied to the other fails in whichever part differs.
+
+```{python}
+#| label: fig-clouds
+#| fig-cap: "Top: daily returns, in percent, on common axes. Bottom: the same days after ranking each stock against itself (pseudo-observations)."
+#| fig-alt: "Four scatter plots. Top left, GOOGL against META returns, an elongated cloud tilted up to the right. Top right, WMT against AMZN, a rounder and narrower cloud. Bottom left, the ranked GOOGL-META points lean towards the diagonal and are densest in the bottom-left and top-right corners. Bottom right, the ranked WMT-AMZN points fill the unit square nearly evenly, with a faint excess in the same two corners."
+def ranks(X):
+    return stats.rankdata(X, axis=0) / (len(X) + 1)
+
+UA, UB = ranks(A), ranks(B)
+fig, axes = plt.subplots(2, 2, figsize=(7, 6.6))
+for col, (X, U, names, c) in enumerate(
+    [(A, UA, ("GOOGL", "META"), C1), (B, UB, ("WMT", "AMZN"), C2)]
+):
+    ax = axes[0, col]
+    ax.scatter(*X.T, s=5, alpha=0.45, color=c, linewidths=0)
+    ax.set(xlim=(-14, 14), ylim=(-14, 22), xlabel=f"{names[0]} return (%)",
+           ylabel=f"{names[1]} return (%)", title=f"{names[0]}–{names[1]}")
+    ax = axes[1, col]
+    ax.scatter(*U.T, s=5, alpha=0.45, color=c, linewidths=0)
+    ax.set(xlim=(0, 1), ylim=(0, 1), aspect="equal",
+           xlabel=f"{names[0]} rank", ylabel=f"{names[1]} rank")
+fig.tight_layout()
+plt.show()
+```
+
+The GOOGL–META cloud is longer and tilted; the WMT–AMZN cloud is rounder. Ranking each stock against itself removes the width; the tilt stays strong on the left and faint on the right.
+
+## Method
+
+Sklar's theorem says any joint distribution of two variables splits into three parts: the two margins (each stock's own distribution of returns) and a **copula**, which is what remains after ranking each stock against itself. The tests follow that split. The Contrasting Clusters series covers [classical tests](../contrasting-clusters-pairs-traditional/), [copulas](../contrasting-clusters-pairs-copulas/) and [Stein's method](../contrasting-clusters-pairs-stein/) at length.
+
+- **Energy distance** (Székely and Rizzo) compares whole distributions. It is twice the mean distance between points from different clouds, minus the mean distance within each cloud. It is zero only when the distributions match.
+- **Paired block permutation.** Both pairs trade on the same days, and calm and turbulent weeks cluster. Under "same distribution", swapping the pairs' labels on a day changes nothing, so the null swaps them in random 20-day blocks, 999 times. The smallest attainable p-value is 0.001.
+- **Seeds.** Every p-value is the range over five seeds; every interval is the widest of five.
+
+```{python}
+#| label: tests
+def edist(X, Y):
+    def mean_dist(P, Q):
+        return np.sqrt(((P[:, None, :] - Q[None, :, :]) ** 2).sum(-1)).mean()
+    return 2 * mean_dist(X, Y) - mean_dist(X, X) - mean_dist(Y, Y)
+
+def swap_test(X, Y, stat, block=20, R=999, seeds=range(5)):
+    """Observed statistic and p-value range over seeds; labels swapped in day blocks."""
+    n, nb = len(X), int(np.ceil(len(X) / block))
+    obs, ps = stat(X, Y), []
+    for seed in seeds:
+        rng = np.random.default_rng(seed)
+        null = np.empty(R)
+        for r in range(R):
+            s = np.repeat(rng.random(nb) < 0.5, block)[:n, None]
+            null[r] = stat(np.where(s, Y, X), np.where(s, X, Y))
+        ps.append((1 + (null >= obs).sum()) / (1 + R))
+    return obs, min(ps), max(ps)
+
+def fp(lo, hi):
+    return f"p = {lo:.3f}" if lo == hi else f"p = {lo:.3f}–{hi:.3f}"
+
+def boot_ci(stat, n=len(A), L=20, B_=1000, seeds=range(5)):
+    """95% moving-block bootstrap interval, widest over seeds; same days for both pairs."""
+    lo, hi = [], []
+    for seed in seeds:
+        rng = np.random.default_rng(seed)
+        out = []
+        for _ in range(B_):
+            idx = (rng.integers(0, n - L + 1, n // L)[:, None] + np.arange(L)).ravel()
+            out.append(stat(idx))
+        q = np.quantile(out, [0.025, 0.975], axis=0)
+        lo.append(q[0])
+        hi.append(q[1])
+    return np.array([np.min(lo, axis=0), np.max(hi, axis=0)])
+
+whole = swap_test(A, B, edist)
+```
+
+## Whole cloud
+
+The energy distance between the two raw clouds is `{python} f"{whole[0]:.3f}"` (`{python} fp(*whole[1:])`). The clouds differ.
+
+## Margins
+
+Margins are compared stock against stock: GOOGL with WMT, META with AMZN. **Scale** is the ratio of standard deviations, with a block-bootstrap interval. **Shape** is the energy distance after each stock is standardised to mean 0 and SD 1, leaving only peak, tails and skew.
+
+```{python}
+#| label: tbl-margins
+#| tbl-cap: "Margins, compared stock against stock. Shape p-values range over five seeds."
+std = lambda X: (X - X.mean(0)) / X.std(0)
+sd_ci = boot_ci(lambda i: A[i].std(0) / B[i].std(0))
+rows, margin = [], {}
+for j, label in enumerate(["GOOGL vs WMT", "META vs AMZN"]):
+    shape = swap_test(std(A)[:, [j]], std(B)[:, [j]], edist)
+    kurt = stats.kurtosis(A[:, j]), stats.kurtosis(B[:, j])
+    ratio = A[:, j].std() / B[:, j].std()
+    margin[j] = dict(ratio=ratio, ci=sd_ci[:, j], shape=shape, kurt=kurt)
+    rows.append([label, f"{ratio:.2f} ({sd_ci[0, j]:.2f}–{sd_ci[1, j]:.2f})",
+                 f"{kurt[0]:.1f} vs {kurt[1]:.1f}", fp(*shape[1:])])
+pd.DataFrame(rows, columns=["Stocks", "SD ratio (95% CI)", "Excess kurtosis",
+                            "Shape test"])
+```
+
+- **GOOGL vs WMT differ in scale.** GOOGL moves `{python} f"{margin[0]['ratio']:.2f}"` times as far per day. Their excess kurtosis differs (`{python} f"{margin[0]['kurt'][0]:.1f}"` against `{python} f"{margin[0]['kurt'][1]:.1f}"`), but the shape test finds no difference (`{python} fp(*margin[0]['shape'][1:])`), and that test is weak in the tails.
+- **META vs AMZN differ in scale and shape.** The SD ratio is `{python} f"{margin[1]['ratio']:.2f}"` (`{python} f"{margin[1]['ci'][0]:.2f}"`–`{python} f"{margin[1]['ci'][1]:.2f}"`), and META's excess kurtosis is `{python} f"{margin[1]['kurt'][0]:.1f}"` against AMZN's `{python} f"{margin[1]['kurt'][1]:.1f}"`: relative to its SD, a narrower body and a few far larger days. The shape test detects it (`{python} fp(*margin[1]['shape'][1:])`).
+
+## Copula
+
+Ranked against itself, each stock's returns spread evenly over 0 to 1, leaving only co-movement. Three summaries measure it:
+
+- **Kendall's tau**: the share of day pairs on which both stocks move in the same order, minus the share on which they move in opposite orders.
+- **t copula** (Demarta and McNeil): a dependence model with a correlation ρ and a degrees-of-freedom ν. Small ν means joint extremes are common. ρ comes from Kendall's tau, then ν by maximum likelihood on the ranks.
+- **Tail dependence** λ: the limiting probability that one stock has an extreme day given that the other does. The t copula gives it in closed form; the empirical version counts days with both stocks in their worst (or best) 5%.
+
+```{python}
+#| label: tbl-copula
+#| tbl-cap: "Dependence after ranking each stock against itself."
+def t_copula(U):
+    tau = stats.kendalltau(*U.T)[0]
+    rho = np.sin(np.pi * tau / 2)
+    def nll(log_nu):
+        nu = np.exp(log_nu)
+        x = stats.t.ppf(U, nu)
+        q = (x[:, 0]**2 - 2*rho*x[:, 0]*x[:, 1] + x[:, 1]**2) / (1 - rho**2)
+        joint = (special.gammaln((nu + 2) / 2) - special.gammaln(nu / 2)
+                 - np.log(nu * np.pi) - 0.5 * np.log(1 - rho**2)
+                 - (nu + 2) / 2 * np.log1p(q / nu))
+        return -(joint - stats.t.logpdf(x, nu).sum(1)).sum()
+    nu = np.exp(optimize.minimize_scalar(nll, bounds=(0, np.log(200)),
+                                         method="bounded").x)
+    lam = 2 * stats.t.cdf(-np.sqrt((nu + 1) * (1 - rho) / (1 + rho)), nu + 1)
+    return tau, rho, nu, lam
+
+def tails(U, q=0.05):
+    return (np.mean((U[:, 0] < q) & (U[:, 1] < q)) / q,
+            np.mean((U[:, 0] > 1 - q) & (U[:, 1] > 1 - q)) / q)
+
+cop = {k: t_copula(U) + tails(U) for k, U in [("A", UA), ("B", UB)]}
+tau_ci = boot_ci(lambda i: stats.kendalltau(*A[i].T)[0] - stats.kendalltau(*B[i].T)[0])
+cop_test = swap_test(UA, UB, edist)
+pd.DataFrame(
+    [[f"{cop[k][0]:.2f}", f"{cop[k][1]:.2f}", f"{cop[k][2]:.1f}", f"{cop[k][3]:.2f}",
+      f"{cop[k][4]:.2f}", f"{cop[k][5]:.2f}"] for k in "AB"],
+    index=["GOOGL–META", "WMT–AMZN"],
+    columns=["Kendall's tau", "t-copula ρ", "ν", "λ (t copula)",
+             "Both in worst 5%", "Both in best 5%"],
+)
+```
+
+- **Strength.** Tau is `{python} f"{cop['A'][0]:.2f}"` against `{python} f"{cop['B'][0]:.2f}"`, a gap of `{python} f"{round(cop['A'][0], 2) - round(cop['B'][0], 2):.2f}"` (95% interval `{python} f"{tau_ci[0]:.2f}"`–`{python} f"{tau_ci[1]:.2f}"`). Energy distance on the copulas rejects equality (`{python} fp(*cop_test[1:])`).
+- **Tails.** On GOOGL's worst 5% of days, META is in its own worst 5% `{python} f"{100 * cop['A'][4]:.0f}"`% of the time; for WMT and AMZN the figure is `{python} f"{100 * cop['B'][4]:.0f}"`%, against 5% under independence.
+- **Form.** Both fitted ν are single digits (`{python} f"{cop['A'][2]:.1f}"` and `{python} f"{cop['B'][2]:.1f}"`), so both copulas have heavier joint tails than a Gaussian copula, and they differ mainly in ρ.
+
+## Stein's method
+
+The tests so far compare two samples. Stein's method instead compares a sample with a **model**, using only the model's score, the gradient of its log density, which points towards where the model puts its mass.
+
+- **Stein's identity.** For a sample drawn from the model, a particular average of the score and a smooth test function is zero. The **kernel Stein discrepancy** (KSD; Liu, Lee and Jordan) takes the largest such average over a family of test functions, here Gorham and Mackey's inverse multiquadric kernel.
+- **Models.** A normal fitted to one pair and checked against the other, both ways round: on raw returns (standardised on the pooled days), and on **normal scores**, the ranks pushed through the normal quantile function, where it is a Gaussian copula, a model of dependence alone.
+- **Null.** The same paired block swap, refitting the model on each pseudo-pair.
+
+```{python}
+#| label: tbl-stein
+#| tbl-cap: "Squared KSD of one pair against a normal model fitted to the other. p-values range over five seeds."
+def stein_kernel(X, S, beta=-0.5):
+    """Stein kernel of the inverse multiquadric (1 + |x - y|^2)^beta, scores S."""
+    r2 = np.maximum((X**2).sum(1)[:, None] + (X**2).sum(1)[None, :] - 2 * X @ X.T, 0)
+    base = 1 + r2
+    k = base**beta
+    k1 = k / base
+    g = 2 * beta * k1
+    s_dot_r = (S * X).sum(1)[:, None] - S @ X.T
+    r_dot_s = X @ S.T - (S * X).sum(1)[None, :]
+    return ((S @ S.T) * k - g * s_dot_r + g * r_dot_s
+            - 2 * beta * X.shape[1] * k1 - 4 * beta * (beta - 1) * (k1 / base) * r2)
+
+def ksd(model_rows, X):
+    """Squared KSD of X from the normal distribution fitted to model_rows."""
+    mu, cov = model_rows.mean(0), np.cov(model_rows, rowvar=False)
+    return stein_kernel(X, -np.linalg.solve(cov, (X - mu).T).T).mean()
+
+pooled = np.vstack([A, B])
+zA, zB = [(X - pooled.mean(0)) / pooled.std(0) for X in (A, B)]
+nA, nB = stats.norm.ppf(UA), stats.norm.ppf(UB)
+stein = {
+    "Raw returns, model from GOOGL–META, sample WMT–AMZN": swap_test(zA, zB, ksd),
+    "Raw returns, model from WMT–AMZN, sample GOOGL–META": swap_test(zB, zA, ksd),
+    "Normal scores, model from GOOGL–META, sample WMT–AMZN": swap_test(nA, nB, ksd),
+    "Normal scores, model from WMT–AMZN, sample GOOGL–META": swap_test(nB, nA, ksd),
+}
+s = list(stein.values())
+pd.DataFrame([[f"{v[0]:.3f}", fp(*v[1:])] for v in s], index=list(stein),
+             columns=["KSD²", "Test"])
+```
+
+```{python}
+#| label: self-fit
+def self_fit(Z, R=199, seeds=range(5)):
+    """Parametric bootstrap: does a pair's normal scores fit its own Gaussian copula?
+
+    Returns the squared KSD and the p-value range over seeds.
+    """
+    obs, corr, ps = ksd(Z, Z), np.corrcoef(Z.T), []
+    for seed in seeds:
+        rng = np.random.default_rng(seed)
+        null = []
+        for _ in range(R):
+            sim = stats.norm.ppf(ranks(rng.multivariate_normal([0, 0], corr, len(Z))))
+            null.append(ksd(sim, sim))
+        ps.append((1 + np.sum(np.array(null) >= obs)) / (1 + R))
+    return obs, min(ps), max(ps)
+
+own = self_fit(nA), self_fit(nB)
+daily = swap_test(A, B, edist, block=1), swap_test(UA, UB, edist, block=1)
+```
+
+- **Raw returns: one-sided.** A normal fitted to GOOGL–META rejects WMT–AMZN (`{python} fp(*s[0][1:])`), but a normal fitted to WMT–AMZN does not clearly reject GOOGL–META (`{python} fp(*s[1][1:])`). Neither pair is normal, so swapped samples fit poorly too, and the test loses power.
+- **Normal scores: both ways.** Once the margins are ranked away, a Gaussian copula fitted to one pair rejects the other in both directions: KSD² `{python} f"{s[2][0]:.3f}"` and `{python} f"{s[3][0]:.3f}"`, `{python} fp(min(v[1] for v in s[2:]), max(v[2] for v in s[2:]))`.
+- **Against its own model,** each pair also misfits a Gaussian copula (parametric bootstrap, `{python} fp(*own[0][1:])` and `{python} fp(*own[1][1:])`), as the single-digit ν predicts: both have heavier joint tails. That misfit is small, KSD² `{python} f"{own[0][0]:.3f}"` and `{python} f"{own[1][0]:.3f}"`, under a tenth of the cross-pair values, so the clouds differ in dependence strength far more than in dependence form.
+
+## Verdict
+
+::: {.table-responsive}
+
+| Part | Same or different | Size |
+|---|---|---|
+| Whole cloud | Different | Energy distance `{python} f"{whole[0]:.3f}"` |
+| GOOGL vs WMT margin | Scale; no shape difference detected | SD ratio `{python} f"{margin[0]['ratio']:.2f}"` |
+| META vs AMZN margin | Scale and shape (tails) | SD ratio `{python} f"{margin[1]['ratio']:.2f}"`; excess kurtosis `{python} f"{margin[1]['kurt'][0]:.1f}"` vs `{python} f"{margin[1]['kurt'][1]:.1f}"` |
+| Copula | Different strength, similar form | Tau `{python} f"{cop['A'][0]:.2f}"` vs `{python} f"{cop['B'][0]:.2f}"`; ν `{python} f"{cop['A'][2]:.1f}"` vs `{python} f"{cop['B'][2]:.1f}"` |
+
+: The difference between the two clouds, part by part.
+
+:::
+
+## Constraints
+
+- **One regime.** 1,000 days in which every one of the four stocks grew at least `{python} f"{growth.min():.1f}"`-fold. A window with a long fall can give a different copula.
+- **Swap null.** The test assumes the two pairs' joint daily behaviour, cross-pair correlations included, is unchanged by swapping them, and that 20-day blocks capture the time dependence. Single-day swaps give the same verdicts: whole cloud `{python} fp(*daily[0][1:])`, copula `{python} fp(*daily[1][1:])`.
+- **Pairing of margins.** GOOGL meets WMT and META meets AMZN by rank of volatility within the pair. Tau, the t copula and the Gaussian copula ignore that choice; the margin rows and the copula energy test do not.
+
+Clouds. Differ. Scale. Tails. Dependence. Advertisers. Move. Together. Retailers. Barely.
+
+## References
+
+- Sklar, A. (1959). Fonctions de répartition à n dimensions et leurs marges. *Publications de l'Institut de Statistique de l'Université de Paris*, 8, 229–231.
+- Székely, G. J., & Rizzo, M. L. (2013). Energy statistics: A class of statistics based on distances. *Journal of Statistical Planning and Inference*, 143(8), 1249–1272.
+- Demarta, S., & McNeil, A. J. (2005). The t copula and related copulas. *International Statistical Review*, 73(1), 111–129.
+- Gorham, J., & Mackey, L. (2017). Measuring sample quality with kernels. *ICML*.
+- Liu, Q., Lee, J., & Jordan, M. (2016). A kernelized Stein discrepancy for goodness-of-fit tests. *ICML*.
+- Yahoo Finance chart service, daily adjusted closes for GOOGL, META, WMT and AMZN.
