@@ -109,9 +109,9 @@ def stein_witness(at, X, data, model: str = "gaussian") -> np.ndarray:
     """Where sample ``X`` departs from a model fitted to ``data``, at points ``at``.
 
     ``mean_j k_p(x_j, y)``: the Stein kernel averaged over the sample. Its mean
-    under the model is zero and its mean over ``X`` is the squared KSD, so it is
-    positive where ``X`` has more mass than the model predicts and negative where
-    it has less, like the MMD witness of Part 11.
+    under the model is zero and its mean over ``X`` is the squared KSD, so ``X``'s
+    rows lean towards where it is positive. Unlike the MMD witness of Part 11 its
+    sign is not a difference in mass: read it where ``X`` has rows.
     """
     X, at = np.asarray(X, float), np.asarray(at, float)
     SX, Sat = model_score(X, data, model), model_score(at, data, model)

@@ -84,6 +84,8 @@ def tail_dependence(X, q: float = 0.1) -> dict:
     reach their extremes together.
     """
     U = pseudo_observations(X)
+    if q * (len(U) + 1) < 1:
+        raise ValueError(f"q = {q} leaves no rows in a tail of {len(U)} rows")
     low = (U[:, 0] <= q) & (U[:, 1] <= q)
     high = (U[:, 0] > 1 - q) & (U[:, 1] > 1 - q)
     return {

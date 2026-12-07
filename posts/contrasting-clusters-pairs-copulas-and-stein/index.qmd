@@ -67,7 +67,7 @@ for a, b in (("AAPL", "MSFT"), ("WMT", "TGT")):
     Cs, Ts = st.standardise(C, T)
     fit[a] = {"raw own": st.ksd_to_model(Cs, Cs), "raw turbulent": st.ksd_to_model(Cs, Ts),
               "scores own": st.ksd_to_model(ZC, ZC), "scores turbulent": st.ksd_to_model(ZC, ZT),
-              "inside": inside_one(ZC)}
+              "inside": inside_one(ZC), "raw inside": inside_one(C)}
     rows[f"{names[a]}–{names[b]}"] = {
         "turbulent vs calm's copula": stein_on_scores(C, T, cc.SEED),
         "calm vs turbulent's copula": stein_on_scores(T, C, cc.SEED),
@@ -83,7 +83,7 @@ at = lambda Z, Zm, x, y: st.stein_witness(np.array([[x, y]]), Z, Zm)[0]
 assert (rows <= 0.01).all().all()
 assert all(f["raw own"] > 0.9 * f["raw turbulent"] and f["scores turbulent"] > 4 * f["scores own"]
            for f in fit.values())
-assert all(abs(f["inside"] - 0.393) < 0.05 for f in fit.values())
+assert all(abs(f["inside"] - 0.393) < 0.05 < f["raw inside"] - 0.393 for f in fit.values())
 assert at(ZT, ZC, 0, 0) > 0 and max(at(ZT, ZC, 1, -1.5), at(ZT, ZC, -1, 1.5)) < 0
 ```
 
@@ -120,7 +120,8 @@ distance.
 The peaks and heavy tails of daily returns belong to the marginals, and normal
 scores remove them. On calm days' normal scores for Apple and Microsoft,
 `{python} R.pct(fit["AAPL"]["inside"])` of rows lie within one unit of Mahalanobis
-distance of the centre, close to a normal's 39%; on raw returns it was 57%. On raw
+distance of the centre, close to a normal's 39%; on raw returns it was
+`{python} R.pct(fit["AAPL"]["raw inside"])`. On raw
 returns, calm days' own KSD from their fitted normal was at least nine-tenths of
 turbulent days' KSD from it, for both pairs. On normal scores turbulent days' KSD is
 more than four times calm days' own: the model fits, so the difference shows.
@@ -147,11 +148,12 @@ w_kdd = st.stein_witness(grid, ZM, ZW)
 
 assert at(ZM, ZW, 2.5, 2.5) == max(at(ZM, ZW, x, y) for x in (-2.5, 2.5) for y in (-2.5, 2.5))
 assert at(ZM, ZW, 2.5, 2.5) > 0 > max(at(ZM, ZW, 2.5, -2.5), at(ZM, ZW, -2.5, 2.5))
+assert at(ZM, ZW, -2.5, -2.5) > 0
 ```
 
 ```{python}
 #| label: fig-witness
-#| fig-cap: "The Stein witness on normal scores: one cluster against the Gaussian copula fitted to the other, with the first cluster's rows (a random 3,000 for mail). Left: mail against web's copula. Right: turbulent days against calm days' copula, Apple and Microsoft. Orange: more rows than the model predicts; purple: fewer. The black line is zero."
+#| fig-cap: "The Stein witness on normal scores: one cluster against the Gaussian copula fitted to the other, with the first cluster's rows (a random 3,000 for mail). Left: mail against web's copula. Right: turbulent days against calm days' copula, Apple and Microsoft. Orange: the witness is positive; purple: negative. The first cluster's rows average the squared KSD on it and the model's draws average zero, so orange under the rows marks where that cluster departs from the model. The black line is zero."
 #| fig-alt: "Two heatmaps on the same square grid. Left, mail's points form a round cloud; the strongest orange sits in the top-right corner around a small dense cluster of points, a weaker orange area fills the bottom left, and purple covers the top-left and bottom-right corners. Right, turbulent days form a narrow cloud along the diagonal; a band of orange follows the diagonal and two large purple areas sit on either side of it."
 rng = np.random.default_rng(cc.SEED)
 fig, axes = P.plt.subplots(1, 2, figsize=(7.8, 3.8))
@@ -174,14 +176,16 @@ P.plt.show()
 
 On normal scores the maps show dependence, not location:
 
-- **Mail against web's copula.** The strongest excess is the top-right corner, the
-  group of large messages with large replies that {{< series-link 13 >}} found and
-  {{< series-link 14 >}}'s tail dependence measured. Mail also has more rows in the
-  bottom-left corner and fewer in the other two: its byte counts rise together
-  where web's barely do. Compare {{< series-link 15 >}}'s map of the same clusters,
+- **Mail against web's copula.** The witness is largest in the top-right corner,
+  around the group of large messages with large replies that {{< series-link 13 >}}
+  found and {{< series-link 14 >}}'s tail dependence measured. It is also positive
+  in the bottom-left corner and negative in the other two, the pattern
+  {{< series-link 14 >}}'s grid of ranks counted directly: mail's byte counts rise
+  together where web's barely do. Compare {{< series-link 15 >}}'s map of the same clusters,
   which showed only that mail sends more bytes.
-- **Turbulent against calm days' copula.** A band of excess along the diagonal,
-  with shortfalls on either side: the stocks move together more tightly, which is
+- **Turbulent against calm days' copula.** A positive band along the diagonal,
+  where turbulent days' rows crowd, with negative areas on either side: the stocks
+  move together more tightly, which is
   the rise in correlation of {{< series-link 13 >}} seen as a shape.
 
 ## How often it finds the difference
@@ -211,7 +215,7 @@ Drawn from the web and mail services as in Parts 13 to 15:
 
 ```{python}
 #| label: tbl-power
-#| tbl-cap: "Share of 200 draws in which each test rejects at the 5% level, 99 permutations each. For the Stein test the model is fitted to the first-named service's draw."
+#| tbl-cap: "Share of 200 draws in which each test rejects at the 5% level, 99 permutations each. For the Stein test the model is fitted to the second-named service's draw, web's."
 R.md_table(power.map(R.pct))
 ```
 

@@ -141,10 +141,12 @@ def stock_returns() -> pd.DataFrame:
     close. Prices are adjusted for splits and dividends, so a 20-for-1 split is
     not a 95% loss.
     """
-    closes = pd.concat(
-        {name: _yahoo_daily(t)["adjclose"] for t, name in STOCKS.items()}, axis=1
-    ).dropna()
-    return (100 * np.log(closes).diff()).dropna()
+    # each ticker's returns first, so a missing close drops returns, not merges them
+    returns = {
+        name: 100 * np.log(_yahoo_daily(t)["adjclose"]).diff()
+        for t, name in STOCKS.items()
+    }
+    return pd.concat(returns, axis=1).dropna()
 
 
 def kddcup(subset: str, percent10: bool = True) -> pd.DataFrame:
