@@ -116,9 +116,11 @@ def _yahoo_daily(ticker: str) -> pd.DataFrame:
                 with urllib.request.urlopen(request, timeout=30) as response:
                     chart = json.load(response)["chart"]["result"][0]
                 break
-            except OSError:
+            except (OSError, ValueError, KeyError, TypeError, IndexError) as err:
                 if attempt == 3:
-                    raise
+                    raise RuntimeError(
+                        f"Yahoo returned no prices for {ticker}"
+                    ) from err
                 time.sleep(2 ** (attempt + 1))
         tz = chart["meta"]["exchangeTimezoneName"]
         days = pd.to_datetime(chart["timestamp"], unit="s", utc=True).tz_convert(tz)
@@ -175,7 +177,8 @@ def trading_days(seed: int = 20261206, window: int = 21) -> pd.DataFrame:
     deviation of its daily returns, and their sum. k-means with two clusters on
     those, standardised, splits the days; the cluster with the higher volatility
     is ``turbulent``. The day's own returns play no part in its label. Returns
-    :func:`stock_returns` for the labelled days with a ``regime`` column.
+    :func:`stock_returns` for the labelled days, ties broken by
+    :func:`break_ties`, with a ``regime`` column.
     """
     from sklearn.cluster import KMeans
     from sklearn.preprocessing import StandardScaler
@@ -195,6 +198,9 @@ def trading_days(seed: int = 20261206, window: int = 21) -> pd.DataFrame:
     stormy = past["log_vol"].groupby(labels).mean().idxmax()
     out = returns.loc[past.index].join(past)
     out["regime"] = np.where(labels == stormy, "turbulent", "calm")
+    # about 2-3% of returns are exactly zero; break the ties so ranks exist
+    cols = list(STOCKS.values())
+    out[cols] = break_ties(out[cols].to_numpy(), seed)
     return out
 
 

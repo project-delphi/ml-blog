@@ -84,13 +84,15 @@ def tail_dependence(X, q: float = 0.1) -> dict:
     reach their extremes together.
     """
     U = pseudo_observations(X)
-    if q * (len(U) + 1) < 1:
-        raise ValueError(f"q = {q} leaves no rows in a tail of {len(U)} rows")
-    low = (U[:, 0] <= q) & (U[:, 1] <= q)
-    high = (U[:, 0] > 1 - q) & (U[:, 1] > 1 - q)
+    # by rank, so both tails hold the same k rows of each feature
+    R, n = np.round(U * (len(U) + 1)), len(U)
+    k = int(np.floor(q * (n + 1) + 1e-9))
+    if k < 1:
+        raise ValueError(f"q = {q} leaves no rows in a tail of {n} rows")
+    low, high = R <= k, R > n - k
     return {
-        "lower": float(low.sum() / (U[:, 0] <= q).sum()),
-        "upper": float(high.sum() / (U[:, 0] > 1 - q).sum()),
+        "lower": float((low[:, 0] & low[:, 1]).sum() / low[:, 0].sum()),
+        "upper": float((high[:, 0] & high[:, 1]).sum() / high[:, 0].sum()),
     }
 
 
