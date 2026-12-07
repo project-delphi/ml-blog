@@ -5,6 +5,7 @@ number formatting. Code that teaches a post's idea stays in the post.
 """
 
 from . import (
+    copula,
     data,
     dependence,
     effects,
@@ -14,9 +15,11 @@ from . import (
     plot,
     rbridge,
     report,
+    resample,
     select,
     shape,
     simulate,
+    stein,
     text,
     twosample,
 )
@@ -25,6 +28,7 @@ SEED = 20261206  # the series' default seed; a post states any other it uses
 
 __all__ = [
     "SEED",
+    "copula",
     "data",
     "dependence",
     "effects",
@@ -34,9 +38,11 @@ __all__ = [
     "plot",
     "rbridge",
     "report",
+    "resample",
     "select",
     "shape",
     "simulate",
+    "stein",
     "text",
     "twosample",
 ]

@@ -5,6 +5,7 @@ between the clusters found in them is an artefact of having clustered first.
 """
 
 import numpy as np
+from scipy import stats
 from sklearn.cluster import KMeans
 
 
@@ -35,3 +36,30 @@ def shifted_groups(n: int, p: int, shift: float, informative: int, seed: int):
     X = rng.standard_normal((n, p))
     X[group == 1, :informative] += shift
     return X, group
+
+
+def copula_pair(n: int, family: str, theta: float, seed: int, scale=(1.0, 1.0)):
+    """``n`` rows of two features with normal marginals joined by a chosen copula.
+
+    ``family`` is ``"gaussian"`` (``theta`` is the correlation of the normal
+    scores) or ``"clayton"`` (``theta > 0``; the features fall together, with
+    lower tail dependence ``2 ** (-1 / theta)`` and Kendall's tau
+    ``theta / (theta + 2)``). ``scale`` multiplies each feature's SD, which
+    changes the marginals and leaves the copula alone.
+    """
+    rng = np.random.default_rng(seed)
+    if family == "gaussian":
+        Z = rng.multivariate_normal([0, 0], [[1, theta], [theta, 1]], n)
+    elif family == "clayton":
+        u, w = rng.uniform(size=(2, n))
+        v = ((w ** (-theta / (1 + theta)) - 1) * u ** (-theta) + 1) ** (-1 / theta)
+        Z = stats.norm.ppf(np.column_stack([u, v]))
+    else:
+        raise ValueError(f"unknown copula family {family!r}")
+    return Z * np.asarray(scale, float)
+
+
+def clayton_matching(rho: float) -> float:
+    """The Clayton parameter with the same Kendall's tau as a Gaussian copula ``rho``."""
+    tau = 2 / np.pi * np.arcsin(rho)
+    return 2 * tau / (1 - tau)

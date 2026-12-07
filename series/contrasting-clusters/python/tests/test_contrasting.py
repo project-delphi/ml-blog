@@ -383,3 +383,90 @@ def test_numeric_cluster_labels_sort_numerically():
 
     assert effects._ordered([10, 2, 1, 0]) == [0, 1, 2, 10]
     assert effects._ordered(["B", "A", "C"]) == ["A", "B", "C"]
+
+
+def test_copula_tools_ignore_increasing_transforms():
+    from contrasting import copula
+
+    A = simulate.copula_pair(120, "gaussian", 0.7, 2)
+    B = simulate.copula_pair(120, "clayton", 2.0, 3)
+    warped = np.column_stack([np.exp(B[:, 0]), B[:, 1] ** 3])
+    assert copula.cvm_statistic(
+        copula.pseudo_observations(A), copula.pseudo_observations(B)
+    ) == pytest.approx(
+        copula.cvm_statistic(
+            copula.pseudo_observations(A), copula.pseudo_observations(warped)
+        )
+    )
+    assert copula.tail_dependence(B) == copula.tail_dependence(warped)
+    assert copula.corner_counts(B).sum() == len(B)
+
+
+def test_simulated_copulas_have_their_dependence():
+    from contrasting import copula
+
+    g = simulate.copula_pair(4000, "gaussian", 0.7, 0)
+    c = simulate.copula_pair(4000, "clayton", simulate.clayton_matching(0.7), 1)
+    tau = 2 / np.pi * np.arcsin(0.7)
+    assert stats.kendalltau(*g.T)[0] == pytest.approx(tau, abs=0.03)
+    assert stats.kendalltau(*c.T)[0] == pytest.approx(tau, abs=0.03)
+    assert (
+        copula.tail_dependence(c, 0.05)["lower"]
+        > copula.tail_dependence(g, 0.05)["lower"]
+    )
+
+
+def test_stein_kernel_is_centred_under_the_model_and_scores_are_gradients():
+    from contrasting import stein
+
+    rng = np.random.default_rng(0)
+    X = rng.standard_normal((1500, 2))
+    K = stein.stein_kernel(X, -X)
+    assert (K.sum() - np.trace(K)) / (len(X) * (len(X) - 1)) == pytest.approx(
+        0, abs=0.01
+    )
+    assert stein.ksd(X + 0.5, -(X + 0.5)) > 0.1
+    Y = rng.standard_normal((7, 2))
+    assert stein.stein_kernel(X[:5], -X[:5], Y, -Y) == pytest.approx(
+        stein.stein_kernel(np.vstack([X[:5], Y]), -np.vstack([X[:5], Y]))[:5, 5:]
+    )
+    shifted = X[:400] + [1.0, 0.0]  # more mass to the right of the model's centre
+    w = stein.stein_witness(np.array([[1.0, 0.0], [-1.5, 0.0]]), shifted, X)
+    assert w[0] > 0 > w[1]
+    data, pt, h, eps = rng.standard_normal((30, 2)), np.array([0.3, -0.2]), 0.4, 1e-6
+
+    def logkde(p):
+        return np.log(np.exp(-((data - p) ** 2).sum(1) / (2 * h * h)).sum())
+
+    fd = [(logkde(pt + eps * e) - logkde(pt - eps * e)) / (2 * eps) for e in np.eye(2)]
+    assert stein.kde_score(pt[None], data, h)[0] == pytest.approx(fd, rel=1e-5)
+    assert stein.gaussian_score(np.zeros((1, 2)), X)[0] == pytest.approx(
+        np.linalg.solve(np.cov(X, rowvar=False), X.mean(0)), abs=1e-9
+    )
+
+
+def test_pair_tests_see_what_they_target_and_resampling_has_level():
+    from contrasting import copula, resample, stein
+
+    A = simulate.copula_pair(500, "gaussian", 0.7, 5)
+    B = simulate.copula_pair(500, "clayton", simulate.clayton_matching(0.7), 6)
+    assert copula.copula_test(A, B, 99, 0)["p"] <= 0.05
+    wide = simulate.copula_pair(500, "gaussian", 0.7, 6, (1.5, 1.5))
+    assert twosample.box_m(A, wide)["p"] < 0.001
+    assert stein.ksd_test(A, wide, "gaussian", 99, 0)["p"] <= 0.05
+    assert copula.copula_test(A, wide, 99, 0)["p"] > 0.05
+    pool = simulate.copula_pair(4000, "gaussian", 0.5, 7)
+    rates = resample.rejection_rates(
+        {"t": lambda A, B, s: stats.ttest_ind(A[:, 0], B[:, 0]).pvalue},
+        pool,
+        m=50,
+        draws=200,
+    )
+    assert rates["t"] < 0.1
+    shifted = resample.rejection_rates(
+        {"t": lambda A, B, s: stats.ttest_ind(A[:, 0], B[:, 0]).pvalue},
+        pool,
+        pool + 1,
+        m=50,
+    )
+    assert shifted["t"] > 0.9

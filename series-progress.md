@@ -335,3 +335,82 @@ cannot be realigned: inline values are spliced into it), then a project render t
 put them in the listing, search, sitemap and feed. Open items: ClusterDE install;
 `make test` skipping the series package tests (Makefile, ask first); two word-count
 edge cases (multi-line YAML captions, comments wrapping a fence).
+
+## Parts 13-16: pairs of features (2026-12-06)
+
+Asked for: four posts, at most 1,000 words each excluding code and references, on how
+traditional tests, copulas, Stein's method, and copulas with Stein's method help
+contrast two clusters on a pair of features.
+
+| Part | Words | Compute (cells) | What it shows |
+|---|---|---|---|
+| 13. Pairs, the traditional way | 808 | ~20 s | Hotelling, Box's M, Fisher z, 2-D KS, energy: 3-10% power on a copula-only difference |
+| 14. Pairs through copulas | 858 | ~30 s | Cramér-von Mises copula test: 94%; 5% when only the spreads differ |
+| 15. Pairs through Stein's method | 902 | ~80 s | KSD of B against A's fitted normal: 28%; 100% on spread; 2% swapped |
+| 16. Copulas and Stein together | 839 | ~200 s | KSD on normal scores: 99%; 5% on spread; 0% swapped |
+
+- One synthetic design for all four (`simulate.pair_clusters`): 500 rows a cluster,
+  normal marginals, A a Gaussian copula (r = 0.7), B a Clayton copula with the same
+  Kendall's tau (theta 1.95). Kinds `none`, `spread` (B 1.5x wide), `copula`,
+  `swapped`. Worked pair at `cc.SEED`; studies at `cc.SEED + 1000 + 2i`, 200 each,
+  99 permutations, through `simulate.rejection_rates`, so the four posts' tables
+  agree cell for cell.
+- n chosen on power, before looking at draws: at n = 300 the copula test had 65% power
+  and missed on the worked draw (p = 0.12); at 500 it has 94%.
+- New modules `contrasting.copula` (normal scores, empirical copula, CvM statistic,
+  rank-and-re-rank permutation test, tail dependence, corner counts) and
+  `contrasting.stein` (IMQ Stein kernel from matrix products, Gaussian and KDE scores,
+  KSD permutation test that refits the model per shuffle, Stein witness); Box's M and
+  the 2-D KS test added to `twosample`. Stein kernel checked against the 3-D reference
+  to 1e-14; KDE score against finite differences; 5 new tests (38 pass).
+- Found while building, now in the posts: the Stein test is one-sided (B against a
+  Gaussian copula fitted to a Clayton A: 0%, the copula test 94%). On raw values its
+  power goes to marginal noise: normal scores from the pooled rows (bounded, marginals
+  free) give 30.5%, per-cluster normal scores 99%, so the gain is identical marginals,
+  not bounded values. Re-ranking inside each permutation matters: without it the
+  per-cluster normal-score test is conservative (1.5% power at n = 300).
+- Caught by looking at figures: the first Part 15 figure was a Stein variational
+  gradient field described as "arrows point outward from the corner"; they did not,
+  and a mean shift dominated it. Replaced by the scalar Stein witness. Its raw-value
+  split across the diagonal was checked: matching B's mean and covariance to A's
+  shrinks it below a third (asserted in the post). Part 14's grid caption first
+  called the corner cell the only large change; one off-diagonal cell moves more
+  (-17), and the prose now says so. Part 13's heading "Every test passes the pair"
+  sat above an energy p of 0.039 (6.5% power, so luck); reworded.
+- References added and verified (Crossref, PMLR): box1949, fasano1987,
+  remillard2009, genest2009, liu2016ksd, chwialkowski2016, gorham2017. PMLR gives
+  Liu, Lee and Jordan without middle initials; the bib follows it.
+
+### Rewritten on real data (2026-12-06, same day)
+
+Asked for, in turn: real stock pairs and KDD Cup 99 http/smtp; at most 1,300 words;
+at least 10,000 points per example; then no synthetic data at all. All four posts now
+use two real datasets and no simulation.
+
+| Part | Words | Compute (cells) | What it shows |
+|---|---|---|---|
+| 13 | 1,100 | ~90 s | All classical tests reject web vs mail; Box's M and Fisher z also reject 22-69% of same-service draws |
+| 14 | ~920 | ~45 s | Copula test calibrated; 65% at 200 each, 92% at 400; mail's dependence is one corner (upper tail 0.76 at q = 0.02) |
+| 15 | ~1,090 | ~270 s | Raw Stein: mail fails web's normal in every draw (location); turbulent days do not fail calm's normal (p 1.0, 0.76) because calm days misfit it more |
+| 16 | ~1,030 | ~250 s | Stein on normal scores: rejects both stock directions; on KDD 76% vs CvM 65% at 200 each; maps show mail's top-right corner, turbulent days' diagonal |
+
+- KDD: `data.kdd_connections()` caches every normal http and smtp connection from the
+  full data (565,287 web, 95,126 mail) as Parquet; the first load takes ~4 min and
+  6 GB. `data.break_ties` nudges by at most 1e-6 so ranks exist. k-means on the three
+  features recovers the service at ARI 0.86. Mail's top-right group: 2,031
+  connections (2.1%), ~12 kB sent, ~1.4 kB back; without it r falls from 0.51 to 0.11.
+- Stocks: Meta and Amazon histories give fewer than 10,000 days, so the pairs are
+  Apple-Microsoft and Walmart-Target, 1986-03-14 to 2026-11-30, 10,236 labelled days
+  (7,670 calm, 2,566 turbulent in 243 runs). Yahoo chart API, cached locally, never
+  committed. k-means regimes from the S&P 500's past 21 days; 10 seeds agree to
+  ARI >= 0.99.
+- Detection rates are measured by drawing m rows from each real cluster 200 times
+  (`contrasting.resample.rejection_rates`); drawing both samples from one cluster
+  gives the false-rejection rate. `simulate.pair_clusters` and the synthetic
+  `simulate.rejection_rates` were removed; `copula_pair` and `clayton_matching`
+  stay, used by the package tests.
+- Real-data findings that replaced synthetic ones: the synthetic "swapped" one-sided
+  failure did not appear on real data; Part 15's one-sidedness is now shown by the
+  stock directions (turbulent | calm p = 1.0, calm | turbulent p = 0.01). The
+  pooled-rank control was dropped; Part 16 instead shows the Gaussian copula fits
+  (43% within one Mahalanobis unit vs 39% for a normal; 57% on raw returns).

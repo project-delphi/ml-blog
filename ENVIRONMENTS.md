@@ -299,7 +299,7 @@ rerun of the sweep needs an explicit re-render of that post.
 
 ## The Contrasting Clusters posts share one venv, one R environment and one package
 
-The twelve parts (`contrasting-clusters-*`) pin the kernel
+The sixteen parts (`contrasting-clusters-*`) pin the kernel
 **`contrasting-clusters-blog`** over `.venv-contrasting-clusters`. Their shared assets
 live outside `posts/`, in `series/contrasting-clusters/` (its `README.md` maps the
 folder): the `contrasting` package, which the venv installs editable, so posts write

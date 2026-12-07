@@ -1,6 +1,6 @@
 # Contrasting Clusters: shared series assets
 
-Everything the twelve posts share lives here, so the series can move to a microsite or
+Everything the sixteen posts share lives here, so the series can move to a microsite or
 a book by copying this folder and the post folders, and remapping two files.
 
 | Path | What it is |
@@ -11,7 +11,7 @@ a book by copying this folder and the post folders, and remapping two files.
 | `includes/` | Callouts and notes repeated across parts (`{{< include >}}`) |
 | `python/contrasting/` | The companion package: loaders, plot theme, effect sizes, simulators, R bridge |
 | `R/` | R scripts the bridge calls, and the R environment's recipe |
-| `data/` | `penguins.csv` (committed); PBMC 3k and 20 Newsgroups (downloaded, git-ignored) |
+| `data/` | `penguins.csv` (committed); PBMC 3k, 20 Newsgroups, Yahoo prices and KDD Cup 1999 (downloaded, git-ignored) |
 
 Navigation comes from the project shortcode `_extensions/series-nav/`: a post sets
 `series-dir: ../../series/contrasting-clusters` and writes `{{< series-nav top >}}`,
@@ -34,6 +34,10 @@ three read `parts.yml`, so no post hard-codes another's URL.
   too old for current CRAN). Recipe in `R/environment.yml` and `R/install.R`.
   `contrasting.paths.rscript()` finds it; `CONTRASTING_RSCRIPT` overrides.
 - Data: `.venv-contrasting-clusters/bin/python -m contrasting.data` downloads and
-  caches PBMC 3k (10x Genomics, via Scanpy) and 20 Newsgroups (via scikit-learn).
+  caches PBMC 3k (10x Genomics, via Scanpy), 20 Newsgroups (via scikit-learn), daily
+  prices from Yahoo Finance's chart service (whose terms forbid redistribution, so
+  `data/yahoo/` must never be committed), and every normal web and mail connection
+  from the full KDD Cup 1999 data. The KDD load takes about four minutes and 6 GB of
+  memory once, then reads a small Parquet cache.
 
 Tests: `.venv-contrasting-clusters/bin/python -m pytest series/contrasting-clusters/python/tests -q`.

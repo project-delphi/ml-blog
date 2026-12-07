@@ -1,0 +1,298 @@
+---
+title: "Contrasting Clusters, Part 13: Pairs of Features, the Traditional Way"
+subtitle: "Centre, ellipse, correlation and whole-distribution tests on web and mail traffic and on calm and turbulent trading days"
+description: "The classical tests for a pair of features compare two clusters' centres, covariance ellipses, correlations or whole distributions. On 565,287 web and 95,126 mail connections from KDD Cup 1999, and on forty years of calm and turbulent trading days, they reject, all of them on the traffic and all but Hotelling's on the trading days. Two of them also reject when both samples come from the same cluster, and none says how the pair's relationship differs."
+author: "Ravi Kalia"
+date: "2026-12-06"
+categories: [Contrasting Clusters, Clustering, Statistics]
+image: "./cover.png"
+tags: [bivariate, Hotelling, Box's M, Fisher z, Kolmogorov-Smirnov, energy distance, KDD Cup 1999, stock returns]
+jupyter: contrasting-clusters-blog
+series-dir: ../../series/contrasting-clusters
+bibliography: ../../series/contrasting-clusters/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![Pairs of Features, the Traditional Way](./cover.png)
+
+{{< series-nav top >}}
+
+Test whether two clusters differ in a pair of features with the classical tests, and
+see what those tests can and cannot say on real data.
+
+```{python}
+#| label: setup
+#| include: false
+import numpy as np
+import pandas as pd
+from matplotlib.patches import Ellipse
+from scipy import stats
+from sklearn.cluster import KMeans
+from sklearn.metrics import adjusted_rand_score
+from sklearn.preprocessing import StandardScaler
+
+import contrasting as cc
+from contrasting import plot as P
+from contrasting import report as R
+from contrasting import resample as rs
+from contrasting import twosample as ts
+
+P.setup()
+```
+
+```{python}
+#| label: kdd
+# normal web (http) and mail (smtp) connections from the full KDD Cup 1999 data
+kdd = cc.data.kdd_connections()
+X = cc.data.break_ties(kdd[["src_bytes", "dst_bytes"]].to_numpy(), cc.SEED)
+web, mail = X[kdd.service.values == "http"], X[kdd.service.values == "smtp"]
+three = StandardScaler().fit_transform(kdd[["duration", "src_bytes", "dst_bytes"]])
+ari = adjusted_rand_score(kdd.service, KMeans(2, n_init=10, random_state=cc.SEED)
+                          .fit_predict(three))
+
+def summary(Y):
+    sent, back = np.exp(np.median(Y, 0)) - 0.1
+    return {"median bytes sent": f"{sent:,.0f}", "median bytes back": f"{back:,.0f}",
+            "correlation": R.num(np.corrcoef(Y.T)[0, 1]),
+            "rank correlation": R.num(stats.spearmanr(*Y.T)[0])}
+
+profile = pd.DataFrame({f"Web ({len(web):,})": summary(web),
+                        f"Mail ({len(mail):,})": summary(mail)})
+# a separate group of large mail messages with larger replies (upper right)
+big = (mail[:, 0] > 9) & (mail[:, 1] > 6.5)
+big_sent, big_back = np.exp(np.median(mail[big], 0)) - 0.1
+r_without = np.corrcoef(mail[~big].T)[0, 1]
+p_full = [ts.hotelling(web, mail)["p"], ts.box_m(web, mail)["p"],
+          cc.dependence.fisher_z_test(np.corrcoef(web.T)[0, 1], len(web),
+                                      np.corrcoef(mail.T)[0, 1], len(mail))["p"]]
+
+tests = {
+    "Hotelling's T² (centres)": lambda A, B, s: ts.hotelling(A, B)["p"],
+    "Box's M (covariance ellipses)": lambda A, B, s: ts.box_m(A, B)["p"],
+    "Fisher's z (correlations)": lambda A, B, s: cc.dependence.fisher_z_test(
+        np.corrcoef(A.T)[0, 1], len(A), np.corrcoef(B.T)[0, 1], len(B))["p"],
+    "2-D Kolmogorov–Smirnov": lambda A, B, s: ts.ks2d_test(A, B, 99, s)["p"],
+    "Energy distance": lambda A, B, s: ts.energy_test(A, B, 99, s)["p"],
+}
+m = 200
+rates = pd.DataFrame({
+    "web vs web": rs.rejection_rates(tests, web, m=m, seed=cc.SEED),
+    "mail vs mail": rs.rejection_rates(tests, mail, m=m, seed=cc.SEED),
+    "web vs mail": rs.rejection_rates(tests, web, mail, m=m, seed=cc.SEED),
+})
+same = rates[["web vs web", "mail vs mail"]]
+normal_theory = ["Box's M (covariance ellipses)", "Fisher's z (correlations)"]
+
+# claims the prose states in words
+assert 0.01 < big.mean() < 0.05 and r_without < 0.2
+assert ari > 0.8 and max(p_full) < 1e-10 and (rates["web vs mail"] > 0.9).all()
+assert (same.loc[normal_theory] > 0.2).all().all()
+assert (same.drop(index=normal_theory) <= 0.06).all().all()
+```
+
+A scatter plot per cluster is where most comparisons of two features start. The eye
+compares where the clouds sit, how wide they are and how they tilt, and each of
+those has a classical test. On real data the tests answer at once, and the answer is
+almost always yes. The harder questions are whether to believe it and what it means.
+
+## Web and mail connections
+
+KDD Cup 1999 [@stolfo1999] holds network connections from the 1998 DARPA
+intrusion detection evaluation, according to
+[scikit-learn's description](https://scikit-learn.org/stable/datasets/real_world.html#kddcup-99-dataset):
+simulated traffic on a closed network with attacks injected by hand, made to train
+intrusion detectors. scikit-learn's http and smtp subsets keep the logged-in web
+and mail connections from all 4.9 million records, with byte counts on a
+$\log(x + 0.1)$ scale.
+
+- **Clusters**: the `{python} f"{len(web):,}"` normal web connections and the
+  `{python} f"{len(mail):,}"` normal mail connections. k-means with two clusters on
+  the three features (duration and the two byte counts) recovers the service with an
+  adjusted Rand index of `{python} R.num(ari)`, so the services are close to the
+  clusters k-means would report. The service is known in advance, so the double
+  dipping of {{< series-link 2 >}} does not arise.
+- **Pair**: bytes sent by the client and bytes sent back by the server.
+- **Question**: do the two byte counts move together the same way in web and mail
+  traffic? An intrusion detector that learned one service's normal relationship
+  would flag the other's normal traffic.
+- **Limits**: the data describe one simulated network from 1998. Byte counts
+  repeat often, so ties are broken at random by a nudge of at most $10^{-6}$.
+
+## The classical tests
+
+Each test takes one view of the pair:
+
+- **Hotelling's T²** compares the two centres, scaled by the pooled covariance
+  ({{< series-link 4 >}}).
+- **Box's M** compares the two covariance matrices: the size, shape and tilt of
+  each cloud's ellipse [@box1949].
+- **Fisher's z** compares the two correlations ({{< series-link 10 >}}).
+- **The two-dimensional Kolmogorov–Smirnov test** takes every point as an origin,
+  splits the plane into four quadrants there, and finds the largest gap between the
+  clusters' shares of any quadrant [@fasano1987].
+- **The energy distance** compares whole distributions through distances between
+  points ({{< series-link 4 >}}).
+
+The first three assume each cluster is bivariate normal. The last two use
+permutations of the cluster labels and assume nothing about shape.
+
+## The services differ on every summary
+
+```{python}
+#| label: fig-kdd
+#| fig-cap: "Bytes sent against bytes back for 5,000 connections of each service, drawn at random, with each service's 95% normal ellipse from all its connections. Log scale."
+#| fig-alt: "Two scatter panels. Web connections form one dense, tall, narrow band: request sizes vary little and reply sizes a lot; a few connections with no bytes sit far to the bottom left. Mail connections form a flat cloud of messages with short replies, and a small separate group of large messages with larger replies sits at the upper right, outside the ellipse."
+rng = np.random.default_rng(cc.SEED)
+fig, axes = P.plt.subplots(1, 2, figsize=(7.8, 3.6))
+for ax, Y, color, name in ((axes[0], web, P.SERIES[0], "Web"), (axes[1], mail, P.SERIES[1], "Mail")):
+    show = Y[rng.choice(len(Y), 5000, replace=False)]
+    ax.scatter(show[:, 0], show[:, 1], s=3, alpha=0.3, color=color)
+    vals, vecs = np.linalg.eigh(np.cov(Y.T))
+    angle = np.degrees(np.arctan2(vecs[1, 1], vecs[0, 1]))
+    w, h = 2 * np.sqrt(5.991 * vals[::-1])
+    ax.add_patch(Ellipse(Y.mean(0), w, h, angle=angle, fill=False, color=P.INK, lw=1.2))
+    ax.set(title=name, xlabel="log bytes sent")
+    P.despine(ax)
+axes[0].set_ylabel("log bytes back")
+fig.tight_layout()
+P.plt.show()
+```
+
+```{python}
+#| label: tbl-kdd
+#| tbl-cap: "Each service on all its normal connections."
+R.md_table(profile)
+```
+
+A web client sends a small request and gets a larger reply; a mail client sends a
+message and gets a short acknowledgement. On all the connections, Hotelling's T²,
+Box's M and Fisher's z each give p below $10^{-10}$. Fisher's z compares a
+correlation of `{python} profile.iloc[2, 0]` with one of
+`{python} profile.iloc[2, 1]`. The rank correlations, `{python} profile.iloc[3, 0]`
+and `{python} profile.iloc[3, 1]`, tell a weaker story. In mail, a separate group
+of `{python} f"{big.sum():,}"` connections, `{python} R.pct(big.mean(), 1)` of the
+total, sends messages of about `{python} f"{big_sent:,.0f}"` bytes and gets
+`{python} f"{big_back:,.0f}"` back. Without it the correlation is
+`{python} R.num(r_without)`. The group pulls the correlation up, as the pools of
+{{< series-link 10 >}} did, and the ellipse cannot show it.
+
+## A test of nothing still finds something
+
+How far to trust these answers can be measured directly. Draw `{python} m`
+connections from each service, run every test, and repeat 200 times. Then draw both
+samples from the same service, where there is nothing to find, and repeat.
+
+```{python}
+#| label: tbl-rates
+#| tbl-cap: "Share of 200 draws in which each test rejects at the 5% level, with 200 connections in each sample. In the first two columns both samples come from one service, so every rejection is false; a valid test rejects about 5% of the time."
+R.md_table(rates.map(R.pct))
+```
+
+- Every test separates web from mail in nearly every draw.
+- Hotelling's T² and the two permutation tests reject two samples of one service
+  about 5% of the time, as they should.
+- Box's M and Fisher's z reject them far more often, up to
+  `{python} R.pct(same.loc[normal_theory].to_numpy().max())`. Both rest on the
+  normal distribution, and these byte counts are skewed, tied and heavy-tailed.
+  Their p-values on the full data mean little.
+
+## Calm and turbulent trading days
+
+```{python}
+#| label: stocks
+days = cc.data.trading_days()
+calm, turb = days[days.regime == "calm"], days[days.regime == "turbulent"]
+ari_days = min(adjusted_rand_score(days.regime, cc.data.trading_days(seed=s).regime)
+               for s in range(10))
+runs = (days.regime != days.regime.shift()).cumsum()[days.regime == "turbulent"]
+raw = cc.data.stock_returns()[["AAPL", "MSFT", "WMT", "TGT"]]  # before ties are broken
+zeros = (raw == 0).mean()
+zeros_early = (raw[raw.index.year < 2001] == 0).sum() / (raw == 0).sum()
+assert 0.02 <= zeros.min() and zeros.max() < 0.04 and zeros_early.min() > 0.7
+pairs = [("AAPL", "MSFT"), ("WMT", "TGT")]
+names = {"AAPL": "Apple", "MSFT": "Microsoft", "WMT": "Walmart", "TGT": "Target"}
+stock, rise = {}, []
+for a, b in pairs:
+    C, T = calm[[a, b]].to_numpy(), turb[[a, b]].to_numpy()
+    p = {k: f(C, T, cc.SEED) for k, f in tests.items()}
+    assert all(v <= 0.01 for k, v in p.items() if not k.startswith("Hotelling"))
+    rise.append(np.corrcoef(T.T)[0, 1] - np.corrcoef(C.T)[0, 1])
+    stock[f"{names[a]}–{names[b]}"] = {
+        "correlation, calm": R.num(np.corrcoef(C.T)[0, 1]),
+        "correlation, turbulent": R.num(np.corrcoef(T.T)[0, 1]),
+        "spread, turbulent ÷ calm": ", ".join(R.num(v, 1) for v in T.std(0) / C.std(0)),
+        **{k: R.pval(v).removeprefix("p = ") for k, v in p.items()},
+    }
+stock = pd.DataFrame(stock)
+
+assert ari_days > 0.95 and min(rise) > 0.2
+```
+
+The second dataset is daily returns, in percent, of four US stocks and the S&P 500
+index from `{python} f"{days.index[0]:%B %Y}"` to `{python} f"{days.index[-1]:%B %Y}"`,
+from adjusted closing prices on Yahoo Finance's chart service, downloaded on 6
+December 2026 and not redistributed. Do two stocks move together the same way on
+turbulent days as on calm ones? A portfolio holding both depends on the answer.
+
+- Each day is described by the S&P 500's previous 21 trading days: the log of their
+  volatility and their total return. k-means with two clusters gives
+  `{python} f"{len(calm):,}"` calm days and `{python} f"{len(turb):,}"` turbulent
+  ones; ten random starts agree to an adjusted Rand index of at least
+  `{python} R.num(ari_days)`. A day's own returns play no part in its label.
+- The pairs are Apple and Microsoft, and Walmart and Target: two software and
+  hardware companies and two retailers, each with daily prices back to 1986.
+- Between `{python} R.pct(zeros.min(), 0)` and `{python} R.pct(zeros.max(), 0)` of
+  each stock's daily returns are exactly zero, most of them before 2001, when US
+  prices moved in fractions of a dollar. Those ties are broken as for the byte
+  counts.
+
+```{python}
+#| label: tbl-stocks
+#| tbl-cap: "Calm against turbulent days. The permutation tests use 99 permutations, so 0.01 is the smallest p-value they can give."
+R.md_table(stock)
+```
+
+Correlation rises on turbulent days by `{python} R.num(min(rise))` or more, and
+every test except Hotelling's rejects. Turbulent days were chosen for their
+volatility, so their spread is wider by design, and Box's M cannot say whether the
+spread or the tilt drove its answer. The days are also not independent: turbulent
+days come in `{python} runs.nunique()` runs, and every p-value here treats days as
+exchangeable, so they are likely too small.
+
+## More than two features
+
+With $p$ features there are $p(p-1)/2$ pairs: 6 for 4 features, 1,225 for 50. Run
+the chosen test on every pair and control the false discovery rate
+({{< series-link 3 >}}). The limits carry over: a test built on centres and
+covariances still cannot say how a relationship differs.
+
+## Summaries confirm, but do not explain
+
+- On real clusters the classical tests reject readily, because centres and spreads
+  usually differ.
+- The normal-theory tests, Box's M and Fisher's z, also reject when nothing differs
+  if the data are skewed or heavy-tailed. Check them on two samples of one cluster
+  first.
+- None of them says how two features move together differently.
+
+{{< series-link 14 >}} removes each feature's own distribution and compares only how
+the pair moves together.
+
+{{< include ../../series/contrasting-clusters/includes/_companion-code.qmd >}}
+
+{{< series-nav bottom >}}
+
+Tests. Reject. Readily. Normal. Theory. Misleads. Summaries. Hide. Shape.
+
+## References
+
+::: {#refs}
+:::
