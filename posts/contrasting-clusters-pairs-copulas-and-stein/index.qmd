@@ -1,12 +1,12 @@
 ---
 title: "Contrasting Clusters, Part 16: Copulas and Stein's Method Together"
 subtitle: "Rank each cluster to normal scores, then check one against a model of the other's dependence"
-description: "Running the kernel Stein test on each cluster's normal scores compares dependence alone against a model of the other cluster's copula. It ignores differences in the marginals, finds the worked pair's difference in 99% of simulated studies against 94% for the copula test and 28% for Stein's test on raw values, and draws a clean map of where. It stays one-sided: with the model on the wrong cluster it finds nothing."
+description: "Running the kernel Stein test on each cluster's normal scores compares dependence alone against a Gaussian copula fitted to the other cluster. On calm and turbulent trading days it rejects where Stein's test on raw returns could not, because the copula model fits. On KDD Cup 1999 web and mail traffic it ignores the services' different byte counts, finds their different dependence more often than the copula test, and maps it to one corner."
 author: "Ravi Kalia"
 date: "2026-12-06"
 categories: [Contrasting Clusters, Clustering, Statistics]
 image: "./cover.png"
-tags: [copula, Stein's method, kernel Stein discrepancy, normal scores, Gaussian copula, goodness of fit, power]
+tags: [copula, Stein's method, kernel Stein discrepancy, normal scores, Gaussian copula, goodness of fit, KDD Cup 1999, stock returns]
 jupyter: contrasting-clusters-blog
 series-dir: ../../series/contrasting-clusters
 bibliography: ../../series/contrasting-clusters/references.bib
@@ -26,8 +26,7 @@ execute:
 {{< series-nav top >}}
 
 Combine the copula's ranks with Stein's test to compare two clusters' dependence
-against a model, and see what the pairing gains over either method alone and where it
-still fails.
+against a model, and see what the pairing gains over either method alone.
 
 ```{python}
 #| label: setup
@@ -39,62 +38,62 @@ import contrasting as cc
 from contrasting import copula as cop
 from contrasting import plot as P
 from contrasting import report as R
-from contrasting import simulate as sim
+from contrasting import resample as rs
 from contrasting import stein as st
 
 P.setup()
-```
 
-```{python}
-#| label: compute
-A, B = sim.pair_clusters("copula", cc.SEED)  # the pair of Parts 13-15
-ZA, ZB = cop.normal_scores(A), cop.normal_scores(B)
 
 def stein_on_scores(A, B, s, resamples=99):
     """Part 15's test on each cluster's normal scores, re-ranked as in Part 14."""
     return cop.permutation_test(A, B, st.ksd_to_model, cop.normal_scores, resamples, s)["p"]
 
-def stein_on_pooled_scores(A, B, s):
-    """Control: normal scores from the pooled rows, so each cluster keeps its marginals."""
-    Z = cop.normal_scores(np.vstack([A, B]))
-    return st.ksd_test(Z[: len(A)], Z[len(A):], "gaussian", 99, s)["p"]
 
-p_example = stein_on_scores(A, B, cc.SEED, 999)
-
-g = np.linspace(-3, 3, 61)
-grid = np.array([(x, y) for y in g for x in g])
-w_raw = st.stein_witness(grid, *st.standardise(A, B)[::-1])
-w_cop = st.stein_witness(grid, ZB, ZA)
-at = lambda x, y: st.stein_witness(np.array([[x, y]]), ZB, ZA)[0]
-on_ridge, beside_ridge, top_off, top_up = (
-    at(-1.5, -1.5), at(-0.3, -1.8), at(2.4, 0.3), at(0.3, 2.4))
-
-tests = {
-    "Copula test (Part 14)": lambda A, B, s: cop.copula_test(A, B, 99, s)["p"],
-    "Stein, raw values (Part 15)": lambda A, B, s: st.ksd_test(A, B, "gaussian", 99, s)["p"],
-    "Stein, normal scores": stein_on_scores,
-}
-kinds = ["none", "spread", "copula", "swapped"]
-power = sim.rejection_rates(tests, kinds, 200, cc.SEED + 1000)
-control = sim.rejection_rates({"pooled": stein_on_pooled_scores}, ["copula"], 200,
-                              cc.SEED + 1000).loc["copula", "pooled"]
-cvm, raw, both = (power[c] for c in tests)
-
-# claims the prose states in words
-assert p_example < 0.01
-assert on_ridge > 0 > beside_ridge and top_off > 0 and top_up > 0
-assert (power.loc["none"] <= 0.06).all() and both["spread"] <= 0.06 and raw["spread"] == 1
-assert both["copula"] > cvm["copula"] > 0.9 > 0.4 > raw["copula"]
-assert control < 0.4 and abs(control - raw["copula"]) < 0.1
-assert both["swapped"] <= 0.01 and cvm["swapped"] > 0.9
+def inside_one(Z):
+    """Share of rows within one unit of Mahalanobis distance of the centre."""
+    D = Z - Z.mean(0)
+    return float(np.mean(np.einsum("ij,jk,ik->i", D, np.linalg.inv(np.cov(D.T)), D) < 1))
 ```
 
-The two previous parts each fixed what the other lacked.
-{{< series-link 14 >}}'s copula test ignores the marginals but compares two clusters
-with no model of either. {{< series-link 15 >}}'s Stein test checks one cluster
-against a model of the other, but on raw values it found the worked pair's
-difference in only `{python} R.pct(raw["copula"])` of studies. Ranking first and running Stein's test second
-keeps both strengths.
+```{python}
+#| label: stocks
+days = cc.data.trading_days()  # the calm and turbulent days of Parts 13 to 15
+calm, turb = days[days.regime == "calm"], days[days.regime == "turbulent"]
+names = {"AAPL": "Apple", "MSFT": "Microsoft", "WMT": "Walmart", "TGT": "Target"}
+rows, fit = {}, {}
+for a, b in (("AAPL", "MSFT"), ("WMT", "TGT")):
+    C, T = calm[[a, b]].to_numpy(), turb[[a, b]].to_numpy()
+    ZC, ZT = cop.normal_scores(C), cop.normal_scores(T)
+    Cs, Ts = st.standardise(C, T)
+    fit[a] = {"raw own": st.ksd_to_model(Cs, Cs), "raw turbulent": st.ksd_to_model(Cs, Ts),
+              "scores own": st.ksd_to_model(ZC, ZC), "scores turbulent": st.ksd_to_model(ZC, ZT),
+              "inside": inside_one(ZC)}
+    rows[f"{names[a]}–{names[b]}"] = {
+        "turbulent vs calm's copula": stein_on_scores(C, T, cc.SEED),
+        "calm vs turbulent's copula": stein_on_scores(T, C, cc.SEED),
+    }
+rows = pd.DataFrame(rows)
+ZC, ZT = cop.normal_scores(calm[["AAPL", "MSFT"]].to_numpy()), cop.normal_scores(turb[["AAPL", "MSFT"]].to_numpy())
+g = np.linspace(-3.5, 3.5, 57)
+grid = np.array([(x, y) for y in g for x in g])
+w_stock = st.stein_witness(grid, ZT, ZC)
+at = lambda Z, Zm, x, y: st.stein_witness(np.array([[x, y]]), Z, Zm)[0]
+
+# claims the prose states in words
+assert (rows <= 0.01).all().all()
+assert all(f["raw own"] > 0.9 * f["raw turbulent"] and f["scores turbulent"] > 4 * f["scores own"]
+           for f in fit.values())
+assert all(abs(f["inside"] - 0.393) < 0.05 for f in fit.values())
+assert at(ZT, ZC, 0, 0) > 0 and max(at(ZT, ZC, 1, -1.5), at(ZT, ZC, -1, 1.5)) < 0
+```
+
+The two previous parts each fixed what the other lacked, and each failed on real
+data. {{< series-link 14 >}}'s copula test ignores the marginals but has no model
+of either cluster. {{< series-link 15 >}}'s Stein test checks one cluster against a
+model of the other, but a normal model of raw values was swamped by the web and mail
+services' different byte counts, and could not reject turbulent trading days because
+calm days did not fit it either. Ranking first and running Stein's test second
+addresses both.
 
 ## Normal scores
 
@@ -114,78 +113,131 @@ The test is {{< series-link 15 >}}'s, run on normal scores, with
 {{< series-link 14 >}}'s permutation: pool the scores, split them at random, and
 rank each half again. Checking a sample against a copula model this way is a
 goodness-of-fit test for copulas [@genest2009] with a Stein discrepancy as the
-distance. On the worked pair it gives `{python} R.pval(p_example)`.
+distance.
 
-## Where B departs from A's copula
+## A model that fits
+
+The peaks and heavy tails of daily returns belong to the marginals, and normal
+scores remove them. On calm days' normal scores for Apple and Microsoft,
+`{python} R.pct(fit["AAPL"]["inside"])` of rows lie within one unit of Mahalanobis
+distance of the centre, close to a normal's 39%; on raw returns it was 57%. On raw
+returns, calm days' own KSD from their fitted normal was at least nine-tenths of
+turbulent days' KSD from it, for both pairs. On normal scores turbulent days' KSD is
+more than four times calm days' own: the model fits, so the difference shows.
+
+```{python}
+#| label: tbl-stocks
+#| tbl-cap: "p-values of the Stein test on normal scores, calm against turbulent days, 99 permutations each; 0.01 is the smallest possible."
+R.md_table(rows.map(lambda p: R.pval(p).removeprefix("p = ")))
+```
+
+Both directions reject for both pairs, where {{< series-link 15 >}}'s test on raw
+returns rejected in only one. Serial dependence makes these p-values too small, as
+before, but no longer hides the difference.
+
+## Where the dependence differs
+
+```{python}
+#| label: kdd
+kdd = cc.data.kdd_connections()  # the web and mail connections of Parts 13 to 15
+X = cc.data.break_ties(kdd[["src_bytes", "dst_bytes"]].to_numpy(), cc.SEED)
+web, mail = X[kdd.service.values == "http"], X[kdd.service.values == "smtp"]
+ZW, ZM = cop.normal_scores(web), cop.normal_scores(mail)
+w_kdd = st.stein_witness(grid, ZM, ZW)
+
+assert at(ZM, ZW, 2.5, 2.5) == max(at(ZM, ZW, x, y) for x in (-2.5, 2.5) for y in (-2.5, 2.5))
+assert at(ZM, ZW, 2.5, 2.5) > 0 > max(at(ZM, ZW, 2.5, -2.5), at(ZM, ZW, -2.5, 2.5))
+```
 
 ```{python}
 #| label: fig-witness
-#| fig-cap: "The Stein witness of cluster B against a normal fitted to cluster A. Left: on standardised raw values (the map of Part 15). Right: on each cluster's normal scores. Orange: B has more rows than A's model predicts; purple: fewer. The black line is zero."
-#| fig-alt: "Two heatmaps with cluster B's points. Left, orange fills the upper-left half and purple the lower-right half, split along the diagonal. Right, an orange band runs along the lower-left half of the diagonal with purple patches on either side of it, and orange lobes sit above and to the right of the upper-right end of the cloud, off the diagonal."
-fig, axes = P.plt.subplots(1, 2, figsize=(7.8, 3.8), sharey=True)
-for ax, w, X, title in ((axes[0], w_raw, st.standardise(A, B)[1], "Raw values"),
-                        (axes[1], w_cop, ZB, "Normal scores")):
+#| fig-cap: "The Stein witness on normal scores: one cluster against the Gaussian copula fitted to the other, with the first cluster's rows (a random 3,000 for mail). Left: mail against web's copula. Right: turbulent days against calm days' copula, Apple and Microsoft. Orange: more rows than the model predicts; purple: fewer. The black line is zero."
+#| fig-alt: "Two heatmaps on the same square grid. Left, mail's points form a round cloud; the strongest orange sits in the top-right corner around a small dense cluster of points, a weaker orange area fills the bottom left, and purple covers the top-left and bottom-right corners. Right, turbulent days form a narrow cloud along the diagonal; a band of orange follows the diagonal and two large purple areas sit on either side of it."
+rng = np.random.default_rng(cc.SEED)
+fig, axes = P.plt.subplots(1, 2, figsize=(7.8, 3.8))
+panels = ((axes[0], w_kdd, ZM[rng.choice(len(ZM), 3000, replace=False)], "Mail vs web's copula",
+           "bytes sent", "bytes back"),
+          (axes[1], w_stock, ZT, "Turbulent vs calm's copula", "Apple", "Microsoft"))
+for ax, w, Z, title, xl, yl in panels:
     W = w.reshape(len(g), len(g))
     lim = np.abs(W).max()
     ax.imshow(W, origin="lower", extent=(g[0], g[-1], g[0], g[-1]), cmap="PuOr_r",
               vmin=-lim, vmax=lim)
     ax.contour(g, g, W, levels=[0], colors=P.INK, linewidths=0.7)
-    ax.scatter(X[:, 0], X[:, 1], s=3, alpha=0.45, color=P.INK)
-    ax.set(title=title, xlabel="feature 1")
+    ax.scatter(Z[:, 0], Z[:, 1], s=2, alpha=0.35, color=P.INK)
+    ax.set(xlim=(g[0], g[-1]), ylim=(g[0], g[-1]), title=title, xlabel=f"{xl}, normal score",
+           ylabel=f"{yl}, normal score")
     P.despine(ax)
-axes[0].set_ylabel("feature 2")
 fig.tight_layout()
 P.plt.show()
 ```
 
-On normal scores the map shows the Clayton copula's shape against the Gaussian:
+On normal scores the maps show dependence, not location:
 
-- B has more rows than A's copula predicts along the lower-left half of the
-  diagonal, and fewer just beside it. Low values come in pairs.
-- At the upper-right end B has more rows off the diagonal. High values come
-  together less often.
+- **Mail against web's copula.** The strongest excess is the top-right corner, the
+  group of large messages with large replies that {{< series-link 13 >}} found and
+  {{< series-link 14 >}}'s tail dependence measured. Mail also has more rows in the
+  bottom-left corner and fewer in the other two: its byte counts rise together
+  where web's barely do. Compare {{< series-link 15 >}}'s map of the same clusters,
+  which showed only that mail sends more bytes.
+- **Turbulent against calm days' copula.** A band of excess along the diagonal,
+  with shortfalls on either side: the stocks move together more tightly, which is
+  the rise in correlation of {{< series-link 13 >}} seen as a shape.
 
-On raw values the same corner is one signal among several.
+## How often it finds the difference
 
-## Power, and what the ranks bought
+```{python}
+#| label: power
+tests = {
+    "Copula test (Part 14)": lambda A, B, s: cop.copula_test(A, B, 99, s)["p"],
+    "Stein on normal scores": stein_on_scores,
+}
+sizes = [50, 100, 200, 400]
+power = pd.DataFrame({
+    "web vs web, 200 each": rs.rejection_rates(tests, web, m=200, seed=cc.SEED),
+    "mail vs mail, 200 each": rs.rejection_rates(tests, mail, m=200, seed=cc.SEED),
+    **{f"mail vs web, {m} each": rs.rejection_rates(tests, web, mail, m=m, seed=cc.SEED)
+       for m in sizes},
+}).T
+back = rs.rejection_rates({"x": stein_on_scores}, mail, web, m=200, seed=cc.SEED).iloc[0]
+cvm, both = (power[c] for c in tests)
 
-The same 200 simulated studies as Parts 13 to 15:
+assert power.iloc[:2].max().max() <= 0.07
+assert (both.iloc[2:] >= cvm.iloc[2:]).all() and both.iloc[-1] > 0.9
+assert abs(back - both["mail vs web, 200 each"]) < 0.1
+```
+
+Drawn from the web and mail services as in Parts 13 to 15:
 
 ```{python}
 #| label: tbl-power
-#| tbl-cap: "Share of 200 simulated pairs of clusters (500 rows each) in which each test rejects at the 5% level, 99 permutations each."
-label = {"none": "No difference", "spread": "B's features 1.5 times as wide",
-         "copula": "Copulas differ (the worked pair)", "swapped": "Copulas differ, clusters swapped"}
-R.md_table(power.map(R.pct).rename(index=label))
+#| tbl-cap: "Share of 200 draws in which each test rejects at the 5% level, 99 permutations each. For the Stein test the model is fitted to the first-named service's draw."
+R.md_table(power.map(R.pct))
 ```
 
-- **Dependence alone.** On normal scores the Stein test ignores the wider spread
-  (`{python} R.pct(both["spread"])`), as the copula test does.
-- **More power.** It finds the copula difference in
-  `{python} R.pct(both["copula"])` of studies, against
-  `{python} R.pct(cvm["copula"])` for the copula test and
-  `{python} R.pct(raw["copula"])` on raw values.
-- **Why the ranks help.** On raw values every cluster's marginals carry their own
-  sampling noise, and the normal's score responds to that noise as much as to the
-  dependence. Normal scores computed from the pooled rows, which are bounded like
-  the per-cluster ones but leave each cluster's marginals free, recover only
-  `{python} R.pct(control)`. The gain comes from giving both clusters identical
-  marginals.
-- **Still one-sided.** With the roles swapped it rejects in
-  `{python} R.pct(both["swapped"])` of studies; the copula test still rejects in
-  `{python} R.pct(cvm["swapped"])`. A Gaussian copula fitted to a cluster whose
-  features fall together has nearly the same correlation as B's Gaussian copula,
-  so B fits it.
+- **Calibrated.** On two samples of one service both tests reject about 5% of the
+  time.
+- **Dependence alone.** Raw Stein rejected in every draw from 25 connections,
+  because the services' byte counts differ. On normal scores that difference is
+  gone, and the test needs about as much data as the copula test.
+- **Somewhat more power.** At every size it rejects at least as often as the copula
+  test: `{python} R.pct(both["mail vs web, 200 each"])` against
+  `{python} R.pct(cvm["mail vs web, 200 each"])` at 200 connections each.
+- **Direction.** Web against mail's copula rejects in
+  `{python} R.pct(back)` of draws at 200 each, close to the other direction. Here
+  both clusters fit their Gaussian copulas well enough that the question's
+  one-sidedness does not change the answer, but {{< series-link 15 >}} showed it
+  can.
 
 ## Which to use
 
 - **Do the clusters' dependences differ?** The copula test of
   {{< series-link 14 >}}. It is symmetric and needs no model.
-- **Does a new cluster follow a trusted model of another's dependence?** Stein's
-  test on normal scores. It has more power when the model fits, ignores the
-  marginals, and draws where the clusters part. Name the direction, or run both.
-- **Do the marginals differ?** Neither. {{< series-link 9 >}} compares one feature's
-  shape across clusters.
+- **Does a cluster follow a model of another's dependence?** Stein's test on
+  normal scores. It has more power when the model fits, ignores the marginals, and
+  draws where the clusters part. Name the direction, or run both.
+- **Do the centres or spreads differ?** {{< series-link 13 >}}'s tests, with
+  Hotelling's T² or a permutation test rather than Box's M on skewed data.
 
 ## More than two features
 
@@ -196,23 +248,21 @@ R.md_table(power.map(R.pct).rename(index=label))
   the false discovery rate ({{< series-link 3 >}}).
 - Any copula family with a computable score can replace the Gaussian, including
   ones whose normalising constant is unknown.
-- The swapped case fails because a Gaussian copula is the wrong model for A there.
-  Testing the other way round, A against B's model, is the worked pair's design,
-  the third row of the table.
 
 ## Ranks first, then a model
 
-- Normal scores give both clusters the same marginals, so Stein's test spends its
-  power on dependence.
-- The pairing beats either method alone when the model sits on the right cluster.
-- With the model on the wrong cluster it finds nothing. The copula test does not
-  have that weakness.
+- Normal scores remove the marginals, which is where real data are least normal,
+  so a Gaussian model of what remains fits.
+- With a model that fits, Stein's test finds differences in dependence that it
+  missed on raw values, with more power than the copula test.
+- Its maps show which corner differs: one corner of mail traffic, and the diagonal
+  of turbulent days.
 
 {{< include ../../series/contrasting-clusters/includes/_companion-code.qmd >}}
 
 {{< series-nav bottom >}}
 
-Rank. Then. Model. Power. Rises. Direction. Still. Matters.
+Rank. Then. Model. Dependence. Shows. Corners. Map. Where.
 
 ## References
 

@@ -388,7 +388,8 @@ def test_numeric_cluster_labels_sort_numerically():
 def test_copula_tools_ignore_increasing_transforms():
     from contrasting import copula
 
-    A, B = simulate.pair_clusters("copula", 3, n=120)
+    A = simulate.copula_pair(120, "gaussian", 0.7, 2)
+    B = simulate.copula_pair(120, "clayton", 2.0, 3)
     warped = np.column_stack([np.exp(B[:, 0]), B[:, 1] ** 3])
     assert copula.cvm_statistic(
         copula.pseudo_observations(A), copula.pseudo_observations(B)
@@ -444,13 +445,28 @@ def test_stein_kernel_is_centred_under_the_model_and_scores_are_gradients():
     )
 
 
-def test_pair_tests_have_level_and_see_what_they_target():
-    from contrasting import copula, stein
+def test_pair_tests_see_what_they_target_and_resampling_has_level():
+    from contrasting import copula, resample, stein
 
-    A, B = simulate.pair_clusters("copula", 5)
+    A = simulate.copula_pair(500, "gaussian", 0.7, 5)
+    B = simulate.copula_pair(500, "clayton", simulate.clayton_matching(0.7), 6)
     assert copula.copula_test(A, B, 99, 0)["p"] <= 0.05
-    A, B = simulate.pair_clusters("spread", 5)
-    assert twosample.box_m(A, B)["p"] < 0.001
-    assert stein.ksd_test(A, B, "gaussian", 99, 0)["p"] <= 0.05
-    A, B = simulate.pair_clusters("none", 5, n=200)
-    assert twosample.ks2d_test(A, B, 99, 0)["p"] > 0.05
+    wide = simulate.copula_pair(500, "gaussian", 0.7, 6, (1.5, 1.5))
+    assert twosample.box_m(A, wide)["p"] < 0.001
+    assert stein.ksd_test(A, wide, "gaussian", 99, 0)["p"] <= 0.05
+    assert copula.copula_test(A, wide, 99, 0)["p"] > 0.05
+    pool = simulate.copula_pair(4000, "gaussian", 0.5, 7)
+    rates = resample.rejection_rates(
+        {"t": lambda A, B, s: stats.ttest_ind(A[:, 0], B[:, 0]).pvalue},
+        pool,
+        m=50,
+        draws=200,
+    )
+    assert rates["t"] < 0.1
+    shifted = resample.rejection_rates(
+        {"t": lambda A, B, s: stats.ttest_ind(A[:, 0], B[:, 0]).pvalue},
+        pool,
+        pool + 1,
+        m=50,
+    )
+    assert shifted["t"] > 0.9

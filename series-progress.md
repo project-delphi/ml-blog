@@ -380,3 +380,37 @@ contrast two clusters on a pair of features.
 - References added and verified (Crossref, PMLR): box1949, fasano1987,
   remillard2009, genest2009, liu2016ksd, chwialkowski2016, gorham2017. PMLR gives
   Liu, Lee and Jordan without middle initials; the bib follows it.
+
+### Rewritten on real data (2026-12-06, same day)
+
+Asked for, in turn: real stock pairs and KDD Cup 99 http/smtp; at most 1,300 words;
+at least 10,000 points per example; then no synthetic data at all. All four posts now
+use two real datasets and no simulation.
+
+| Part | Words | Compute (cells) | What it shows |
+|---|---|---|---|
+| 13 | 1,100 | ~90 s | All classical tests reject web vs mail; Box's M and Fisher z also reject 22-69% of same-service draws |
+| 14 | ~920 | ~45 s | Copula test calibrated; 65% at 200 each, 92% at 400; mail's dependence is one corner (upper tail 0.76 at q = 0.02) |
+| 15 | ~1,090 | ~270 s | Raw Stein: mail fails web's normal in every draw (location); turbulent days do not fail calm's normal (p 1.0, 0.76) because calm days misfit it more |
+| 16 | ~1,030 | ~250 s | Stein on normal scores: rejects both stock directions; on KDD 76% vs CvM 65% at 200 each; maps show mail's top-right corner, turbulent days' diagonal |
+
+- KDD: `data.kdd_connections()` caches every normal http and smtp connection from the
+  full data (565,287 web, 95,126 mail) as Parquet; the first load takes ~4 min and
+  6 GB. `data.break_ties` nudges by at most 1e-6 so ranks exist. k-means on the three
+  features recovers the service at ARI 0.86. Mail's top-right group: 2,031
+  connections (2.1%), ~12 kB sent, ~1.4 kB back; without it r falls from 0.51 to 0.11.
+- Stocks: Meta and Amazon histories give fewer than 10,000 days, so the pairs are
+  Apple-Microsoft and Walmart-Target, 1986-03-14 to 2026-11-30, 10,236 labelled days
+  (7,670 calm, 2,566 turbulent in 243 runs). Yahoo chart API, cached locally, never
+  committed. k-means regimes from the S&P 500's past 21 days; 10 seeds agree to
+  ARI >= 0.99.
+- Detection rates are measured by drawing m rows from each real cluster 200 times
+  (`contrasting.resample.rejection_rates`); drawing both samples from one cluster
+  gives the false-rejection rate. `simulate.pair_clusters` and the synthetic
+  `simulate.rejection_rates` were removed; `copula_pair` and `clayton_matching`
+  stay, used by the package tests.
+- Real-data findings that replaced synthetic ones: the synthetic "swapped" one-sided
+  failure did not appear on real data; Part 15's one-sidedness is now shown by the
+  stock directions (turbulent | calm p = 1.0, calm | turbulent p = 0.01). The
+  pooled-rank control was dropped; Part 16 instead shows the Gaussian copula fits
+  (43% within one Mahalanobis unit vs 39% for a normal; 57% on raw returns).

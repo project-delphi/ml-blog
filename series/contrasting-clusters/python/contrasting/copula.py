@@ -24,7 +24,10 @@ def normal_scores(X) -> np.ndarray:
 def empirical_copula(U, at) -> np.ndarray:
     """The share of rows of ``U`` lying below and left of each row of ``at``."""
     U, at = np.asarray(U, float), np.asarray(at, float)
-    return (U[None, :, :] <= at[:, None, :]).all(-1).mean(1)
+    out = np.empty(len(at))
+    for i in range(0, len(at), 500):  # 500 points at a time bounds the memory
+        out[i : i + 500] = (U[None, :, :] <= at[i : i + 500, None, :]).all(-1).mean(1)
+    return out
 
 
 def cvm_statistic(UA, UB) -> float:

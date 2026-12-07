@@ -1,12 +1,12 @@
 ---
 title: "Contrasting Clusters, Part 15: Pairs of Features Through Stein's Method"
 subtitle: "Fit a model to one cluster, and ask whether the other could have come from it, using only the model's score"
-description: "Stein's identity holds for every sample drawn from a model and fails for samples that were not, and the kernel Stein discrepancy measures how far it fails using only the model's score. Fitting a model to one cluster and checking the other against it tests two clusters for a difference and draws where they disagree. The test is one-sided in a way a two-sample test is not."
+description: "Stein's identity holds for every sample drawn from a model and fails for samples that were not, and the kernel Stein discrepancy measures how far it fails using only the model's score. Fitted to KDD Cup 1999 web traffic, a normal model rejects mail traffic from 25 connections. Fitted to calm trading days, it cannot reject turbulent ones, because calm days do not fit it either. The test is one-sided in a way a two-sample test is not."
 author: "Ravi Kalia"
 date: "2026-12-06"
 categories: [Contrasting Clusters, Clustering, Statistics]
 image: "./cover.png"
-tags: [Stein's method, kernel Stein discrepancy, score function, goodness of fit, SVGD, permutation test]
+tags: [Stein's method, kernel Stein discrepancy, score function, goodness of fit, permutation test, KDD Cup 1999, stock returns]
 jupyter: contrasting-clusters-blog
 series-dir: ../../series/contrasting-clusters
 bibliography: ../../series/contrasting-clusters/references.bib
@@ -37,47 +37,40 @@ import pandas as pd
 import contrasting as cc
 from contrasting import plot as P
 from contrasting import report as R
-from contrasting import simulate as sim
+from contrasting import resample as rs
 from contrasting import stein as st
 
 P.setup()
 ```
 
 ```{python}
-#| label: compute
-A, B = sim.pair_clusters("copula", cc.SEED)  # the pair of Parts 13 and 14
-test = st.ksd_test(A, B, "gaussian", 999, cc.SEED)
-test_kde = st.ksd_test(A, B, "kde", 999, cc.SEED)
-test_back = st.ksd_test(B, A, "gaussian", 999, cc.SEED)
+#| label: kdd
+kdd = cc.data.kdd_connections()  # the web and mail connections of Parts 13 and 14
+X = cc.data.break_ties(kdd[["src_bytes", "dst_bytes"]].to_numpy(), cc.SEED)
+web, mail = X[kdd.service.values == "http"], X[kdd.service.values == "smtp"]
 
-# where B departs from A's model: the Stein witness on a grid
-As, Bs = st.standardise(A, B)
-g = np.linspace(-3, 3, 61)
-grid = np.array([(x, y) for y in g for x in g])
-w = st.stein_witness(grid, Bs, As)
-ridge = st.stein_witness(np.array([[-2.0, -2.0], [-1.5, -1.5]]), Bs, As)
-near = lambda pt: int((np.linalg.norm(Bs - pt, axis=1) < 0.5).sum())  # B rows within 0.5
-far_max, far_min = near(grid[w.argmax()]), near(grid[w.argmin()])
-# the same map after giving B exactly A's mean and covariance
-LA, LB = np.linalg.cholesky(np.cov(A.T)), np.linalg.cholesky(np.cov(B.T))
-B_matched = (B - B.mean(0)) @ np.linalg.inv(LB).T @ LA.T + A.mean(0)
-w_matched = st.stein_witness(grid, *st.standardise(A, B_matched)[::-1])
-off = ((grid[:, 0] < -0.5) & (grid[:, 1] > 1.5)) | ((grid[:, 0] > 0) & (grid[:, 1] < -1.5))
-shrink = np.abs(w_matched[off]).mean() / np.abs(w[off]).mean()
+stein = {"Stein test": lambda A, B, s: st.ksd_test(A, B, "gaussian", 99, s)["p"]}
+sizes = [25, 50, 200]
+rates = pd.Series({
+    "web vs web's model, 200 each": rs.rejection_rates(stein, web, m=200, seed=cc.SEED).iloc[0],
+    "mail vs mail's model, 200 each": rs.rejection_rates(stein, mail, m=200, seed=cc.SEED).iloc[0],
+    **{f"mail vs web's model, {m} each": rs.rejection_rates(stein, web, mail, m=m, seed=cc.SEED).iloc[0]
+       for m in sizes}})
 
-power = sim.rejection_rates(
-    {"Stein test": lambda A, B, s: st.ksd_test(A, B, "gaussian", 99, s)["p"]},
-    ["none", "spread", "copula", "swapped"], 200, cc.SEED + 1000)["Stein test"]
+# where mail departs from the normal fitted to web, on the pooled standardised scale
+Ws, Ms = st.standardise(web, mail)
+gx, gy = np.linspace(-2, 6, 61), np.linspace(-2.5, 3.5, 61)
+grid_k = np.array([(x, y) for y in gy for x in gx])
+w_kdd = st.stein_witness(grid_k, Ms, Ws)
+right = grid_k[:, 0] > Ms[:, 0].mean() - Ms[:, 0].std()
 
 # claims the prose states in words
-assert 0.05 < test["p"] < 0.1 and test_kde["p"] < 0.05 and test_back["p"] > 0.1
-assert (ridge > 0).all() and max(far_max, far_min) < 10 and shrink < 1 / 3
-assert power["none"] <= 0.06 and power["spread"] == 1.0
-assert 0.2 < power["copula"] < 0.4 and power["swapped"] <= 0.05
+assert rates.iloc[:2].max() <= 0.06 and (rates.iloc[2:] == 1).all()
+assert (w_kdd[right] > 0).mean() > 0.95 and (w_kdd[grid_k[:, 0] < 0] < 0).mean() > 0.85
 ```
 
 {{< series-link 14 >}} compared two clusters as equals: two samples, one question,
-and a test that does not care which cluster comes first. Often one cluster is better
+and a test that does not care which comes first. Often one cluster is better
 understood than the other. It is larger, older, or already has a model. Then the
 question changes: could the new cluster have come from the old one's model?
 
@@ -115,68 +108,128 @@ Two consequences matter here:
 3. Compute the KSD of cluster B from that model.
 4. Shuffle the cluster labels, refit the model to the new A, and recompute. The
    share of shuffles that match or beat the observed KSD is the p-value. The null
-   includes the error of fitting the model.
+   includes the error of fitting the model, and of the model not fitting.
 
-On the worked pair the test gives `{python} R.pval(test["p"])` with 999 shuffles.
-Using a kernel density estimate of A in place of the normal gives
-`{python} R.pval(test_kde["p"])`. Any model with a score can stand in step 2.
+The KSD sums over all pairs of rows, so the test runs on draws from each cluster,
+as in {{< series-link 13 >}}. Web traffic, with over half a million connections, is
+the cluster to model:
 
-## Where B disagrees with A's model
+```{python}
+#| label: tbl-rates
+#| tbl-cap: "Share of 200 draws in which the Stein test rejects at the 5% level, 99 shuffles each. A is the first-named service's draw, and the model is fitted to it."
+R.md_table(pd.DataFrame({"rejected": rates.map(R.pct)}))
+```
+
+On two samples of one service it rejects about 5% of the time. Mail fails web's
+model in every draw, even with 25 connections each; {{< series-link 14 >}}'s
+copula test needed 400 to find its difference nine times in ten.
+
+## Where one cluster departs from the model
 
 Averaging the Stein kernel over B's rows, with one argument held at a point $y$,
 gives a **witness**: a function whose mean is zero under A's model and equals the
-squared KSD under B. It is positive where B has more rows than the model predicts and
-negative where it has fewer, like the MMD witness of {{< series-link 11 >}}.
+squared KSD under B. It is positive where B has more rows than the model predicts
+and negative where it has fewer, like the MMD witness of {{< series-link 11 >}}.
+
+```{python}
+#| label: stocks
+days = cc.data.trading_days()  # the calm and turbulent days of Parts 13 and 14
+calm, turb = days[days.regime == "calm"], days[days.regime == "turbulent"]
+names = {"AAPL": "Apple", "MSFT": "Microsoft", "WMT": "Walmart", "TGT": "Target"}
+rows, misfit = {}, {}
+for a, b in (("AAPL", "MSFT"), ("WMT", "TGT")):
+    C, T = calm[[a, b]].to_numpy(), turb[[a, b]].to_numpy()
+    Cs, Ts = st.standardise(C, T)
+    misfit[a] = (st.ksd_to_model(Cs, Cs), st.ksd_to_model(Cs, Ts))
+    rows[f"{names[a]}–{names[b]}"] = {
+        "turbulent vs calm's normal": st.ksd_test(C, T, "gaussian", 99, cc.SEED)["p"],
+        "turbulent vs calm's density estimate": st.ksd_test(C, T, "kde", 99, cc.SEED)["p"],
+        "calm vs turbulent's normal": st.ksd_test(T, C, "gaussian", 99, cc.SEED)["p"],
+    }
+rows = pd.DataFrame(rows)
+
+C, T = calm[["AAPL", "MSFT"]].to_numpy(), turb[["AAPL", "MSFT"]].to_numpy()
+Cs, Ts = st.standardise(C, T)
+gs = np.linspace(-4, 4, 61)
+grid_s = np.array([(x, y) for y in gs for x in gs])
+w_stock = st.stein_witness(grid_s, Ts, Cs)
+at = lambda x, y: st.stein_witness(np.array([[x, y]]), Ts, Cs)[0]
+together = min(at(2.5, 2.5), at(-2.5, -2.5))
+apart = max(at(1.2, -1.2), at(2.5, -2.5))  # Apple up, Microsoft down
+inside = {k: (lambda D: float(np.mean(np.einsum("ij,jk,ik->i", D - D.mean(0),
+          np.linalg.inv(np.cov(D.T)), D - D.mean(0)) < 1)))(D) for k, D in (("calm", C), ("turbulent", T))}
+
+assert (rows.iloc[0] > 0.5).all() and (rows.iloc[1:] <= 0.01).all().all()
+assert misfit["AAPL"][0] > misfit["AAPL"][1]
+assert together > 0 > apart and min(inside.values()) > 0.5
+```
 
 ```{python}
 #| label: fig-witness
-#| fig-cap: "The Stein witness of cluster B against the normal fitted to cluster A, on standardised features, with B's rows. Orange: B has more rows than A's model predicts. Purple: fewer. The black line is zero."
-#| fig-alt: "A heatmap with cluster B's points rising along the diagonal. Orange covers the upper-left half of the plot and a band along the lower-left end of the diagonal; purple covers the lower-right half. The strongest colours lie off the cloud of points, in the upper left and lower right."
-fig, ax = P.plt.subplots(figsize=(4.6, 4.2))
-W = w.reshape(len(g), len(g))
-lim = np.abs(W).max()
-ax.imshow(W, origin="lower", extent=(g[0], g[-1], g[0], g[-1]), cmap="PuOr_r",
-          vmin=-lim, vmax=lim)
-ax.contour(g, g, W, levels=[0], colors=P.INK, linewidths=0.7)
-ax.scatter(Bs[:, 0], Bs[:, 1], s=3, alpha=0.45, color=P.INK)
-ax.set(xlabel="feature 1 (standardised)", ylabel="feature 2 (standardised)")
-P.despine(ax)
+#| fig-cap: "The Stein witness of one cluster against the normal fitted to the other, on pooled standardised features, with the first cluster's rows (a random 3,000 for mail). Left: mail against web's model. Right: turbulent days against calm days' model, Apple and Microsoft. Orange: more rows than the model predicts; purple: fewer. The black line is zero."
+#| fig-alt: "Two heatmaps. Left, mail's points lie right of centre in a flat band; orange covers most of the plot, strongest around mail's points, and a faint purple strip runs down the left edge, so the map says only that mail sits to the right of web's model. Right, turbulent days rise along the diagonal; orange fills both ends of the diagonal and the top of the plot, and a purple lobe sits below the diagonal where Apple rises and Microsoft falls, with a smaller one above it."
+rng = np.random.default_rng(cc.SEED)
+fig, axes = P.plt.subplots(1, 2, figsize=(7.8, 3.8))
+panels = ((axes[0], w_kdd, gx, gy, Ms[rng.choice(len(Ms), 3000, replace=False)], "Mail vs web's model",
+           "bytes sent", "bytes back"),
+          (axes[1], w_stock, gs, gs, Ts, "Turbulent vs calm's model", "Apple", "Microsoft"))
+for ax, w, xs, ys, pts, title, xl, yl in panels:
+    W = w.reshape(len(ys), len(xs))
+    lim = np.abs(W).max()
+    ax.imshow(W, origin="lower", extent=(xs[0], xs[-1], ys[0], ys[-1]), cmap="PuOr_r",
+              vmin=-lim, vmax=lim, aspect="auto")
+    ax.contour(xs, ys, W, levels=[0], colors=P.INK, linewidths=0.7)
+    ax.scatter(pts[:, 0], pts[:, 1], s=2, alpha=0.35, color=P.INK)
+    ax.set(xlim=(xs[0], xs[-1]), ylim=(ys[0], ys[-1]), title=title, xlabel=xl, ylabel=yl)
+    P.despine(ax)
 fig.tight_layout()
 P.plt.show()
 ```
 
-The witness is positive along the lower-left end of the diagonal, where B's rows
-crowd: the corner of {{< series-link 13 >}}. But its strongest values lie off the
-cloud, where fewer than 10 of B's rows fall within half a standard deviation. There
-it splits the plane across the diagonal. That split comes from small differences in
-the two clusters' centres and covariances: giving B exactly A's mean and covariance
-shrinks it to `{python} R.pct(shrink)` of its size. On raw values the corner is one
-signal among several.
+The left map says only that mail sits to the right of web's model: mail clients send
+more bytes. A normal model has a centre and an ellipse, and a shift in the centre
+outweighs everything else. That is the location difference
+{{< series-link 13 >}}'s Hotelling test found, drawn.
+
+## When the model does not fit
+
+The right map, for the trading days of Parts 13 and 14, shows a dependence
+difference. Turbulent days have more rows than calm days' model predicts at both
+ends of the diagonal, where the two stocks make large moves together, and fewer
+off it, most clearly where Apple rises and Microsoft falls. That matches the tail dependence of
+{{< series-link 14 >}}. Yet the test does not reject:
+
+```{python}
+#| label: tbl-stocks
+#| tbl-cap: "p-values of the Stein test on calm and turbulent days, 99 shuffles each; 0.01 is the smallest possible."
+R.md_table(rows.map(lambda p: R.pval(p).removeprefix("p = ")))
+```
+
+The reason is that calm days do not fit a normal either. A bivariate normal puts
+39% of its rows within one unit of Mahalanobis distance of the centre; calm days
+put `{python} R.pct(inside["calm"])` there and turbulent days
+`{python} R.pct(inside["turbulent"])`. Daily returns are more peaked and
+heavier-tailed than a normal. For Apple and Microsoft, calm days' own KSD from
+their fitted normal, `{python} R.num(misfit["AAPL"][0], 3)`, exceeds turbulent days'
+KSD from it, `{python} R.num(misfit["AAPL"][1], 3)`. Every shuffle measures that
+misfit, so the real difference disappears inside it.
+
+Two fixes, both in the table:
+
+- **A model that fits A.** A kernel density estimate of calm days, whose score is a
+  weighted pull towards nearby rows, rejects for both pairs.
+- **The other direction.** Calm days against turbulent days' normal also rejects.
 
 ## The question is one-sided
 
-Swapping the clusters asks whether A could have come from B's model. On the worked
-pair it gives `{python} R.pval(test_back["p"])`. The same 200 simulated studies as
-the earlier parts show the pattern:
+The last row of the table asks whether calm days could have come from turbulent
+days' model, and gets a different answer from the first row. A two-sample test
+cannot do that: swapping its clusters leaves its answer unchanged. The Stein test
+answers whether B fits A's model, not whether A and B differ, and the answer depends
+on how well the model describes A.
 
-```{python}
-#| label: tbl-power
-#| tbl-cap: "Share of 200 simulated pairs of clusters (500 rows each) in which the Stein test of B against A's fitted normal rejects at the 5% level, 99 shuffles each."
-label = {"none": "No difference", "spread": "B's features 1.5 times as wide",
-         "copula": "Copulas differ (the worked pair)", "swapped": "Copulas differ, clusters swapped"}
-R.md_table(pd.DataFrame({"rejected": power.map(R.pct)}).rename(index=label))
-```
-
-- With no difference it rejects `{python} R.pct(power["none"])` of the time.
-- It always catches the wider spread, which the copula test of
-  {{< series-link 14 >}} ignores by design.
-- It catches the copula difference in only `{python} R.pct(power["copula"])` of
-  studies.
-- With the roles swapped it rejects in `{python} R.pct(power["swapped"])`. There A is
-  the cluster whose features fall together, and the normal fitted to it has the same
-  mean and covariance as B. B is normal, so it fits that model, even though the model
-  does not fit A. The test answers whether B fits A's model, not whether A and B
-  differ.
+The days are also serially dependent, as {{< series-link 13 >}} noted, so these
+p-values are likely too small.
 
 ## More than two features
 
@@ -193,18 +246,18 @@ R.md_table(pd.DataFrame({"rejected": power.map(R.pct)}).rename(index=label))
 
 - Stein's identity turns "could B have come from A's model?" into a test that needs
   only the model's score.
-- The Stein witness draws where B departs from the model, and on raw values it
-  mixes the corner with small shifts in centre and tilt.
-- The test is one-sided, and on raw values its power goes mostly to the marginals.
+- The witness draws where B departs from the model. With a normal model a shift
+  in centre swamps the rest.
+- The test is one-sided, and a model that misfits A hides real differences.
 
-{{< series-link 16 >}} runs the same test on ranks, which moves that power to the
-dependence.
+{{< series-link 16 >}} runs the same test on ranks, where a normal model of the
+dependence fits far better.
 
 {{< include ../../series/contrasting-clusters/includes/_companion-code.qmd >}}
 
 {{< series-nav bottom >}}
 
-Fit. One. Cluster. Test. The. Other. Direction. Matters.
+Fit. One. Cluster. Test. The. Other. Model. Matters.
 
 ## References
 

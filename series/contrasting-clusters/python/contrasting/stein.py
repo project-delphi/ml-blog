@@ -42,9 +42,20 @@ def stein_kernel(X, S, Y=None, T=None, c: float = 1.0, beta: float = -0.5):
     )
 
 
+BLOCK = 1000  # rows per block, so a 10,000-row sample needs 10,000 x 1,000 at a time
+
+
 def ksd(X, S, c: float = 1.0, beta: float = -0.5) -> float:
-    """Squared kernel Stein discrepancy of sample ``X`` (V-statistic; never negative)."""
-    return float(stein_kernel(X, S, c=c, beta=beta).mean())
+    """Squared kernel Stein discrepancy of sample ``X`` (V-statistic; never negative).
+
+    Summed in blocks of rows, so memory grows with ``n``, not ``n^2``.
+    """
+    X, S = np.asarray(X, float), np.asarray(S, float)
+    total = sum(
+        stein_kernel(X[i : i + BLOCK], S[i : i + BLOCK], X, S, c=c, beta=beta).sum()
+        for i in range(0, len(X), BLOCK)
+    )
+    return float(total / len(X) ** 2)
 
 
 def scott_bandwidth(n: int, d: int) -> float:
@@ -59,11 +70,13 @@ def kde_score(points, data, h: float) -> np.ndarray:
     with each row's weight its share of the density at the point.
     """
     points, data = np.asarray(points, float), np.asarray(data, float)
-    diff = data[None, :, :] - points[:, None, :]
-    logw = -(diff**2).sum(-1) / (2 * h**2)
-    w = np.exp(logw - logw.max(1, keepdims=True))
-    w /= w.sum(1, keepdims=True)
-    return np.einsum("ij,ijd->id", w, diff) / h**2
+    out = np.empty_like(points)
+    for i in range(0, len(points), BLOCK):
+        logw = -_sq_dists(points[i : i + BLOCK], data) / (2 * h**2)
+        w = np.exp(logw - logw.max(1, keepdims=True))
+        w /= w.sum(1, keepdims=True)
+        out[i : i + BLOCK] = (w @ data - points[i : i + BLOCK]) / h**2
+    return out
 
 
 def gaussian_score(points, data) -> np.ndarray:
@@ -100,10 +113,13 @@ def stein_witness(at, X, data, model: str = "gaussian") -> np.ndarray:
     positive where ``X`` has more mass than the model predicts and negative where
     it has less, like the MMD witness of Part 11.
     """
-    X = np.asarray(X, float)
-    at = np.asarray(at, float)
-    K = stein_kernel(X, model_score(X, data, model), at, model_score(at, data, model))
-    return K.mean(0)
+    X, at = np.asarray(X, float), np.asarray(at, float)
+    SX, Sat = model_score(X, data, model), model_score(at, data, model)
+    total = sum(
+        stein_kernel(X[i : i + BLOCK], SX[i : i + BLOCK], at, Sat).sum(0)
+        for i in range(0, len(X), BLOCK)
+    )
+    return total / len(X)
 
 
 def standardise(A, B):
