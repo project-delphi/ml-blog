@@ -1,6 +1,6 @@
 # Contrasting Clusters: shared series assets
 
-Everything the twelve posts share lives here, so the series can move to a microsite or
+Everything the sixteen posts share lives here, so the series can move to a microsite or
 a book by copying this folder and the post folders, and remapping two files.
 
 | Path | What it is |

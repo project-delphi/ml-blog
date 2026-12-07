@@ -1,0 +1,213 @@
+---
+title: "Contrasting Clusters, Part 14: Pairs of Features Through Copulas"
+subtitle: "Rank each feature within its cluster, and what is left is how the pair moves together"
+description: "A copula is what remains of two features once each one's own distribution is ranked away. Comparing two clusters' copulas tests dependence alone, ignores any difference in the marginals, and tail dependence says which corner differs. On a pair the classical tests cannot tell apart, the copula test finds the difference in 94% of simulated studies."
+author: "Ravi Kalia"
+date: "2026-12-06"
+categories: [Contrasting Clusters, Clustering, Statistics]
+image: "./cover.png"
+tags: [copula, pseudo-observations, Sklar's theorem, tail dependence, Cramér-von Mises, permutation test]
+jupyter: contrasting-clusters-blog
+series-dir: ../../series/contrasting-clusters
+bibliography: ../../series/contrasting-clusters/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![Pairs of Features Through Copulas](./cover.png)
+
+{{< series-nav top >}}
+
+Compare how two features move together in two clusters, with each feature's own
+distribution removed, and find the corner where the clusters differ.
+
+```{python}
+#| label: setup
+#| include: false
+import numpy as np
+import pandas as pd
+
+import contrasting as cc
+from contrasting import copula as cop
+from contrasting import plot as P
+from contrasting import report as R
+from contrasting import simulate as sim
+
+P.setup()
+```
+
+```{python}
+#| label: compute
+A, B = sim.pair_clusters("copula", cc.SEED)  # the pair of Part 13
+UA, UB = cop.pseudo_observations(A), cop.pseudo_observations(B)
+
+test = cop.copula_test(A, B, 999, cc.SEED)
+# warp B's features by increasing functions: its copula, and the test, do not move
+warped = np.column_stack([np.exp(B[:, 0]), B[:, 1] ** 3])
+test_warped = cop.copula_test(A, warped, 999, cc.SEED)
+tail_a, tail_b = cop.tail_dependence(A, 0.1), cop.tail_dependence(B, 0.1)
+lam_clayton = 2 ** (-1 / sim.clayton_matching(0.7))
+gap = cop.corner_counts(B) - cop.corner_counts(A)
+
+power = sim.rejection_rates(
+    {"copula test": lambda A, B, s: cop.copula_test(A, B, 99, s)["p"]},
+    ["none", "spread", "copula", "swapped"], 200, cc.SEED + 1000)["copula test"]
+
+# claims the prose states in words
+assert test["p"] < 0.01 and test_warped == test
+assert tail_a["lower"] > 0.3
+assert tail_b["lower"] > tail_a["lower"] + 0.2 and tail_b["upper"] < tail_a["upper"]
+assert gap[0, 0] == gap.max() and gap[0, 0] > 5 and gap[4, 4] < -10
+assert np.unravel_index(gap.argmin(), gap.shape) == (3, 1)
+assert power["none"] <= 0.06 and power["spread"] <= 0.06
+assert power["copula"] > 0.9 and power["swapped"] > 0.9
+```
+
+{{< series-link 13 >}} left two clusters that agree on centre, spread and
+correlation, and that no classical test reliably tells apart. In one of them both features are often
+low together. A test that looks only at how features move together, and ignores what
+each feature does on its own, should see it.
+
+## Ranks strip away each feature
+
+Replace every value by its rank within its cluster, divided by the number of rows
+plus one. Each feature becomes evenly spread on (0, 1), whatever its distribution
+was. What survives is the order of the rows on each feature, and so how the two
+features move together. That remainder is the **copula**, and these ranked values are
+its **pseudo-observations**.
+
+Sklar's theorem makes the split exact: any joint distribution is its two marginals
+joined by a copula [@nelsen2006]. So two clusters can differ in their marginals, in
+their copula, or in both, and on ranks only the copula difference remains.
+{{< series-link 10 >}} used this to compare rank correlations. A rank correlation is
+one number, and it matches here.
+
+```{python}
+#| label: fig-copulas
+#| fig-cap: "Each cluster's pseudo-observations (each feature's rank within its cluster, divided by n + 1), and B's count minus A's in a 5 by 5 grid on the unit square."
+#| fig-alt: "Three panels. The first two show points on a unit square, both rising along the diagonal; B's points are packed tightly into the bottom-left corner and looser at the top right. The third is a five-by-five heatmap of signed counts: the bottom-left cell has the largest gain, +16; the top-right cell and one cell above the diagonal on the left have the largest losses, and other cells vary by up to about ten either way."
+fig, axes = P.plt.subplots(1, 3, figsize=(8.4, 2.9))
+for ax, U, color, name in ((axes[0], UA, P.SERIES[0], "A"), (axes[1], UB, P.SERIES[1], "B")):
+    ax.scatter(U[:, 0], U[:, 1], s=4, alpha=0.5, color=color)
+    ax.set(xlim=(0, 1), ylim=(0, 1), aspect="equal", title=f"Cluster {name}, ranks",
+           xlabel="feature 1 rank")
+axes[0].set_ylabel("feature 2 rank")
+lim = np.abs(gap).max()
+im = axes[2].imshow(gap, origin="lower", extent=(0, 1, 0, 1), cmap="PuOr_r",
+                    vmin=-lim, vmax=lim)
+for i in range(5):
+    for j in range(5):
+        axes[2].text((j + 0.5) / 5, (i + 0.5) / 5, f"{gap[i, j]:+d}", ha="center",
+                     va="center", fontsize=7, color=P.INK)
+axes[2].set(title="B minus A, rows per cell", xlabel="feature 1 rank")
+for ax in axes:
+    P.despine(ax)
+fig.tight_layout()
+P.plt.show()
+```
+
+B gains most in the bottom-left cell, both features in their bottom fifth:
+`{python} int(gap[0, 0])` more rows than A. It loses `{python} int(-gap[4, 4])` in the
+top-right cell and `{python} int(-gap.min())` in one cell above the diagonal, where a
+low first feature meets a high second one. With about 20 rows a cell, the grid is
+noisy; it says where to look, and tail dependence measures it.
+
+## Testing two copulas
+
+The empirical copula of a cluster at a point $(u, v)$ is the share of its
+pseudo-observations below and left of that point. The Cramér–von Mises statistic
+squares the gap between the two clusters' empirical copulas and averages it over both
+clusters' points [@remillard2009].
+
+A permutation test needs care. Pooling the raw rows would mix the two clusters'
+marginals, which the null hypothesis allows to differ. Instead, pool the
+pseudo-observations, split them at random, and rank each half again. Rémillard and
+Scaillet calibrate the same statistic with a multiplier bootstrap.
+
+On the worked pair the test gives `{python} R.pval(test["p"])` (999 permutations).
+Warping B's first feature by $e^x$ and its second by $x^3$ changes every marginal and
+leaves the test's statistic and p-value unchanged.
+
+## Tail dependence says which corner
+
+**Lower tail dependence** at level $q$ is the chance that the second feature is in
+its bottom $q$ given that the first is; **upper** is the same for the top $q$. Both
+are near $q$ when the features are independent and near 1 when their extremes
+coincide.
+
+| Cluster | Lower, $q = 0.1$ | Upper, $q = 0.1$ |
+|---|---|---|
+| A | `{python} R.num(tail_a["lower"])` | `{python} R.num(tail_a["upper"])` |
+| B | `{python} R.num(tail_b["lower"])` | `{python} R.num(tail_b["upper"])` |
+
+: Empirical tail dependence in the two clusters. {#tbl-tails}
+
+B's features fall together more often than A's and rise together less often. The
+copulas were chosen this way: A's is Gaussian, whose tail dependence goes to zero as
+$q$ shrinks, and B's is a Clayton copula, whose lower tail dependence tends to
+`{python} R.num(lam_clayton)`. At $q = 0.1$ the Gaussian copula is still far from its limit
+of zero, so the gap between the clusters is smaller than the limits suggest, and it
+takes hundreds of rows to see.
+
+## Power, and what the test ignores
+
+The same 200 simulated studies as {{< series-link 13 >}}, with three more kinds of
+pair:
+
+```{python}
+#| label: tbl-power
+#| tbl-cap: "Share of 200 simulated pairs of clusters (500 rows each) in which the copula test rejects at the 5% level, 99 permutations each."
+label = {"none": "No difference", "spread": "B's features 1.5 times as wide",
+         "copula": "Copulas differ (the worked pair)", "swapped": "Copulas differ, clusters swapped"}
+R.md_table(pd.DataFrame({"rejected": power.map(R.pct)}).rename(index=label))
+```
+
+- With no difference it rejects `{python} R.pct(power["none"])` of the time, as a
+  5% test should.
+- When only the spreads differ, it still rejects `{python} R.pct(power["spread"])`.
+  It answers whether the dependence differs, and here it does not.
+- It finds the copula difference in `{python} R.pct(power["copula"])` of studies,
+  where every classical test of {{< series-link 13 >}} did little better than
+  chance, and in
+  `{python} R.pct(power["swapped"])` with the clusters' roles swapped. The test is
+  symmetric in the two clusters.
+
+## More than two features
+
+- Pseudo-observations and the Cramér–von Mises test work unchanged on $p$ features.
+  They then test the whole $p$-dimensional copula at once.
+- Tail dependence and the corner grid are pairwise. Run them on the pairs a
+  $p$-dimensional test flags, with the false discovery rate controlled across pairs
+  ({{< series-link 3 >}}).
+- The test describes the clusters' dependence, not a model of it. It says the
+  copulas differ and, through the grid, roughly where, but not whether either
+  cluster follows a named family.
+
+## Ranks isolate dependence
+
+- Ranking each feature within its cluster removes the marginals and keeps the
+  copula.
+- A test on the copulas sees a difference the classical tests miss and ignores a
+  difference in the marginals.
+- Tail dependence and a grid of counts locate the corner.
+
+{{< series-link 15 >}} takes a different route: it checks one cluster against a
+model of the other.
+
+{{< include ../../series/contrasting-clusters/includes/_companion-code.qmd >}}
+
+{{< series-nav bottom >}}
+
+Rank. Within. Clusters. Dependence. Remains. Corners. Show.
+
+## References
+
+::: {#refs}
+:::

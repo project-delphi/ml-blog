@@ -1,0 +1,224 @@
+---
+title: "Contrasting Clusters, Part 13: Pairs of Features, the Traditional Way"
+subtitle: "Centre, ellipse, correlation and whole-distribution tests, and a difference in one corner that none of them sees"
+description: "The classical tests for a pair of features compare two clusters' centres, covariance ellipses, correlations, or whole distributions. Two simulated clusters that agree on the first three and differ in how often both features are low together pass every one of them in 200 simulated studies, whatever one draw happens to show."
+author: "Ravi Kalia"
+date: "2026-12-06"
+categories: [Contrasting Clusters, Clustering, Statistics]
+image: "./cover.png"
+tags: [bivariate, Hotelling, Box's M, Fisher z, Kolmogorov-Smirnov, energy distance, power]
+jupyter: contrasting-clusters-blog
+series-dir: ../../series/contrasting-clusters
+bibliography: ../../series/contrasting-clusters/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![Pairs of Features, the Traditional Way](./cover.png)
+
+{{< series-nav top >}}
+
+Test whether two clusters differ in a pair of features with the classical tests, and
+see the kind of difference all of them miss.
+
+```{python}
+#| label: setup
+#| include: false
+import numpy as np
+from matplotlib.patches import Ellipse, Rectangle
+
+import contrasting as cc
+from contrasting import plot as P
+from contrasting import report as R
+from contrasting import simulate as sim
+from contrasting import twosample as ts
+
+P.setup()
+```
+
+```{python}
+#| label: compute
+# the worked pair of Parts 13-16: 500 rows a cluster, same marginals,
+# a Gaussian copula in A and a Clayton copula with the same Kendall's tau in B
+A, B = sim.pair_clusters("copula", cc.SEED)
+n = len(A)
+r_a, r_b = np.corrcoef(A.T)[0, 1], np.corrcoef(B.T)[0, 1]
+
+tests = {
+    "Hotelling's T² (centres)": lambda A, B, s: ts.hotelling(A, B)["p"],
+    "Box's M (covariance ellipses)": lambda A, B, s: ts.box_m(A, B)["p"],
+    "Fisher's z (correlations)": lambda A, B, s: cc.dependence.fisher_z_test(
+        np.corrcoef(A.T)[0, 1], len(A), np.corrcoef(B.T)[0, 1], len(B))["p"],
+    "2-D Kolmogorov–Smirnov": lambda A, B, s: ts.ks2d_test(A, B, 999, s)["p"],
+    "Energy distance": lambda A, B, s: ts.energy_test(A, B, 999, s)["p"],
+}
+p_example = {name: f(A, B, cc.SEED) for name, f in tests.items()}
+
+# the corner: rows whose first feature is in its bottom tenth, and how many of
+# them also have the second feature in its bottom tenth
+def corner(X, q=0.1):
+    low_x = X[:, 0] <= np.quantile(X[:, 0], q)
+    low_y = X[:, 1] <= np.quantile(X[:, 1], q)
+    return int(low_x.sum()), int((low_x & low_y).sum())
+
+(base_a, both_a), (base_b, both_b) = corner(A), corner(B)
+
+# 200 studies of the same design (99 permutations each, to keep the render short)
+fast = dict(tests)
+fast["2-D Kolmogorov–Smirnov"] = lambda A, B, s: ts.ks2d_test(A, B, 99, s)["p"]
+fast["Energy distance"] = lambda A, B, s: ts.energy_test(A, B, 99, s)["p"]
+power = sim.rejection_rates(fast, ["copula"], 200, cc.SEED + 1000).loc["copula"]
+
+# claims the prose states in words
+assert abs(A.mean(0) - B.mean(0)).max() < 0.15
+assert abs(A.std(0) / B.std(0) - 1).max() < 0.1 and abs(r_a - r_b) < 0.05
+assert min(p_example, key=p_example.get) == "Energy distance"
+assert min(p_example.values()) > 0.03 and sorted(p_example.values())[1] > 0.05
+assert both_b > 1.4 * both_a and base_a == base_b == n // 10
+assert power.max() <= 0.11
+```
+
+A scatter plot per cluster is where most comparisons of two features start. The eye
+compares where the clouds sit, how wide they are and how they tilt. Each of those has
+a classical test, and each test summarises a cloud by its centre and its ellipse. Two
+clouds can share both and still differ where only a few points fall.
+
+## Two clusters that agree on every summary
+
+The data are synthetic: two clusters of `{python} n` rows and two features each. They
+stand in for two clusters of trading days and the daily returns of two stocks. A
+risk model that read the clusters as alike would give both the same chance of a
+joint loss, and in B it is higher.
+
+- **Cluster A**: the two features are bivariate normal with correlation 0.7.
+- **Cluster B**: each feature is normal with the same mean and spread, but they are
+  joined so that low values come together. Part 14 names that join.
+
+The clusters are fixed before anything is tested, so the p-values do not suffer the
+inflation of {{< series-link 2 >}}.
+
+## The classical tests
+
+Each test takes one view of the pair:
+
+- **Hotelling's T²** compares the two centres, scaled by the pooled covariance
+  ({{< series-link 4 >}}).
+- **Box's M** compares the two covariance matrices: the size, shape and tilt of
+  each cloud's ellipse [@box1949].
+- **Fisher's z** compares the two correlations ({{< series-link 10 >}}).
+- **The two-dimensional Kolmogorov–Smirnov test** takes every point as an origin,
+  splits the plane into four quadrants there, and finds the largest gap between the
+  clusters' shares of any quadrant [@fasano1987]. A permutation of the cluster
+  labels gives its p-value.
+- **The energy distance** compares whole distributions through distances between
+  points ({{< series-link 4 >}}).
+
+The first three look at summaries a normal distribution is built from. The last two
+look at the whole distribution.
+
+## The summaries match, one corner does not
+
+On centres, spreads and correlation the clusters match: correlations
+`{python} R.num(r_a)` and `{python} R.num(r_b)`, means within 0.15 of each other and
+standard deviations within 10%.
+
+```{python}
+#| label: tbl-example
+#| tbl-cap: "The five classical tests on the worked pair. The permutation tests use 999 permutations."
+import pandas as pd
+
+R.md_table(pd.DataFrame({"p-value": {k: R.pval(v).removeprefix("p = ")
+                                     for k, v in p_example.items()}}))
+```
+
+Only the energy test falls below 0.05, at `{python} R.pval(p_example["Energy distance"])`.
+The scatter plots show what is different.
+
+```{python}
+#| label: fig-pair
+#| fig-cap: "The two clusters, each with its 95% normal ellipse (from its mean and covariance). The shaded corner holds rows where both features are in their cluster's bottom tenth."
+#| fig-alt: "Two scatter panels of 500 points each, both elongated along the rising diagonal with near-identical ellipses. In cluster B the points in the lower-left corner are packed tightly along the diagonal; in A they are more scattered, and the shaded lower-left box holds more of B's points."
+def panel(ax, X, color, title):
+    ax.scatter(X[:, 0], X[:, 1], s=5, alpha=0.5, color=color)
+    vals, vecs = np.linalg.eigh(np.cov(X.T))
+    angle = np.degrees(np.arctan2(vecs[1, 1], vecs[0, 1]))
+    w, h = 2 * np.sqrt(5.991 * vals[::-1])
+    ax.add_patch(Ellipse(X.mean(0), w, h, angle=angle, fill=False, color=P.INK, lw=1.2))
+    qx, qy = np.quantile(X[:, 0], 0.1), np.quantile(X[:, 1], 0.1)
+    ax.add_patch(Rectangle((-4, -4), qx + 4, qy + 4, color=P.RULE, alpha=0.6, zorder=0))
+    ax.set(xlim=(-3.6, 3.6), ylim=(-3.6, 3.6), title=title, xlabel="feature 1")
+    P.despine(ax)
+
+
+fig, (ax1, ax2) = P.plt.subplots(1, 2, figsize=(7.5, 3.6), sharey=True)
+panel(ax1, A, P.SERIES[0], f"Cluster A: {both_a} of {base_a} in the corner")
+panel(ax2, B, P.SERIES[1], f"Cluster B: {both_b} of {base_b} in the corner")
+ax1.set_ylabel("feature 2")
+fig.tight_layout()
+P.plt.show()
+```
+
+The ellipses lie almost on top of each other. The difference is in the lower-left
+corner. Of the `{python} base_a` rows whose first feature is in its bottom tenth,
+`{python} both_a` in A also have the second feature in its bottom tenth, against
+`{python} both_b` in B. In B the two features fall together. That is a difference of
+`{python} both_b - both_a` rows out of `{python} 2 * n`, and every summary the first
+three tests use averages it away.
+
+## One draw says little about a test
+
+The energy test's p-value could be luck. Running the same design 200 times with fresh
+data measures how often each test catches a difference that is really there, which is
+its power.
+
+```{python}
+#| label: tbl-power
+#| tbl-cap: "Share of 200 simulated pairs of clusters in which each test rejects at the 5% level. A test that cannot see the difference rejects about 5% of the time."
+R.md_table(pd.DataFrame({"rejected": power.map(R.pct)}))
+```
+
+Every test rejects in at most `{python} R.pct(power.max())` of the studies. That is
+close to the 5% a test rejects at when the clusters do not differ at all, so the
+energy test's small p-value on the worked pair was luck. None of the five tests can
+tell these clusters apart at 500 rows each.
+
+## More than two features
+
+With $p$ features there are $p(p-1)/2$ pairs: 6 for 4 features, 1,225 for 50.
+
+- Run the chosen test on every pair and control the false discovery rate across
+  them, as in {{< series-link 3 >}}.
+- Box's M and Hotelling's T² also run on all $p$ features at once. Fisher's z
+  stays pairwise; {{< series-link 10 >}} tabulates it for every pair.
+- The blind spot carries over. A test built on centres and covariances cannot see a
+  difference that leaves them alone, whatever the number of features.
+
+## Summaries hide corners
+
+- The classical tests compare centres, covariance ellipses, correlations, or whole
+  distributions spread evenly over the plane.
+- Two clusters can agree on every summary and differ in how often their features
+  are extreme together.
+- The whole-distribution tests spread their power over the whole plane, so a
+  difference held by a few dozen rows in one corner escapes them too.
+
+{{< series-link 14 >}} removes each feature's own distribution, compares only how
+the pair moves together, and finds that corner.
+
+{{< include ../../series/contrasting-clusters/includes/_companion-code.qmd >}}
+
+{{< series-nav bottom >}}
+
+Ellipses. Agree. Corners. Differ. Summaries. Miss. Them.
+
+## References
+
+::: {#refs}
+:::

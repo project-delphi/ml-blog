@@ -1,0 +1,212 @@
+---
+title: "Contrasting Clusters, Part 15: Pairs of Features Through Stein's Method"
+subtitle: "Fit a model to one cluster, and ask whether the other could have come from it, using only the model's score"
+description: "Stein's identity holds for every sample drawn from a model and fails for samples that were not, and the kernel Stein discrepancy measures how far it fails using only the model's score. Fitting a model to one cluster and checking the other against it tests two clusters for a difference and draws where they disagree. The test is one-sided in a way a two-sample test is not."
+author: "Ravi Kalia"
+date: "2026-12-06"
+categories: [Contrasting Clusters, Clustering, Statistics]
+image: "./cover.png"
+tags: [Stein's method, kernel Stein discrepancy, score function, goodness of fit, SVGD, permutation test]
+jupyter: contrasting-clusters-blog
+series-dir: ../../series/contrasting-clusters
+bibliography: ../../series/contrasting-clusters/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![Pairs of Features Through Stein's Method](./cover.png)
+
+{{< series-nav top >}}
+
+Check one cluster against a model fitted to the other, using only the model's score,
+and draw where the two disagree.
+
+```{python}
+#| label: setup
+#| include: false
+import numpy as np
+import pandas as pd
+
+import contrasting as cc
+from contrasting import plot as P
+from contrasting import report as R
+from contrasting import simulate as sim
+from contrasting import stein as st
+
+P.setup()
+```
+
+```{python}
+#| label: compute
+A, B = sim.pair_clusters("copula", cc.SEED)  # the pair of Parts 13 and 14
+test = st.ksd_test(A, B, "gaussian", 999, cc.SEED)
+test_kde = st.ksd_test(A, B, "kde", 999, cc.SEED)
+test_back = st.ksd_test(B, A, "gaussian", 999, cc.SEED)
+
+# where B departs from A's model: the Stein witness on a grid
+As, Bs = st.standardise(A, B)
+g = np.linspace(-3, 3, 61)
+grid = np.array([(x, y) for y in g for x in g])
+w = st.stein_witness(grid, Bs, As)
+ridge = st.stein_witness(np.array([[-2.0, -2.0], [-1.5, -1.5]]), Bs, As)
+near = lambda pt: int((np.linalg.norm(Bs - pt, axis=1) < 0.5).sum())  # B rows within 0.5
+far_max, far_min = near(grid[w.argmax()]), near(grid[w.argmin()])
+# the same map after giving B exactly A's mean and covariance
+LA, LB = np.linalg.cholesky(np.cov(A.T)), np.linalg.cholesky(np.cov(B.T))
+B_matched = (B - B.mean(0)) @ np.linalg.inv(LB).T @ LA.T + A.mean(0)
+w_matched = st.stein_witness(grid, *st.standardise(A, B_matched)[::-1])
+off = ((grid[:, 0] < -0.5) & (grid[:, 1] > 1.5)) | ((grid[:, 0] > 0) & (grid[:, 1] < -1.5))
+shrink = np.abs(w_matched[off]).mean() / np.abs(w[off]).mean()
+
+power = sim.rejection_rates(
+    {"Stein test": lambda A, B, s: st.ksd_test(A, B, "gaussian", 99, s)["p"]},
+    ["none", "spread", "copula", "swapped"], 200, cc.SEED + 1000)["Stein test"]
+
+# claims the prose states in words
+assert 0.05 < test["p"] < 0.1 and test_kde["p"] < 0.05 and test_back["p"] > 0.1
+assert (ridge > 0).all() and max(far_max, far_min) < 10 and shrink < 1 / 3
+assert power["none"] <= 0.06 and power["spread"] == 1.0
+assert 0.2 < power["copula"] < 0.4 and power["swapped"] <= 0.05
+```
+
+{{< series-link 14 >}} compared two clusters as equals: two samples, one question,
+and a test that does not care which cluster comes first. Often one cluster is better
+understood than the other. It is larger, older, or already has a model. Then the
+question changes: could the new cluster have come from the old one's model?
+
+## Stein's identity
+
+Let $p$ be a model's density and $s_p(x) = \nabla \log p(x)$ its **score**, the
+direction in which the density rises fastest. For any smooth vector field $f$ that
+dies off fast enough,
+
+$$
+\mathbb{E}_{x \sim p}\big[\, s_p(x)^\top f(x) + \nabla \cdot f(x) \,\big] = 0 .
+$$
+
+This is Stein's identity; [Part 1 of the Stein's method series](../steins-lemma/)
+proves it. A sample drawn from $p$ makes the average close to zero for every $f$. A
+sample from a different distribution makes it large for some $f$.
+
+Two consequences matter here:
+
+- **Only the score is needed.** Multiplying $p$ by a constant leaves
+  $\nabla \log p$ unchanged, so a model known only up to its normalising constant
+  works as well as any other.
+- **The worst $f$ has a closed form.** Searching over the $f$ in a kernel's unit
+  ball gives the **kernel Stein discrepancy** (KSD), an average over pairs of rows
+  of a kernel built from the score [@liu2016ksd; @chwialkowski2016]. This post uses
+  the inverse multiquadric kernel of @gorham2017.
+  [Part 3 of the Stein's method series](../kernel-stein-discrepancy-and-svgd/)
+  derives it.
+
+## A test of one cluster against the other's model
+
+1. Standardise both clusters with the pooled mean and standard deviation.
+2. Fit a model to cluster A. Here it is the bivariate normal with A's mean and
+   covariance, whose score is $-\Sigma_A^{-1}(x - \mu_A)$.
+3. Compute the KSD of cluster B from that model.
+4. Shuffle the cluster labels, refit the model to the new A, and recompute. The
+   share of shuffles that match or beat the observed KSD is the p-value. The null
+   includes the error of fitting the model.
+
+On the worked pair the test gives `{python} R.pval(test["p"])` with 999 shuffles.
+Using a kernel density estimate of A in place of the normal gives
+`{python} R.pval(test_kde["p"])`. Any model with a score can stand in step 2.
+
+## Where B disagrees with A's model
+
+Averaging the Stein kernel over B's rows, with one argument held at a point $y$,
+gives a **witness**: a function whose mean is zero under A's model and equals the
+squared KSD under B. It is positive where B has more rows than the model predicts and
+negative where it has fewer, like the MMD witness of {{< series-link 11 >}}.
+
+```{python}
+#| label: fig-witness
+#| fig-cap: "The Stein witness of cluster B against the normal fitted to cluster A, on standardised features, with B's rows. Orange: B has more rows than A's model predicts. Purple: fewer. The black line is zero."
+#| fig-alt: "A heatmap with cluster B's points rising along the diagonal. Orange covers the upper-left half of the plot and a band along the lower-left end of the diagonal; purple covers the lower-right half. The strongest colours lie off the cloud of points, in the upper left and lower right."
+fig, ax = P.plt.subplots(figsize=(4.6, 4.2))
+W = w.reshape(len(g), len(g))
+lim = np.abs(W).max()
+ax.imshow(W, origin="lower", extent=(g[0], g[-1], g[0], g[-1]), cmap="PuOr_r",
+          vmin=-lim, vmax=lim)
+ax.contour(g, g, W, levels=[0], colors=P.INK, linewidths=0.7)
+ax.scatter(Bs[:, 0], Bs[:, 1], s=3, alpha=0.45, color=P.INK)
+ax.set(xlabel="feature 1 (standardised)", ylabel="feature 2 (standardised)")
+P.despine(ax)
+fig.tight_layout()
+P.plt.show()
+```
+
+The witness is positive along the lower-left end of the diagonal, where B's rows
+crowd: the corner of {{< series-link 13 >}}. But its strongest values lie off the
+cloud, where fewer than 10 of B's rows fall within half a standard deviation. There
+it splits the plane across the diagonal. That split comes from small differences in
+the two clusters' centres and covariances: giving B exactly A's mean and covariance
+shrinks it to `{python} R.pct(shrink)` of its size. On raw values the corner is one
+signal among several.
+
+## The question is one-sided
+
+Swapping the clusters asks whether A could have come from B's model. On the worked
+pair it gives `{python} R.pval(test_back["p"])`. The same 200 simulated studies as
+the earlier parts show the pattern:
+
+```{python}
+#| label: tbl-power
+#| tbl-cap: "Share of 200 simulated pairs of clusters (500 rows each) in which the Stein test of B against A's fitted normal rejects at the 5% level, 99 shuffles each."
+label = {"none": "No difference", "spread": "B's features 1.5 times as wide",
+         "copula": "Copulas differ (the worked pair)", "swapped": "Copulas differ, clusters swapped"}
+R.md_table(pd.DataFrame({"rejected": power.map(R.pct)}).rename(index=label))
+```
+
+- With no difference it rejects `{python} R.pct(power["none"])` of the time.
+- It always catches the wider spread, which the copula test of
+  {{< series-link 14 >}} ignores by design.
+- It catches the copula difference in only `{python} R.pct(power["copula"])` of
+  studies.
+- With the roles swapped it rejects in `{python} R.pct(power["swapped"])`. There A is
+  the cluster whose features fall together, and the normal fitted to it has the same
+  mean and covariance as B. B is normal, so it fits that model, even though the model
+  does not fit A. The test answers whether B fits A's model, not whether A and B
+  differ.
+
+## More than two features
+
+- The KSD works in any dimension and costs a pass over all pairs of rows, the same
+  as the energy test of {{< series-link 4 >}}.
+- The model for A can be anything with a score: a normal, a mixture, a density
+  estimate, or a model fitted without its normalising constant.
+  [Part 4 of the Stein's method series](../stein-and-unnormalised-models/) covers
+  that last kind.
+- Check both directions, or pick the model for the cluster that has the better one,
+  and say which.
+
+## A model's score is enough
+
+- Stein's identity turns "could B have come from A's model?" into a test that needs
+  only the model's score.
+- The Stein witness draws where B departs from the model, and on raw values it
+  mixes the corner with small shifts in centre and tilt.
+- The test is one-sided, and on raw values its power goes mostly to the marginals.
+
+{{< series-link 16 >}} runs the same test on ranks, which moves that power to the
+dependence.
+
+{{< include ../../series/contrasting-clusters/includes/_companion-code.qmd >}}
+
+{{< series-nav bottom >}}
+
+Fit. One. Cluster. Test. The. Other. Direction. Matters.
+
+## References
+
+::: {#refs}
+:::

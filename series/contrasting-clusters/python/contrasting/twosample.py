@@ -94,3 +94,66 @@ def classifier_test(A, B, seed: int = 0, model=None) -> dict:
     hits = int((model.fit(X[train], y[train]).predict(X[test]) == y[test]).sum())
     p = stats.binomtest(hits, len(test), 0.5, alternative="greater").pvalue
     return {"accuracy": hits / len(test), "p": float(p)}
+
+
+def box_m(A, B) -> dict:
+    """Box's M test that two groups share a covariance matrix (chi-square approximation).
+
+    Sensitive to non-normality as well as to unequal covariance (Box 1949).
+    Returns ``M``, the chi-square statistic ``chi2`` and ``p``.
+    """
+    A, B = np.asarray(A, float), np.asarray(B, float)
+    q, groups = A.shape[1], [A, B]
+    dof = [len(G) - 1 for G in groups]
+    covs = [np.atleast_2d(np.cov(G, rowvar=False)) for G in groups]
+    pooled = sum(f * S for f, S in zip(dof, covs, strict=True)) / sum(dof)
+    logdet = [np.linalg.slogdet(S)[1] for S in covs]
+    m = sum(dof) * np.linalg.slogdet(pooled)[1] - sum(
+        f * ld for f, ld in zip(dof, logdet, strict=True)
+    )
+    c = (
+        (2 * q**2 + 3 * q - 1)
+        / (6 * (q + 1))
+        * (sum(1 / f for f in dof) - 1 / sum(dof))
+    )
+    chi2 = m * (1 - c)
+    df = q * (q + 1) / 2
+    return {"M": float(m), "chi2": float(chi2), "p": float(stats.chi2.sf(chi2, df))}
+
+
+def ks2d_statistic(A, B) -> float:
+    """Fasano and Franceschini's two-dimensional Kolmogorov-Smirnov statistic.
+
+    Every row of either group is used as an origin; at each, the four quadrants'
+    shares of ``A`` and of ``B`` are compared, and the largest gap is kept.
+    """
+    A, B = np.asarray(A, float), np.asarray(B, float)
+    origins = np.vstack([A, B])
+
+    def quadrant_shares(X):
+        right = X[None, :, 0] > origins[:, None, 0]
+        up = X[None, :, 1] > origins[:, None, 1]
+        return np.stack(
+            [
+                (right & up).mean(1),
+                (~right & up).mean(1),
+                (~right & ~up).mean(1),
+                (right & ~up).mean(1),
+            ]
+        )
+
+    return float(np.abs(quadrant_shares(A) - quadrant_shares(B)).max())
+
+
+def ks2d_test(A, B, resamples: int = 199, seed: int = 0) -> dict:
+    """Permutation test of the two-dimensional Kolmogorov-Smirnov statistic."""
+    X = np.vstack([np.asarray(A, float), np.asarray(B, float)])
+    na = len(A)
+    observed = ks2d_statistic(X[:na], X[na:])
+    rng = np.random.default_rng(seed)
+    null = np.empty(resamples)
+    for r in range(resamples):
+        order = rng.permutation(len(X))
+        null[r] = ks2d_statistic(X[order[:na]], X[order[na:]])
+    p = (1 + np.sum(null >= observed)) / (1 + resamples)
+    return {"statistic": observed, "p": float(p)}

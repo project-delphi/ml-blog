@@ -335,3 +335,48 @@ cannot be realigned: inline values are spliced into it), then a project render t
 put them in the listing, search, sitemap and feed. Open items: ClusterDE install;
 `make test` skipping the series package tests (Makefile, ask first); two word-count
 edge cases (multi-line YAML captions, comments wrapping a fence).
+
+## Parts 13-16: pairs of features (2026-12-06)
+
+Asked for: four posts, at most 1,000 words each excluding code and references, on how
+traditional tests, copulas, Stein's method, and copulas with Stein's method help
+contrast two clusters on a pair of features.
+
+| Part | Words | Compute (cells) | What it shows |
+|---|---|---|---|
+| 13. Pairs, the traditional way | 808 | ~20 s | Hotelling, Box's M, Fisher z, 2-D KS, energy: 3-10% power on a copula-only difference |
+| 14. Pairs through copulas | 858 | ~30 s | Cramér-von Mises copula test: 94%; 5% when only the spreads differ |
+| 15. Pairs through Stein's method | 902 | ~80 s | KSD of B against A's fitted normal: 28%; 100% on spread; 2% swapped |
+| 16. Copulas and Stein together | 839 | ~200 s | KSD on normal scores: 99%; 5% on spread; 0% swapped |
+
+- One synthetic design for all four (`simulate.pair_clusters`): 500 rows a cluster,
+  normal marginals, A a Gaussian copula (r = 0.7), B a Clayton copula with the same
+  Kendall's tau (theta 1.95). Kinds `none`, `spread` (B 1.5x wide), `copula`,
+  `swapped`. Worked pair at `cc.SEED`; studies at `cc.SEED + 1000 + 2i`, 200 each,
+  99 permutations, through `simulate.rejection_rates`, so the four posts' tables
+  agree cell for cell.
+- n chosen on power, before looking at draws: at n = 300 the copula test had 65% power
+  and missed on the worked draw (p = 0.12); at 500 it has 94%.
+- New modules `contrasting.copula` (normal scores, empirical copula, CvM statistic,
+  rank-and-re-rank permutation test, tail dependence, corner counts) and
+  `contrasting.stein` (IMQ Stein kernel from matrix products, Gaussian and KDE scores,
+  KSD permutation test that refits the model per shuffle, Stein witness); Box's M and
+  the 2-D KS test added to `twosample`. Stein kernel checked against the 3-D reference
+  to 1e-14; KDE score against finite differences; 5 new tests (38 pass).
+- Found while building, now in the posts: the Stein test is one-sided (B against a
+  Gaussian copula fitted to a Clayton A: 0%, the copula test 94%). On raw values its
+  power goes to marginal noise: normal scores from the pooled rows (bounded, marginals
+  free) give 30.5%, per-cluster normal scores 99%, so the gain is identical marginals,
+  not bounded values. Re-ranking inside each permutation matters: without it the
+  per-cluster normal-score test is conservative (1.5% power at n = 300).
+- Caught by looking at figures: the first Part 15 figure was a Stein variational
+  gradient field described as "arrows point outward from the corner"; they did not,
+  and a mean shift dominated it. Replaced by the scalar Stein witness. Its raw-value
+  split across the diagonal was checked: matching B's mean and covariance to A's
+  shrinks it below a third (asserted in the post). Part 14's grid caption first
+  called the corner cell the only large change; one off-diagonal cell moves more
+  (-17), and the prose now says so. Part 13's heading "Every test passes the pair"
+  sat above an energy p of 0.039 (6.5% power, so luck); reworded.
+- References added and verified (Crossref, PMLR): box1949, fasano1987,
+  remillard2009, genest2009, liu2016ksd, chwialkowski2016, gorham2017. PMLR gives
+  Liu, Lee and Jordan without middle initials; the bib follows it.

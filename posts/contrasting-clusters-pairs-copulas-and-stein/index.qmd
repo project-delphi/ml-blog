@@ -1,0 +1,220 @@
+---
+title: "Contrasting Clusters, Part 16: Copulas and Stein's Method Together"
+subtitle: "Rank each cluster to normal scores, then check one against a model of the other's dependence"
+description: "Running the kernel Stein test on each cluster's normal scores compares dependence alone against a model of the other cluster's copula. It ignores differences in the marginals, finds the worked pair's difference in 99% of simulated studies against 94% for the copula test and 28% for Stein's test on raw values, and draws a clean map of where. It stays one-sided: with the model on the wrong cluster it finds nothing."
+author: "Ravi Kalia"
+date: "2026-12-06"
+categories: [Contrasting Clusters, Clustering, Statistics]
+image: "./cover.png"
+tags: [copula, Stein's method, kernel Stein discrepancy, normal scores, Gaussian copula, goodness of fit, power]
+jupyter: contrasting-clusters-blog
+series-dir: ../../series/contrasting-clusters
+bibliography: ../../series/contrasting-clusters/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![Copulas and Stein's Method Together](./cover.png)
+
+{{< series-nav top >}}
+
+Combine the copula's ranks with Stein's test to compare two clusters' dependence
+against a model, and see what the pairing gains over either method alone and where it
+still fails.
+
+```{python}
+#| label: setup
+#| include: false
+import numpy as np
+import pandas as pd
+
+import contrasting as cc
+from contrasting import copula as cop
+from contrasting import plot as P
+from contrasting import report as R
+from contrasting import simulate as sim
+from contrasting import stein as st
+
+P.setup()
+```
+
+```{python}
+#| label: compute
+A, B = sim.pair_clusters("copula", cc.SEED)  # the pair of Parts 13-15
+ZA, ZB = cop.normal_scores(A), cop.normal_scores(B)
+
+def stein_on_scores(A, B, s, resamples=99):
+    """Part 15's test on each cluster's normal scores, re-ranked as in Part 14."""
+    return cop.permutation_test(A, B, st.ksd_to_model, cop.normal_scores, resamples, s)["p"]
+
+def stein_on_pooled_scores(A, B, s):
+    """Control: normal scores from the pooled rows, so each cluster keeps its marginals."""
+    Z = cop.normal_scores(np.vstack([A, B]))
+    return st.ksd_test(Z[: len(A)], Z[len(A):], "gaussian", 99, s)["p"]
+
+p_example = stein_on_scores(A, B, cc.SEED, 999)
+
+g = np.linspace(-3, 3, 61)
+grid = np.array([(x, y) for y in g for x in g])
+w_raw = st.stein_witness(grid, *st.standardise(A, B)[::-1])
+w_cop = st.stein_witness(grid, ZB, ZA)
+at = lambda x, y: st.stein_witness(np.array([[x, y]]), ZB, ZA)[0]
+on_ridge, beside_ridge, top_off, top_up = (
+    at(-1.5, -1.5), at(-0.3, -1.8), at(2.4, 0.3), at(0.3, 2.4))
+
+tests = {
+    "Copula test (Part 14)": lambda A, B, s: cop.copula_test(A, B, 99, s)["p"],
+    "Stein, raw values (Part 15)": lambda A, B, s: st.ksd_test(A, B, "gaussian", 99, s)["p"],
+    "Stein, normal scores": stein_on_scores,
+}
+kinds = ["none", "spread", "copula", "swapped"]
+power = sim.rejection_rates(tests, kinds, 200, cc.SEED + 1000)
+control = sim.rejection_rates({"pooled": stein_on_pooled_scores}, ["copula"], 200,
+                              cc.SEED + 1000).loc["copula", "pooled"]
+cvm, raw, both = (power[c] for c in tests)
+
+# claims the prose states in words
+assert p_example < 0.01
+assert on_ridge > 0 > beside_ridge and top_off > 0 and top_up > 0
+assert (power.loc["none"] <= 0.06).all() and both["spread"] <= 0.06 and raw["spread"] == 1
+assert both["copula"] > cvm["copula"] > 0.9 > 0.4 > raw["copula"]
+assert control < 0.4 and abs(control - raw["copula"]) < 0.1
+assert both["swapped"] <= 0.01 and cvm["swapped"] > 0.9
+```
+
+The two previous parts each fixed what the other lacked.
+{{< series-link 14 >}}'s copula test ignores the marginals but compares two clusters
+with no model of either. {{< series-link 15 >}}'s Stein test checks one cluster
+against a model of the other, but on raw values it found the worked pair's
+difference in only `{python} R.pct(raw["copula"])` of studies. Ranking first and running Stein's test second
+keeps both strengths.
+
+## Normal scores
+
+Rank each feature within its cluster as in {{< series-link 14 >}}, then pass the
+ranks through the standard normal quantile function:
+$z = \Phi^{-1}\big(\operatorname{rank} / (n + 1)\big)$.
+
+- Every feature in every cluster now has the same standard normal shape. Only the
+  copula is left.
+- Plain ranks would do the same on the unit square, but Stein's identity also
+  needs the density times $f$ to vanish at the edge of its domain. A copula density
+  does not vanish at the edges of the square; the plane has no edges.
+- A normal fitted to one cluster's normal scores is a **Gaussian copula**. As a
+  model of that cluster it assumes nothing about the marginals.
+
+The test is {{< series-link 15 >}}'s, run on normal scores, with
+{{< series-link 14 >}}'s permutation: pool the scores, split them at random, and
+rank each half again. Checking a sample against a copula model this way is a
+goodness-of-fit test for copulas [@genest2009] with a Stein discrepancy as the
+distance. On the worked pair it gives `{python} R.pval(p_example)`.
+
+## Where B departs from A's copula
+
+```{python}
+#| label: fig-witness
+#| fig-cap: "The Stein witness of cluster B against a normal fitted to cluster A. Left: on standardised raw values (the map of Part 15). Right: on each cluster's normal scores. Orange: B has more rows than A's model predicts; purple: fewer. The black line is zero."
+#| fig-alt: "Two heatmaps with cluster B's points. Left, orange fills the upper-left half and purple the lower-right half, split along the diagonal. Right, an orange band runs along the lower-left half of the diagonal with purple patches on either side of it, and orange lobes sit above and to the right of the upper-right end of the cloud, off the diagonal."
+fig, axes = P.plt.subplots(1, 2, figsize=(7.8, 3.8), sharey=True)
+for ax, w, X, title in ((axes[0], w_raw, st.standardise(A, B)[1], "Raw values"),
+                        (axes[1], w_cop, ZB, "Normal scores")):
+    W = w.reshape(len(g), len(g))
+    lim = np.abs(W).max()
+    ax.imshow(W, origin="lower", extent=(g[0], g[-1], g[0], g[-1]), cmap="PuOr_r",
+              vmin=-lim, vmax=lim)
+    ax.contour(g, g, W, levels=[0], colors=P.INK, linewidths=0.7)
+    ax.scatter(X[:, 0], X[:, 1], s=3, alpha=0.45, color=P.INK)
+    ax.set(title=title, xlabel="feature 1")
+    P.despine(ax)
+axes[0].set_ylabel("feature 2")
+fig.tight_layout()
+P.plt.show()
+```
+
+On normal scores the map shows the Clayton copula's shape against the Gaussian:
+
+- B has more rows than A's copula predicts along the lower-left half of the
+  diagonal, and fewer just beside it. Low values come in pairs.
+- At the upper-right end B has more rows off the diagonal. High values come
+  together less often.
+
+On raw values the same corner is one signal among several.
+
+## Power, and what the ranks bought
+
+The same 200 simulated studies as Parts 13 to 15:
+
+```{python}
+#| label: tbl-power
+#| tbl-cap: "Share of 200 simulated pairs of clusters (500 rows each) in which each test rejects at the 5% level, 99 permutations each."
+label = {"none": "No difference", "spread": "B's features 1.5 times as wide",
+         "copula": "Copulas differ (the worked pair)", "swapped": "Copulas differ, clusters swapped"}
+R.md_table(power.map(R.pct).rename(index=label))
+```
+
+- **Dependence alone.** On normal scores the Stein test ignores the wider spread
+  (`{python} R.pct(both["spread"])`), as the copula test does.
+- **More power.** It finds the copula difference in
+  `{python} R.pct(both["copula"])` of studies, against
+  `{python} R.pct(cvm["copula"])` for the copula test and
+  `{python} R.pct(raw["copula"])` on raw values.
+- **Why the ranks help.** On raw values every cluster's marginals carry their own
+  sampling noise, and the normal's score responds to that noise as much as to the
+  dependence. Normal scores computed from the pooled rows, which are bounded like
+  the per-cluster ones but leave each cluster's marginals free, recover only
+  `{python} R.pct(control)`. The gain comes from giving both clusters identical
+  marginals.
+- **Still one-sided.** With the roles swapped it rejects in
+  `{python} R.pct(both["swapped"])` of studies; the copula test still rejects in
+  `{python} R.pct(cvm["swapped"])`. A Gaussian copula fitted to a cluster whose
+  features fall together has nearly the same correlation as B's Gaussian copula,
+  so B fits it.
+
+## Which to use
+
+- **Do the clusters' dependences differ?** The copula test of
+  {{< series-link 14 >}}. It is symmetric and needs no model.
+- **Does a new cluster follow a trusted model of another's dependence?** Stein's
+  test on normal scores. It has more power when the model fits, ignores the
+  marginals, and draws where the clusters part. Name the direction, or run both.
+- **Do the marginals differ?** Neither. {{< series-link 9 >}} compares one feature's
+  shape across clusters.
+
+## More than two features
+
+- Normal scores work feature by feature, so $p$ features give $p$-dimensional
+  scores. A Gaussian copula fitted to them has score $-R^{-1}z$, with $R$ the
+  correlation matrix of A's scores, and one KSD tests the whole copula.
+- To find which pairs differ, run the two-feature test on every pair and control
+  the false discovery rate ({{< series-link 3 >}}).
+- Any copula family with a computable score can replace the Gaussian, including
+  ones whose normalising constant is unknown.
+- The swapped case fails because a Gaussian copula is the wrong model for A there.
+  Testing the other way round, A against B's model, is the worked pair's design,
+  the third row of the table.
+
+## Ranks first, then a model
+
+- Normal scores give both clusters the same marginals, so Stein's test spends its
+  power on dependence.
+- The pairing beats either method alone when the model sits on the right cluster.
+- With the model on the wrong cluster it finds nothing. The copula test does not
+  have that weakness.
+
+{{< include ../../series/contrasting-clusters/includes/_companion-code.qmd >}}
+
+{{< series-nav bottom >}}
+
+Rank. Then. Model. Power. Rises. Direction. Still. Matters.
+
+## References
+
+::: {#refs}
+:::
