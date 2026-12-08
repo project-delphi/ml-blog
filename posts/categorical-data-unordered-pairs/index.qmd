@@ -1,0 +1,228 @@
+---
+title: "Statistics for Categorical Data, Part 3: Two Unordered Variables"
+subtitle: "A test says whether a table departs from independence; an effect size says by how much"
+description: "Association between two unordered categorical variables. The chi-square and Fisher tests against Cramér's V and Tschuprow's T, and the three scales of a 2 x 2 table: risk difference, relative risk and odds ratio, with why the odds ratio overstates the relative risk when the outcome is common. Worked on a Copenhagen housing survey."
+author: "Ravi Kalia"
+date: "2026-12-07T11:00:00"
+categories: [Categorical Data, Statistics]
+image: "./cover.png"
+tags: [nominal data, contingency table, chi-square test, Fisher's exact test, Cramér's V, Tschuprow's T, odds ratio, relative risk, risk difference, effect size]
+jupyter: categorical-blog
+series-dir: ../../series/categorical-data
+bibliography: ../../series/categorical-data/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+    number-sections: true
+execute:
+  warning: false
+---
+
+![Two Unordered Variables](./cover.png)
+
+{{< series-nav top >}}
+
+Two unordered categorical variables are compared through their cross-table: a test asks
+whether it departs from the table independence predicts, and an effect size says by how
+much.
+
+Without order there are no concordant pairs, so the tools of {{< series-link 2 >}} do
+not apply. What remains is the count in every cell. If building type and contact were
+unrelated, each type would show the overall share of high-contact tenants. The question
+is how far the observed table sits from that one.
+
+```{python}
+#| label: setup
+#| echo: false
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from IPython.display import Markdown
+from matplotlib.colors import LinearSegmentedColormap
+from scipy import stats
+
+plt.rcParams.update(
+    {
+        "figure.dpi": 140,
+        "savefig.dpi": 140,
+        "figure.facecolor": "white",
+        "axes.facecolor": "white",
+        "font.size": 9,
+    }
+)
+INK, MUTED, RULE = "#1F2430", "#5F6672", "#D8DBE2"
+DIVERGING = LinearSegmentedColormap.from_list("div", ["#9A5B00", "#F4F5F7", "#4A3AA7"])
+
+LEVELS = ["Low", "Medium", "High"]
+TYPES = ["Tower", "Apartment", "Atrium", "Terrace"]
+
+
+def md(df, **kw):
+    return Markdown(df.to_markdown(disable_numparse=True, **kw))
+
+
+def p_fmt(p):
+    return "< 0.001" if p < 0.001 else f"= {p:.2f}"
+```
+
+## Data
+
+{{< include ../../series/categorical-data/includes/_housing.qmd >}}
+
+```{python}
+#| label: load
+housing = pd.read_csv("../../series/categorical-data/data/housing.csv")
+for col, levels in [("Sat", LEVELS), ("Infl", LEVELS), ("Cont", ["Low", "High"])]:
+    housing[col] = pd.Categorical(housing[col], levels, ordered=True)
+housing["Type"] = pd.Categorical(housing["Type"], TYPES)
+tenants = housing.loc[housing.index.repeat(housing["Freq"])].drop(columns="Freq")
+n = len(tenants)
+```
+
+## Testing independence
+
+Under independence the expected count in row $i$, column $j$ is
+$E_{ij} = (\text{row total}_i \times \text{column total}_j) / n$. Pearson's statistic
+adds up the squared gaps:
+
+$$
+X^2 = \sum_{i,j} \frac{(O_{ij} - E_{ij})^2}{E_{ij}}
+\;\sim\; \chi^2_{(r-1)(c-1)} \text{ under independence.}
+$$
+
+```{python}
+#| label: chi2
+table = pd.crosstab(tenants["Type"], tenants["Cont"]).loc[TYPES]
+chi2, p, dof, expected = stats.chi2_contingency(table)
+residuals = (table - expected) / np.sqrt(expected)
+```
+
+```{python}
+#| label: fig-residuals
+#| fig-cap: "Tenants by building type and contact, shaded by Pearson residual $(O - E)/\\sqrt{E}$: purple where the count exceeds independence, amber where it falls short."
+#| fig-alt: "Heat map of four building types by low and high contact. Tower has more low-contact tenants than independence predicts, residual plus 3.8, and fewer high-contact tenants, minus 3.3. Atrium and Terrace lean towards high contact; Apartment sits near independence."
+fig, ax = plt.subplots(figsize=(4.2, 3.0))
+lim = np.abs(residuals.to_numpy()).max()
+ax.imshow(residuals, cmap=DIVERGING, vmin=-lim, vmax=lim, aspect="auto")
+for i in range(len(TYPES)):
+    for j in range(2):
+        ax.text(j, i, f"{table.iat[i, j]}\n({residuals.iat[i, j]:+.1f})", ha="center", va="center",
+                color="white" if abs(residuals.iat[i, j]) > 0.6 * lim else INK)
+ax.set_xticks([0, 1], ["Low contact", "High contact"])
+ax.set_yticks(range(len(TYPES)), TYPES)
+ax.tick_params(length=0)
+for side in ax.spines.values():
+    side.set_visible(False)
+fig.tight_layout()
+plt.show()
+```
+
+$X^2$ = `{python} f"{chi2:.1f}"` on `{python} dof` degrees of freedom,
+p `{python} p_fmt(p)`. @fig-residuals shows where the gap sits: Tower tenants report
+less contact than independence predicts.
+
+- **Fisher's exact test** conditions on the margins and computes the p-value exactly.
+  Use it when any expected count falls below 5. The smallest here is
+  `{python} f"{expected.min():.0f}"`.
+
+## Measuring strength
+
+$X^2$ grows with $n$. Cramér's V and Tschuprow's T divide it out:
+
+$$
+V = \sqrt{\frac{X^2}{n \,\min(r-1,\,c-1)}}, \qquad
+T = \sqrt{\frac{X^2}{n \sqrt{(r-1)(c-1)}}} .
+$$
+
+```{python}
+#| label: strength
+V = stats.contingency.association(table, method="cramer")
+T = stats.contingency.association(table, method="tschuprow")
+# the same proportions in a survey a tenth the size
+small = (table / 10).round().astype(int)
+chi2_s, p_s, _, _ = stats.chi2_contingency(small)
+V_s = stats.contingency.association(small, method="cramer")
+```
+
+- **V** = `{python} f"{V:.2f}"`, on a 0–1 scale. **T** = `{python} f"{T:.2f}"`; it
+  equals V on a square table and runs lower on a rectangular one such as this 4 × 2.
+- **The test and the size answer different questions.** Divide every count by 10 and
+  round: V stays `{python} f"{V_s:.2f}"`, while p rises to `{python} f"{p_s:.2f}"`.
+  The association is as weak in both tables; only the evidence changed.
+
+## Three scales for a 2 × 2 table
+
+With two rows and a binary outcome, the table reduces to two proportions. Compare Tower
+with Terrace tenants on the share highly satisfied.
+
+```{python}
+#| label: tbl-two
+#| tbl-cap: "High satisfaction, Tower against Terrace tenants."
+two = tenants[tenants["Type"].isin(["Tower", "Terrace"])]
+a = ((two["Type"] == "Tower") & (two["Sat"] == "High")).sum()
+n1 = (two["Type"] == "Tower").sum()
+c = ((two["Type"] == "Terrace") & (two["Sat"] == "High")).sum()
+n0_ = (two["Type"] == "Terrace").sum()
+p1, p0 = a / n1, c / n0_
+
+rd = p1 - p0
+rd_se = np.sqrt(p1 * (1 - p1) / n1 + p0 * (1 - p0) / n0_)
+rr = stats.contingency.relative_risk(a, n1, c, n0_)
+counts = np.array([[a, n1 - a], [c, n0_ - c]])
+odds = stats.contingency.odds_ratio(counts, kind="sample")
+fisher_p = stats.fisher_exact(counts).pvalue
+
+
+def ci(lo, hi):
+    return f"{lo:.2f} to {hi:.2f}"
+
+
+scales = pd.DataFrame(
+    {
+        "Scale": ["Risk difference", "Relative risk", "Odds ratio"],
+        "Formula": ["p₁ − p₀", "p₁ / p₀", "[p₁/(1−p₁)] / [p₀/(1−p₀)]"],
+        "Estimate": [f"{rd:.2f}", f"{rr.relative_risk:.2f}", f"{odds.statistic:.2f}"],
+        "95% interval": [
+            ci(rd - 1.96 * rd_se, rd + 1.96 * rd_se),
+            ci(*rr.confidence_interval()),
+            ci(*odds.confidence_interval()),
+        ],
+    }
+)
+md(scales, index=False)
+```
+
+High satisfaction: `{python} f"{100 * p1:.0f}%"` of Tower tenants,
+`{python} f"{100 * p0:.0f}%"` of Terrace tenants (Fisher p
+`{python} p_fmt(fisher_p)`).
+
+- **Risk difference**: the absolute gap, 25 more satisfied tenants per hundred. Use it
+  for impact.
+- **Relative risk**: Tower tenants are twice as likely to be highly satisfied.
+- **Odds ratio**: the scale logistic regression reports, and the only one a
+  case-control sample can estimate.
+
+The odds ratio of `{python} f"{odds.statistic:.1f}"` is not "three times as likely".
+Odds exceed probabilities most when the outcome is common, so the odds ratio overstates
+the relative risk unless the outcome is rare, below about 10% [@zhang1998].
+
+## Constraints
+
+- $X^2$ is approximate; with expected counts below 5, use Fisher's test.
+- V and T ignore order. On ordered variables use the measures of
+  {{< series-link 2 >}}.
+- Name the scale beside every 2 × 2 effect. "Twice" and "three times" here describe
+  one table.
+
+{{< series-nav bottom >}}
+
+Tests. Detect. Effects. Measure. Odds. Inflate. Common. Outcomes. Name. Scales.
+
+## References
+
+::: {#refs}
+:::

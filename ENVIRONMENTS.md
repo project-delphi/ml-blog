@@ -346,6 +346,23 @@ Five things are not obvious:
   renders the parts from `_freeze/` without them; re-executing a part that reads them
   needs the fetch line above first.
 
+## The Statistics for Categorical Data posts share one venv and one data file
+
+The four parts (`categorical-data-one-variable`, `-ordered-pairs`, `-unordered-pairs`,
+`-many-variables`) pin the kernel **`categorical-blog`** over `.venv-categorical`. All
+four read `series/categorical-data/data/housing.csv` (`MASS::housing`, committed) by
+relative path, and each commits its own copy of the freeze.
+
+```bash
+uv venv .venv-categorical --python 3.12
+uv pip install --python .venv-categorical/bin/python \
+  numpy pandas scipy statsmodels matplotlib tabulate \
+  ipykernel jupyter nbclient nbformat pyyaml
+.venv-categorical/bin/python -m ipykernel install --user --name categorical-blog
+```
+
+Re-render all four posts when you bump this venv.
+
 ## The AlphaTensor posts run no Python and share one model
 
 `alphatensor-matmul-cube`, `alphatensor-seven-multiplications` and
