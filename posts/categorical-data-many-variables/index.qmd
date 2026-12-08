@@ -1,0 +1,255 @@
+---
+title: "Statistics for Categorical Data, Part 4: Many Variables"
+subtitle: "Order lets an outcome model spend one coefficient per predictor instead of one per category"
+description: "Models and maps for several categorical variables at once. The proportional odds model against multinomial logistic regression for an ordered outcome, how to check the proportional odds assumption, and multiple correspondence analysis when no variable is the outcome. Worked on a Copenhagen housing survey."
+author: "Ravi Kalia"
+date: "2026-12-07T12:00:00"
+categories: [Categorical Data, Statistics]
+image: "./cover.png"
+tags: [ordinal regression, proportional odds model, cumulative link model, multinomial logistic regression, multiple correspondence analysis, log-linear model, latent class analysis, polychoric correlation]
+jupyter: categorical-blog
+series-dir: ../../series/categorical-data
+bibliography: ../../series/categorical-data/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+    number-sections: true
+execute:
+  warning: false
+---
+
+![Many Variables](./cover.png)
+
+{{< series-nav top >}}
+
+With several predictors and an ordered outcome, the proportional odds model uses the
+order to describe each predictor with one coefficient, where multinomial regression
+needs one per outcome category.
+
+{{< series-link 2 >}} and {{< series-link 3 >}} looked at two variables at a time. But
+building type and contact are related (Part 3), so the satisfaction gap between types
+may partly be a contact gap. Separating them needs a model with every predictor in it.
+
+```{python}
+#| label: setup
+#| echo: false
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import statsmodels.api as sm
+from IPython.display import Markdown
+from statsmodels.miscmodels.ordinal_model import OrderedModel
+
+plt.rcParams.update(
+    {
+        "figure.dpi": 140,
+        "savefig.dpi": 140,
+        "figure.facecolor": "white",
+        "axes.facecolor": "white",
+        "font.size": 9,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+    }
+)
+INK, MUTED, RULE = "#1F2430", "#5F6672", "#D8DBE2"
+PURPLE, AMBER, BLUE, PINK = "#4A3AA7", "#9A5B00", "#0072B2", "#A8437A"
+
+LEVELS = ["Low", "Medium", "High"]
+TYPES = ["Tower", "Apartment", "Atrium", "Terrace"]
+
+
+def md(df, **kw):
+    return Markdown(df.to_markdown(disable_numparse=True, **kw))
+```
+
+## Data
+
+{{< include ../../series/categorical-data/includes/_housing.qmd >}}
+
+```{python}
+#| label: load
+housing = pd.read_csv("../../series/categorical-data/data/housing.csv")
+for col, levels in [("Sat", LEVELS), ("Infl", LEVELS), ("Cont", ["Low", "High"])]:
+    housing[col] = pd.Categorical(housing[col], levels, ordered=True)
+housing["Type"] = pd.Categorical(housing["Type"], TYPES)
+tenants = housing.loc[housing.index.repeat(housing["Freq"])].drop(columns="Freq").reset_index(drop=True)
+# treatment coding: Low influence, Tower, low contact are the reference levels
+X = pd.get_dummies(tenants[["Infl", "Type", "Cont"]], drop_first=True).astype(float)
+X.columns = ["Influence Medium", "Influence High", "Apartment", "Atrium", "Terrace", "Contact High"]
+y = tenants["Sat"]
+```
+
+## The proportional odds model
+
+Split the outcome at each cut point: "Low" against "Medium or High", and "Low or Medium"
+against "High". Model the log-odds of falling at or below cut $k$:
+
+$$
+\log \frac{P(Y \le k \mid x)}{P(Y > k \mid x)} = \theta_k - x^\top \beta, \qquad k = 1, 2.
+$$
+
+Each cut gets its own threshold $\theta_k$; the predictors share one $\beta$
+[@mccullagh1980]. A positive $\beta_j$ moves tenants up the scale, multiplying the odds
+of being above any cut by $e^{\beta_j}$.
+
+```{python}
+#| label: tbl-po
+#| tbl-cap: "Proportional odds model for satisfaction. Reference: low influence, Tower, low contact."
+po = OrderedModel(y, X, distr="logit").fit(method="bfgs", disp=False, maxiter=2000)
+beta = po.params[X.columns]
+ci = np.exp(po.conf_int().loc[X.columns])
+po_table = pd.DataFrame(
+    {
+        "β": beta.map("{:.2f}".format),
+        "Odds ratio": np.exp(beta).map("{:.2f}".format),
+        "95% interval": [f"{lo:.2f} to {hi:.2f}" for lo, hi in ci.to_numpy()],
+    }
+)
+md(po_table)
+```
+
+- High influence multiplies the odds of higher satisfaction by
+  `{python} f"{np.exp(beta['Influence High']):.1f}"`.
+- Terrace tenants have `{python} f"{np.exp(beta['Terrace']):.2f}"` times the odds of
+  Tower tenants, with influence and contact held fixed.
+- High contact raises them by a factor of `{python} f"{np.exp(beta['Contact High']):.2f}"`.
+
+## Against multinomial regression
+
+Multinomial logistic regression ignores the order. It fits a separate coefficient
+vector for each non-reference category, Medium and High against Low.
+
+```{python}
+#| label: mnlogit
+mn = sm.MNLogit(y.cat.codes, sm.add_constant(X)).fit(disp=False)
+fits = pd.DataFrame(
+    {
+        "Model": ["Proportional odds", "Multinomial"],
+        "Parameters": [len(po.params), mn.params.size],
+        "Deviance": [f"{-2 * po.llf:.1f}", f"{-2 * mn.llf:.1f}"],
+        "AIC": [f"{po.aic:.1f}", f"{mn.aic:.1f}"],
+    }
+)
+assert po.aic < mn.aic
+```
+
+```{python}
+#| label: tbl-fits
+#| tbl-cap: "Fit of the two models to the same 1,681 tenants."
+md(fits, index=False)
+```
+
+The multinomial model spends six more parameters to lower the deviance by
+`{python} f"{2 * (mn.llf - po.llf):.1f}"`, and AIC prefers the proportional odds model.
+@venables2002 report the same comparison.
+
+## Checking proportional odds
+
+The shared $\beta$ is an assumption. Fit a separate binary logit at each cut and compare
+(@fig-cuts).
+
+```{python}
+#| label: fig-cuts
+#| fig-cap: "Coefficients from a separate logit at each cut point, against the shared proportional odds estimate."
+#| fig-alt: "Dot plot of six coefficients. For each, the two cut-point logits and the proportional odds estimate lie close together, except Atrium, where the Low cut gives minus 0.18 and the High cut minus 0.49."
+cuts = {}
+for k, name in [(1, "Low | Medium or High"), (2, "Low or Medium | High")]:
+    fit = sm.Logit((y.cat.codes >= k).astype(int), sm.add_constant(X)).fit(disp=False)
+    cuts[name] = fit.params[X.columns]
+fig, ax = plt.subplots(figsize=(5.6, 3.4))
+rows = np.arange(len(X.columns))
+for (name, coefs), colour, dy in zip(cuts.items(), [AMBER, BLUE], [-0.15, 0.15]):
+    ax.plot(coefs, rows + dy, "o", ms=7, color=colour, label=name)
+ax.plot(beta, rows, "|", ms=14, mew=2, color=INK, label="Proportional odds")
+ax.axvline(0, color=RULE, lw=1)
+ax.set_yticks(rows, X.columns)
+ax.invert_yaxis()
+ax.set_xlabel("Coefficient (log-odds of a higher category)", color=INK)
+ax.legend(frameon=False, loc="lower center", bbox_to_anchor=(0.4, 1.0), ncol=3, fontsize=8, handletextpad=0.3)
+fig.tight_layout()
+plt.show()
+```
+
+The two cuts agree for five predictors. Atrium does not: against Tower, its tenants are
+nearly as likely to rise above Low but less likely to reach High. Report that, or let Atrium's coefficient vary by cut
+(a partial proportional odds model) [@agresti2010].
+
+## Many variables with no outcome
+
+Multiple correspondence analysis (MCA) maps every category of every variable into a
+few dimensions. It runs correspondence analysis on the tenant-by-category indicator
+matrix, so categories chosen by the same tenants land close together
+[@greenacre2017].
+
+```{python}
+#| label: mca
+Z = pd.get_dummies(tenants[["Sat", "Infl", "Type", "Cont"]].rename(
+    columns={"Sat": "Satisfaction", "Infl": "Influence", "Type": "Type", "Cont": "Contact"}
+)).astype(float)
+P = Z.to_numpy() / Z.to_numpy().sum()
+r, c = P.sum(1), P.sum(0)
+S = (P - np.outer(r, c)) / np.sqrt(np.outer(r, c))
+_, s, Vt = np.linalg.svd(S, full_matrices=False)
+coords = pd.DataFrame((Vt.T[:, :2] * s[:2]) / np.sqrt(c)[:, None], index=Z.columns, columns=["d1", "d2"])
+share = s[:2] ** 2 / (s**2).sum()
+```
+
+```{python}
+#| label: fig-mca
+#| fig-cap: "Multiple correspondence analysis of the four variables: category coordinates on the first two dimensions."
+#| fig-alt: "Scatter of twelve category points. Along the horizontal axis, Low satisfaction, Low influence and Terrace sit on the left; High satisfaction, High influence and Tower sit on the right."
+# label offsets (points) where neighbouring categories would collide
+OFFSETS = {
+    "Contact_High": (-6, 3, "right"),
+    "Type_Apartment": (-6, -9, "right"),
+    "Influence_Medium": (6, -9, "left"),
+    "Influence_High": (0, 7, "center"),
+    "Satisfaction_High": (-6, -10, "right"),
+    "Contact_Low": (-6, -3, "right"),
+}
+fig, ax = plt.subplots(figsize=(5.6, 4.2))
+for var, colour in zip(["Satisfaction", "Influence", "Type", "Contact"], [PURPLE, AMBER, BLUE, PINK]):
+    pts = coords[coords.index.str.startswith(var)]
+    ax.scatter(pts["d1"], pts["d2"], s=40, color=colour, label=var, zorder=3, edgecolor="white", lw=1.5)
+    for label, (x1, x2) in pts.iterrows():
+        level = label.split("_")[1]
+        prefix = {"Satisfaction": "Sat. ", "Influence": "Infl. ", "Contact": "Contact ", "Type": ""}[var]
+        text = prefix + level
+        dx, dy, ha = OFFSETS.get(label, (6, 3, "left"))
+        ax.annotate(text, (x1, x2), xytext=(dx, dy), textcoords="offset points", ha=ha, color=INK, fontsize=8)
+ax.axhline(0, color=RULE, lw=1)
+ax.axvline(0, color=RULE, lw=1)
+ax.set_xlabel(f"Dimension 1 ({100 * share[0]:.0f}% of inertia)", color=INK)
+ax.set_ylabel(f"Dimension 2 ({100 * share[1]:.0f}% of inertia)", color=INK)
+ax.legend(frameon=False, loc="upper left", fontsize=8)
+fig.tight_layout()
+plt.show()
+```
+
+The first dimension puts high satisfaction with high influence and Tower, and low
+satisfaction with low influence and Terrace, as the proportional odds model did. MCA's inertia percentages understate the
+fit, so read the map for orderings and clusters, not distances.
+
+## Other tools
+
+- **Log-linear models**: a Poisson regression on the cell counts of a multi-way table,
+  treating all variables alike.
+- **Polychoric correlation**: assumes a normal variable behind each ordered one, and
+  feeds factor analysis.
+- **Latent class analysis**: explains associations among nominal variables by a hidden
+  nominal grouping.
+- **Item response models**: the same idea with an ordered latent trait, for test and
+  survey items.
+
+{{< series-nav bottom >}}
+
+Order. Saves. Parameters. Check. Each. Cut. Map. Categories. Without. Outcomes.
+
+## References
+
+::: {#refs}
+:::

@@ -1,0 +1,249 @@
+---
+title: "Statistics for Categorical Data, Part 1: One Variable"
+subtitle: "Ordered categories get cumulative percentages and quantiles; unordered ones get proportions and a diversity index"
+description: "Which summaries suit one categorical variable. For ordered categories, cumulative percentages, the median and quartiles, and why a mean of codes can rank two groups either way. For unordered ones, proportions, the mode, and entropy, Gini-Simpson and Herfindahl-Hirschman as one number for spread. Worked on a Copenhagen housing survey."
+author: "Ravi Kalia"
+date: "2026-12-07T09:00:00"
+categories: [Categorical Data, Statistics]
+image: "./cover.png"
+tags: [ordinal data, nominal data, levels of measurement, median, quantiles, cumulative distribution, stochastic dominance, Shannon entropy, Gini-Simpson index, Herfindahl-Hirschman index]
+jupyter: categorical-blog
+series-dir: ../../series/categorical-data
+bibliography: ../../series/categorical-data/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+    number-sections: true
+execute:
+  warning: false
+---
+
+![One Variable](./cover.png)
+
+{{< series-nav top >}}
+
+A summary of one categorical variable is safe to report only if it survives every
+relabelling of the categories that the data allow.
+
+Survey software stores Low, Medium and High as 1, 2 and 3, and will average them on
+request. The average assumes Medium sits halfway between Low and High, and no
+respondent was asked that. @stevens1946 sorted variables by the recodings that leave
+their meaning intact:
+
+- **Nominal** (unordered): any one-to-one relabelling.
+- **Ordinal** (ordered): any relabelling that keeps the order. Codes 1, 2, 3 and 1, 2, 5
+  describe satisfaction equally well.
+
+A statistic that changes under an allowed relabelling reports the coding, not the data.
+
+```{python}
+#| label: setup
+#| echo: false
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from IPython.display import Markdown
+
+plt.rcParams.update(
+    {
+        "figure.dpi": 140,
+        "savefig.dpi": 140,
+        "figure.facecolor": "white",
+        "axes.facecolor": "white",
+        "font.size": 9,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+    }
+)
+INK, MUTED, RULE = "#1F2430", "#5F6672", "#D8DBE2"
+PURPLE, AMBER = "#4A3AA7", "#9A5B00"
+
+LEVELS = ["Low", "Medium", "High"]
+TYPES = ["Tower", "Apartment", "Atrium", "Terrace"]
+
+
+def md(df, **kw):
+    return Markdown(df.to_markdown(disable_numparse=True, **kw))
+```
+
+## Data
+
+{{< include ../../series/categorical-data/includes/_housing.qmd >}}
+
+```{python}
+#| label: load
+housing = pd.read_csv("../../series/categorical-data/data/housing.csv")
+for col, levels in [("Sat", LEVELS), ("Infl", LEVELS), ("Cont", ["Low", "High"])]:
+    housing[col] = pd.Categorical(housing[col], levels, ordered=True)
+housing["Type"] = pd.Categorical(housing["Type"], TYPES)
+# one row per tenant
+tenants = housing.loc[housing.index.repeat(housing["Freq"])].drop(columns="Freq")
+assert len(tenants) == 1681
+```
+
+## Ordered categories
+
+### Cumulative percentages
+
+Order gives the running total a meaning: "at most Medium" describes the same tenants
+under any order-preserving coding.
+
+```{python}
+#| label: tbl-sat
+#| tbl-cap: "Satisfaction of all 1,681 tenants."
+counts = tenants["Sat"].value_counts().reindex(LEVELS)
+pct = 100 * counts / counts.sum()
+sat_table = pd.DataFrame(
+    {"Tenants": counts, "Percent": pct.round(1), "Cumulative percent": pct.cumsum().round(1)}
+)
+sat_table.index.name = "Satisfaction"
+md(sat_table.astype(str))
+```
+
+```{python}
+#| label: quantiles
+codes = tenants["Sat"].cat.codes.to_numpy()
+q1, q2, q3 = (LEVELS[int(np.quantile(codes, q, method="inverted_cdf"))] for q in (0.25, 0.5, 0.75))
+```
+
+Each quantile is the first category whose cumulative percentage reaches it:
+
+- **Median**: `{python} q2`.
+- **Quartiles**: `{python} q1` and `{python} q3`. The interquartile range is reported as
+  that pair of categories, never as a difference.
+- **Range**: Low to High.
+
+### The mean depends on the coding
+
+Two groups of tenants, scored by mean satisfaction under three codings that all keep
+the order:
+
+```{python}
+#| label: groups
+def group(type_, cont):
+    rows = tenants[(tenants["Type"] == type_) & (tenants["Cont"] == cont)]
+    return rows["Sat"].value_counts(normalize=True).reindex(LEVELS).to_numpy(), len(rows)
+
+
+p_atrium, n_atrium = group("Atrium", "High")
+p_tower, n_tower = group("Tower", "Low")
+codings = {"1, 2, 3": [1, 2, 3], "1, 2, 5": [1, 2, 5], "1, 4, 5": [1, 4, 5]}
+means = pd.DataFrame(
+    {
+        "Coding": list(codings),
+        f"Atrium, high contact (n = {n_atrium})": [f"{p_atrium @ c:.2f}" for c in codings.values()],
+        f"Tower, low contact (n = {n_tower})": [f"{p_tower @ c:.2f}" for c in codings.values()],
+    }
+)
+leader = ["Atrium" if p_atrium @ c > p_tower @ c else "Tower" for c in codings.values()]
+assert leader == ["Atrium", "Tower", "Atrium"]
+```
+
+```{python}
+#| label: tbl-means
+#| tbl-cap: "Mean satisfaction under three order-preserving codings."
+md(means, index=False)
+```
+
+The codings disagree on which group is more satisfied. @fig-cumulative shows why.
+
+```{python}
+#| label: fig-cumulative
+#| fig-cap: "Share of tenants at or below each satisfaction level. The two curves cross."
+#| fig-alt: "Two lines over Low and Medium satisfaction. Tower tenants with low contact have the higher share at Low, 30 against 24 percent; Atrium tenants with high contact have the higher share at or below Medium, 59 against 54 percent."
+fig, ax = plt.subplots(figsize=(5.2, 3.2))
+x = [0, 1]
+for p, label, colour in [
+    (p_atrium, "Atrium, high contact", PURPLE),
+    (p_tower, "Tower, low contact", AMBER),
+]:
+    cum = 100 * np.cumsum(p)[:2]
+    ax.plot(x, cum, marker="o", ms=7, lw=2, color=colour, label=label)
+    ax.annotate(label, (1, cum[1]), xytext=(8, 0), textcoords="offset points", va="center", color=INK)
+ax.set_xticks(x, ["at most Low", "at most Medium"])
+ax.set_xlim(-0.2, 1.9)
+ax.set_ylabel("Share of tenants (%)", color=INK)
+ax.grid(axis="y", color=RULE, lw=0.6)
+ax.legend(frameon=False, loc="upper left")
+fig.tight_layout()
+plt.show()
+```
+
+- If one group's curve lies on or below the other's at every level, every
+  order-preserving coding ranks that group higher. This is first-order stochastic
+  dominance.
+- If the curves cross, as here, the question "which group is more satisfied" has no
+  answer free of the coding. Report the curves.
+
+### The median is coarse
+
+```{python}
+#| label: medians
+by_type = tenants.groupby("Type", observed=True)["Sat"]
+medians = {t: LEVELS[int(np.quantile(s.cat.codes, 0.5, method="inverted_cdf"))] for t, s in by_type}
+high = by_type.apply(lambda s: 100 * (s == "High").mean())
+assert set(medians.values()) == {"Medium"}
+```
+
+With three levels the median can take three values. All four building types have
+median Medium, while High satisfaction runs from `{python} f"{high['Terrace']:.0f}%"` of
+Terrace tenants to `{python} f"{high['Tower']:.0f}%"` of Tower tenants. Report the
+cumulative percentages beside it.
+
+## Unordered categories
+
+Without an order, a running total and a median mean nothing. What survives any
+relabelling is the list of proportions.
+
+```{python}
+#| label: diversity
+p = tenants["Type"].value_counts(normalize=True).reindex(TYPES)
+entropy = -(p * np.log(p)).sum()
+simpson = 1 - (p**2).sum()
+hhi = (p**2).sum()
+mode = p.idxmax()
+```
+
+- **Proportions**: Tower `{python} f"{100 * p['Tower']:.1f}%"`, Apartment
+  `{python} f"{100 * p['Apartment']:.1f}%"`, Atrium `{python} f"{100 * p['Atrium']:.1f}%"`,
+  Terrace `{python} f"{100 * p['Terrace']:.1f}%"`.
+- **Mode**: `{python} mode`, the most common category.
+- **Diversity**: one number for how evenly tenants spread over the four types.
+
+$$
+H = -\sum_k p_k \log p_k, \qquad
+\text{Gini–Simpson} = 1 - \sum_k p_k^2, \qquad
+\text{HHI} = \sum_k p_k^2 .
+$$
+
+| Index | Reads as | Building type |
+|---|---|---|
+| Shannon entropy $H$ | uncertainty about a random tenant's type | `{python} f"{entropy:.2f}"` nats |
+| Gini–Simpson | chance two random tenants differ in type | `{python} f"{simpson:.2f}"` |
+| Herfindahl–Hirschman | concentration: chance they match | `{python} f"{hhi:.2f}"` |
+
+The three share a scale once converted to an effective number of equally common
+categories [@hill1973]: $e^H$ = `{python} f"{np.exp(entropy):.2f}"` and
+1 / HHI = `{python} f"{1 / hhi:.2f}"`, out of 4. Tenants spread over close to four
+types, with `{python} mode` over-represented.
+
+## Constraints
+
+- A diversity index depends on how the categories were drawn. Splitting Apartment into
+  two kinds raises entropy and Gini–Simpson and lowers HHI.
+- Nominal summaries also apply to an ordinal variable, but they throw the order away.
+- With few levels, the cumulative percentages are the summary and the median is one
+  row of them.
+
+{{< series-nav bottom >}}
+
+Codes. Are. Labels. Order. Allows. Quantiles. Means. Need. Spacing.
+
+## References
+
+::: {#refs}
+:::

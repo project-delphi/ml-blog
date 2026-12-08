@@ -1,0 +1,233 @@
+---
+title: "Statistics for Categorical Data, Part 2: Two Ordered Variables"
+subtitle: "Rank correlations and rank tests count the same thing: pairs that agree against pairs that disagree"
+description: "Association between two ordered categorical variables, and differences in an ordered variable between groups. Goodman-Kruskal's gamma, Kendall's tau-b and tau-c, Spearman's rho, Mann-Whitney, Kruskal-Wallis and Cliff's delta, all built on counting concordant and discordant pairs. Worked on a Copenhagen housing survey."
+author: "Ravi Kalia"
+date: "2026-12-07T10:00:00"
+categories: [Categorical Data, Statistics]
+image: "./cover.png"
+tags: [ordinal data, rank correlation, Kendall's tau, Goodman-Kruskal gamma, Spearman's rho, Mann-Whitney U, Kruskal-Wallis, Cliff's delta, rank-biserial correlation, effect size]
+jupyter: categorical-blog
+series-dir: ../../series/categorical-data
+bibliography: ../../series/categorical-data/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+    number-sections: true
+execute:
+  warning: false
+---
+
+![Two Ordered Variables](./cover.png)
+
+{{< series-nav top >}}
+
+The standard measures of association between ordered categories, and the standard tests
+for differences between groups, all count pairs of observations that agree in order
+against pairs that disagree.
+
+Pearson's correlation needs distances between values, and {{< series-link 1 >}} showed
+that ordered categories have none. They do have order. Take two tenants: the one who
+feels more influence is either also more satisfied, or less, or the two tie. That
+comparison needs no codes.
+
+```{python}
+#| label: setup
+#| echo: false
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from IPython.display import Markdown
+from scipy import stats
+
+plt.rcParams.update(
+    {
+        "figure.dpi": 140,
+        "savefig.dpi": 140,
+        "figure.facecolor": "white",
+        "axes.facecolor": "white",
+        "font.size": 9,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+    }
+)
+INK, MUTED, RULE = "#1F2430", "#5F6672", "#D8DBE2"
+SEQ = ["#CFC9EE", "#8C7FD3", "#4A3AA7"]  # light to dark purple: Low, Medium, High
+
+LEVELS = ["Low", "Medium", "High"]
+TYPES = ["Tower", "Apartment", "Atrium", "Terrace"]
+
+
+def md(df, **kw):
+    return Markdown(df.to_markdown(disable_numparse=True, **kw))
+```
+
+## Data
+
+{{< include ../../series/categorical-data/includes/_housing.qmd >}}
+
+```{python}
+#| label: load
+housing = pd.read_csv("../../series/categorical-data/data/housing.csv")
+for col, levels in [("Sat", LEVELS), ("Infl", LEVELS), ("Cont", ["Low", "High"])]:
+    housing[col] = pd.Categorical(housing[col], levels, ordered=True)
+housing["Type"] = pd.Categorical(housing["Type"], TYPES)
+tenants = housing.loc[housing.index.repeat(housing["Freq"])].drop(columns="Freq")
+sat = tenants["Sat"].cat.codes.to_numpy()
+infl = tenants["Infl"].cat.codes.to_numpy()
+n = len(tenants)
+```
+
+## Concordant and discordant pairs
+
+Compare two tenants on influence $X$ and satisfaction $Y$. The pair is
+
+- **concordant** if one is higher on both;
+- **discordant** if one is higher on $X$ and lower on $Y$;
+- **tied** if they share a level of $X$, of $Y$, or both.
+
+```{python}
+#| label: tbl-cross
+#| tbl-cap: "Tenants by influence (rows) and satisfaction (columns)."
+table = pd.crosstab(tenants["Infl"], tenants["Sat"]).loc[LEVELS, LEVELS]
+md(table.astype(str))
+```
+
+```{python}
+#| label: pairs
+t = table.to_numpy()
+C = sum(t[i, j] * t[i + 1 :, j + 1 :].sum() for i in range(3) for j in range(3))
+D = sum(t[i, j] * t[i + 1 :, :j].sum() for i in range(3) for j in range(3))
+n0 = n * (n - 1) // 2
+tied_share = 1 - (C + D) / n0
+```
+
+Of `{python} f"{n0:,}"` pairs, `{python} f"{C:,}"` are concordant and
+`{python} f"{D:,}"` discordant. The other `{python} f"{100 * tied_share:.0f}%"` tie:
+with three levels per variable, ties are the rule.
+
+## Rank correlation
+
+The four common coefficients differ in what they do with ties.
+
+$$
+\gamma = \frac{C - D}{C + D}, \qquad
+\tau_b = \frac{C - D}{\sqrt{(n_0 - n_X)(n_0 - n_Y)}}, \qquad
+\tau_c = \frac{2m\,(C - D)}{n^2 (m - 1)},
+$$
+
+where $n_0$ counts all pairs, $n_X$ and $n_Y$ the pairs tied on $X$ and on $Y$, and $m$
+the smaller number of levels.
+
+```{python}
+#| label: tbl-corr
+#| tbl-cap: "Association between influence and satisfaction."
+gamma = (C - D) / (C + D)
+tau_b = stats.kendalltau(infl, sat, variant="b").statistic
+tau_c = stats.kendalltau(infl, sat, variant="c").statistic
+rho = stats.spearmanr(infl, sat).statistic
+nX = sum(r * (r - 1) // 2 for r in t.sum(1))
+nY = sum(c * (c - 1) // 2 for c in t.sum(0))
+assert np.isclose(tau_b, (C - D) / np.sqrt((n0 - nX) * (n0 - nY)))
+corr = pd.DataFrame(
+    {
+        "Coefficient": ["Goodman–Kruskal γ", "Kendall τ_b", "Kendall τ_c", "Spearman ρ"],
+        "Value": [f"{v:.2f}" for v in (gamma, tau_b, tau_c, rho)],
+    }
+)
+md(corr, index=False)
+```
+
+- **γ** [@goodman1954] drops ties. It answers "among pairs that differ on both
+  variables, how much more often do they agree?", so it runs high when ties are many.
+- **τ_b** [@kendall1938] keeps ties in the denominator. It reaches ±1 only on a square
+  table.
+- **τ_c** (Stuart's) rescales for a rectangular table, such as 3 × 5.
+- **Spearman's ρ** is Pearson's correlation on midranks. It is not a pair count, and
+  its value is not on τ's scale.
+
+All four depend on order alone, so no recoding changes them. Report γ beside τ_b, since
+γ alone overstates association on coarse scales.
+
+## Comparing groups
+
+The pair count also compares groups. Draw one tenant from each group:
+
+$$
+\delta = P(Y_1 > Y_2) - P(Y_1 < Y_2).
+$$
+
+This is Cliff's δ [@cliff1993]. The Mann–Whitney $U$ counts the pairs group 1 wins, a
+tie counting one half, and the rank-biserial correlation $2U / (n_1 n_2) - 1$ equals δ.
+
+```{python}
+#| label: contact
+high = sat[(tenants["Cont"] == "High").to_numpy()]
+low = sat[(tenants["Cont"] == "Low").to_numpy()]
+
+
+def cliff(a, b):
+    return (a[:, None] > b[None, :]).mean() - (a[:, None] < b[None, :]).mean()
+
+
+mw = stats.mannwhitneyu(high, low)
+d_contact = cliff(high, low)
+assert np.isclose(d_contact, 2 * mw.statistic / (len(high) * len(low)) - 1)
+
+groups = {t: sat[(tenants["Type"] == t).to_numpy()] for t in TYPES}
+kw = stats.kruskal(*groups.values())
+d_type = {t: cliff(groups[t], groups["Terrace"]) for t in TYPES[:3]}
+```
+
+- **Two groups**, high against low contact: δ = `{python} f"{d_contact:.2f}"`,
+  Mann–Whitney p = `{python} f"{mw.pvalue:.2f}"`. Tenants with high contact win
+  barely more pairs than they lose.
+- **Four groups**, building type: Kruskal–Wallis $H$ = `{python} f"{kw.statistic:.1f}"`
+  on 3 degrees of freedom, p = `{python} f"{kw.pvalue:.0e}"`. The test says some type
+  differs, not which. δ against Terrace answers that: Tower
+  `{python} f"{d_type['Tower']:.2f}"`, Atrium `{python} f"{d_type['Atrium']:.2f}"`,
+  Apartment `{python} f"{d_type['Apartment']:.2f}"` (@fig-types).
+
+```{python}
+#| label: fig-types
+#| fig-cap: "Satisfaction by building type, with Cliff's δ against Terrace."
+#| fig-alt: "Stacked horizontal bars of Low, Medium and High satisfaction for four building types. Tower has the largest High share, 50 percent, and Terrace the largest Low share, 48 percent. Cliff's delta against Terrace is 0.30 for Tower, 0.24 for Atrium and 0.17 for Apartment."
+shares = pd.crosstab(tenants["Type"], tenants["Sat"], normalize="index").loc[TYPES, LEVELS]
+fig, ax = plt.subplots(figsize=(6, 2.6))
+left = np.zeros(len(TYPES))
+for level, colour in zip(LEVELS, SEQ):
+    ax.barh(TYPES, shares[level], left=left, color=colour, edgecolor="white", lw=2, label=level, height=0.62)
+    left += shares[level].to_numpy()
+for i, t in enumerate(TYPES):
+    label = "reference" if t == "Terrace" else f"δ = {d_type[t]:.2f}"
+    ax.text(1.02, i, label, va="center", color=INK)
+ax.invert_yaxis()
+ax.set_xlim(0, 1.2)
+ax.set_xticks([0, 0.25, 0.5, 0.75, 1], ["0%", "25%", "50%", "75%", "100%"])
+ax.spines["left"].set_visible(False)
+ax.tick_params(axis="y", length=0)
+ax.legend(title="Satisfaction", frameon=False, ncol=3, loc="lower left", bbox_to_anchor=(0, 1.0))
+fig.tight_layout()
+plt.show()
+```
+
+## Constraints
+
+- Mann–Whitney and Kruskal–Wallis test whether one group tends to win pairs, not
+  whether medians differ. Every building type has median Medium, and the
+  Kruskal–Wallis p-value is still tiny.
+- With heavy ties, use the tie-corrected variance. SciPy applies it.
+- A p-value from 1,681 tenants detects small effects. Report δ or τ_b beside it.
+
+{{< series-nav bottom >}}
+
+Count. Pairs. Ties. Shrink. Tau. Gamma. Ignores. Them. Delta. Compares. Groups.
+
+## References
+
+::: {#refs}
+:::
