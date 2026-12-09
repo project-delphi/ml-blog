@@ -590,7 +590,7 @@ $$
 
 It averages precision over the sick patients, each measured at the threshold that first flags them. scikit-learn's `average_precision_score` computes this.
 
-**Trapezoidal PR-AUC** joins the points with straight lines and integrates (`auc(recall, precision)` in scikit-learn). The straight line between two achievable PR points is not achievable: precision between them follows a curve below the chord (Davis & Goadrich 2006). The trapezoid therefore tends to come out higher, most of all where the points are sparse.
+**Trapezoidal PR-AUC** joins the points with straight lines and integrates (`auc(recall, precision)` in scikit-learn). The straight line between two achievable PR points is not achievable: precision between them follows a curve below the chord (Davis & Goadrich 2006), so the chord overstates what a threshold could deliver there. Against AP's steps, the trapezoid can land on either side. Where precision falls across a recall step, the chord sits above AP's step; where precision rises, it sits below. The gap is largest where the points are sparse.
 
 ```{python}
 #| label: toy-ap
@@ -605,7 +605,7 @@ trapA, trapB = auc(r_te["A"], p_te["A"]), auc(r_te["B"], p_te["B"])
 aucA, aucB = roc_auc_score(y_te, sA_te), roc_auc_score(y_te, sB_te)
 ```
 
-For the 20 patients, the sick patients are first flagged at precisions 1, 1, 0.75, 0.5 and 5/12, each adding 0.2 to recall, so AP $=$ `{python} f3(ap_toy)`. The trapezoid over the same points gives `{python} f3(trap_toy)`. On the 15,000 test patients, with hundreds of points, the two agree to about two decimals: model A `{python} f3(apA)` against `{python} f3(trapA)`, model B `{python} f3(apB)` against `{python} f3(trapB)`. Report which one was computed; they are not interchangeable on small samples.
+For the 20 patients, the sick patients are first flagged at precisions 1, 1, 0.75, 0.5 and 5/12, each adding 0.2 to recall, so AP $=$ `{python} f3(ap_toy)`. The trapezoid over the same points gives `{python} f3(trap_toy)`, lower than AP here because precision rises across two of the recall steps, at P04 and at P12. On the 15,000 test patients, with hundreds of points, the two agree to about two decimals: model A `{python} f3(apA)` against `{python} f3(trapA)`, model B `{python} f3(apB)` against `{python} f3(trapB)`. Report which one was computed; they are not interchangeable on small samples.
 
 ### Models A and B compared
 
@@ -697,7 +697,7 @@ plt.tight_layout()
 plt.show()
 ```
 
-The AP curves cross at a prevalence of about `{python} pct(cross, 0)`. AP is a property of a model *and* a population; ROC-AUC is a property of the model's ranking alone. When positives are rare and only the top of the list gets acted on, that sensitivity to prevalence is what makes PR curves informative (Saito & Rehmsmeier 2015). When the evaluation population's prevalence differs from deployment's, the same sensitivity makes an AP measured in one place misleading in the other.
+The AP curves cross at a prevalence of `{python} pct(cross, 1)`. AP is a property of a model *and* a population; ROC-AUC is a property of the model's ranking alone. When positives are rare and only the top of the list gets acted on, that sensitivity to prevalence is what makes PR curves informative (Saito & Rehmsmeier 2015). When the evaluation population's prevalence differs from deployment's, the same sensitivity makes an AP measured in one place misleading in the other.
 
 ## Choosing an operating threshold {#sec-choosing}
 
@@ -822,16 +822,16 @@ The difference between the models is calibration, visible in @tbl-calibration:
 
 ```{python}
 #| label: tbl-calibration
-#| tbl-cap: "Mean score against the observed frequency of disease, by score band, on the 2,000,000 new patients. Model A's scores are probabilities; model B's overstate risk in the middle band and understate it at the top."
+#| tbl-cap: "Mean score against the observed frequency of disease, by score band, on the 2,000,000 new patients. Model A's scores are probabilities; model B's overstate risk in the 0.05–0.20 band and understate it above 0.20."
 md_table(cal_tbl)
 ```
 
-- **Model A is calibrated**, so the formula's threshold costs about what a search on validation data finds, without the search. For model A, the $F_1$-maximising threshold is `{python} f"{picked['A', 20]['F1-max']:.3f}"`, far above the formula's `{python} f"{1 / 21:.3f}"` at a ratio of 20 and `{python} f"{1 / 51:.3f}"` at 50. At a ratio of 50 it costs `{python} cost_tbl.loc[2, "A, F1-max"]` per 1,000 patients against the formula's `{python} cost_tbl.loc[2, "A, Formula"]`.
+- **Model A is calibrated**, so the formula's threshold costs about what a search on validation data finds, without the search. For model A, the $F_1$-maximising threshold picked on validation is `{python} f"{picked['A', 20]['F1-max']:.3f}"`, far above the formula's `{python} f"{1 / 21:.3f}"` at a ratio of 20 and `{python} f"{1 / 51:.3f}"` at 50. At a ratio of 50 it costs `{python} cost_tbl.loc[2, "A, F1-max"]` per 1,000 patients against the formula's `{python} cost_tbl.loc[2, "A, Formula"]`.
 - **Model B is not calibrated.** Its scores in the top band average `{python} cal_tbl.iloc[7]["Mean score"]` where the observed rate is `{python} cal_tbl.iloc[7]["Observed frequency"]`. Feeding those scores to the formula misplaces the threshold: at a ratio of 50 it costs `{python} cost_tbl.loc[2, "B, Formula"]` against `{python} cost_tbl.loc[2, "B, Cost search"]` from the search. The fix is to recalibrate or to search, not to trust the formula.
-- **F1 has a cost ratio of its own.** At 5 : 1 the three rules cost the same, because model A's $F_1$-maximising threshold sits near the formula's $1/6$. Maximising $F_1$ is a cost-based rule with a ratio nobody chose; at 20 : 1 and 50 : 1 it is the most expensive of the three for model A.
+- **F1 has a cost ratio of its own.** On the 2,000,000 new patients, model A's $F_1$-maximising threshold is `{python} f"{t_f1_star:.3f}"`; the validation pick is a noisy estimate of it. Read as a cost threshold $1/(1 + r)$, it implies a ratio of about `{python} f"{1 / t_f1_star - 1:.0f}"` : 1, which nobody chose. At 5 : 1 the three rules cost the same because the validation pick and the formula's $1/6$ both sit on the flat bottom of the 5 : 1 cost curve (@fig-cost). At 20 : 1 and 50 : 1 the $F_1$ threshold is the most expensive of the three for model A.
 - **Which model is cheaper depends on the costs.** At ratios 5 and 20, model B's best cost is below model A's; at 50, A's is lower. When misses are very expensive the threshold has to go low enough to catch the subtype that B cannot see, and there A's broader ranking wins. ROC-AUC and AP each crowned one model for every cost ratio.
 - **The recall floor.** Requiring 95% recall on validation, model A flags `{python} pct(cons["A"][1]["fpr"])` of healthy new patients at precision `{python} pct(cons["A"][1]["precision"])`. Model B needs `{python} pct(cons["B"][1]["fpr"])` of the healthy to meet the same floor. A screening programme with that constraint has one choice.
-- **Half the maximum F1.** On the new patients model A's best $F_1$ is `{python} f3(f1_star)` at threshold `{python} f"{t_f1_star:.3f}"`, against the predicted `{python} f"{f1_star / 2:.3f}"`.
+- **Half the maximum F1.** On the new patients model A's best $F_1$ is `{python} f3(f1_star)`, and half of it, `{python} f"{f1_star / 2:.3f}"`, is the predicted $F_1$-maximising threshold, against the `{python} f"{t_f1_star:.3f}"` observed.
 
 @fig-cost shows why the formula works for one model and not the other.
 
@@ -919,7 +919,7 @@ gapB50 = stats["gap_B_50"]
 
 Repeating the experiment, from sampling to scoring, on `{python} R` seeds, each with a fresh 60,000-patient sample and split, and 1,000,000 new patients for the truth, model A at a cost ratio of 20:
 
-- A threshold tuned on the test set reports a test cost that is below its true cost on `{python} n_optimistic` of `{python} R` seeds, by a median of `{python} f"{-np.median(optimism):.0f}"` per 1,000 patients.
+- A threshold tuned on the test set reports a test cost that is below its true cost on `{python} n_optimistic` of `{python} R` seeds. Over all `{python} R` seeds, the median understatement is `{python} f"{-np.median(optimism):.0f}"` per 1,000 patients; over the `{python} n_optimistic` optimistic ones it is `{python} f"{-np.median(optimism[optimism < 0]):.0f}"`.
 - A threshold tuned on the validation set and scored once on the test set overstates or understates its true cost with no lean: median error `{python} f"{np.median(honest):+.0f}"` per 1,000, 5–95% range `{python} f"{np.quantile(honest, 0.05):+.0f}"` to `{python} f"{np.quantile(honest, 0.95):+.0f}"`.
 
 ### Leakage, stratification and cross-validation
