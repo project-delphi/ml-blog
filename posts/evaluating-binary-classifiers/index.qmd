@@ -1,0 +1,1006 @@
+---
+title: "Evaluating Binary Classifiers: From Confusion Matrices to ROC-AUC and PR-AUC"
+subtitle: "Understanding classification metrics, decision thresholds, ranking performance and the trade-offs between false positives and false negatives."
+description: "A model scores, a threshold decides, a metric grades one or the other. The confusion matrix and its rates, accuracy under a 2% prevalence, F1, the threshold as a decision, ROC and ROC-AUC as ranking, precision-recall curves with AP versus trapezoidal PR-AUC, cost-based thresholds, and where the threshold gets chosen. Two synthetic screening models disagree: one wins on ROC-AUC, the other on AP."
+author: "Ravi Kalia"
+date: "2026-12-09"
+categories: [Machine Learning, Statistics]
+image: "./cover.png"
+tags: [classification, confusion matrix, precision, recall, sensitivity, specificity, F1, ROC, AUC, precision-recall, average precision, thresholds, decision theory, class imbalance, scikit-learn]
+jupyter: binary-classifiers-blog
+resources:
+  - widgets.js
+  - requirements.txt
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    code-fold: true
+    number-sections: true
+    css: post.css
+execute:
+  warning: false
+---
+
+![Evaluating Binary Classifiers](./cover.png)
+
+Every metric for a binary classifier grades one of two things: the scores a model produces, or the decisions a threshold makes from those scores. A screening model that returns 0.31 for a patient has not said whether to order a follow-up test. A clinic decides that, and the patient lives with the decision, not with the number.
+
+Three acts are involved:
+
+1. **Prediction.** The model gives each case a score. A higher score means the model ranks that case as more likely to be positive.
+2. **Decision.** A threshold turns the score into an action: flag the case when its score is at least $t$.
+3. **Evaluation.** A metric summarises either the decisions at one threshold, or the ranking over all thresholds. Whether the scores are honest probabilities is a third property that neither kind measures.
+
+The confusion matrix and the rates built from it grade decisions. ROC-AUC and average precision grade the ranking. Calibration, the third property, has its own treatment in [Calibrated Decisions, Part 2](../calibration-and-proper-scoring-rules/). An earlier, shorter post, [Model Evaluation Metrics](../evaluation-metrics/), argues that choosing a metric is choosing which errors to tolerate; this post derives the metrics that argument relies on.
+
+```{python}
+#| label: setup
+#| echo: false
+import warnings
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from IPython.display import Markdown
+from scipy.optimize import brentq
+from scipy.stats import norm
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import auc, average_precision_score, precision_recall_curve, roc_auc_score, roc_curve
+from sklearn.model_selection import train_test_split
+
+warnings.filterwarnings("ignore")
+plt.rcParams.update(
+    {
+        "figure.dpi": 140,
+        "savefig.dpi": 140,
+        "figure.facecolor": "white",
+        "axes.facecolor": "white",
+        "font.size": 9,
+        "axes.titlesize": 9.5,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "axes.grid": True,
+        "grid.color": "#E6E8EC",
+        "grid.linewidth": 0.8,
+    }
+)
+INK, MUTED, RULE = "#1F2430", "#5F6672", "#D8DBE2"
+A_COL, B_COL = "#4A3AA7", "#9A5B00"  # model A, model B
+SICK, WELL = "#A8437A", "#0072B2"  # disease, healthy
+GREEN = "#009E73"
+
+
+def pct(x, d=1):
+    return f"{100 * x:.{d}f}%"
+
+
+def f3(x):
+    return f"{x:.3f}"
+
+
+def md_table(df):
+    return Markdown(df.to_markdown(index=False, disable_numparse=True))
+```
+
+## The classification problem
+
+### Scores, probabilities and labels
+
+Notation used throughout:
+
+- $Y \in \{0, 1\}$ is the true class. $Y = 1$, the **positive** class, is the condition being looked for (here, a disease). "Positive" means *present*, not *good*.
+- $s(x)$ is the model's **score** for a case with features $x$. Only its order matters for ranking: a model that returns $s(x)^3$ ranks every case the same way.
+- A score is a **probability** when it also keeps a promise about frequencies: among all cases scored 0.31, 31% are positive. That property is **calibration**. Many models output numbers between 0 and 1 that do not keep it.
+- $\hat Y = \mathbb 1[s(x) \ge t]$ is the **predicted label**: the decision a threshold $t$ makes. Changing $t$ changes $\hat Y$ and leaves $s(x)$ alone.
+- $\pi = P(Y = 1)$ is the **prevalence**: the fraction of cases that are positive.
+
+A score on its own changes nothing for the patient. A decision rule is needed because there are only two actions (test further, or send home) and each has its own way of being wrong: a healthy patient sent for an unnecessary test, or a sick patient sent home. The threshold sets how often each happens.
+
+### The 20-patient example
+
+Twenty patients, five with the disease, scored by one model. The scores are hand-picked, not sampled, so that every count in the arithmetic can be checked by eye. They stand in for one clinic's day. Two patients share the score 0.55, one sick and one healthy, so that ties have to be handled.
+
+```{python}
+#| label: toy
+TOY = pd.DataFrame(
+    {
+        "patient": [f"P{i:02d}" for i in range(1, 21)],
+        "score": [0.95, 0.85, 0.80, 0.70, 0.65, 0.60, 0.55, 0.55, 0.45, 0.40,
+                  0.35, 0.30, 0.25, 0.20, 0.15, 0.12, 0.10, 0.08, 0.05, 0.02],
+        "y": [1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0],
+    }
+)
+ty, ts = TOY["y"].to_numpy(), TOY["score"].to_numpy()
+
+
+def confusion(y, s, t):
+    """Counts when a case is flagged at score >= t."""
+    flag = s >= t
+    tp = int(np.sum(flag & (y == 1)))
+    fp = int(np.sum(flag & (y == 0)))
+    return {"TP": tp, "FP": fp, "TN": int(np.sum(y == 0)) - fp, "FN": int(np.sum(y == 1)) - tp}
+
+
+def rates(c):
+    """Rates from counts; a rate whose denominator is zero is NaN."""
+    tp, fp, tn, fn = c["TP"], c["FP"], c["TN"], c["FN"]
+
+    def div(a, b):
+        return a / b if b else float("nan")
+
+    return {
+        "accuracy": div(tp + tn, tp + fp + tn + fn),
+        "precision": div(tp, tp + fp),
+        "recall": div(tp, tp + fn),
+        "specificity": div(tn, tn + fp),
+        "fpr": div(fp, fp + tn),
+        "fnr": div(fn, fn + tp),
+        "f1": div(2 * tp, 2 * tp + fp + fn),
+    }
+
+
+c05 = confusion(ty, ts, 0.5)
+r05 = rates(c05)
+```
+
+### The screening population
+
+The curves need more than twenty cases, so a second data set is simulated. It is synthetic and the generating process is known, which means every estimate can be checked against the truth.
+
+$$
+\begin{aligned}
+Y &\sim \operatorname{Bernoulli}(0.02),\\[2pt]
+X_1 \mid Y = 0 &\sim N(0, 1), & X_1 \mid Y = 1 &\sim N(1.5, 1),\\[2pt]
+X_2 \mid Y = 0 &\sim N(0, 1), & X_2 \mid Y = 1 &\sim \tfrac12 N(4, 1) + \tfrac12 N(0, 1).
+\end{aligned}
+$$
+
+- It stands in for a screening programme for a disease with 2% prevalence and two blood markers. $X_1$ is raised a little in every sick patient. $X_2$ is raised a lot, but only in one subtype of the disease, half the cases; in the other half it looks like a healthy patient's.
+- **Model A** is a logistic regression on $X_1$. **Model B** is a logistic regression on $X_2$. Both are fitted with scikit-learn's defaults.
+- Model A's form is correct for its marker, so its outputs should come out calibrated. Model B's is not (the true log-odds in $X_2$ are not a straight line), so its outputs are scores in $[0, 1]$ that misstate the probability.
+- 60,000 patients are split, stratified on $Y$, into 30,000 for training, 15,000 for validation and 15,000 for test. A further 2,000,000 patients drawn from the same process play the role of future patients.
+- A wrong answer has two costs: a sick patient missed and treated late, or a healthy patient sent for a follow-up test they did not need.
+
+```{python}
+#| label: population
+SEED = 2026
+PI, MU1, MU2 = 0.02, 1.5, 4.0
+
+
+def draw(rng, n, pi=PI):
+    y = (rng.random(n) < pi).astype(int)
+    subtype = (rng.random(n) < 0.5) & (y == 1)
+    x1 = rng.standard_normal(n) + MU1 * y
+    x2 = rng.standard_normal(n) + MU2 * subtype
+    return np.c_[x1, x2], y
+
+
+def split(X, y, seed):
+    X_tr, X_rest, y_tr, y_rest = train_test_split(X, y, test_size=0.5, stratify=y, random_state=seed)
+    X_va, X_te, y_va, y_te = train_test_split(X_rest, y_rest, test_size=0.5, stratify=y_rest, random_state=seed)
+    return X_tr, y_tr, X_va, y_va, X_te, y_te
+
+
+def fit_scores(X_tr, y_tr, others):
+    """Model A on X1 and model B on X2; returns each model's scores on every set in `others`."""
+    out = {}
+    for name, j in (("A", 0), ("B", 1)):
+        m = LogisticRegression().fit(X_tr[:, [j]], y_tr)
+        out[name] = [m.predict_proba(Z[:, [j]])[:, 1] for Z in others]
+    return out
+
+
+X, y = draw(np.random.default_rng(SEED), 60_000)
+X_tr, y_tr, X_va, y_va, X_te, y_te = split(X, y, SEED)
+X_new, y_new = draw(np.random.default_rng(SEED + 1), 2_000_000)
+S = fit_scores(X_tr, y_tr, [X_va, X_te, X_new])
+sA_va, sA_te, sA_new = S["A"]
+sB_va, sB_te, sB_new = S["B"]
+n_te, pos_te = len(y_te), int(y_te.sum())
+```
+
+The test set has `{python} f"{n_te:,}"` patients, `{python} pos_te` of them sick.
+
+## The confusion matrix
+
+A threshold sorts every case into one of four cells, by what is true and what was decided:
+
+- **True positive (TP)**: sick, and flagged.
+- **False positive (FP)**: healthy, but flagged. A false alarm.
+- **True negative (TN)**: healthy, and not flagged.
+- **False negative (FN)**: sick, but not flagged. A miss.
+
+As counts at threshold $t$, over cases $i = 1, \dots, n$:
+
+$$
+\begin{aligned}
+\mathrm{TP}(t) &= \#\{i : y_i = 1,\ s_i \ge t\}, & \mathrm{FN}(t) &= \#\{i : y_i = 1,\ s_i < t\},\\
+\mathrm{FP}(t) &= \#\{i : y_i = 0,\ s_i \ge t\}, & \mathrm{TN}(t) &= \#\{i : y_i = 0,\ s_i < t\}.
+\end{aligned}
+$$
+
+The word before "positive" or "negative" says whether the decision was right; the word itself says what was decided. @fig-confusion shows the 20 patients at $t = 0.5$.
+
+```{python}
+#| label: fig-confusion
+#| fig-cap: "The 20-patient example at threshold 0.5. Left: each patient's score, by true class; the shaded region is flagged. Right: the confusion matrix those decisions produce. Rows are fixed by the data (5 sick, 15 healthy); columns move with the threshold."
+fig, (ax, axm) = plt.subplots(1, 2, figsize=(8.2, 2.9), gridspec_kw={"width_ratios": [1.7, 1]})
+t0 = 0.5
+ax.axvspan(t0, 1.0, color=A_COL, alpha=0.07, lw=0)
+ax.axvline(t0, color=A_COL, lw=1.6)
+for yy, row, col in ((1, 1, SICK), (0, 0, WELL)):
+    s = TOY.loc[TOY["y"] == yy, "score"]
+    ax.scatter(s, np.full(len(s), row), s=70, facecolor=col if yy else "white", edgecolor=col, lw=1.8, zorder=3)
+ax.set_yticks([0, 1], ["Healthy", "Disease"])
+ax.set_ylim(-0.6, 1.6)
+ax.set_xlim(0, 1)
+ax.set_xlabel("Model score $s(x)$")
+ax.text(t0 + 0.01, 1.45, "flagged, $s \\geq 0.5$", color=A_COL, fontsize=8.5, va="center")
+ax.grid(axis="y", visible=False)
+
+cells = [[c05["TP"], c05["FN"]], [c05["FP"], c05["TN"]]]
+names = [["TP", "FN"], ["FP", "TN"]]
+shade = [["#DCEFEF", "#F5E6CC"], ["#F5E6CC", "#DCEFEF"]]
+for i in range(2):
+    for j in range(2):
+        axm.add_patch(plt.Rectangle((j, 1 - i), 0.97, 0.97, color=shade[i][j], lw=0))
+        axm.text(j + 0.485, 1 - i + 0.66, names[i][j], ha="center", fontsize=9, color=MUTED)
+        axm.text(j + 0.485, 1 - i + 0.3, str(cells[i][j]), ha="center", fontsize=17, color=INK, weight="bold")
+axm.set_xlim(0, 2)
+axm.set_ylim(0, 2)
+axm.set_xticks([0.485, 1.485], ["Flagged", "Not flagged"])
+axm.set_yticks([0.485, 1.485], ["Healthy", "Disease"])
+axm.xaxis.set_ticks_position("top")
+axm.set_xlabel("Decision", labelpad=6)
+axm.xaxis.set_label_position("top")
+axm.set_ylabel("Truth")
+axm.tick_params(length=0)
+axm.grid(False)
+for sp in axm.spines.values():
+    sp.set_visible(False)
+plt.tight_layout()
+plt.show()
+```
+
+- Row sums are the class sizes: $\mathrm{TP} + \mathrm{FN} = 5$ sick, $\mathrm{FP} + \mathrm{TN} = 15$ healthy. No threshold changes them.
+- Column sums are the decisions: `{python} c05["TP"] + c05["FP"]` flagged, `{python} c05["TN"] + c05["FN"]` not. The threshold moves cases between the columns, within their row.
+
+::: {.callout-tip collapse="true" title="Checkpoint: raise the threshold from 0.50 to 0.58"}
+Two patients scored 0.55, P07 (sick) and P08 (healthy), stop being flagged. P07 moves from TP to FN and P08 from FP to TN: the matrix becomes TP 3, FN 2, FP 3, TN 12. Every change of threshold moves a patient sideways within their row, never between rows.
+:::
+
+## Rates from the confusion matrix
+
+Counts depend on how many cases there are. Rates divide a count by a total, and the choice of total is what distinguishes one rate from the next. Two kinds of total exist:
+
+- **A row total** conditions on the truth: "of the sick patients, what fraction…". These rates describe the test, and they do not depend on prevalence.
+- **A column total** conditions on the decision: "of the flagged patients, what fraction…". These rates describe what a flag means to the person receiving it, and they do depend on prevalence.
+
+```{python}
+#| label: tbl-rates
+#| tbl-cap: "The rates, their denominators, and their values for the 20-patient example at threshold 0.5."
+rows = [
+    ("Recall = sensitivity = TPR", "$\\dfrac{\\mathrm{TP}}{\\mathrm{TP}+\\mathrm{FN}}$", "sick patients (row)", "flagged among the sick", c05["TP"], c05["TP"] + c05["FN"], r05["recall"]),
+    ("Specificity = TNR", "$\\dfrac{\\mathrm{TN}}{\\mathrm{TN}+\\mathrm{FP}}$", "healthy patients (row)", "cleared among the healthy", c05["TN"], c05["TN"] + c05["FP"], r05["specificity"]),
+    ("FPR = 1 − specificity", "$\\dfrac{\\mathrm{FP}}{\\mathrm{FP}+\\mathrm{TN}}$", "healthy patients (row)", "flagged among the healthy", c05["FP"], c05["FP"] + c05["TN"], r05["fpr"]),
+    ("FNR = 1 − recall", "$\\dfrac{\\mathrm{FN}}{\\mathrm{FN}+\\mathrm{TP}}$", "sick patients (row)", "missed among the sick", c05["FN"], c05["FN"] + c05["TP"], r05["fnr"]),
+    ("Precision = PPV", "$\\dfrac{\\mathrm{TP}}{\\mathrm{TP}+\\mathrm{FP}}$", "flagged patients (column)", "sick among the flagged", c05["TP"], c05["TP"] + c05["FP"], r05["precision"]),
+]
+md_table(
+    pd.DataFrame(
+        [(a, b, c, d, f"{n}/{m} = {v:.3f}") for a, b, c, d, n, m, v in rows],
+        columns=["Rate", "Formula", "Out of", "Reads as", "At 0.5"],
+    )
+)
+```
+
+As conditional probabilities, with $\hat Y$ the decision:
+
+$$
+\mathrm{TPR} = P(\hat Y = 1 \mid Y = 1), \qquad
+\mathrm{FPR} = P(\hat Y = 1 \mid Y = 0), \qquad
+\text{precision} = P(Y = 1 \mid \hat Y = 1).
+$$
+
+Three pairs are easy to confuse:
+
+- **Precision and recall** share the numerator TP and differ in the denominator. Recall asks how many of the sick were found; precision asks how many of the found were sick. They are $P(\hat Y = 1 \mid Y = 1)$ and $P(Y = 1 \mid \hat Y = 1)$: the same two events, conditioned the other way round. Swapping them is the error [Pope Given Catholic](../pope-given-catholic/) is about.
+- **TPR and FPR** are the same question, "what fraction got flagged?", asked of the two different rows. A threshold that flags more patients raises both. A useful test raises the first faster than the second.
+- **FPR and FNR** are the two kinds of error, each as a fraction of its own row. They do not sum to one. They pull against each other: a threshold that lowers one raises the other.
+
+::: {.callout-tip collapse="true" title="Checkpoint: a test flags 10% of healthy people and 90% of sick people. What is its precision?"}
+It cannot be computed from those two numbers. TPR = 0.9 and FPR = 0.1 are row rates; precision is a column rate, and the column mixes the two rows in proportion to how many sick and healthy people are tested. The answer needs the prevalence, and @sec-accuracy gives it.
+:::
+
+## Accuracy and prevalence {#sec-accuracy}
+
+Accuracy is the fraction of decisions that are right:
+
+$$
+\text{accuracy} = \frac{\mathrm{TP} + \mathrm{TN}}{n} = \pi \cdot \mathrm{TPR} + (1 - \pi)(1 - \mathrm{FPR}).
+$$
+
+The second form shows the problem. Accuracy averages the two rows' success rates, weighted by how common each class is. At 2% prevalence the healthy row carries 98% of the weight.
+
+```{python}
+#| label: accuracy
+acc_all_healthy = 1 - y_te.mean()
+cA05 = confusion(y_te, sA_te, 0.5)
+rA05 = rates(cA05)
+```
+
+On the test set:
+
+- A rule that sends every patient home, finding no one, scores `{python} pct(acc_all_healthy, 2)` accuracy.
+- Model A at $t = 0.5$ flags `{python} cA05["TP"] + cA05["FP"]` of `{python} f"{n_te:,}"` patients and finds `{python} cA05["TP"]` of the `{python} pos_te` sick (recall `{python} pct(rA05["recall"])`). Its accuracy is `{python} pct(rA05["accuracy"], 2)`, a hair above the rule that finds no one.
+
+Accuracy rewards a model for agreeing with the majority, and with rare positives the majority is "healthy".
+
+### Precision and prevalence
+
+Bayes' rule writes precision in terms of the row rates and the prevalence:
+
+$$
+\text{precision} = \frac{\pi \cdot \mathrm{TPR}}{\pi \cdot \mathrm{TPR} + (1 - \pi) \cdot \mathrm{FPR}}.
+$$
+
+- The numerator is the share of all patients who are sick and flagged. The denominator is the share who are flagged at all.
+- With the checkpoint's test (TPR 0.9, FPR 0.1), lowering prevalence shrinks the first term and leaves the second almost unchanged, so precision falls. @tbl-prev-precision shows how far.
+
+```{python}
+#| label: tbl-prev-precision
+#| tbl-cap: "Precision of a test with TPR 0.9 and FPR 0.1, at four prevalences. The test is identical in every row."
+prevs = [0.005, 0.02, 0.10, 0.50]
+md_table(
+    pd.DataFrame(
+        {
+            "Prevalence": [pct(p, 1) for p in prevs],
+            "Sick and flagged, per 1,000": [f"{1000 * p * 0.9:.1f}" for p in prevs],
+            "Healthy and flagged, per 1,000": [f"{1000 * (1 - p) * 0.1:.1f}" for p in prevs],
+            "Precision": [pct(0.9 * p / (0.9 * p + 0.1 * (1 - p))) for p in prevs],
+        }
+    )
+)
+```
+
+A test's sensitivity and specificity travel from one population to another. Its precision does not, and neither does accuracy.
+
+## The F1 score
+
+Precision and recall each ignore one kind of error: recall ignores false alarms, precision ignores misses. One number that needs both to be high is their **harmonic mean**, the reciprocal of the average of reciprocals:
+
+$$
+\frac{1}{F_1} = \frac12\left(\frac{1}{P} + \frac{1}{R}\right)
+\quad\Longrightarrow\quad
+F_1 = \frac{2PR}{P + R} = \frac{2\,\mathrm{TP}}{2\,\mathrm{TP} + \mathrm{FP} + \mathrm{FN}}.
+$$
+
+For the 20 patients at $t = 0.5$, $P = 0.5$ and $R = 0.8$, so $F_1 = 0.8 / 1.3 =$ `{python} f3(r05["f1"])`.
+
+- **Why the harmonic mean.** It sits close to the smaller of the two. A rule that flags one sure case out of a hundred sick has $P = 1$ and $R = 0.01$: the arithmetic mean is 0.505, the harmonic mean is 0.0198. Doing well on one rate cannot buy back the other.
+- **True negatives never appear.** The last form has TP, FP and FN only. Add 1,000 healthy patients whom the model correctly clears and $F_1$ does not move. That suits a search problem, where the cleared mass is uninteresting. It does not suit a problem where clearing healthy people correctly has value of its own.
+- **Equal weight is a cost assumption.** $F_1$ treats a miss and a false alarm symmetrically in the sense of the last formula: each adds one to the denominator. Nothing in a clinic's costs says they should.
+- **Prevalence moves it.** $F_1$ contains precision, so the same test has a different $F_1$ in a different population.
+- **Undefined at the extremes.** When nothing is flagged and nobody is sick, $F_1$ is $0/0$.
+
+$F_\beta$ generalises it by weighting recall $\beta$ times as heavily as precision (van Rijsbergen 1979):
+
+$$
+F_\beta = \frac{(1 + \beta^2)\,PR}{\beta^2 P + R}.
+$$
+
+$\beta = 2$ favours recall, as a screening programme might; $\beta = 0.5$ favours precision. Either way, $\beta$ is a dial standing in for costs nobody wrote down. @sec-choosing compares the $F_1$-maximising threshold with one chosen from costs.
+
+## The classification threshold {#sec-threshold}
+
+The confusion matrix and every rate so far were computed at $t = 0.5$. That number came from nowhere: the model's scores are the same at every threshold, and the threshold is chosen afterwards. In the widget, the slider is that choice for the 20 patients. The ROC panel on the right anticipates @sec-roc: each threshold is one point on it.
+
+::: {#widget-threshold}
+:::
+
+```{=html}
+<script src="widgets.js"></script>
+```
+
+- Drag $t$ from 0.50 down to 0.30. Recall rises from 80% to 100%, FPR from 26.7% to 46.7%, and precision falls from 50.0% to 41.7%: the threshold reached P12, the last sick patient, and three more healthy patients came with them.
+- Drag above 0.95. Nobody is flagged, so precision is $0/0$ and the widget shows a dash; recall and FPR are both zero.
+- Drag from 0.85 down to 0.80, then to 0.70. Precision goes from 100% to 66.7% and back up to 75.0%. Recall and FPR can only rise as the threshold falls, because lowering $t$ only ever adds flags. Precision has no such guarantee: it rises whenever the next patient to be flagged is sick.
+
+@fig-threshold shows the same rates for model A on the 15,000 validation patients.
+
+```{python}
+#| label: fig-threshold
+#| fig-cap: "Model A on the validation set: four rates as the threshold moves. Recall and FPR fall together as the threshold rises; precision rises, unevenly at the top where few patients remain; F1 peaks in between. The dotted line marks 0.5."
+grid = np.linspace(0.0, 0.8, 801)
+
+
+def by_class(y, s):
+    """Each class's scores, sorted, so a threshold's counts are two binary searches."""
+    return np.sort(s[y == 1]), np.sort(s[y == 0])
+
+
+def counts_at(y, s, ts, classes=None):
+    """TP, FP, TN, FN at every threshold in ts (flag when s >= t)."""
+    pos, neg = classes if classes is not None else by_class(y, s)
+    tp = len(pos) - np.searchsorted(pos, ts, side="left")
+    fp = len(neg) - np.searchsorted(neg, ts, side="left")
+    return tp, fp, len(neg) - fp, len(pos) - tp
+
+
+tp, fp, tn, fn = counts_at(y_va, sA_va, grid)
+with np.errstate(invalid="ignore", divide="ignore"):
+    curves = {
+        "Recall (TPR)": (tp / (tp + fn), WELL, "-"),
+        "FPR": (fp / (fp + tn), SICK, "-"),
+        "Precision": (np.where(tp + fp > 0, tp / (tp + fp), np.nan), GREEN, "-"),
+        "F1": (2 * tp / (2 * tp + fp + fn), INK, "--"),
+    }
+fig, ax = plt.subplots(figsize=(7.6, 3.3))
+for name, (v, col, ls) in curves.items():
+    ax.plot(grid, v, color=col, ls=ls, lw=2, label=name)
+ax.axvline(0.5, color=MUTED, ls=":", lw=1.2)
+ax.set_xlabel("Threshold $t$ on model A's score")
+ax.set_ylabel("Rate")
+ax.set_xlim(0, 0.8)
+ax.set_ylim(0, 1.02)
+ax.legend(frameon=False, ncol=4, loc="upper center", bbox_to_anchor=(0.5, 1.13))
+plt.tight_layout()
+plt.show()
+```
+
+- **0.5 is not special.** It is the right threshold only when the scores are calibrated probabilities *and* a miss costs the same as a false alarm (@sec-choosing). At 2% prevalence model A's calibrated probabilities rarely reach 0.5, which is why it flagged almost nobody in @sec-accuracy.
+- **Lowering the threshold trades one error for the other.** Recall and FPR rise together; misses turn into finds and cleared patients into false alarms.
+- **The threshold is a decision, not a property of the model.** The scores do not change when $t$ does. Which $t$ is right depends on facts outside the model: what each error costs, how many follow-up tests the clinic can run, what prevalence the model will meet.
+
+## ROC curves {#sec-roc}
+
+A rate pair at one threshold describes one decision rule. Sweeping the threshold over every value describes all of them at once.
+
+Plot each threshold's $(\mathrm{FPR}(t), \mathrm{TPR}(t))$ and join the points:
+
+- At $t$ above the highest score, nobody is flagged: the point $(0, 0)$.
+- Lower $t$ past one patient's score. If that patient is sick, TPR rises by $1/n_1$ (with $n_1$ the number of sick patients) and the curve steps up. If healthy, FPR rises by $1/n_0$ and it steps right. If a sick and a healthy patient tie, both happen at once and the step is diagonal.
+- At $t$ below the lowest score, everyone is flagged: the point $(1, 1)$.
+
+The result is the **receiver operating characteristic** (ROC) curve.
+
+- **Random ranking** lies on the diagonal $\mathrm{TPR} = \mathrm{FPR}$: if scores carry no information, flagging a fraction $q$ of patients flags a fraction $q$ of each row.
+- **Perfect ranking** goes straight up to $(0, 1)$ and then across: some threshold flags every sick patient and no healthy one.
+- **The threshold is not on either axis.** Two models can share a point on the curve at completely different thresholds. Any increasing transformation of the scores leaves the curve unchanged, because it leaves the ranking unchanged.
+
+```{python}
+#| label: fig-roc
+#| fig-cap: "Left: the 20 patients' ROC curve, one point per distinct score, with a few thresholds labelled; the diagonal step is the tie at 0.55. Right: models A and B on the 15,000 test patients, with the random-ranking diagonal and the perfect-ranking corner."
+fpr_toy, tpr_toy, thr_toy = roc_curve(ty, ts, drop_intermediate=False)
+fig, (a1, a2) = plt.subplots(1, 2, figsize=(8.2, 3.7))
+for ax in (a1, a2):
+    ax.plot([0, 1], [0, 1], color=MUTED, ls="--", lw=1)
+    ax.plot([0, 0, 1], [0, 1, 1], color=MUTED, ls=":", lw=1.2)
+    ax.set_xlim(-0.02, 1.02)
+    ax.set_ylim(-0.02, 1.02)
+    ax.set_aspect("equal")
+    ax.set_xlabel("False positive rate (1 − specificity)")
+    ax.set_ylabel("True positive rate (recall)")
+a1.plot(fpr_toy, tpr_toy, color=A_COL, lw=2, marker="o", ms=4)
+for t_lab, dx, dy in ((0.85, 0.1, -0.03), (0.7, 0.025, -0.08), (0.55, 0.04, -0.06), (0.3, 0.02, -0.1), (0.1, -0.03, -0.1)):
+    k = int(np.flatnonzero(np.isclose(thr_toy, t_lab))[0])
+    a1.annotate(f"t = {t_lab:.2f}", (fpr_toy[k], tpr_toy[k]), (fpr_toy[k] + dx, tpr_toy[k] + dy), fontsize=7.5, color=INK)
+a1.set_title(f"20 patients, ROC-AUC {roc_auc_score(ty, ts):.3f}")
+a1.text(0.55, 0.42, "random", color=MUTED, fontsize=8, rotation=45)
+a1.text(0.02, 0.92, "perfect", color=MUTED, fontsize=8, rotation=90, va="top")
+for name, s, col in (("A", sA_te, A_COL), ("B", sB_te, B_COL)):
+    f_, t_, _ = roc_curve(y_te, s)
+    a2.plot(f_, t_, color=col, lw=2, label=f"Model {name}, ROC-AUC {roc_auc_score(y_te, s):.3f}")
+a2.legend(frameon=False, loc="lower right")
+a2.set_title("Screening test set, 2% prevalence")
+plt.tight_layout()
+plt.show()
+```
+
+The two models' curves cross, at an FPR of about 8% in the population. To the left of that, model B finds more sick patients: its subtype marker puts half of them above nearly every healthy patient. Further right, model B stalls, because the other half of the sick look healthy on $X_2$, and model A passes it.
+
+## ROC-AUC
+
+The area under the ROC curve compresses the curve to one number:
+
+$$
+\text{ROC-AUC} = \int_0^1 \mathrm{TPR}\; d\,\mathrm{FPR}.
+$$
+
+### What the area means
+
+ROC-AUC is the probability that a randomly chosen positive case scores higher than a randomly chosen negative case, with ties counted as half:
+
+$$
+\text{ROC-AUC} = P(S^+ > S^-) + \tfrac12 P(S^+ = S^-),
+$$
+
+where $S^+$ is the score of a random sick patient and $S^-$ that of an independent random healthy one.
+
+The staircase shows why. Each healthy patient owns one column of width $1/n_0$. That column's height is the fraction of sick patients flagged by the time this healthy patient is: the fraction scored above them, plus half of any tied with them (the diagonal step). Adding up the columns averages, over healthy patients, the fraction of sick patients ranked above each one. That is the pair probability. Counted over pairs, it is the Mann–Whitney $U$ statistic divided by $n_1 n_0$ (Hanley & McNeil 1982).
+
+```{python}
+#| label: toy-auc
+pos_s, neg_s = ts[ty == 1], ts[ty == 0]
+wins = [(neg_s < p).sum() + 0.5 * (neg_s == p).sum() for p in pos_s]
+pair_auc = sum(wins) / (len(pos_s) * len(neg_s))
+assert np.isclose(pair_auc, roc_auc_score(ty, ts))
+```
+
+For the 20 patients, each of the 5 sick patients is compared with each of the 15 healthy ones, 75 pairs:
+
+```{python}
+#| label: tbl-toy-auc
+#| tbl-cap: "Pairwise wins for the 20-patient example. A sick patient wins a pair when it outscores the healthy patient, and gets half a win for a tie."
+md_table(
+    pd.DataFrame(
+        {
+            "Sick patient": TOY.loc[TOY["y"] == 1, "patient"].tolist(),
+            "Score": [f"{p:.2f}" for p in pos_s],
+            "Healthy patients scored lower": [str(int((neg_s < p).sum())) for p in pos_s],
+            "Ties": [str(int((neg_s == p).sum())) for p in pos_s],
+            "Wins": [f"{w:g}" for w in wins],
+        }
+    )
+)
+```
+
+The wins sum to `{python} f"{sum(wins):g}"` of 75, so ROC-AUC $=$ `{python} f"{sum(wins):g}"`$/75 =$ `{python} f3(pair_auc)`, the same as `roc_auc_score`.
+
+### What it measures and what it does not
+
+```{python}
+#| label: auc-props
+auc_B_cubed = roc_auc_score(y_te, sB_te**3)
+auc_B = roc_auc_score(y_te, sB_te)
+opA80 = 1.5 - norm.ppf(0.8)  # cut on X1 giving recall 0.8 for model A
+fprA80 = norm.sf(opA80)
+precA80 = PI * 0.8 / (PI * 0.8 + (1 - PI) * fprA80)
+```
+
+- **0.5 is random ranking; 1 is perfect ranking.** Below 0.5 the scores rank the classes the wrong way round, and flipping them would score above 0.5. Between those anchors there is no universal scale: whether `{python} f3(roc_auc_score(y_te, sA_te))` is enough depends on what the ranking will be used for.
+- **Threshold-free, so silent about any one threshold.** ROC-AUC averages over every threshold, including thresholds nobody will use. Two curves that cross, like A and B, can have different areas and still each be the better choice somewhere.
+- **Not calibration.** Cubing model B's scores changes every probability it reports and leaves the ranking alone: ROC-AUC is `{python} f3(auc_B)` before and `{python} f3(auc_B_cubed)` after. A model whose scores misstate risk (model B, @tbl-calibration) and one whose scores are honest probabilities can have the same ROC-AUC.
+- **Blind to prevalence.** TPR and FPR are row rates, so the curve and its area are the same at 2% prevalence as at 50%. That is a strength when comparing across populations and a weakness when positives are rare. Model A's population ROC-AUC is `{python} f3(norm.cdf(1.5 / np.sqrt(2)))`, yet at 2% prevalence its threshold for 80% recall flags `{python} pct(fprA80)` of healthy patients, and only `{python} pct(precA80)` of the patients it flags are sick.
+
+::: {.callout-tip collapse="true" title="Checkpoint: a model has ROC-AUC 0.95 on a disease with 0.1% prevalence. Is it useful for screening?"}
+Not knowable from the AUC. Suppose it reaches 80% recall at FPR 5%, a point consistent with an AUC near 0.95. Per 100,000 people screened, 80 sick are flagged and about 5,000 healthy: precision about 1.6%. Whether 62 false alarms per case found is acceptable depends on what a false alarm costs, which the AUC does not contain.
+:::
+
+## Precision–recall curves and PR-AUC
+
+ROC curves are built from row rates, so they cannot see prevalence. A precision–recall (PR) curve swaps FPR for precision, a column rate, and so puts prevalence back in.
+
+Plot each threshold's $(\text{recall}(t), \text{precision}(t))$:
+
+- **Random ranking** has precision equal to the prevalence $\pi$ at every recall: flagging at random, the flagged set is as sick as the population. The baseline is a horizontal line at $\pi$, not a diagonal.
+- **Perfect ranking** holds precision at 1 all the way to recall 1.
+- **Precision can go down and back up** as the threshold falls (@sec-threshold), so a PR curve zigzags where an ROC curve only climbs.
+
+### Average precision versus trapezoidal PR-AUC
+
+Two numbers both get called "area under the PR curve", and they differ in how they join the points.
+
+**Average precision (AP)** treats the curve as a step function. With thresholds ordered from high to low and $R_k$, $P_k$ the recall and precision at the $k$-th:
+
+$$
+\text{AP} = \sum_k (R_k - R_{k-1})\, P_k.
+$$
+
+It averages precision over the sick patients, each measured at the threshold that first flags them. scikit-learn's `average_precision_score` computes this.
+
+**Trapezoidal PR-AUC** joins the points with straight lines and integrates (`auc(recall, precision)` in scikit-learn). The straight line between two achievable PR points is not achievable: precision between them follows a curve below the chord (Davis & Goadrich 2006). The trapezoid therefore tends to come out higher, most of all where the points are sparse.
+
+```{python}
+#| label: toy-ap
+p_toy, r_toy, _ = precision_recall_curve(ty, ts)
+ap_toy = average_precision_score(ty, ts)
+trap_toy = auc(r_toy, p_toy)
+p_te, r_te = {}, {}
+for name, s in (("A", sA_te), ("B", sB_te)):
+    p_te[name], r_te[name], _ = precision_recall_curve(y_te, s)
+apA, apB = average_precision_score(y_te, sA_te), average_precision_score(y_te, sB_te)
+trapA, trapB = auc(r_te["A"], p_te["A"]), auc(r_te["B"], p_te["B"])
+aucA, aucB = roc_auc_score(y_te, sA_te), roc_auc_score(y_te, sB_te)
+```
+
+For the 20 patients, the sick patients are first flagged at precisions 1, 1, 0.75, 0.5 and 5/12, each adding 0.2 to recall, so AP $=$ `{python} f3(ap_toy)`. The trapezoid over the same points gives `{python} f3(trap_toy)`. On the 15,000 test patients, with hundreds of points, the two agree to about two decimals: model A `{python} f3(apA)` against `{python} f3(trapA)`, model B `{python} f3(apB)` against `{python} f3(trapB)`. Report which one was computed; they are not interchangeable on small samples.
+
+### Models A and B compared
+
+```{python}
+#| label: fig-pr
+#| fig-cap: "Left: the 20 patients' precision–recall points, with average precision (the step function) and the trapezoidal interpolation. Right: models A and B on the screening test set. The dashed line is a random ranking, precision = prevalence = 2%."
+fig, (a1, a2) = plt.subplots(1, 2, figsize=(8.2, 3.6))
+a1.step(r_toy[::-1], p_toy[::-1], where="pre", color=A_COL, lw=2, label=f"AP (steps) {ap_toy:.3f}")
+a1.plot(r_toy, p_toy, color=A_COL, lw=1.2, ls="--", alpha=0.8, label=f"Trapezoid {trap_toy:.3f}")
+a1.scatter(r_toy, p_toy, color=A_COL, s=18, zorder=3)
+a1.axhline(ty.mean(), color=MUTED, ls=":", lw=1)
+a1.text(0.02, ty.mean() + 0.02, "prevalence 25%", color=MUTED, fontsize=8)
+a1.set_title("20 patients")
+for name, col in (("A", A_COL), ("B", B_COL)):
+    a2.plot(r_te[name], p_te[name], color=col, lw=1.8, drawstyle="steps-post",
+            label=f"Model {name}, AP {average_precision_score(y_te, sA_te if name == 'A' else sB_te):.3f}")
+a2.axhline(y_te.mean(), color=MUTED, ls="--", lw=1, label="Random ranking, 2%")
+a2.set_title("Screening test set, 2% prevalence")
+for ax in (a1, a2):
+    ax.set_xlim(-0.02, 1.02)
+    ax.set_ylim(0, 1.04)
+    ax.set_xlabel("Recall (TPR)")
+    ax.set_ylabel("Precision")
+    ax.legend(frameon=False, loc="upper right")
+plt.tight_layout()
+plt.show()
+```
+
+On the same 15,000 test patients:
+
+| | ROC-AUC | AP |
+|:--|--:|--:|
+| Model A | `{python} f3(aucA)` | `{python} f3(apA)` |
+| Model B | `{python} f3(aucB)` | `{python} f3(apB)` |
+
+: Model A ranks better overall; model B ranks better at the top. {#tbl-two-stories}
+
+- **ROC-AUC prefers A.** It averages over every FPR equally, and beyond an FPR of about 8% (in the population; @fig-roc shows the test-set curves) model A finds more of the sick.
+- **AP prefers B.** It weights each sick patient by the precision at which they are found. Half of model B's sick patients sit above almost every healthy patient, so they are found at high precision. The other half are found at a precision near prevalence, which costs AP little because it was never going to be high.
+- **Neither is wrong.** They answer different questions. "If I pick one sick and one healthy patient, which model orders them right more often?" is A. "If I work down the list from the top, how clean is the list I act on?" is B.
+
+The widget shows the same two models in the limit of infinitely many patients, so the curves are exact, with prevalence on a slider.
+
+::: {#widget-prevalence}
+:::
+
+- At 2%, AP is 0.189 for A and 0.489 for B; ROC-AUC is 0.856 and 0.749.
+- Drag prevalence up. The ROC panel does not move and neither do its tiles. Both PR curves rise, and A's rises faster, because A's weakness was false alarms at the top of its list and those dilute less when more patients are sick.
+- At 25% the two APs differ by 0.002, with B still ahead. From 30% upwards A leads, and at 50% by 0.853 to 0.818: the AP ranking flips, and the ROC-AUC ranking never does.
+- Drag down to 0.5%. A's precision at 80% recall falls to 1.6%, from 6.0% at 2%.
+
+@fig-prevalence draws the same comparison as static curves.
+
+```{python}
+#| label: fig-prevalence
+#| fig-cap: "ROC-AUC and average precision for models A and B as functions of prevalence, computed exactly from the generating process. ROC-AUC is flat; AP rises with prevalence, starting from the random-ranking baseline AP = prevalence. The AP curves cross between 25% and 30%."
+cuts = np.linspace(9, -6, 3001)
+fpr_pop = norm.sf(cuts)
+tpr_pop = {"A": norm.sf(cuts - MU1), "B": 0.5 * norm.sf(cuts - MU2) + 0.5 * norm.sf(cuts)}
+
+
+def pop_ap(name, pi):
+    tpr = tpr_pop[name]
+    prec = pi * tpr / (pi * tpr + (1 - pi) * fpr_pop)
+    return float(np.sum(np.diff(tpr) * prec[1:]))
+
+
+pop_auc = {k: float(np.trapezoid(tpr_pop[k], fpr_pop)) for k in tpr_pop}
+pis = np.geomspace(0.005, 0.5, 120)
+pop_aps = {k: np.array([pop_ap(k, p) for p in pis]) for k in tpr_pop}
+cross = brentq(lambda p: pop_ap("A", p) - pop_ap("B", p), 0.1, 0.5)
+fig, ax = plt.subplots(figsize=(7.4, 3.4))
+for k, col in (("A", A_COL), ("B", B_COL)):
+    ax.plot(pis, np.full_like(pis, pop_auc[k]), color=col, lw=2, ls="--", label=f"ROC-AUC, model {k}")
+    ax.plot(pis, pop_aps[k], color=col, lw=2, label=f"AP, model {k}")
+ax.plot(pis, pis, color=MUTED, ls=":", lw=1)
+ax.text(0.006, 0.03, "random ranking: AP = prevalence", color=MUTED, fontsize=8)
+ax.axvline(0.02, color=RULE, lw=1)
+ax.text(0.021, 0.62, "2%", color=MUTED, fontsize=8, va="top")
+ax.set_xscale("log")
+ax.set_xticks([0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5], ["0.5%", "1%", "2%", "5%", "10%", "20%", "50%"])
+ax.set_xlim(0.005, 0.5)
+ax.set_ylim(0, 1.08)
+ax.legend(frameon=False, ncol=2, loc="upper left", fontsize=8)
+ax.set_xlabel("Prevalence of disease (log scale)")
+ax.set_ylabel("Metric value")
+ax.grid(axis="x", visible=False)
+plt.tight_layout()
+plt.show()
+```
+
+The AP curves cross at a prevalence of about `{python} pct(cross, 0)`. AP is a property of a model *and* a population; ROC-AUC is a property of the model's ranking alone. When positives are rare and only the top of the list gets acted on, that sensitivity to prevalence is what makes PR curves informative (Saito & Rehmsmeier 2015). When the evaluation population's prevalence differs from deployment's, the same sensitivity makes an AP measured in one place misleading in the other.
+
+## Choosing an operating threshold {#sec-choosing}
+
+A deployed model needs one threshold. Three common ways to choose it differ in what they need to know.
+
+### Maximise F1 or F-beta
+
+- Scan thresholds on validation data and keep the one with the highest $F_\beta$.
+- Needs nothing beyond labels. That is its appeal and its weakness: the costs it optimises are the ones implied by $\beta$, not the clinic's.
+- For calibrated scores, the $F_1$-maximising threshold is half the maximum $F_1$ (Lipton, Elkan & Narayanaswamy 2014). It is never above 0.5, whatever the costs.
+
+### Minimise expected cost
+
+Let $C_{\mathrm{FP}}$ be the cost of a false alarm and $C_{\mathrm{FN}}$ the cost of a miss, correct decisions costing nothing. For one patient whose probability of disease is $p$:
+
+- Flagging costs $C_{\mathrm{FP}}$ if they are healthy: expected cost $(1 - p)\,C_{\mathrm{FP}}$.
+- Not flagging costs $C_{\mathrm{FN}}$ if they are sick: expected cost $p\,C_{\mathrm{FN}}$.
+
+Flag when the first is smaller, which rearranges to
+
+$$
+p \;\ge\; t^* = \frac{C_{\mathrm{FP}}}{C_{\mathrm{FP}} + C_{\mathrm{FN}}}.
+$$
+
+With a miss costing 20 false alarms, $t^* = 1/21 \approx 0.048$: flag anyone with a 4.8% chance of disease. Equal costs give $t^* = 0.5$, which is where the default comes from. Elkan (2001) derives the general form; [Calibrated Decisions, Part 3](../recalibration-and-decisions/) adds abstention.
+
+The formula holds under assumptions, all of which can fail:
+
+1. **Calibrated probabilities.** $p$ must be $P(Y = 1 \mid x)$ in the population where decisions are made. A score that is merely monotone in risk gives the right ranking and the wrong cut.
+2. **Constant costs.** Every miss costs the same, and so does every false alarm. A miss in an aggressive subtype costs more than one in an indolent subtype.
+3. **Zero cost for correct decisions**, or a known one. With $C_{\mathrm{TP}}$ and $C_{\mathrm{TN}}$ included, $t^* = (C_{\mathrm{FP}} - C_{\mathrm{TN}}) / (C_{\mathrm{FP}} - C_{\mathrm{TN}} + C_{\mathrm{FN}} - C_{\mathrm{TP}})$.
+4. **Independent decisions.** Each patient is decided alone. A clinic that can run 50 follow-up tests a day faces a capacity constraint, which the formula ignores.
+5. **The deployment prevalence matches the calibration.** If prevalence shifts, calibrated probabilities from the old population are no longer calibrated in the new one.
+
+### Satisfy a constraint, then optimise
+
+- Fix the requirement the decision cannot violate, such as recall $\ge 95\%$, and among thresholds that meet it on validation data, keep the one with the best precision. Since recall only falls as the threshold rises, that is the highest threshold that still meets it.
+- Needs neither costs nor calibration. Needs the constraint to be real: a regulator's or a clinic's, not a round number.
+- Capacity works the same way: flag the top $k$ patients a day, and report recall at that $k$.
+
+### The three rules on the screening models
+
+```{python}
+#| label: costs
+GRID = np.round(np.arange(0.001, 0.999, 0.001), 3)
+RATIOS = (5, 20, 50)  # C_FN / C_FP, with C_FP = 1
+
+
+def cost_curve(y, s, ts, ratio, classes=None):
+    """Expected cost per patient at each threshold, in units of one false alarm."""
+    tp, fp, tn, fn = counts_at(y, s, ts, classes)
+    return (fp + ratio * fn) / len(y)
+
+
+def f1_curve(y, s, ts):
+    tp, fp, tn, fn = counts_at(y, s, ts)
+    return 2 * tp / np.maximum(2 * tp + fp + fn, 1)
+
+
+def choose(y_va, s_va, ratio):
+    """Thresholds picked on validation data: F1-max, Bayes formula, cost search."""
+    return {
+        "F1-max": GRID[np.argmax(f1_curve(y_va, s_va, GRID))],
+        "Formula": 1 / (1 + ratio),
+        "Cost search": GRID[np.argmin(cost_curve(y_va, s_va, GRID, ratio))],
+    }
+
+
+def per_1000(y, s, t, ratio, classes=None):
+    return 1000 * float(cost_curve(y, s, np.array([t]), ratio, classes)[0])
+
+
+val = {"A": sA_va, "B": sB_va}
+new = {"A": sA_new, "B": sB_new}
+new_cls = {m: by_class(y_new, new[m]) for m in new}
+cost_rows, picked = [], {}
+for ratio in RATIOS:
+    row = {"Miss : false alarm": f"{ratio} : 1"}
+    for m in ("A", "B"):
+        picked[m, ratio] = choose(y_va, val[m], ratio)
+        for rule, t in picked[m, ratio].items():
+            row[f"{m}, {rule}"] = f"{per_1000(y_new, new[m], t, ratio, new_cls[m]):.0f}"
+    cost_rows.append(row)
+cost_tbl = pd.DataFrame(cost_rows)
+
+
+def recall_floor(y_va, s_va, floor):
+    """Highest threshold whose validation recall is at least `floor`."""
+    sick = np.sort(s_va[y_va == 1])
+    return sick[int(np.floor((1 - floor) * len(sick)))]
+
+
+cons = {}
+for m in ("A", "B"):
+    t95 = recall_floor(y_va, val[m], 0.95)
+    cons[m] = (t95, rates(confusion(y_new, new[m], t95)))
+
+# Calibration: mean score against observed frequency, by score band, on new patients.
+bands = [0, 0.05, 0.2, 0.5, 1.0001]
+cal_rows = []
+for m in ("A", "B"):
+    s = new[m]
+    for lo, hi in zip(bands[:-1], bands[1:]):
+        k = (s >= lo) & (s < hi)
+        cal_rows.append((m, f"{lo:.2f}–{min(hi, 1):.2f}", f"{k.sum():,}", f"{s[k].mean():.3f}", f"{y_new[k].mean():.3f}"))
+cal_tbl = pd.DataFrame(cal_rows, columns=["Model", "Score band", "Patients", "Mean score", "Observed frequency"])
+
+# F1-optimal threshold against half the maximum F1, for model A on the new patients.
+f1_new_A = f1_curve(y_new, sA_new, GRID)
+f1_star, t_f1_star = f1_new_A.max(), GRID[np.argmax(f1_new_A)]
+```
+
+Expected cost on the 2,000,000 new patients, in false-alarm units per 1,000 patients, for thresholds picked on the validation set (@tbl-costs). Lower is better.
+
+```{python}
+#| label: tbl-costs
+#| tbl-cap: "Expected cost per 1,000 new patients (a false alarm costs 1, a miss costs the ratio) at the threshold each rule picked on the validation set, seed 2026."
+md_table(cost_tbl)
+```
+
+The difference between the models is calibration, visible in @tbl-calibration:
+
+```{python}
+#| label: tbl-calibration
+#| tbl-cap: "Mean score against the observed frequency of disease, by score band, on the 2,000,000 new patients. Model A's scores are probabilities; model B's overstate risk in the middle band and understate it at the top."
+md_table(cal_tbl)
+```
+
+- **Model A is calibrated**, so the formula's threshold costs about what a search on validation data finds, without the search. For model A, the $F_1$-maximising threshold is `{python} f"{picked['A', 20]['F1-max']:.3f}"`, far above the formula's `{python} f"{1 / 21:.3f}"` at a ratio of 20 and `{python} f"{1 / 51:.3f}"` at 50. At a ratio of 50 it costs `{python} cost_tbl.loc[2, "A, F1-max"]` per 1,000 patients against the formula's `{python} cost_tbl.loc[2, "A, Formula"]`.
+- **Model B is not calibrated.** Its scores in the top band average `{python} cal_tbl.iloc[7]["Mean score"]` where the observed rate is `{python} cal_tbl.iloc[7]["Observed frequency"]`. Feeding those scores to the formula misplaces the threshold: at a ratio of 50 it costs `{python} cost_tbl.loc[2, "B, Formula"]` against `{python} cost_tbl.loc[2, "B, Cost search"]` from the search. The fix is to recalibrate or to search, not to trust the formula.
+- **F1 has a cost ratio of its own.** At 5 : 1 the three rules cost the same, because model A's $F_1$-maximising threshold sits near the formula's $1/6$. Maximising $F_1$ is a cost-based rule with a ratio nobody chose; at 20 : 1 and 50 : 1 it is the most expensive of the three for model A.
+- **Which model is cheaper depends on the costs.** At ratios 5 and 20, model B's best cost is below model A's; at 50, A's is lower. When misses are very expensive the threshold has to go low enough to catch the subtype that B cannot see, and there A's broader ranking wins. ROC-AUC and AP each crowned one model for every cost ratio.
+- **The recall floor.** Requiring 95% recall on validation, model A flags `{python} pct(cons["A"][1]["fpr"])` of healthy new patients at precision `{python} pct(cons["A"][1]["precision"])`. Model B needs `{python} pct(cons["B"][1]["fpr"])` of the healthy to meet the same floor. A screening programme with that constraint has one choice.
+- **Half the maximum F1.** On the new patients model A's best $F_1$ is `{python} f3(f1_star)` at threshold `{python} f"{t_f1_star:.3f}"`, against the predicted `{python} f"{f1_star / 2:.3f}"`.
+
+@fig-cost shows why the formula works for one model and not the other.
+
+```{python}
+#| label: fig-cost
+#| fig-cap: "Expected cost per 1,000 new patients as the threshold moves, at three ratios of miss cost to false-alarm cost. Triangles mark each curve's minimum; vertical lines mark the formula's threshold 1/(1 + ratio). For calibrated model A the minimum sits on the formula's line; for model B it does not."
+ts_plot = np.geomspace(0.003, 0.9, 400)
+shades = {5: "#9B8FD9", 20: "#6A5BC4", 50: "#2E2370"}
+fig, axes = plt.subplots(1, 2, figsize=(8.2, 3.4), sharey=True)
+for ax, m in zip(axes, ("A", "B")):
+    for ratio in RATIOS:
+        cc = 1000 * cost_curve(y_new, new[m], ts_plot, ratio, new_cls[m])
+        ax.plot(ts_plot, cc, color=shades[ratio], lw=2)
+        k = int(np.argmin(cc))
+        ax.scatter([ts_plot[k]], [cc[k]], marker="v", color=shades[ratio], s=40, zorder=3)
+        ax.axvline(1 / (1 + ratio), color=shades[ratio], ls=":", lw=1.2)
+        ax.text(0.85, cc[-1] + 6, f"{ratio} : 1", color=INK, fontsize=8, ha="right")
+    ax.set_xscale("log")
+    ax.set_xticks([0.01, 0.02, 0.05, 0.1, 0.2, 0.5], ["0.01", "0.02", "0.05", "0.1", "0.2", "0.5"])
+    ax.set_xlabel(f"Threshold on model {m}'s score (log scale)")
+    ax.set_title(f"Model {m}: {'calibrated' if m == 'A' else 'miscalibrated'}")
+axes[0].set_ylabel("Expected cost per 1,000 patients")
+axes[0].set_ylim(0, 1100)
+plt.tight_layout()
+plt.show()
+```
+
+## Evaluation workflow
+
+Every threshold in @sec-choosing was picked on the validation set and scored on patients the picking never saw. That separation is what makes the reported cost an estimate rather than a best case.
+
+### Three sets, three jobs
+
+- **Training set**: fits the model's parameters.
+- **Validation set**: every choice made after fitting. The threshold, the cost ratio's consequences, recalibration, the choice between A and B, hyperparameters.
+- **Test set**: one estimate of how the final, fully specified rule performs. Used once. [The Test Set Is Spent Once](../train-dev-test-splits/) covers why.
+
+A threshold chosen on the test set is fitted to the test set's noise, and its test cost is optimistic.
+
+```{python}
+#| label: seeds
+R = 100
+rng_new = np.random.default_rng(SEED + 2)
+X_big, y_big = draw(rng_new, 1_000_000)
+stats = []
+for seed in range(R):
+    Xs, ys = draw(np.random.default_rng(seed), 60_000)
+    a_tr, b_tr, a_va, b_va, a_te, b_te = split(Xs, ys, seed)
+    sc = fit_scores(a_tr, b_tr, [a_va, a_te, X_big])
+    row = {"pos_te": int(b_te.sum())}
+    for m in ("A", "B"):
+        v, te, big = sc[m]
+        bc = by_class(y_big, big)
+        row[f"auc_{m}"] = roc_auc_score(b_te, te)
+        row[f"ap_{m}"] = average_precision_score(b_te, te)
+        for ratio in RATIOS:
+            ch = choose(b_va, v, ratio)
+            row[f"best_{m}_{ratio}"] = min(per_1000(y_big, big, t, ratio, bc) for t in ch.values())
+            row[f"gap_{m}_{ratio}"] = per_1000(y_big, big, ch["Formula"], ratio, bc) - per_1000(y_big, big, ch["Cost search"], ratio, bc)
+        # Optimism: threshold tuned on the test set, scored on the test set and on new patients.
+        t_test = GRID[np.argmin(cost_curve(b_te, te, GRID, 20))]
+        t_val = GRID[np.argmin(cost_curve(b_va, v, GRID, 20))]
+        row[f"opt_test_{m}"] = per_1000(b_te, te, t_test, 20)
+        row[f"opt_true_{m}"] = per_1000(y_big, big, t_test, 20, bc)
+        row[f"val_test_{m}"] = per_1000(b_te, te, t_val, 20)
+        row[f"val_true_{m}"] = per_1000(y_big, big, t_val, 20, bc)
+    stats.append(row)
+stats = pd.DataFrame(stats)
+
+
+def rng_str(a, d=3):
+    a = np.asarray(a)
+    return f"{np.median(a):.{d}f} [{np.quantile(a, 0.05):.{d}f}, {np.quantile(a, 0.95):.{d}f}]"
+
+
+n_B_ap_wins = int((stats["ap_B"] > stats["ap_A"]).sum())
+n_A_auc_wins = int((stats["auc_A"] > stats["auc_B"]).sum())
+cheaper_B = {r: int((stats[f"best_B_{r}"] < stats[f"best_A_{r}"]).sum()) for r in RATIOS}
+optimism = stats["opt_test_A"] - stats["opt_true_A"]
+honest = stats["val_test_A"] - stats["val_true_A"]
+n_optimistic = int((optimism < 0).sum())
+gapA50 = stats["gap_A_50"]
+gapB50 = stats["gap_B_50"]
+```
+
+Repeating the experiment, from sampling to scoring, on `{python} R` seeds, each with a fresh 60,000-patient sample and split, and 1,000,000 new patients for the truth, model A at a cost ratio of 20:
+
+- A threshold tuned on the test set reports a test cost that is below its true cost on `{python} n_optimistic` of `{python} R` seeds, by a median of `{python} f"{-np.median(optimism):.0f}"` per 1,000 patients.
+- A threshold tuned on the validation set and scored once on the test set overstates or understates its true cost with no lean: median error `{python} f"{np.median(honest):+.0f}"` per 1,000, 5–95% range `{python} f"{np.quantile(honest, 0.05):+.0f}"` to `{python} f"{np.quantile(honest, 0.95):+.0f}"`.
+
+### Leakage, stratification and cross-validation
+
+- **Leakage** is any path by which test information reaches a choice. Fitting a scaler or a feature selector on all the data before splitting, picking the threshold or the model on test results, and letting the same patient appear in two sets are the common ones.
+- **Stratify** the split on $Y$ when positives are rare. With 2% prevalence an unstratified 15,000-patient test set has a standard deviation of about 17 in its count of sick patients; the stratified split fixes the count at `{python} pos_te`.
+- **Cross-validation** replaces the single validation set when data are scarce: choose the threshold on out-of-fold scores pooled over the folds. When the folds also tune hyperparameters, an outer loop is needed to keep the reported estimate honest (nested cross-validation).
+
+### Uncertainty in the metrics
+
+The test set's size is misleading. 15,000 patients contain about 300 sick, and AP and recall are estimated from those 300. Over the `{python} R` seeds:
+
+```{python}
+#| label: tbl-seeds
+#| tbl-cap: "Test-set metrics over 100 independent samples and splits: median, with the 5–95% range in brackets."
+md_table(
+    pd.DataFrame(
+        {
+            "Metric": ["ROC-AUC", "AP"],
+            "Model A": [rng_str(stats["auc_A"]), rng_str(stats["ap_A"])],
+            "Model B": [rng_str(stats["auc_B"]), rng_str(stats["ap_B"])],
+        }
+    )
+)
+```
+
+- Model A's ROC-AUC exceeded B's on `{python} n_A_auc_wins` of `{python} R` seeds, and B's AP exceeded A's on `{python} n_B_ap_wins`. The split between the two metrics in @tbl-two-stories is a property of the models, not of seed 2026.
+- Model B's best cost was below A's on `{python} cheaper_B[5]`, `{python} cheaper_B[20]` and `{python} cheaper_B[50]` of `{python} R` seeds at ratios 5, 20 and 50.
+- At a ratio of 50, the formula's cost minus the validation search's cost had a median of `{python} f"{np.median(gapA50):+.1f}"` per 1,000 for model A, where the formula was the cheaper rule, and `{python} f"{np.median(gapB50):+.1f}"` for model B, where it was the dearer one.
+- On a single test set, a bootstrap (resample the test patients with replacement, recompute the metric) gives an interval; for AP, resample within each class so every replicate keeps the same number of sick patients (Boyd, Eng & Page 2013 compare the options).
+
+### Splits that respect structure
+
+A random split assumes patients are independent and the future looks like the past.
+
+- **Grouped splits.** When a patient contributes several visits, or several samples come from one hospital, split by patient or by hospital (`GroupKFold`). Otherwise the model meets the same person in training and test.
+- **Temporal splits.** When the model will score future patients, train on earlier ones and test on later ones. Prevalence, the assay and the referral pattern drift, and a random split hides that drift. A cost threshold set at last year's prevalence is miscalibrated at this year's.
+
+## Summary
+
+```{python}
+#| label: tbl-summary
+#| tbl-cap: "The metrics, what they grade, and when they fit."
+md_table(
+    pd.DataFrame(
+        [
+            ("Accuracy", "Fraction of decisions right", "Yes", "Yes", "Classes balanced and errors equally costly"),
+            ("Precision (PPV)", "Fraction of flagged cases that are positive", "Yes", "Yes", "Each flag triggers a costly action; the flagged list is what people see"),
+            ("Recall (sensitivity, TPR)", "Fraction of positives flagged", "Yes", "No", "Missing a positive is the expensive error"),
+            ("Specificity (TNR)", "Fraction of negatives cleared", "Yes", "No", "Clearing negatives correctly matters; reported with sensitivity in diagnostics"),
+            ("FPR", "Fraction of negatives flagged", "Yes", "No", "The negatives' burden; the ROC curve's x-axis"),
+            ("F1 / Fβ", "Harmonic mean of precision and recall", "Yes", "Yes", "Positives rare, negatives uninteresting, costs unknown"),
+            ("ROC-AUC", "P(positive outranks negative)", "No", "No", "Comparing rankings across populations; all thresholds plausible"),
+            ("AP (PR-AUC)", "Precision averaged over positives found", "No", "Yes", "Positives rare and only the top of the ranking is acted on"),
+        ],
+        columns=["Metric", "What it measures", "Threshold-dependent?", "Prevalence-dependent?", "Particularly useful when"],
+    )
+)
+```
+
+None of the metrics measures calibration. For that, use the reliability diagrams and proper scoring rules of [Calibrated Decisions, Part 2](../calibration-and-proper-scoring-rules/).
+
+To choose metrics for a problem, ask in this order:
+
+1. **Will the output drive one decision at one threshold?** Then the threshold is part of the system. Report the confusion matrix and the rates at that threshold, not just a curve's area.
+2. **Are the costs known and the scores calibrated?** Use $t^* = C_{\mathrm{FP}} / (C_{\mathrm{FP}} + C_{\mathrm{FN}})$ and report expected cost. If the costs are known and the scores are not calibrated, recalibrate first, or search for the cost-minimising threshold on validation data.
+3. **Is there a hard constraint**, such as a recall floor or a daily capacity? Choose the threshold that meets it on validation data and report the other rate at that threshold.
+4. **Comparing models before the operating point is known?** Plot both ROC and PR curves. Use ROC-AUC when prevalence will vary or the whole ranking matters; use AP when positives are rare and work proceeds from the top of the list. If the curves cross, say where, because a single area hides it.
+5. **Is the deployment prevalence different from the evaluation prevalence?** Then precision, F1, accuracy and AP will change; TPR, FPR and ROC-AUC will not.
+6. **Always:** choose on validation data, report once on test data, and give an interval.
+
+Scores. Rank. Thresholds. Decide. Costs. Pick. Thresholds. Prevalence. Moves. Precision.
+
+## References
+
+- Boyd, K., Eng, K. H. & Page, C. D. (2013). Area under the precision-recall curve: point estimates and confidence intervals. *ECML PKDD*.
+- Davis, J. & Goadrich, M. (2006). [The relationship between precision-recall and ROC curves](https://doi.org/10.1145/1143844.1143874). *ICML*.
+- Elkan, C. (2001). The foundations of cost-sensitive learning. *IJCAI*.
+- Fawcett, T. (2006). [An introduction to ROC analysis](https://doi.org/10.1016/j.patrec.2005.10.010). *Pattern Recognition Letters* 27(8).
+- Hanley, J. A. & McNeil, B. J. (1982). [The meaning and use of the area under a receiver operating characteristic (ROC) curve](https://doi.org/10.1148/radiology.143.1.7063747). *Radiology* 143(1).
+- Lipton, Z. C., Elkan, C. & Narayanaswamy, B. (2014). [Optimal thresholding of classifiers to maximize F1 measure](https://arxiv.org/abs/1402.1892). *ECML PKDD*.
+- Saito, T. & Rehmsmeier, M. (2015). [The precision-recall plot is more informative than the ROC plot when evaluating binary classifiers on imbalanced datasets](https://doi.org/10.1371/journal.pone.0118432). *PLOS ONE* 10(3).
+- van Rijsbergen, C. J. (1979). *Information Retrieval*, 2nd ed., chapter 7. Butterworths.
+- scikit-learn. [Precision, recall and F-measures](https://scikit-learn.org/stable/modules/model_evaluation.html#precision-recall-f-measure-metrics), in the model evaluation user guide.
