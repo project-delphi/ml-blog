@@ -47,6 +47,7 @@ scripts/          check_posts.py, the repo's only check
 _quarto.yml       site config; index.qmd is the post listing
 Makefile          install / kernels-stub / check / render / serve / freeze-realign ...
 AGENTS.md         the working rules for coding agents; CLAUDE.md points at it
+.claude/rules/    topic rules (posts, covers, widgets, decks, theme, rendering, hooks)
 ```
 
 ## Working on the blog
@@ -149,9 +150,12 @@ the reasons each step is there.
 
 ## Further reading
 
-- [`AGENTS.md`](AGENTS.md) — the working rules: branch policy, rendering, why
-  `_freeze/` is committed, and the traps `.gitignore` sets. `CLAUDE.md` is a pointer
-  to it, so coding agents pick it up automatically.
+- [`AGENTS.md`](AGENTS.md) — the working rules: branch policy, rendering, and the
+  workflow for editing or adding a post. `CLAUDE.md` is a pointer to it, so coding
+  agents pick it up automatically.
+- [`.claude/rules/`](.claude/rules/) — the detail behind those rules, one file per
+  topic: why `_freeze/` is committed, the traps `.gitignore` sets, widgets, slide decks,
+  covers. Claude Code loads each one when it touches the files that rule governs.
 - [`ENVIRONMENTS.md`](ENVIRONMENTS.md) — the venv tiers, the build recipes, and the
   failure each step prevents.
 - [`STYLE.md`](STYLE.md) — the prose rules for posts.

@@ -125,7 +125,7 @@ check-quarto:
 which-quarto:
 	@echo "$(QUARTO)"
 # Render-time assets that are ignored at the source but tracked under docs/
-# (the third .gitignore trap in AGENTS.md). A full render rebuilds docs/ from
+# (the third .gitignore trap in .claude/rules/rendering.md). A full render rebuilds docs/ from
 # source and so drops them unless the post re-executed; `render` puts back
 # only the ones the render deleted, before the deletion check.
 RENDER_KEEP := docs/posts/uses-of-tensor-factorizations/media
