@@ -64,10 +64,12 @@ allow/block matrix; run the matching one after touching a hook.
    `ModuleNotFoundError` after deleting `docs/` (`ENVIRONMENTS.md`). Use the
    single-document render only while iterating. Then `make check-posts`, then read
    [Before you ship a post](#before-you-ship-a-post).
-6. **Ship** on a branch with `docs/` in the same commit. The `ship-pr` skill automates
-   branch → commit → push → PR → review, **and merges to `main` itself** when the
-   review reports nothing Critical — so use it when the change is meant to land, and do
-   the steps by hand when the user asked only for a PR to look at.
+6. **Ship** on a branch with `docs/` in the same commit. The `land` skill (user-level,
+   in `~/.claude/skills/`, not this repo) automates branch → commit → push → PR →
+   review, **and merges to `main` itself** when the review reports no *important*
+   finding — so use it when the change is meant to land. When the user asked only for
+   a PR to look at, do the steps by hand, or point them at the built-in `/ship`, which
+   opens the PR and watches it but never merges. Only the user can start `/ship`.
 
 The four legacy posts (`LEGACY_NO_ENV` in `scripts/check_posts.py`) are the exception:
 they cannot be re-rendered at all. See [Why `_freeze/` is committed](#why-_freeze-is-committed).
