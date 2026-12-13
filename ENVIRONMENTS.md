@@ -297,38 +297,45 @@ fits on California housing), and `data/california_housing.csv.gz`, written by
 `src/fetch_data.py` so a render never downloads. Quarto hashes `index.qmd` alone, so a
 rerun of the sweep needs an explicit re-render of that post.
 
-## The Variable Encoding posts share one venv and one editable package
+## The Variable Encoding posts share one venv, one R environment and one package
 
-The ten parts (`variable-encoding-*`) pin the kernel **`variable-encoding-blog`**
+The eight parts (`variable-encoding-*`) pin the kernel **`variable-encoding-blog`**
 over `.venv-variable-encoding`. Their shared assets live outside `posts/`, in
 `series/variable-encoding/` (its `README.md` maps the folder): the `vencoding`
 package, which the venv installs editable, so posts write `import vencoding` with no
-`sys.path` line; the R scripts; the bibliography; the data; and the benchmark cache.
+`sys.path` line; the experiment runs and their cache; the bibliography; and the data.
 
 ```bash
 uv venv .venv-variable-encoding --python 3.12
 uv pip install --python .venv-variable-encoding/bin/python \
-  numpy pandas scipy scikit-learn statsmodels matplotlib tabulate category_encoders \
-  palmerpenguins openml pyarrow torch keras jax jaxlib \
+  numpy pandas scipy scikit-learn matplotlib tabulate torch keras tensorflow \
   ipykernel jupyter nbclient nbformat pyyaml
 uv pip install --python .venv-variable-encoding/bin/python -e series/variable-encoding/python
-KERAS_BACKEND=jax .venv-variable-encoding/bin/python -m ipykernel install --user \
-  --name variable-encoding-blog
+.venv-variable-encoding/bin/python -m ipykernel install --user --name variable-encoding-blog
+CONDA_SUBDIR=osx-arm64 ~/miniconda3/bin/conda env create -y \
+  -p .renv-variable-encoding -f series/variable-encoding/R/environment.yml
 .venv-variable-encoding/bin/python series/variable-encoding/python/prepare_data.py
-.venv-variable-encoding/bin/python -m vencoding.bench
+.venv-variable-encoding/bin/python -m vencoding.runs.categorical
+.venv-variable-encoding/bin/python -m vencoding.runs.widgets
 ```
 
-Three things are not obvious:
+Four things are not obvious:
 
-- **`KERAS_BACKEND=jax` is set when the kernel is registered**, because three posts
-  import Keras and the default TensorFlow backend is not installed; they also set it in
-  the first cell. Re-register the kernel if it moves.
+- **Keras needs TensorFlow installed, whatever the backend.** Its `StringLookup` layer
+  imports TensorFlow even under JAX, so the posts set `KERAS_BACKEND=tensorflow` in
+  their first cell and feed string inputs as `tf.constant` or `tf.data` objects.
+- **The toolkit sections run real R**, from `.renv-variable-encoding` (R 4.5 with
+  recipes, embed, textrecipes and tidymodels from conda-forge), through
+  `vencoding.rbridge`. Call the env's own `conda` binary: the shell function
+  `conda` can fail with `__conda_exe: permission denied`.
 - **The data are committed** under `series/variable-encoding/data/` (provenance in its
-  `README.md`), and `prepare_data.py` only rebuilds them from the raw downloads. A
-  render never downloads.
-- **`vencoding.bench` is a manual run**, not a render step: it writes
-  `cache/benchmark.csv`, which Part 10 reads. Quarto hashes `index.qmd` alone, so
-  re-running the benchmark needs an explicit re-render of Part 10.
+  `README.md`), and `prepare_data.py` only rebuilds them from the raw downloads in
+  `data/raw/`, which git ignores. A render never downloads.
+- **The experiments are manual runs**, not render steps. `vencoding.runs.<part>` trains
+  five seeds of every configuration and writes `cache/`; `vencoding.runs.widgets`
+  turns the cache into each post's `widget-data/data.js`. Quarto hashes `index.qmd`
+  alone, so a rerun needs an explicit re-render of the parts that read it. The
+  runs take minutes, so wrap them in `caffeinate -i -s`.
 
 ## The Contrasting Clusters posts share one venv, one R environment and one package
 

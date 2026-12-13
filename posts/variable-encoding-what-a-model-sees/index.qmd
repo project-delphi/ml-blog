@@ -1,0 +1,341 @@
+---
+title: "Variable Encoding, Part 1: What a Model Sees"
+subtitle: "A column becomes numbers and a label becomes a loss. Three ways to watch what that choice does, and what five toolkits call it"
+description: "The map for an eight-part series on encoding the inputs and outputs of a model: what an encoded row and an encoded label look like, how to read a training curve and a confusion matrix, why accuracy is not enough, and the names scikit-learn, PyTorch, Keras, base R and tidymodels give each encoding."
+author: "Ravi Kalia"
+date: "2026-12-13"
+categories: [Variable Encoding, Machine Learning, Statistics]
+image: "./cover.png"
+tags: [encoding, one-hot, confusion-matrix, precision, recall, f1, scikit-learn, pytorch, keras, r, tidymodels]
+jupyter: variable-encoding-blog
+series-dir: ../../series/variable-encoding
+bibliography: ../../series/variable-encoding/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+  - widgets.js
+  - widget-data/data.js
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![What a Model Sees](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+import vencoding as ve
+from vencoding import encoders as E
+from vencoding import report as R
+from vencoding.runs.categorical import CAT
+
+ve.plot.setup()
+ad = ve.data.adult()
+scores = R.load("categorical_scores")
+curves = R.load("categorical_curves")
+th = R.load("categorical_thresholds")
+cm = th[(th.model == "logistic") & (th.encoding == "onehot") & np.isclose(th.threshold, 0.5)].iloc[0]
+TP, FP, FN, TN = (int(cm[k]) for k in ("tp", "fp", "fn", "tn"))
+n = TP + FP + FN + TN
+acc, prec, rec = (TP + TN) / n, TP / (TP + FP), TP / (TP + FN)
+f1 = 2 * prec * rec / (prec + rec)
+N = {
+    "TP": f"{TP:,}", "FP": f"{FP:,}", "FN": f"{FN:,}", "TN": f"{TN:,}", "n": f"{n:,}",
+    "pos": f"{TP + FN:,}", "neg": f"{FP + TN:,}",
+    "acc": f"{acc:.3f}", "prec": f"{prec:.3f}", "rec": f"{rec:.3f}", "f1": f"{f1:.3f}",
+    "base": f"{(FP + TN) / n:.3f}",
+    "int_rec": f"{R.mean_of(scores, 'logistic', 'integer', 'recall'):.0%}",
+    "oh_rec": f"{R.mean_of(scores, 'logistic', 'onehot', 'recall'):.0%}",
+    "int_acc": f"{R.mean_of(scores, 'logistic', 'integer', 'accuracy'):.0%}",
+    "oh_acc": f"{R.mean_of(scores, 'logistic', 'onehot', 'accuracy'):.0%}",
+}
+
+
+def sweep(enc):
+    """Seed-0 logistic scores at every threshold, as the widget shows them."""
+    d = th[(th.model == "logistic") & (th.encoding == enc)].copy()
+    d["precision"] = d.tp / (d.tp + d.fp)
+    d["recall"] = d.tp / (d.tp + d.fn)
+    d["f1"] = 2 * d.precision * d.recall / (d.precision + d.recall)
+    d["accuracy"] = (d.tp + d.tn) / n
+    return d.reset_index(drop=True)
+
+
+oh_sweep, int_sweep = sweep("onehot"), sweep("integer")
+peak = oh_sweep.loc[oh_sweep.f1.idxmax()]
+upper = oh_sweep[oh_sweep.threshold >= peak.threshold - 1e-9]
+N |= {
+    # Quoted as the widget's tiles show them, to three decimals.
+    "peak_t": f"{peak.threshold:.2f}", "peak_f1": f"{peak.f1:.3f}",
+    "peak_rec": f"{peak.recall:.3f}", "peak_prec": f"{peak.precision:.3f}",
+    "int_best": f"{int_sweep.f1.max():.3f}", "oh_half": f"{f1:.3f}",
+    "acc_lo": f"{upper.accuracy.min():.3f}", "acc_hi": f"{upper.accuracy.max():.3f}",
+    "rec_hi": f"{upper.recall.max():.3f}", "rec_lo": f"{upper.recall.min():.3f}",
+}
+```
+
+This series is about the step between a data frame and a model: turning each column into numbers, and turning the label into something a loss function can compare a prediction against. That step is called encoding. It is easy to overlook because it takes one line of code, `pd.get_dummies(df)` or `factor(x)` or a `StringLookup` layer, and the model trains whatever that line does.
+
+The model, though, only ever sees what the line produces. In [Part 2](../variable-encoding-categorical-inputs/), a logistic regression trained on census data finds `{python} N["oh_rec"]` of the high earners when its categories are one-hot encoded and `{python} N["int_rec"]` when they are numbered instead. Its accuracy only slips from `{python} N["oh_acc"]` to `{python} N["int_acc"]`, which is why the damage is easy to miss. Same data, same model, same training budget: only the encoding changed.
+
+This first part sets out what the rest of the series measures. It shows what an encoded row and an encoded label look like, how to read the two tools every part uses (a training curve and a confusion matrix), and what scikit-learn, PyTorch, Keras, base R and tidymodels call each encoding.
+
+## A row becomes a vector
+
+Take one person from the Adult census data [@kohavi1996], which Part 2 uses throughout:
+
+```{python}
+#| label: tbl-person
+#| tbl-cap: "One row of the Adult data, as stored."
+person = ad.iloc[[4]]
+R.md(person.drop(columns=["income"]).T.set_axis(["value"], axis=1))
+```
+
+Most of these values are words, and no model can multiply a word by a weight. An encoding decides which numbers stand in for them. @fig-row shows the seven categorical values of this person under the two most common encodings.
+
+```{python}
+#| label: fig-row
+#| fig-cap: "The same seven values under two encodings. Top: integer codes, one number per column, numbering each column's levels alphabetically. Bottom: one-hot, one column per level (57 in all), with a 1 in the column of this person's level."
+ints = E.IntegerCode(CAT, scale=False).fit(ad)
+oh = E.OneHot(CAT).fit(ad)
+xi, ni = ints.transform(person)
+xo, no = oh.transform(person)
+
+fig, axes = plt.subplots(2, 1, figsize=(10, 3.6), gridspec_kw={"height_ratios": [1, 1]})
+ax = axes[0]
+ax.imshow(xi, cmap="Purples", aspect="auto", vmin=0, vmax=16)
+for j, v in enumerate(xi[0]):
+    ax.text(j, 0, f"{ni[j]}\n{person[ni[j]].iloc[0]} = {int(v)}", ha="center", va="center", fontsize=8,
+            color="white" if v > 8 else "black")
+ax.set_xticks([]); ax.set_yticks([])
+ax.set_title("integer codes: 7 numbers", fontsize=10, loc="left")
+ax = axes[1]
+ax.imshow(xo, cmap="Blues", aspect="auto", vmin=0, vmax=1.3)
+starts = np.cumsum([0] + [ad[c].nunique() for c in CAT])
+for s0, s1, c in zip(starts[:-1], starts[1:], CAT):
+    ax.axvline(s0 - 0.5, color="white", lw=2)
+    ax.text((s0 + s1 - 1) / 2, -0.06, c, ha="center", va="top", fontsize=7.5, color=ve.plot.MUTED,
+            transform=ax.get_xaxis_transform())
+for j in np.flatnonzero(xo[0]):
+    ax.text(j, 0, "1", ha="center", va="center", fontsize=8, color="white", fontweight="bold")
+ax.set_xticks([]); ax.set_yticks([])
+ax.set_title("one-hot: 57 numbers, seven of them 1", fontsize=10, loc="left")
+fig.tight_layout()
+plt.show()
+```
+
+The two vectors hold the same information but tell a model different things. The integer code numbers each column's levels in alphabetical order, so this person's `Bachelors` is 9 and `Masters` is 12, with `Preschool` at 13 between `Masters` and `Prof-school`. A model reading those numbers treats `Preschool` as one step above `Masters`, because P comes after M. The one-hot vector says only which level this person has, and treats every pair of levels as equally far apart. Part 2 shows what each does to training and to the scores. Parts 3 and 4 do the same for columns with many levels and for numeric columns, which need encoding too.
+
+## A label becomes a target and a loss
+
+The output has to be encoded as well. The label "earns over $50K" becomes a 1, and "doesn't" becomes a 0. During training, a loss function compares the model's prediction with that number and says how wrong it was. For a yes-or-no label the usual loss is log loss (binary cross-entropy), which charges more the more confidently the model is wrong.
+
+With more than two classes the encoding of the label becomes a real choice. Part 5 uses red wines rated on a quality scale from 3 to 8 [@cortez2009]. A wine rated 6 can be encoded as any of the following:
+
+```{python}
+#| label: fig-target
+#| fig-cap: "Four encodings of the label 'quality 6' on a scale of 3 to 8. Each implies a different loss, and so a different idea of which mistakes are worst."
+levels = np.arange(3, 9)
+rows = {
+    "integer: 6": None,
+    "one-hot": (levels == 6).astype(float),
+    "smoothed one-hot (ε = 0.1)": 0.9 * (levels == 6) + 0.1 / len(levels),
+    "ordinal: is it above 3, 4, 5, 6, 7?": (6 > levels[:-1]).astype(float),
+}
+fig, axes = plt.subplots(4, 1, figsize=(8.6, 3.9))
+for ax, (name, v) in zip(axes, rows.items()):
+    ax.set_title(name, fontsize=9, loc="left")
+    ax.set_xticks([]); ax.set_yticks([])
+    if v is None:
+        ax.imshow([[6]], cmap="Purples", vmin=0, vmax=12, aspect="auto", extent=(-0.5, 0.5, -0.5, 0.5))
+        ax.text(0, 0, "6", ha="center", va="center", fontsize=10)
+        ax.set_xlim(-0.5, 5.5)
+        ax.axis("off")
+        continue
+    ax.imshow(v[None, :], cmap="Blues", vmin=0, vmax=1.2, aspect="auto")
+    labels = [f"> {k}" for k in levels[:-1]] if name.startswith("ordinal") else [str(k) for k in levels]
+    for j, x in enumerate(v):
+        ax.text(j, 0, f"{labels[j]}\n{x:.2f}".replace(".00", ""), ha="center", va="center",
+                fontsize=7.5, color="white" if x > 0.6 else "black")
+    ax.set_xlim(-0.5, 5.5)
+fig.tight_layout()
+plt.show()
+```
+
+- **Integer** with squared error treats predicting 3 for a 6 as nine times worse than predicting 5: the encoding assumes the classes are evenly spaced numbers.
+- **One-hot** with cross-entropy treats every wrong class as equally wrong.
+- **Smoothed one-hot** tells the model the label is probably right, not certainly, which tempers its confidence.
+- **Ordinal** splits the label into the yes-or-no questions "is it above 3?", "above 4?", and so on, which respects the order without assuming even spacing.
+
+Part 5 trains a model on each and compares recall on the rare classes. Part 6 covers labels where one example can have several classes at once, and Part 7 covers numeric targets such as a sale price, where the choice is between predicting the price, a standardised price, or its logarithm.
+
+## Every part looks through three lenses
+
+Each part changes one encoding at a time, keeps the data, the model and the random seeds fixed, and looks at the result through three lenses:
+
+1. **The matrix**: what the encoded data looks like, how wide it is, and what it implies about order and distance. That is what the two figures above show.
+2. **The training curve**: how the loss changes as the model trains.
+3. **The scorecard**: how well the trained model does on people it has never seen.
+
+The second and third need a little explanation.
+
+### A training curve shows how far and how fast a model learns
+
+A neural network, or a logistic regression trained the same way, learns in passes over the training data called epochs. After each epoch we measure the loss twice: on the training rows the model learned from, and on validation rows it didn't. @fig-curve shows both for the logistic regression from Part 2, under the two encodings in @fig-row.
+
+```{python}
+#| label: fig-curve
+#| fig-cap: "Training and validation loss for logistic regression on the Adult data, averaged over five seeds; the shaded band around each validation curve runs from the best seed to the worst. Lower is better."
+fig, ax = plt.subplots(figsize=(8.6, 3.5))
+for enc in ["integer", "onehot"]:
+    for col, ls, lab in [("val_loss", "-", "validation"), ("train_loss", "--", "training")]:
+        x, y, lo, hi = R.curve_band(curves, "logistic", enc, col)
+        x, y, lo, hi = x[1:], y[1:], lo[1:], hi[1:]
+        if col == "val_loss":
+            ax.fill_between(x, lo, hi, color=R.COLOURS[enc], alpha=0.18, lw=0)
+        ax.plot(x, y, ls, color=R.COLOURS[enc], lw=1.8, label=f"{R.LABELS[enc]}, {lab}")
+ax.set_xlabel("epoch")
+ax.set_ylabel("log loss")
+ax.set_ylim(0.30, 0.50)
+ax.legend(frameon=False, fontsize=8, ncol=2)
+fig.tight_layout()
+plt.show()
+```
+
+Four things can be read off a curve like this:
+
+- **How low it settles.** One-hot settles near 0.33 and integer codes near 0.44. The higher curve is a model that can't fit the pattern, however long it trains.
+- **How fast it gets there.** Both curves are nearly flat after ten epochs here. In Part 2 the neural network on one-hot columns reaches its lowest validation loss around epoch 14, while on integer codes it is still improving near epoch 30, which is a cost in training time.
+- **The gap between training and validation.** Here the two lines sit almost on top of each other. A validation curve that rises while the training curve keeps falling is a model memorising its training rows.
+- **The width of the band.** It shows how much the result depends on the seed. Two curves whose bands overlap haven't been told apart.
+
+### A scorecard counts four kinds of answer
+
+The model outputs a probability for each person. To make a yes-or-no prediction we pick a threshold, 0.5 by default, and predict "over $50K" above it. Counting the four ways a prediction can land gives the confusion matrix. For the one-hot logistic regression on one test split of `{python} N["n"]` people:
+
+| | predicted over $50K | predicted under $50K |
+|---|---:|---:|
+| **really over $50K** (`{python} N["pos"]`) | `{python} N["TP"]` true positives | `{python} N["FN"]` false negatives |
+| **really under $50K** (`{python} N["neg"]`) | `{python} N["FP"]` false positives | `{python} N["TN"]` true negatives |
+
+Every score in the series is a ratio of these four counts:
+
+- **Accuracy** = (TP + TN) / all = `{python} N["acc"]`: the share of all predictions that are right.
+- **Precision** = TP / (TP + FP) = `{python} N["prec"]`: of the people the model flags, the share who really earn over $50K.
+- **Recall** = TP / (TP + FN) = `{python} N["rec"]`: of the people who really earn over $50K, the share the model flags.
+- **F1** = 2 × precision × recall / (precision + recall) = `{python} N["f1"]`: the harmonic mean of the two, which is high only when both are.
+
+Accuracy alone can't tell a good model from a lazy one here. A "model" that predicts "under $50K" for everyone scores `{python} N["base"]` accuracy, because three in four people really are under $50K. Its recall is 0, though, and so is its F1. That is why the series reports all four. When there are more than two classes (Parts 5 and 6), precision, recall and F1 are computed for each class separately and then averaged. That average, the macro average, gives a rare class the same weight as a common one.
+
+## The threshold is chosen after training
+
+The threshold is not part of the model; you choose it. Moving it trades precision against recall. Lower it and the model flags more people, finding more of the real high earners but also making more false alarms.
+
+::: {#widget-scorecard}
+:::
+
+```{=html}
+<script src="../../series/variable-encoding/widgets/vekit.js"></script>
+<script src="widget-data/data.js"></script>
+<script src="widgets.js"></script>
+```
+
+Three things to try:
+
+- With **one-hot** at threshold **0.50**, read the four counts and check them against the table above. Then drag the threshold down to **`{python} N["peak_t"]`**: recall climbs to `{python} N["peak_rec"]`, precision falls to `{python} N["peak_prec"]`, and F1 reaches its peak of `{python} N["peak_f1"]`.
+- Switch to **integer codes** and drag the threshold anywhere. The best F1 the integer-coded model reaches at any threshold is `{python} N["int_best"]`, below the `{python} N["oh_half"]` the one-hot model scores at the default 0.5. A threshold can trade precision for recall, but it can't put back what the encoding took away.
+- Back on **one-hot**, watch the dashed **accuracy** line as you drag from `{python} N["peak_t"]` up to 0.95. Accuracy stays between `{python} N["acc_lo"]` and `{python} N["acc_hi"]`, while recall falls from `{python} N["rec_hi"]` to `{python} N["rec_lo"]`.
+
+## Five toolkits share the encodings but not the defaults
+
+Every encoding in this series exists in each of the main toolkits, under different names. The table lists them, and every name was checked against scikit-learn 1.10, PyTorch 2.15, Keras 3.16, R 4.5 and recipes 1.4 (with its companion packages embed and textrecipes). A dash means the toolkit has no built-in version, so you write it yourself.
+
+::: {.table-responsive}
+
+| encoding | scikit-learn | PyTorch | Keras | base R | tidymodels |
+|---|---|---|---|---|---|
+| **Categories (Parts 2–3)** | | | | | |
+| integer code | `OrdinalEncoder` | — | `StringLookup()`, `IntegerLookup()` | `as.integer(factor(x))` | `step_integer()` |
+| one-hot | `OneHotEncoder()` | `F.one_hot()` | `StringLookup(output_mode="one_hot")` | `model.matrix(~ x - 1)` | `step_dummy(one_hot = TRUE)` |
+| dummy (treatment) | `OneHotEncoder(drop="first")` | — | — | `model.matrix(~ x)` | `step_dummy()` |
+| polynomial contrasts | — | — | — | `contr.poly`, the default for ordered factors | `step_dummy()` on an ordered factor |
+| target encoding | `TargetEncoder` | — | — | — | `step_lencode_glm()`, `_bayes()`, `_mixed()` |
+| feature hashing | `FeatureHasher` | — | `Hashing`, `HashedCrossing` | — | `step_dummy_hash()` |
+| embedding | — | `nn.Embedding` | `Embedding` | — | `step_embed()` |
+| **Numbers (Part 4)** | | | | | |
+| standardise | `StandardScaler` | — | `Normalization` | `scale()` | `step_normalize()` |
+| min–max scale | `MinMaxScaler` | — | — | — | `step_range()` |
+| log | `FunctionTransformer(np.log1p)` | `torch.log1p` | — | `log1p()` | `step_log(offset = 1)` |
+| bins | `KBinsDiscretizer` | `torch.bucketize` | `Discretization` | `cut()` | `step_discretize()` |
+| splines | `SplineTransformer` | — | — | `splines::bs()`, `splines::ns()` | `step_spline_b()`, `step_spline_natural()` |
+| **Labels (Parts 5–7)** | | | | | |
+| class index | `LabelEncoder` | `CrossEntropyLoss` takes indices | `SparseCategoricalCrossentropy` | a `factor` response | a `factor` outcome |
+| one-hot target | `LabelBinarizer` | `F.one_hot()` | `to_categorical()` + `CategoricalCrossentropy` | `nnet::class.ind()` | — |
+| label smoothing | — | `CrossEntropyLoss(label_smoothing=)` | `CategoricalCrossentropy(label_smoothing=)` | — | — |
+| multi-hot | `MultiLabelBinarizer` | `BCEWithLogitsLoss` | `BinaryCrossentropy` with sigmoid outputs | a 0/1 matrix | — |
+| ordinal target | — | — | — | `MASS::polr()` | `ordinal_reg()` |
+| log target | `TransformedTargetRegressor(func=np.log, inverse_func=np.exp)` | — | — | `lm(log(y) ~ x)` | log the outcome before `recipe()` |
+
+: The same encodings in five toolkits. In tidymodels, the target-encoding and embedding steps come from the embed package, and `step_dummy_hash()` from textrecipes; the rest are in recipes and parsnip. {#tbl-names .striped}
+
+:::
+
+The names map one to one, but the defaults don't, and the defaults decide what you get when you don't specify. These are the differences that change a model:
+
+- **Which integers.** scikit-learn and R number levels alphabetically, Keras's `StringLookup` by frequency, and pandas' `factorize` in order of first appearance. Part 2 shows the same logistic regression scoring F1 0.44 on one order and 0.54 on another.
+- **One-hot or dummy by default.** Python's encoders keep every level. R's formulas and `step_dummy()` drop the first, which matters when you read coefficients and for any routine that solves for them exactly.
+- **What happens to a level never seen in training.** scikit-learn and base R stop with an error by default. Keras gives it its own column, scikit-learn can map it to all zeros, and recipes warns and produces `NA` unless you add `step_novel()`.
+- **Ordered factors.** In R and recipes they get polynomial contrasts, not integer codes.
+- **PyTorch never turns a word into a number for you.** `F.one_hot` and `nn.Embedding` both start from integer codes, so you build the vocabulary yourself, which makes the choices explicit and the mistakes yours.
+
+Each later part writes its encodings in all five toolkits, runs them on the same rows and shows the output, so you can see where they agree and where the defaults part ways.
+
+## Seven more parts, one question each
+
+| part | encodes | the question |
+|---|---|---|
+| [2](../variable-encoding-categorical-inputs/) | categories with few levels | integer codes, one-hot or dummy? |
+| 3 | categories with many levels | target encoding, hashing or embeddings? |
+| 4 | numbers | raw, standardised, logged, binned or splines? |
+| 5 | one label per example | integer, one-hot, smoothed or ordinal? |
+| 6 | several labels per example | sigmoid or softmax, and which threshold? |
+| 7 | a number to predict | raw, standardised or logged? |
+| 8 | all of them | which to choose, side by side |
+
+: The series. {#tbl-plan}
+
+Encodings. Shape. Training. Accuracy. Hides. Damage. Recall. Reveals. Toolkits. Differ.
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| include: false
+# Cover: one person's row as integer codes and as one-hot.
+fig, axes = plt.subplots(2, 1, figsize=(8.57, 4.5), gridspec_kw={"height_ratios": [1, 1]})
+axes[0].imshow(xi, cmap="Purples", aspect="auto", vmin=0, vmax=16)
+for j, v in enumerate(xi[0]):
+    axes[0].text(j, 0, f"{ni[j]}\n{int(v)}", ha="center", va="center", fontsize=8)
+axes[0].set_title("7 integer codes", fontsize=11, loc="left")
+axes[1].imshow(xo, cmap="Blues", aspect="auto", vmin=0, vmax=1.3)
+for s0 in starts[:-1]:
+    axes[1].axvline(s0 - 0.5, color="white", lw=2)
+axes[1].set_title("57 one-hot columns", fontsize=11, loc="left")
+for ax in axes:
+    ax.set_xticks([]); ax.set_yticks([])
+fig.suptitle("The same person, two encodings", fontsize=14, fontweight="bold")
+fig.tight_layout()
+ve.plot.save_cover(fig, ".")
+```

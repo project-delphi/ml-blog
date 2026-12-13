@@ -5,27 +5,29 @@
 | `parts.yml` | Part order, titles, slugs and status |
 | `index.qmd`, `parts.ejs` | The landing page: a Quarto listing of `parts.yml` |
 | `references.bib` | The series bibliography; DOIs checked against Crossref |
-| `python/vencoding/` | Shared data loaders, contrast matrices, encoders and benchmark |
-| `python/prepare_data.py` | Rebuilds the committed CSVs from the raw downloads |
-| `data/` | The compact real-data files every post reads |
-| `cache/benchmark.csv` | The leakage-free encoding benchmark behind Part 10 |
-| `R/` | Small R scripts run through `Rscript` and quoted by the posts |
+| `python/vencoding/` | Data loaders, encoders, the PyTorch and boosted-tree trainers, metrics, the R bridge and report helpers |
+| `python/vencoding/runs/` | The experiments: one module per part, each writing its results to `cache/` |
+| `python/prepare_data.py` | Rebuilds the committed data files from the raw downloads |
+| `data/` | The compact real-data files every post reads (provenance in its `README.md`) |
+| `cache/` | Five-seed results the posts read; never written by a render |
+| `widgets/vekit.js` | Drawing helpers shared by the parts' widgets (`VE`), on top of the site's widget kit |
+| `R/environment.yml` | The conda-forge R environment the toolkit sections run |
 
 Navigation comes from `_extensions/series-nav/`: each post sets
 `series-dir: ../../series/variable-encoding`.
 
-All ten posts pin the kernel `variable-encoding-blog` over
-`.venv-variable-encoding`. The recipe is in `ENVIRONMENTS.md`:
+## How a part is built
 
-```bash
-uv venv .venv-variable-encoding --python 3.12
-uv pip install --python .venv-variable-encoding/bin/python \
-  numpy pandas scipy scikit-learn statsmodels matplotlib tabulate category_encoders \
-  palmerpenguins openml pyarrow torch keras jax jaxlib \
-  ipykernel jupyter nbclient nbformat pyyaml
-uv pip install --python .venv-variable-encoding/bin/python -e series/variable-encoding/python
-KERAS_BACKEND=jax .venv-variable-encoding/bin/python -m ipykernel install --user \
-  --name variable-encoding-blog
-.venv-variable-encoding/bin/python series/variable-encoding/python/prepare_data.py
-.venv-variable-encoding/bin/python -m vencoding.bench
-```
+1. **Run the experiment once.** `python -m vencoding.runs.<part>` trains every
+   encoding × model × seed (seeds 0–4) and writes CSVs to `cache/`. Each run fits its
+   encoders on the training rows of a stratified 60/20/20 split, so nothing about the
+   validation or test rows leaks into the encoding.
+2. **Write the widget data.** `python -m vencoding.runs.widgets` turns the cache into
+   each post's `widget-data/data.js`.
+3. **Render.** The post reads the cache and quotes its numbers inline; it never
+   trains a model in the render. Quarto hashes `index.qmd` alone, so a rerun of
+   either step needs an explicit re-render of the parts that read it.
+
+The toolkit sections call R through `vencoding.rbridge`, which runs
+`.renv-variable-encoding/bin/Rscript --vanilla` from `data/`. The environment and the
+kernel recipe are in `ENVIRONMENTS.md`.

@@ -21,46 +21,15 @@ RAW = DATA / "raw"
 DATA.mkdir(exist_ok=True)
 RAW.mkdir(exist_ok=True)
 
-HEART_COLUMNS = [
-    "age",
-    "sex",
-    "cp",
-    "trestbps",
-    "chol",
-    "fbs",
-    "restecg",
-    "thalach",
-    "exang",
-    "oldpeak",
-    "slope",
-    "ca",
-    "thal",
-    "num",
-]
-
-
-def heart() -> None:
-    path = DATA / "heart_raw.data"
-    df = pd.read_csv(path, header=None, names=HEART_COLUMNS, na_values="?")
-    df = df.dropna().astype(
-        {
-            "sex": int,
-            "cp": int,
-            "fbs": int,
-            "restecg": int,
-            "exang": int,
-            "slope": int,
-            "ca": int,
-            "thal": int,
-            "num": int,
-        }
-    )
-    df["disease"] = (df.pop("num") > 0).astype(int)
-    df.to_csv(DATA / "heart.csv", index=False)
-    print("heart", df.shape)
-
 
 def adult() -> None:
+    """All 30,162 complete rows of the UCI Adult training file.
+
+    Download ``adult.data`` from the UCI repository into ``data/raw/`` first.
+    ``fnlwgt`` (a survey weight, not a person's attribute) is dropped; the
+    text ``education`` column is kept beside its integer ``education_num``,
+    because Part 2 compares the two.
+    """
     cols = [
         "age",
         "workclass",
@@ -79,20 +48,14 @@ def adult() -> None:
         "income",
     ]
     df = pd.read_csv(
-        DATA / "adult_raw.data",
+        RAW / "adult.data",
         header=None,
         names=cols,
-        na_values=" ?",
+        na_values="?",
         skipinitialspace=True,
     )
-    df = df.dropna().drop(columns=["fnlwgt", "education"])
+    df = df.dropna().drop(columns=["fnlwgt"]).reset_index(drop=True)
     df["income"] = (df["income"].str.strip() == ">50K").astype(int)
-    # A stratified 12,000-row sample keeps the committed file under the repo's
-    # size cap while leaving rare countries rare.
-    parts = []
-    for _, g in df.groupby("income"):
-        parts.append(g.sample(frac=12_000 / len(df), random_state=0))
-    df = pd.concat(parts).sample(frac=1, random_state=0).reset_index(drop=True)
     df.to_csv(DATA / "adult.csv.gz", index=False, compression="gzip")
     print("adult", df.shape)
 
@@ -137,16 +100,6 @@ def ames() -> None:
     print("ames", df.shape)
 
 
-def california() -> None:
-    from sklearn.datasets import fetch_california_housing
-
-    df = fetch_california_housing(as_frame=True).frame
-    df = df.rename(columns={"MedHouseVal": "median_value"})
-    df = df.sample(3_000, random_state=0).reset_index(drop=True)
-    df.to_csv(DATA / "california.csv", index=False)
-    print("california", df.shape)
-
-
 def wine() -> None:
     df = pd.read_csv(DATA / "winequality-red.csv", sep=";")
     df.columns = [c.replace(" ", "_") for c in df.columns]
@@ -172,9 +125,7 @@ def yeast() -> None:
 
 
 if __name__ == "__main__":
-    heart()
     adult()
     ames()
-    california()
     wine()
     yeast()
