@@ -103,8 +103,7 @@ def ames() -> None:
         "GarageCars",
     ]
     # Drop missing rows first: astype(str) would turn a missing category into "nan".
-    df = df[keep].dropna(subset=["SalePrice", "GrLivArea", "Neighborhood"]).copy()
-    for c in [
+    categories = [
         "Neighborhood",
         "Exterior1st",
         "CentralAir",
@@ -112,7 +111,9 @@ def ames() -> None:
         "MSZoning",
         "BldgType",
         "HouseStyle",
-    ]:
+    ]
+    df = df[keep].dropna(subset=["SalePrice", "GrLivArea", *categories]).copy()
+    for c in categories:
         df[c] = df[c].astype(str)
     df.to_csv(DATA / "ames.csv", index=False)
     print("ames", df.shape)

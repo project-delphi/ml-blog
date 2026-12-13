@@ -1,12 +1,15 @@
-"""Shared plotting defaults and cover writer."""
+"""Shared plotting defaults and cover writer.
+
+The backend is left alone on purpose: inside a post's Jupyter kernel it is
+the inline backend, which is what puts each figure on the page. Forcing Agg
+here made every ``plt.show()`` in the posts draw nothing. Scripts that only
+save files can set ``MPLBACKEND=Agg`` themselves.
+"""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-import matplotlib
-
-matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 INK = "#1F2430"
