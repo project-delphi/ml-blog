@@ -1,0 +1,145 @@
+"""Read the experiment cache back as tables, figures and widget payloads.
+
+Experiment scores are reported as the mean over seeds with the range from the
+lowest seed to the highest. The threshold sweeps behind the confusion matrices
+and the threshold widget come from one split (seed 0), and the posts say so
+wherever they quote them.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from . import plot
+from .data import CACHE
+
+LABELS = {
+    "integer": "integer, alphabetical",
+    "integer_frequency": "integer, by frequency",
+    "integer_ordered": "integer, education in order",
+    "onehot": "one-hot",
+    "dummy": "dummy (drop first)",
+    "logistic": "logistic regression",
+    "mlp": "MLP",
+    "gbdt": "boosted trees",
+}
+
+COLOURS = {
+    "integer": plot.PINK,
+    "integer_frequency": plot.AMBER,
+    "integer_ordered": plot.PURPLE,
+    "onehot": plot.BLUE,
+    "dummy": plot.GREEN,
+}
+
+TOKENS = {
+    "integer": "c4",
+    "integer_frequency": "c3",
+    "integer_ordered": "c1",
+    "onehot": "c5",
+    "dummy": "c6",
+}
+
+
+def load(name: str) -> pd.DataFrame:
+    """A cached result by name, from ``cache/<name>.csv`` or ``cache/<name>.csv.gz``."""
+    path = CACHE / f"{name}.csv"
+    return pd.read_csv(path if path.exists() else path.with_suffix(".csv.gz"))
+
+
+def spread(df: pd.DataFrame, by: list[str], cols: list[str]) -> pd.DataFrame:
+    """Mean, min and max over seeds for each column, one row per group."""
+    g = df.groupby(by, sort=False)[cols]
+    out = g.mean().add_suffix("")
+    lo = g.min().add_suffix("_lo")
+    hi = g.max().add_suffix("_hi")
+    return pd.concat([out, lo, hi], axis=1).reset_index()
+
+
+def fmt(mean: float, lo: float, hi: float, digits: int = 3) -> str:
+    return f"{mean:.{digits}f} ({lo:.{digits}f}–{hi:.{digits}f})"
+
+
+def md(df: pd.DataFrame, index: bool = True):
+    """A table as Markdown.
+
+    An HTML DataFrame output makes Quarto load require.js on the page, which then
+    throws "Mismatched anonymous define()" in the console.
+    """
+    from IPython.display import Markdown
+
+    return Markdown(df.to_markdown(index=index, disable_numparse=True))
+
+
+def score_table(scores: pd.DataFrame, model: str, order: list[str], cols=None):
+    """The scorecard for one model: one row per encoding, 'mean (lo–hi)' cells."""
+    cols = cols or ["accuracy", "precision", "recall", "f1"]
+    s = spread(scores[scores.model == model], ["encoding"], cols).set_index("encoding")
+    rows = []
+    for enc in order:
+        r = s.loc[enc]
+        rows.append(
+            {
+                "encoding": LABELS.get(enc, enc),
+                **{c: fmt(r[c], r[c + "_lo"], r[c + "_hi"]) for c in cols},
+            }
+        )
+    return pd.DataFrame(rows).set_index("encoding")
+
+
+def mean_of(scores: pd.DataFrame, model: str, enc: str, col: str) -> float:
+    s = scores[(scores.model == model) & (scores.encoding == enc)][col]
+    return float(s.mean())
+
+
+def range_of(
+    scores: pd.DataFrame, model: str, enc: str, col: str
+) -> tuple[float, float]:
+    s = scores[(scores.model == model) & (scores.encoding == enc)][col]
+    return float(s.min()), float(s.max())
+
+
+def curve_band(curves: pd.DataFrame, model: str, enc: str, col: str = "val_loss"):
+    d = curves[(curves.model == model) & (curves.encoding == enc)]
+    g = d.groupby("epoch")[col]
+    return (
+        g.mean().index.to_numpy(),
+        g.mean().to_numpy(),
+        g.min().to_numpy(),
+        g.max().to_numpy(),
+    )
+
+
+def curve_payload(curves: pd.DataFrame, cols=("val_loss", "train_loss", "f1")) -> dict:
+    """{model: {encoding: {col: {x, y, lo, hi}}}} rounded for a widget."""
+    out: dict = {}
+    for (model, enc), d in curves.groupby(["model", "encoding"], sort=False):
+        g = d.groupby("epoch")
+        entry = {}
+        for c in cols:
+            if c not in d:
+                continue
+            entry[c] = {
+                "x": g[c].mean().index.tolist(),
+                "y": np.round(g[c].mean().to_numpy(), 4).tolist(),
+                "lo": np.round(g[c].min().to_numpy(), 4).tolist(),
+                "hi": np.round(g[c].max().to_numpy(), 4).tolist(),
+            }
+        out.setdefault(model, {})[enc] = entry
+    return out
+
+
+def score_payload(scores: pd.DataFrame, cols) -> dict:
+    """{model: {encoding: {col: {mean, lo, hi}}}} for a widget."""
+    out: dict = {}
+    for (model, enc), d in scores.groupby(["model", "encoding"], sort=False):
+        out.setdefault(model, {})[enc] = {
+            c: {
+                "mean": round(float(d[c].mean()), 4),
+                "lo": round(float(d[c].min()), 4),
+                "hi": round(float(d[c].max()), 4),
+            }
+            for c in cols
+        }
+    return out
