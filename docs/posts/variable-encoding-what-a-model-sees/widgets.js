@@ -1,6 +1,7 @@
 /* Part 1 widget: the scorecard at any threshold, for two encodings of the same data.
  * Data: widget-data/data.js (confusion counts on one test split, thresholds 0.05..0.95),
- * written by `python -m vencoding.runs.widgets`. Drawing helpers: vekit.js. */
+ * written by `.venv-variable-encoding/bin/python -m vencoding.runs.widgets`.
+ * Drawing helpers: vekit.js. */
 "use strict";
 
 WK.mount("widget-scorecard", function (root, WK) {

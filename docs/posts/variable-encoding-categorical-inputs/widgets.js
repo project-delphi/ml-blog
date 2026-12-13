@@ -1,5 +1,6 @@
 /* Part 2 widget: encode a few-level column, train three models, read the scorecard.
- * Data: widget-data/data.js, written by `python -m vencoding.runs.widgets` from
+ * Data: widget-data/data.js, written by
+ * `.venv-variable-encoding/bin/python -m vencoding.runs.widgets` from
  * series/variable-encoding/cache/categorical_*.csv. Drawing helpers: vekit.js. */
 "use strict";
 

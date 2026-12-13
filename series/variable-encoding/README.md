@@ -18,11 +18,11 @@ Navigation comes from `_extensions/series-nav/`: each post sets
 
 ## How a part is built
 
-1. **Run the experiment once.** `python -m vencoding.runs.<part>` trains every
+1. **Run the experiment once.** `.venv-variable-encoding/bin/python -m vencoding.runs.<part>` trains every
    encoding × model × seed (seeds 0–4) and writes CSVs to `cache/`. Each run fits its
    encoders on the training rows of a stratified 60/20/20 split, so nothing about the
    validation or test rows leaks into the encoding.
-2. **Write the widget data.** `python -m vencoding.runs.widgets` turns the cache into
+2. **Write the widget data.** `.venv-variable-encoding/bin/python -m vencoding.runs.widgets` turns the cache into
    each post's `widget-data/data.js`.
 3. **Render.** The post reads the cache and quotes its numbers inline. Only its
    toolkit section fits small models live, to show each library's code running,
