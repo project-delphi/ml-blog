@@ -1,0 +1,287 @@
+---
+title: "Variable Encoding, Part 9: Skewed Targets"
+subtitle: "A model on the log scale predicts a median, not a mean, and the gap has a formula"
+description: "Box-Cox, log transforms and the smearing estimate on 1,460 Ames sale prices. The naive back-transform is low by 1.2% at the observed residual SD, and by 20% when the noise is large."
+author: "Ravi Kalia"
+date: "2026-12-12"
+categories: [Variable Encoding, Statistics]
+image: "./cover.png"
+tags: [box-cox, log-transform, smearing, ames-housing, retransformation-bias, observable]
+jupyter: variable-encoding-blog
+series-dir: ../../series/variable-encoding
+bibliography: ../../series/variable-encoding/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+    number-sections: true
+execute:
+  warning: false
+---
+
+![Skewed Targets](./cover.png)
+
+{{< series-nav top >}}
+
+Sale prices are right-skewed: the Ames data [@decock2011] has a mean of \$181k and a median of \$163k, and a handful of homes above \$500k pull the mean up. A log transform makes the errors roughly symmetric and the variance roughly constant, which is why it is the default for prices and incomes.
+
+The transform moves the target, and that is where the trouble starts. A model fitted to $\log y$ predicts a mean on the log scale. Exponentiating it gives the conditional median of $y$, not the conditional mean. If the decision needs a mean, the exponentiated prediction is biased low, and the bias is a function of the residual variance.
+
+## The size of the gap
+
+Write the log model as $\log y = \eta + \varepsilon$ with $\varepsilon\sim N(0,\sigma^2)$. Then $y$ is lognormal conditional on $x$, and
+
+$$
+E[y\mid x] = \exp\!\left(\eta + \tfrac12\sigma^2\right), \qquad \operatorname{median}(y\mid x)=\exp(\eta).
+$$
+
+The naive back-transform $\exp(\eta)$ is the median, and it is low by the factor $\exp(\sigma^2/2)$. At $\sigma=0.16$ that factor is 1.013; at $\sigma=0.6$ it is 1.197. The correction is second-order in the noise, which is why a well-fitting model on a tight target barely needs it and a noisy model needs it badly.
+
+Box-Cox makes the choice of transform explicit [@boxcox1964]. The profile likelihood for the Ames price picks $\lambda=-0.077$ with a 95% interval of $[-0.166,\,0.012]$, which contains $\lambda=0$, the log transform. The data do not insist on a power other than zero.
+
+```{python}
+#| label: boxcox
+import numpy as np
+import pandas as pd
+import statsmodels.api as sm
+import vencoding as ve
+from scipy import stats
+from sklearn.model_selection import KFold
+
+ames = ve.data.ames()
+price = ames.SalePrice.to_numpy(float)
+grid = np.linspace(-0.5, 0.4, 300)
+profile = np.array([stats.boxcox_llf(lam, price) for lam in grid])
+lam = stats.boxcox(price)[1]
+inside = grid[profile > profile.max() - 1.92]
+pd.DataFrame({"quantity": ["MLE lambda", "95% lower", "95% upper",
+                           "mean price", "median price", "skew"],
+              "value": [lam, inside.min(), inside.max(),
+                        price.mean(), np.median(price), stats.skew(price)]}).round(3)
+```
+
+## Three ways to predict a price
+
+Compare three models on the same five folds:
+
+- **Naive**: OLS on $\log$ price, predict $\exp(\eta)$.
+- **Smearing**: OLS on $\log$ price, multiply by the mean of $\exp(\text{residual})$ from the training fold [@duan1983].
+- **Gamma GLM**: a log link on the price scale, which models the mean directly.
+
+```{python}
+#| label: skew-cv
+features = ["GrLivArea", "LotArea", "YearBuilt", "YearRemodAdd", "OverallQual",
+            "OverallCond", "TotRmsAbvGrd", "Fireplaces", "GarageCars"]
+X = ames[features].to_numpy(float)
+log_price = np.log(price)
+folds = list(KFold(5, shuffle=True, random_state=0).split(X))
+
+preds = {"naive": [], "smearing": [], "gamma": []}
+for tr, va in folds:
+    Xtr, Xva = sm.add_constant(X[tr]), sm.add_constant(X[va])
+    ols = sm.OLS(log_price[tr], Xtr).fit()
+    eta = ols.predict(Xva)
+    factor = np.mean(np.exp(ols.resid))
+    preds["naive"].append(np.exp(eta))
+    preds["smearing"].append(np.exp(eta) * factor)
+    gamma = sm.GLM(price[tr], Xtr, family=sm.families.Gamma(
+        link=sm.families.links.Log())).fit()
+    preds["gamma"].append(gamma.predict(Xva))
+
+rows = []
+for name, chunks in preds.items():
+    metrics = ve.skew.regression_metrics(price, np.concatenate(chunks))
+    rows.append({"model": name, **metrics})
+sigma = float(ols.resid.std())
+pd.DataFrame(rows).round(0).assign(sigma=sigma)
+```
+
+| model | RMSE | MAE | mean bias |
+|---|---:|---:|---:|
+| naive exp(η) | 109,241 | 77,673 | −2,111 |
+| smearing | 109,818 | 78,055 | +10 |
+| Gamma GLM | 111,680 | 78,704 | +376 |
+
+The naive back-transform is short by \$2,111 on average, 1.2% of the mean price. Smearing removes the bias almost exactly: the mean error falls to \$10. It does not improve RMSE, which rises by \$577, because the correction is a constant multiplier and the folds with high predictions get multiplied up as well. The Gamma GLM has the smallest bias after smearing and the worst RMSE.
+
+That is the honest summary: on a model this good, retransformation bias is a rounding error on the mean and irrelevant to the ranking of individual homes. The correction matters when $\sigma$ is large, when the target is a group mean, or when the decision is about totals rather than order.
+
+```{python}
+#| label: fig-skew
+#| fig-cap: "Left: Box-Cox profile log-likelihood for the Ames sale price, with the MLE and the log transform. Right: the ratio of the naive back-transform to the true mean against residual SD, for five Box-Cox powers, with the Ames fit marked."
+#| echo: false
+import matplotlib.pyplot as plt
+ve.plot.setup()
+
+sigmas = np.linspace(0.02, 0.8, 200)
+fig, axes = plt.subplots(1, 2, figsize=(8.6, 3.7))
+axes[0].plot(grid, profile - profile.max(), color=ve.plot.BLUE, lw=1.8)
+axes[0].axhline(-1.92, color=ve.plot.MUTED, ls=":", lw=1)
+axes[0].axvline(lam, color=ve.plot.PINK, lw=1.4, label=f"MLE λ={lam:.2f}")
+axes[0].axvline(0, color=ve.plot.AMBER, lw=1.2, ls="--", label="λ=0 (log)")
+axes[0].set_xlabel("Box-Cox λ")
+axes[0].set_ylabel("Profile log-likelihood (max = 0)")
+axes[0].set_title("The data choose something near log")
+axes[0].legend(frameon=False, fontsize=7)
+
+for power, color in [(0.0, ve.plot.BLUE), (0.25, ve.plot.GREEN),
+                     (0.5, ve.plot.AMBER), (0.75, ve.plot.PURPLE),
+                     (1.0, ve.plot.PINK)]:
+    axes[1].plot(sigmas, np.exp((power - 1) * sigmas ** 2 / 2),
+                 color=color, lw=1.7, label=f"λ={power:g}")
+axes[1].axvline(sigma, color=ve.plot.MUTED, ls=":", lw=1)
+axes[1].annotate(f"Ames σ={sigma:.2f}", xy=(sigma, 0.99), xytext=(sigma + 0.08, 0.92),
+                 fontsize=7, arrowprops=dict(arrowstyle="-", color=ve.plot.MUTED, lw=0.6))
+axes[1].set_xlabel("Residual SD on the transformed scale, σ")
+axes[1].set_ylabel("naive back-transform / true mean")
+axes[1].set_title("The bias grows with the noise")
+axes[1].legend(frameon=False, fontsize=7)
+fig.tight_layout()
+fig.savefig("fig-skew.png", dpi=140)
+plt.show()
+```
+
+The right panel is the whole story in one curve. At the Ames residual SD of 0.16 the log model's naive mean is off by about 1%; at 0.6 it is off by 20%. The horizontal line at 1 is no transform at all, which is unbiased on the mean and wrong about everything else.
+
+## Which back-transform to use
+
+- **Median prediction**: `exp(η)`. No correction. Use it when the loss is absolute error or when a typical home is the object.
+- **Mean prediction under homoscedastic lognormal errors**: `exp(η) · mean(exp(residual))`. This is Duan's smearing estimate, and it is consistent even when the errors are not normal.
+- **Mean prediction with a specified variance function**: a Gamma GLM with a log link, or a lognormal model with a per-row $\sigma(x)$.
+- **Total or expected cost**: means, not medians, and therefore a correction, unless the model is already on the mean scale.
+
+The smearing factor is a single number for the whole model. If the residual variance changes with $x$ — larger homes, more variable prices — one factor is an average and the correction is approximate. A model with a variance function does better, at the cost of a second equation.
+
+## Code
+
+::: {.panel-tabset}
+### statsmodels
+
+```python
+import numpy as np
+import statsmodels.api as sm
+import vencoding as ve
+
+ames = ve.data.ames()
+X = sm.add_constant(ames[["GrLivArea", "OverallQual", "YearBuilt"]])
+fit = sm.OLS(np.log(ames.SalePrice), X).fit()
+eta = fit.predict(X)
+naive = np.exp(eta)
+smearing = naive * np.mean(np.exp(fit.resid))
+```
+
+### scikit-learn
+
+```python
+from sklearn.compose import TransformedTargetRegressor
+from sklearn.linear_model import LinearRegression
+
+# inverse_func=np.exp gives the median, not the mean.
+model = TransformedTargetRegressor(
+    regressor=LinearRegression(),
+    func=np.log, inverse_func=np.exp,
+).fit(ames[["GrLivArea", "OverallQual", "YearBuilt"]], ames.SalePrice)
+```
+
+### R
+
+```r
+library(MASS)
+ames <- read.csv("series/variable-encoding/data/ames.csv")
+ames$log_price <- log(ames$SalePrice)
+
+bc <- boxcox(lm(log_price ~ GrLivArea + OverallQual + YearBuilt, data = ames))
+bc$x[which.max(bc$y)]          # MLE lambda
+
+fit <- lm(log_price ~ GrLivArea + OverallQual + YearBuilt, data = ames)
+naive <- exp(predict(fit, ames))
+smear <- naive * mean(exp(residuals(fit)))
+mean(ames$SalePrice)
+mean(naive)
+mean(smear)
+```
+:::
+
+```{python}
+#| echo: false
+#| output: false
+fig, axes = plt.subplots(1, 2, figsize=(8.57, 3.9))
+axes[0].hist(price / 1000, bins=45, color=ve.plot.BLUE, alpha=0.85,
+             edgecolor="white", lw=0.3)
+axes[0].axvline(price.mean() / 1000, color=ve.plot.PINK, lw=1.5,
+                label=f"mean ${price.mean()/1000:.0f}k")
+axes[0].axvline(np.median(price) / 1000, color=ve.plot.AMBER, lw=1.5, ls="--",
+                label=f"median ${np.median(price)/1000:.0f}k")
+axes[0].set_xlabel("Sale price (thousands of dollars)")
+axes[0].set_ylabel("Homes")
+axes[0].set_title("A right-skewed target")
+axes[0].legend(frameon=False, fontsize=8)
+
+for power, color in [(0.0, ve.plot.BLUE), (0.5, ve.plot.AMBER), (1.0, ve.plot.PINK)]:
+    axes[1].plot(sigmas, np.exp((power - 1) * sigmas ** 2 / 2),
+                 color=color, lw=1.9, label=f"λ={power:g}")
+axes[1].axvline(sigma, color=ve.plot.MUTED, ls=":", lw=1)
+axes[1].set_xlabel("Residual SD σ")
+axes[1].set_ylabel("naive / true mean")
+axes[1].set_title("What the retransformation loses")
+axes[1].legend(frameon=False, fontsize=8)
+fig.suptitle("A mean on the log scale is not a mean on the price scale",
+             fontsize=12, fontweight="bold")
+fig.tight_layout()
+ve.plot.save_cover(fig, ".")
+```
+
+## Widget: the retransformation gap
+
+The widget is the lognormal identity, not a fitted model: set the residual SD and the Box-Cox power, and read the ratio of the naive back-transform to the true mean. Smearing is exact under the model, so its ratio is always 1.
+
+```{python}
+#| echo: false
+#| output: false
+ojs_define(skew={"sigma_ames": sigma, "lambda_mle": float(lam),
+                 "lambda_lo": float(inside.min()), "lambda_hi": float(inside.max())})
+```
+
+```{ojs}
+//| echo: false
+viewof ssigma = Inputs.range([0.02, 0.8], {step: 0.01, value: 0.16, label: "Residual SD σ"})
+viewof slam = Inputs.range([0, 1], {step: 0.05, value: 0, label: "Box-Cox λ"})
+ratio = Math.exp((slam - 1) * ssigma * ssigma / 2)
+curve = Array.from({length: 100}, (_, i) => {
+  const s = 0.02 + i * 0.78 / 99;
+  return {s, r: Math.exp((slam - 1) * s * s / 2)};
+})
+html`<div class="widget-stats">
+  <div class="widget-stat"><div class="widget-stat-value">${(100 * ratio).toFixed(1)}%</div>
+    <div class="widget-stat-label">naive back-transform, as % of true mean</div></div>
+  <div class="widget-stat"><div class="widget-stat-value">100.0%</div>
+    <div class="widget-stat-label">smearing, under the lognormal model</div></div>
+  <div class="widget-stat"><div class="widget-stat-value">${(100 * (1 - ratio)).toFixed(1)}%</div>
+    <div class="widget-stat-label">mean bias from exponentiating η</div></div>
+</div>`
+Plot.plot({
+  width: 640,
+  height: 280,
+  style: {background: "transparent"},
+  x: {label: "Residual SD σ", domain: [0, 0.8], grid: true},
+  y: {label: "naive / true mean", domain: [0.6, 1.02], grid: true},
+  marks: [
+    Plot.line(curve, {x: "s", y: "r", stroke: "var(--w-c1)", strokeWidth: 2}),
+    Plot.ruleY([1], {stroke: "var(--w-c3)", strokeDasharray: "3 3"}),
+    Plot.dot([{s: ssigma, r: ratio}], {x: "s", y: "r", fill: "var(--w-c1)", r: 4}),
+    Plot.ruleX([skew.sigma_ames], {stroke: "var(--w-muted)", strokeDasharray: "2 4"}),
+  ],
+})
+```
+
+The dotted horizontal line is the truth. On the Ames fit, at σ=0.16, the dot sits about 1% below it; that gap is small enough to ignore for most purposes. Drag σ to 0.6 and the gap becomes 20%, which is not a rounding error.
+
+## References
+
+::: {#refs}
+:::
+
+Log. Fit. Exp. Bias. Smear. Correct. Mean. Twice.

@@ -1,0 +1,269 @@
+---
+title: "Variable Encoding, Part 10: The Rosetta Stone"
+subtitle: "Seven datasets, four encodings and three model families, ranked within each column because the metrics do not share a scale"
+description: "A leakage-free benchmark on 84 fits. One-hot takes the mean rank at 1.94 against 2.28 for target encoding, but target encoding wins the high-cardinality MLP columns and ordinal coding wins heart disease."
+author: "Ravi Kalia"
+date: "2026-12-12"
+categories: [Variable Encoding, Machine Learning]
+image: "./cover.png"
+tags: [benchmark, categorical-encoding, one-hot, target-encoding, hashing, observable]
+jupyter: variable-encoding-blog
+series-dir: ../../series/variable-encoding
+bibliography: ../../series/variable-encoding/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+    number-sections: true
+execute:
+  warning: false
+---
+
+![The Rosetta Stone](./cover.png)
+
+{{< series-nav top >}}
+
+Nine parts argued for one encoding each. The honest question is what happens when the same pipeline meets seven datasets and four encodings at once. The winner changes with the column.
+
+The benchmark has 84 fits: seven datasets, four encodings (one-hot, ordinal, target, hashing), three model families (linear, gradient-boosted trees, a 32-unit MLP). Every fit uses the same three folds, with the encoder fitted inside the training fold and the target encoding cross-fitted. The script is `vencoding.bench`; the table is `series/variable-encoding/cache/benchmark.csv`.
+
+## The columns
+
+| dataset | task | metric | N | K | N/K |
+|---|---|---|---:|---:|---:|
+| heart | binary | AUC | 297 | 4 | 74 |
+| penguins | 3-class | accuracy | 333 | 3 | 111 |
+| adult | binary | AUC | 12,000 | 41 | 293 |
+| adult_hi | binary | AUC | 12,000 | 340 | 35 |
+| ames | regression | RMSE | 1,460 | 25 | 58 |
+| ames_hi | regression | RMSE | 1,460 | 145 | 10 |
+
+Wine has no categorical columns, so all four encodings are identical there; it is excluded from the rank claims. The two `_hi` datasets are the interaction columns from Parts 3 and 4: `Neighborhood: Exterior1st` and `native_country: occupation`. They are the stress test, with 10 and 35 rows per level.
+
+## One-hot takes the average, narrowly
+
+Ranks are computed inside each dataset-and-model column, so an AUC column never competes with an RMSE column. Across the 18 rankings:
+
+| encoding | mean rank | first places |
+|---|---:|---:|
+| one-hot | 1.94 | 6 |
+| target | 2.28 | 6 |
+| ordinal | 2.39 | 5 |
+| hashing | 2.89 | 3 |
+
+One-hot wins the average because it is never catastrophic: best or tied-best on `ames`, `heart` and `penguins`, and competitive in every model family. Target encoding wins the same number of first places but loses badly on `heart` (3.67), where its smoothed means throw away the little signal four chest-pain levels carry.
+
+The averages hide the structure. Target encoding is rank 1.33 on `ames_hi` and 1.33 on `penguins`; ordinal is rank 1.33 on `heart` and 3.33 on `ames`; hashing is rank 3.67 on `adult_hi` and 1.67 on `penguins`.
+
+```{python}
+#| label: benchmark-table
+import numpy as np
+import pandas as pd
+import vencoding as ve
+
+bench = pd.read_csv(ve.data.CACHE / "benchmark.csv")
+no_wine = bench[bench["dataset"] != "wine"]
+summary = (no_wine.groupby("encoding")["rank"]
+           .agg(mean_rank="mean", median_rank="median", wins=lambda s: int((s == 1).sum()))
+           .sort_values("mean_rank"))
+summary.round(3)
+```
+
+## Where each one wins
+
+- **Heart, ordinal.** The four categorical columns are `cp`, `thal`, `slope` and `sex`. The first three have a natural order, and the ordinal encoder gives one coefficient per column instead of one per level. It wins all three model families and takes mean rank 1.33. This is the cleanest case in the table for respecting an order.
+- **Ames, one-hot.** Twenty-five neighborhoods and 1,460 rows are enough for one-hot, and the linear model reaches 0.146 log-RMSE. Hashing ties it at 0.144 for the tree and target encoding is 0.149. The lesson: one-hot is not automatically too wide.
+- **Ames-high, target.** At 145 levels and 10 rows per level, target encoding is the best linear and MLP encoding (0.168 and 0.210), and ordinal wins the tree (0.157). One-hot collapses for the MLP (0.938) because the encoded matrix is 145 sparse columns and a 32-unit network cannot use them.
+- **Adult-high, target for the MLP.** With 340 levels and 35 rows each, target encoding gives the MLP 0.866 AUC against 0.846 for one-hot. The linear model prefers one-hot (0.851 against 0.847), high cardinality is a property of the column and the model together.
+- **Penguins, target.** Three levels and 111 rows per level, and target encoding still edges out one-hot for the linear model (0.994 against 0.991). The gap is 0.003 AUC; do not build a policy on it.
+
+```{python}
+#| label: fig-benchmark
+#| fig-cap: "Left: mean rank of each encoding within each dataset, averaged over the three model families. Right: mean rank by model family. Rank 1 is best; lower is better."
+#| echo: false
+import matplotlib.pyplot as plt
+ve.plot.setup()
+
+order = ["onehot", "target", "ordinal", "hash"]
+datasets = ["heart", "penguins", "adult", "adult_hi", "ames", "ames_hi"]
+mat = (no_wine.pivot_table(index="dataset", columns="encoding",
+                           values="rank", aggfunc="mean")
+       .loc[datasets, order])
+by_family = (no_wine.pivot_table(index="model", columns="encoding",
+                                 values="rank", aggfunc="mean")
+             .loc[["linear", "mlp", "gbdt"], order])
+
+fig, axes = plt.subplots(1, 2, figsize=(8.6, 3.8),
+                         gridspec_kw={"width_ratios": [1.15, 1]})
+image = axes[0].imshow(mat.values, cmap="YlGnBu_r", vmin=1, vmax=4)
+axes[0].set_xticks(range(4))
+axes[0].set_xticklabels(order)
+axes[0].set_yticks(range(len(mat)))
+axes[0].set_yticklabels(mat.index)
+for i in range(mat.shape[0]):
+    for j in range(mat.shape[1]):
+        value = mat.values[i, j]
+        axes[0].text(j, i, f"{value:.1f}", ha="center", va="center", fontsize=8,
+                     color="white" if value < 2 else "black")
+axes[0].set_title("Mean rank by dataset (1 = best)")
+axes[0].set_xlabel("Encoding")
+fig.colorbar(image, ax=axes[0], shrink=0.85, ticks=[1, 2, 3, 4],
+             label="mean rank")
+
+positions = np.arange(3)
+width = 0.2
+for k, encoding in enumerate(order):
+    axes[1].bar(positions + (k - 1.5) * width, by_family[encoding], width,
+                label=encoding)
+axes[1].set_xticks(positions)
+axes[1].set_xticklabels(by_family.index)
+axes[1].set_ylabel("Mean rank (lower is better)")
+axes[1].set_title("The winner depends on the model")
+axes[1].legend(frameon=False, fontsize=7, ncol=2)
+axes[1].set_ylim(0, 3.7)
+fig.tight_layout()
+fig.savefig("fig-benchmark.png", dpi=140)
+plt.show()
+```
+
+The right panel is what a single ranking hides: one-hot is the best linear encoding (1.50) and the worst MLP encoding (2.17); ordinal is the best MLP encoding (1.83) and the worst linear encoding (3.17). Standardising on one encoder chooses a model family too.
+
+## What the benchmark does not say
+
+- Three folds, one seed, no tuning. The differences of 0.002 AUC are noise; the differences of 0.1 RMSE are not.
+- The MLP rows are fragile. `ames_hi` one-hot scores 0.938 RMSE because 145 sparse columns defeat a 32-unit network, and a wider network would change that. Treat the MLP column as a warning about width, not a law.
+- The encodings are not equally tuned. Target encoding uses $m=10$ everywhere; a per-dataset $m$ would improve it. Hashing uses 64 buckets; 256 would change `adult_hi`.
+- Wine is absent from the ranks. With no categorical columns, all four encodings are the same matrix and the ranks are arbitrary.
+
+Published comparisons reach the same conclusion: regularised target encoding is strong on high-cardinality columns [@pargent2022], encoder choice interacts with the model [@zhu2024], and defaults differ between implementations [@mcginnis2026].
+
+## The decision matrix
+
+| situation | first choice | because |
+|---|---|---|
+| ≤ 10 unordered levels, any model | one-hot | stable, interpretable, unknown levels are visible |
+| ordered levels, linear model | ordinal or thermometer | one coefficient per column, order respected |
+| K ≫ N/10, linear or MLP | target, cross-fitted and smoothed | shares strength across rare levels |
+| open vocabulary or streaming | hashing | fixed width, no refit for new levels |
+| smooth effect of a continuous column | spline or tent | continuity for fewer columns than bins |
+| spatial or prototype structure | triangle or RBF | interpolates between centroids |
+| unordered class target | one-hot + softmax | no invented distance |
+| ordered class target | cumulative logits | one slope, ordered cutpoints |
+| skewed positive target | log or Box-Cox + smearing | additive errors, unbiased mean |
+
+The table collapses to one sentence: match the encoding to what the column means, then check it against the model that will consume it. The Rosetta Stone is a habit, not an encoder.
+
+## Code
+
+::: {.panel-tabset}
+### Python
+
+```python
+from vencoding import bench
+
+result = bench.run(encodings=("onehot", "ordinal", "target", "hash"),
+                   families=("linear", "gbdt", "mlp"), folds=3)
+result.to_csv("series/variable-encoding/cache/benchmark.csv", index=False)
+```
+
+### R
+
+```r
+library(tidymodels)
+library(embed)
+
+rec <- recipe(log_price ~ ., data = ames) |>
+  step_novel(all_nominal_predictors()) |>
+  step_unknown(all_nominal_predictors()) |>
+  step_other(all_nominal_predictors(), threshold = 0.01) |>
+  step_dummy(all_nominal_predictors(), one_hot = TRUE)
+
+# The target-encoding alternative, fitted inside the resample:
+rec_te <- recipe(log_price ~ ., data = ames) |>
+  step_lencode_mixed(all_nominal_predictors(), outcome = vars(log_price))
+```
+
+`step_lencode_mixed` is the hierarchical, cross-fitted version of the smoothing in Part 3. `step_dummy` with `one_hot = TRUE` is the baseline. The benchmark's lesson is to run both through the same resampling scheme, not to pick one in advance.
+:::
+
+```{python}
+#| echo: false
+#| output: false
+fig, ax = plt.subplots(figsize=(8.57, 4.5))
+image = ax.imshow(mat.values, cmap="YlGnBu_r", vmin=1, vmax=4, aspect="auto")
+ax.set_xticks(range(4))
+ax.set_xticklabels(order, fontsize=10)
+ax.set_yticks(range(len(mat)))
+ax.set_yticklabels(mat.index, fontsize=9)
+for i in range(mat.shape[0]):
+    for j in range(mat.shape[1]):
+        value = mat.values[i, j]
+        ax.text(j, i, f"{value:.1f}", ha="center", va="center", fontsize=9,
+                color="white" if value < 2 else "black")
+fig.colorbar(image, ax=ax, shrink=0.8, ticks=[1, 2, 3, 4],
+             label="mean rank (1 = best)")
+ax.set_title("Six categorical datasets, three model families", fontsize=11)
+fig.suptitle("No encoder wins every column", fontsize=14, fontweight="bold")
+fig.tight_layout()
+ve.plot.save_cover(fig, ".")
+```
+
+## Widget: the full table
+
+Choose a dataset and a model family. The bars are the four encodings on that dataset's own metric; rank 1 is the best. The header reports K and the rows per level.
+
+```{python}
+#| echo: false
+#| output: false
+rows = []
+for _, r in bench.iterrows():
+    rows.append({"dataset": r["dataset"], "task": r["task"], "metric": r["metric"],
+                 "K": int(r["K"]), "N": int(r["N"]), "N_over_K": float(r["N_over_K"]),
+                 "encoding": r["encoding"], "model": r["model"],
+                 "score": float(r["score"]), "rank": int(r["rank"])})
+ojs_define(bench_rows=rows, bench_datasets=list(bench.dataset.unique()))
+```
+
+```{ojs}
+//| echo: false
+viewof bdata = Inputs.select(bench_datasets, {label: "Dataset", value: "adult_hi"})
+viewof bmodel = Inputs.select(["linear", "mlp", "gbdt"],
+  {label: "Model family", value: "linear"})
+shown = bench_rows.filter(r => r.dataset === bdata && r.model === bmodel)
+meta = shown[0]
+html`<div class="widget-stats">
+  <div class="widget-stat"><div class="widget-stat-value">${meta.K}</div>
+    <div class="widget-stat-label">levels · ${meta.N.toLocaleString()} rows · ${meta.N_over_K.toFixed(0)} per level</div></div>
+  <div class="widget-stat"><div class="widget-stat-value">${shown.find(r => r.rank === 1).encoding}</div>
+    <div class="widget-stat-label">best encoding by ${meta.metric}</div></div>
+</div>`
+Plot.plot({
+  width: 620,
+  height: 280,
+  style: {background: "transparent"},
+  x: {label: "Encoding", domain: ["onehot", "target", "ordinal", "hash"]},
+  y: {label: meta.metric, grid: true, zero: meta.metric !== "RMSE"},
+  color: {domain: ["onehot", "target", "ordinal", "hash"],
+          range: ["var(--w-c1)", "var(--w-c2)", "var(--w-c3)", "var(--w-c4)"],
+          legend: false},
+  marks: [
+    Plot.barY(shown, {x: "encoding", y: "score", fill: "encoding"}),
+    Plot.text(shown, {x: "encoding", y: "score", text: d => d.score.toFixed(3),
+      dy: -6, fontSize: 10}),
+    Plot.text(shown, {x: "encoding", y: d => d.score, text: d => `#${d.rank}`,
+      dy: 12, fontSize: 9, fill: "white"}),
+  ],
+})
+```
+
+Higher is better for AUC and accuracy, lower for RMSE. Switch `adult_hi` from linear to MLP and target encoding moves from a tie to first; switch to `heart` and ordinal takes it. The widget is the table, not a recommendation.
+
+## References
+
+::: {#refs}
+:::
+
+Rank. Compare. Choose. Check. Match. Column. Model.

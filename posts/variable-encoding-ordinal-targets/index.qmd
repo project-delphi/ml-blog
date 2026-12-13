@@ -1,0 +1,294 @@
+---
+title: "Variable Encoding, Part 8: Ordinal Targets"
+subtitle: "When the classes are a ladder, one slope and five cutpoints can stand in for six separate models"
+description: "Proportional-odds cumulative logits on wine quality. The ordinal model uses 16 parameters instead of 72 and gives up 0.018 quadratic-weighted kappa; a likelihood-ratio test says the equal-slope assumption is false."
+author: "Ravi Kalia"
+date: "2026-12-12"
+categories: [Variable Encoding, Statistics]
+image: "./cover.png"
+tags: [ordinal-regression, proportional-odds, wine-quality, quadratic-weighted-kappa, observable]
+jupyter: variable-encoding-blog
+series-dir: ../../series/variable-encoding
+bibliography: ../../series/variable-encoding/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+    number-sections: true
+execute:
+  warning: false
+---
+
+![Ordinal Targets](./cover.png)
+
+{{< series-nav top >}}
+
+Wine quality is 3, 4, 5, 6, 7, 8. Treating it as six unrelated labels throws away the fact that 7 is closer to 8 than to 3. Treating it as a number assumes the distance from 3 to 4 is the same as from 7 to 8. An ordinal model takes the middle path: it learns one direction in feature space and a set of cutpoints along it.
+
+The model is the cumulative-logit or proportional-odds model [@mccullagh1980; @agresti2002]. For ordered classes $1,\dots,K$,
+
+$$
+P(y \le k \mid x) = \sigma(\theta_k - x\beta), \qquad \theta_1 < \theta_2 < \cdots < \theta_{K-1},
+$$
+
+where $\sigma$ is the logistic function. There is one coefficient vector $\beta$ for all classes and $K-1$ thresholds. The class probability is a difference of adjacent cumulative probabilities.
+
+## The same wines, three targets
+
+The wine data [@cortez2009] has 1,599 red wines and 11 physicochemical features. We compare three targets under the same five stratified folds:
+
+- **Ordinal**: the proportional-odds model above, 16 parameters.
+- **Nominal**: a multinomial logistic model, 72 parameters.
+- **Numeric**: OLS on the integer code, then round to the nearest class, 12 parameters.
+
+```{python}
+#| label: ordinal-cv
+import numpy as np
+import pandas as pd
+import vencoding as ve
+from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.metrics import accuracy_score
+from sklearn.model_selection import StratifiedKFold
+from sklearn.preprocessing import StandardScaler
+
+wine = ve.data.wine()
+X = wine.drop(columns=["quality"]).to_numpy(float)
+y = wine.quality.to_numpy()
+levels = np.array(sorted(set(y)))
+folds = list(StratifiedKFold(5, shuffle=True, random_state=0).split(X, y))
+
+ordinal_pred = np.zeros(len(y), dtype=int)
+nominal_pred = np.zeros(len(y), dtype=int)
+numeric_pred = np.zeros(len(y), dtype=int)
+for tr, va in folds:
+    scaler = StandardScaler().fit(X[tr])
+    Xtr, Xva = scaler.transform(X[tr]), scaler.transform(X[va])
+    fit = ve.ordinal.fit_proportional_odds(Xtr, y[tr])
+    ordinal_pred[va] = levels[np.asarray(fit.predict(Xva)).argmax(axis=1)]
+    nominal_pred[va] = LogisticRegression(max_iter=3000).fit(Xtr, y[tr]).predict(Xva)
+    score = LinearRegression().fit(Xtr, y[tr]).predict(Xva)
+    numeric_pred[va] = np.clip(np.round(score), 3, 8).astype(int)
+
+rows = []
+for name, pred in [("ordinal", ordinal_pred), ("nominal", nominal_pred),
+                   ("numeric", numeric_pred)]:
+    rows.append({"target": name,
+                 "qwk": ve.ordinal.qwk(y, pred),
+                 "accuracy": accuracy_score(y, pred),
+                 "mae": float(np.mean(np.abs(y - pred)))})
+pd.DataFrame(rows).round(3)
+```
+
+| target | QWK | accuracy | MAE |
+|---|---:|---:|---:|
+| ordinal | 0.497 | 0.588 | 0.445 |
+| nominal | 0.515 | 0.593 | 0.443 |
+| numeric | 0.489 | 0.590 | 0.442 |
+
+The nominal model wins by 0.018 quadratic-weighted kappa and 0.005 accuracy, for 56 more parameters. The ordinal model beats the numeric one on QWK, which is the metric that cares about the ordering, and loses to it on MAE, which is the metric that does not.
+
+## The assumption is testable, and it fails
+
+Proportional odds assumes the effect of every feature is the same at every cut. That is a real constraint, and it can be tested by comparing the ordinal fit to the nominal fit, which relaxes it. On the full data the likelihood-ratio statistic is 150.6 on 56 degrees of freedom, $p=1.3\times10^{-10}$. The equal-slope assumption is false.
+
+The alcohol coefficients show why. Under proportional odds, alcohol gets one standardised slope of 0.89. Under the nominal model, its coefficient runs from $-1.02$ for class 3 to $+1.28$ for class 8. A single slope cannot represent a feature that pushes a wine away from the low end and toward the high end with different strengths at each cut.
+
+```{python}
+#| label: fig-ordinal
+#| fig-cap: "Left: the five fitted cumulative probabilities as a function of the ordinal score. Right: the standardised alcohol coefficient under proportional odds (line) and under the nominal model (dots), by class."
+#| echo: false
+import matplotlib.pyplot as plt
+ve.plot.setup()
+
+scaler = StandardScaler().fit(X)
+Z = scaler.transform(X)
+fit = ve.ordinal.fit_proportional_odds(Z, y)
+cuts = fit.model.transform_threshold_params(fit.params)[1:-1]
+slopes = fit.params[: len(X[0])]
+nominal = LogisticRegression(max_iter=5000).fit(Z, y)
+eta = np.linspace(-4.0, 6.5, 400)
+
+fig, axes = plt.subplots(1, 2, figsize=(8.6, 3.7))
+colors = ["#c7d2fe", "#a5b4fc", "#818cf8", "#6366f1", "#4338ca"]
+for k, (color, cut) in enumerate(zip(colors, cuts)):
+    axes[0].plot(eta, 1 / (1 + np.exp(-(cut - eta))), color=color, lw=1.8,
+                 label=f"P(y ≤ {3 + k})")
+axes[0].set_xlabel("Ordinal score η = zβ")
+axes[0].set_ylabel("Cumulative probability")
+axes[0].set_title("Five cutpoints, one slope")
+axes[0].legend(frameon=False, fontsize=7, loc="center left")
+axes[0].set_ylim(-0.02, 1.02)
+
+j = list(wine.columns[:-1]).index("alcohol")
+axes[1].axhline(slopes[j], color=ve.plot.BLUE, lw=1.8,
+                label=f"proportional odds: {slopes[j]:.2f}")
+axes[1].scatter(range(6), nominal.coef_[:, j], color=ve.plot.PINK, s=36,
+                zorder=3, label="nominal, by class")
+axes[1].set_xticks(range(6))
+axes[1].set_xticklabels(nominal.classes_)
+axes[1].set_xlabel("Wine quality class")
+axes[1].set_ylabel("Standardised alcohol coefficient")
+axes[1].set_title("The slope is not the same everywhere")
+axes[1].legend(frameon=False, fontsize=7)
+fig.tight_layout()
+fig.savefig("fig-ordinal.png", dpi=140)
+plt.show()
+```
+
+The assumption failing does not make the model useless. It makes it a regulariser: 16 parameters instead of 72, and a loss of 0.018 QWK. If the sample were smaller or the classes fewer, that trade would look better. If the application needs the best possible ordering accuracy and has the data, the nominal model is the one to beat.
+
+## What the thresholds buy
+
+The thresholds are the part a nominal model does not have. They impose an ordering on the predicted probabilities: the model cannot say a wine is likely class 3 and likely class 8 while ruling out everything between. That is a constraint on the output, not just on the coefficients.
+
+The same constraint makes the model easy to summarise. A single ordinal score $\eta=x\beta$ places a wine on the ladder, and the five cutpoints turn the score into probabilities. Two wines can be compared by their scores even when their predicted classes are the same.
+
+Quadratic-weighted kappa is the natural metric here because it penalises a 3 predicted as 5 more than a 3 predicted as 4 [@agresti2002]. Accuracy treats every mistake as equal, which is the nominal view of the target.
+
+## Code
+
+::: {.panel-tabset}
+### statsmodels
+
+```python
+import numpy as np
+import vencoding as ve
+from sklearn.preprocessing import StandardScaler
+
+X = wine.drop(columns=["quality"]).to_numpy(float)
+y = wine.quality.to_numpy()
+Z = StandardScaler().fit_transform(X)
+fit = ve.ordinal.fit_proportional_odds(Z, y)
+fit.params          # 11 slopes, then 5 thresholds
+fit.predict(Z[:5])  # class probabilities
+```
+
+### R
+
+```r
+library(MASS)
+wine <- read.csv("series/variable-encoding/data/wine.csv")
+wine$quality <- factor(wine$quality, ordered = TRUE)
+
+fit <- polr(quality ~ ., data = wine, Hess = TRUE)
+summary(fit)
+predict(fit, type = "probs")   # class probabilities
+```
+
+`polr` uses the same cumulative-logit parameterisation. The thresholds are the `Intercept` rows; the coefficients are the shared slopes.
+
+### PyTorch (CORAL)
+
+```python
+import torch
+from torch import nn
+
+class Coral(nn.Module):
+    def __init__(self, n_features, n_cuts):
+        super().__init__()
+        self.linear = nn.Linear(n_features, 1, bias=False)
+        self.cuts = nn.Parameter(torch.arange(n_cuts, dtype=torch.float32))
+
+    def forward(self, x):
+        eta = self.linear(x)
+        return eta + self.cuts   # K-1 logits, each P(y > k)
+```
+
+CORAL [@cao2020] trains $K-1$ binary classifiers with shared weights and ordered biases. It is the neural-network version of the same constraint.
+:::
+
+```{python}
+#| echo: false
+#| output: false
+grid = np.linspace(-4.0, 6.5, 400)
+cum = np.array([1 / (1 + np.exp(-(cut - grid))) for cut in cuts])
+class_p = np.vstack([cum[0], np.diff(cum, axis=0), 1 - cum[-1]])
+fig, axes = plt.subplots(1, 2, figsize=(8.57, 3.9))
+for k, (color, cut) in enumerate(zip(colors, cuts)):
+    axes[0].plot(grid, 1 / (1 + np.exp(-(cut - grid))), color=color, lw=1.9)
+axes[0].set_xlabel("Ordinal score η")
+axes[0].set_ylabel("P(y ≤ k)")
+axes[0].set_title("Cumulative logits")
+axes[0].set_ylim(-0.02, 1.02)
+warm = ["#fde68a", "#fcd34d", "#fbbf24", "#f59e0b", "#d97706", "#92400e"]
+axes[1].stackplot(grid, class_p, colors=warm, labels=[str(k) for k in range(3, 9)])
+axes[1].set_xlim(grid.min(), grid.max())
+axes[1].set_ylim(0, 1)
+axes[1].set_xlabel("Ordinal score η")
+axes[1].set_ylabel("P(y = k)")
+axes[1].set_title("The same model as class probabilities")
+axes[1].legend(frameon=False, fontsize=7, ncol=3, loc="upper left",
+               title="quality", title_fontsize=7)
+fig.suptitle("An ordered target is a ladder of thresholds",
+             fontsize=12, fontweight="bold")
+fig.tight_layout()
+ve.plot.save_cover(fig, ".")
+```
+
+## Widget: one feature, two targets
+
+The widget fixes the other ten features at their means and moves alcohol from 8% to 15%. The bars show the class probabilities under the ordinal and nominal models. The ordinal bars are a difference of cumulative probabilities, so they cannot jump around; the nominal bars can.
+
+```{python}
+#| echo: false
+#| output: false
+payload = {
+    "mean": [float(v) for v in scaler.mean_],
+    "scale": [float(v) for v in scaler.scale_],
+    "slopes": [float(v) for v in slopes],
+    "cuts": [float(v) for v in cuts],
+    "alcohol_index": j,
+    "nominal_coef": [[float(v) for v in row] for row in nominal.coef_],
+    "nominal_intercept": [float(v) for v in nominal.intercept_],
+    "classes": [int(v) for v in nominal.classes_],
+}
+ojs_define(ordinal=payload)
+```
+
+```{ojs}
+//| echo: false
+viewof alcohol = Inputs.range([8, 15], {step: 0.1, value: 11.5, label: "Alcohol (% by volume)"})
+j = ordinal.alcohol_index
+z = (alcohol - ordinal.mean[j]) / ordinal.scale[j]
+eta = ordinal.slopes[j] * z
+cdf = ordinal.cuts.map(c => 1 / (1 + Math.exp(-(c - eta))))
+ordinal_p = [cdf[0], ...cdf.slice(1).map((c, i) => c - cdf[i]), 1 - cdf[cdf.length - 1]]
+logits = ordinal.nominal_intercept.map((b, k) => b + ordinal.nominal_coef[k][j] * z)
+total = logits.reduce((s, v) => s + Math.exp(v), 0)
+nominal_p = logits.map(v => Math.exp(v) / total)
+bars = ordinal.classes.flatMap((c, k) => [
+  {model: "ordinal", cls: String(c), p: ordinal_p[k]},
+  {model: "nominal", cls: String(c), p: nominal_p[k]},
+])
+html`<div class="widget-stats">
+  <div class="widget-stat"><div class="widget-stat-value">${ordinal_p.indexOf(Math.max(...ordinal_p)) + 3}</div>
+    <div class="widget-stat-label">ordinal predicted class · η ${eta.toFixed(2)}</div></div>
+  <div class="widget-stat"><div class="widget-stat-value">${nominal_p.indexOf(Math.max(...nominal_p)) + 3}</div>
+    <div class="widget-stat-label">nominal predicted class</div></div>
+</div>`
+Plot.plot({
+  width: 640,
+  height: 320,
+  style: {background: "transparent"},
+  fx: {label: null},
+  x: {label: "Quality class"},
+  y: {label: "Probability", domain: [0, 1], grid: true},
+  color: {domain: ["ordinal", "nominal"], range: ["var(--w-c1)", "var(--w-c2)"], legend: true},
+  marks: [
+    Plot.barY(bars, {x: "cls", y: "p", fill: "model", fx: "model"}),
+    Plot.ruleY([0]),
+  ],
+})
+```
+
+At low alcohol the ordinal model puts most of its mass on 5 and 6; at high alcohol the mass slides to 6 and 7. The nominal model can produce a sharper or stranger shape, because each class has its own slope. The comparison is the same trade as the table: flexibility against a constraint that may or may not be true.
+
+## References
+
+::: {#refs}
+:::
+
+Order. Constrain. Cut. Compare. Pay. For. Flexibility.

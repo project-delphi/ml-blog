@@ -1,0 +1,234 @@
+---
+title: "Variable Encoding, Part 5: Bins, Thermometers and Splines"
+subtitle: "A continuous input becomes a step, a cumulative step, a tent or a cubic curve, and the basis sets the bias"
+description: "Five bases for one continuous column, compared by cross-validated RMSE on 3,000 California census tracts. At seven columns a cubic spline scores 0.421 against 0.430 for quantile bins and 0.439 for equal-width bins."
+author: "Ravi Kalia"
+date: "2026-12-12"
+categories: [Variable Encoding, Statistics, Machine Learning]
+image: "./cover.png"
+tags: [splines, binning, thermometer-encoding, california-housing, observable]
+jupyter: variable-encoding-blog
+series-dir: ../../series/variable-encoding
+bibliography: ../../series/variable-encoding/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+    number-sections: true
+execute:
+  warning: false
+---
+
+![Bins and Splines](./cover.png)
+
+{{< series-nav top >}}
+
+Binning a continuous column is a modelling choice disguised as data preparation: the cut points decide which values the model must treat as identical, and a smooth basis can make the same decision with less bias.
+
+The California Housing data [@pace1997] has 3,000 census tracts sampled from the 1990 census, with median household income (`MedInc`) and median house value. Income is right-skewed, from 0.5 to 15 in units of 10,000 dollars. We model `log(median_value)` and ask how much of the income effect a basis can recover from 3,000 rows.
+
+## Five bases
+
+All five replace one column with several columns. The model is the same OLS fit; only the basis changes.
+
+- **Equal-width bins**: cut the range into $k$ intervals of equal width, then one-hot the interval. Interpretable, but the tails get few rows.
+- **Quantile bins**: cut at the $k+1$ quantiles, so each bin has roughly the same count. The edges move with the sample.
+- **Thermometer**: with $k$ bins, use $k-1$ cumulative indicators $1[x>c_j]$. Monotone in the input, and one coefficient per cut.
+- **Tent**: $k$ triangular basis functions on $k$ knots; piecewise linear between knots and zero outside the neighbouring pair.
+- **Cubic B-spline**: $k$ local cubic functions with $k-4$ interior knots; smooth, local, and the usual default for a continuous effect [@wood2017; @harrell2015].
+
+A one-hot bin is a step function: the fitted value jumps at every edge. A thermometer is a monotone step function. A tent is continuous and piecewise linear. A cubic spline is continuous with continuous first and second derivatives.
+
+## The tails are the problem
+
+At seven bins, equal-width cuts put 792 tracts in the first bin, 1,436 in the second, and 14 in the last. Quantile cuts put 428 or 429 in every bin. The equal-width fit spends most of its parameters where the data is, and almost none where income is high.
+
+```{python}
+#| label: bin-counts
+import numpy as np
+import pandas as pd
+import vencoding as ve
+
+ca = ve.data.california()
+x = ca.MedInc.to_numpy()
+y = np.log(ca.median_value.to_numpy())
+
+def counts(edges):
+    idx = np.clip(np.searchsorted(edges, x, side="right") - 1, 0, len(edges) - 2)
+    return np.bincount(idx, minlength=len(edges) - 1).tolist()
+
+pd.DataFrame({
+    "cut": ["equal width", "quantile"],
+    "counts at k=7": [counts(ve.bases.edges_equal(x, 7)),
+                      counts(ve.bases.edges_quantile(x, 7))],
+    "counts at k=12": [counts(ve.bases.edges_equal(x, 12)),
+                       counts(ve.bases.edges_quantile(x, 12))],
+}).set_index("cut")
+```
+
+The sparse tail is not a bug in the data; it is the shape of income. A basis that allocates one column per equal-width interval spends columns on empty space. Quantile bins fix the allocation and give up fixed edges: a new sample moves the cuts.
+
+## Cross-validated comparison
+
+Fit each basis by OLS on the 3,000 rows, with five-fold cross-validation. The table reports the best column count for each basis and the RMSE at seven and twelve columns.
+
+```{python}
+#| label: basis-table
+rows = []
+for kind in ["equal", "quantile", "thermometer", "tent", "bspline"]:
+    ks = range(2, 13) if kind != "bspline" else range(4, 13)
+    for k in ks:
+        r = ve.bases.fit_basis(x, y, kind, k, folds=5)
+        rows.append({"basis": kind, "k": k, "ncols": r["B"].shape[1],
+                     "cv_rmse": r["cv_rmse"]})
+cv = pd.DataFrame(rows)
+best = (cv.loc[cv.groupby("basis").cv_rmse.idxmin()]
+        .set_index("basis")[["ncols", "cv_rmse"]]
+        .rename(columns={"ncols": "ncols_best", "cv_rmse": "cv_rmse_best"}))
+seven = cv[cv.ncols == 7].set_index("basis")["cv_rmse"].rename("cv_rmse_7")
+twelve = cv[cv.ncols == 12].set_index("basis")["cv_rmse"].rename("cv_rmse_12")
+best.join(seven).join(twelve).round(4)
+```
+
+At seven columns the cubic spline scores 0.4207, quantile bins 0.4300, the tent 0.4377, equal-width bins 0.4388, and the thermometer 0.4363 at its seven-column setting. The spline wins by 0.009 over quantile bins and 0.018 over equal-width bins. At twelve columns quantile bins reach 0.4239 and the spline is at 0.4212; the gap shrinks to 0.003. More bins make the step function approximate the curve.
+
+```{python}
+#| label: fig-basis
+#| fig-cap: "Left: 600 census tracts with a quantile-bin fit and a cubic-spline fit at seven columns. Right: five-fold CV RMSE against the number of basis columns for all five bases."
+#| echo: false
+import matplotlib.pyplot as plt
+ve.plot.setup()
+grid = np.linspace(x.min(), x.max(), 200)
+rng = np.random.default_rng(0)
+idx = rng.choice(len(x), 600, replace=False)
+
+fig, axes = plt.subplots(1, 2, figsize=(8.6, 3.8))
+axes[0].scatter(x[idx], y[idx], s=7, alpha=0.25, color=ve.plot.MUTED,
+                label="census tracts")
+for kind, k, color, label in [("quantile", 7, ve.plot.AMBER, "quantile bins, k=7"),
+                              ("bspline", 7, ve.plot.BLUE, "cubic spline, df=7")]:
+    r = ve.bases.fit_basis(x, y, kind, k, grid=grid)
+    axes[0].plot(grid, r["grid_pred"], color=color, lw=2, label=label)
+axes[0].set_xlabel("Median household income (10k USD)")
+axes[0].set_ylabel("log median house value")
+axes[0].set_title("A step and a smooth fit")
+axes[0].legend(frameon=False, fontsize=7)
+
+for kind, color in [("equal", ve.plot.PINK), ("quantile", ve.plot.AMBER),
+                    ("thermometer", ve.plot.GREEN), ("tent", ve.plot.PURPLE),
+                    ("bspline", ve.plot.BLUE)]:
+    d = cv[cv.basis == kind]
+    axes[1].plot(d.ncols, d.cv_rmse, "o-", ms=3, lw=1.5, color=color, label=kind)
+axes[1].set_xlabel("Columns in the basis")
+axes[1].set_ylabel("5-fold CV RMSE")
+axes[1].set_title("More columns, then a floor")
+axes[1].legend(frameon=False, fontsize=7)
+fig.tight_layout()
+fig.savefig("fig-basis.png", dpi=140)
+plt.show()
+```
+
+The spline's advantage is not that it is smoother in a picture. It is that a cubic basis uses neighbouring knots to borrow strength, so a sparse tail does not get an independent, noisy coefficient. The quantile step function has the same number of columns but no continuity between them; at low column counts the discontinuity costs more than the flexibility buys.
+
+The thermometer is the monotone option. If the domain says the effect cannot go down, cumulative indicators encode that constraint directly. The cost is that every cut shares one slope, so the fit is a staircase with equal steps in the latent scale. A spline can change direction; a thermometer cannot.
+
+## Code
+
+::: {.panel-tabset}
+### Python
+
+```python
+import numpy as np
+import vencoding as ve
+
+x = ve.data.california().MedInc.to_numpy()
+y = np.log(ve.data.california().median_value.to_numpy())
+for kind, k in [("equal", 7), ("quantile", 7), ("thermometer", 8),
+                ("tent", 7), ("bspline", 7)]:
+    r = ve.bases.fit_basis(x, y, kind, k)
+    print(kind, r["B"].shape[1], round(r["cv_rmse"], 4))
+```
+
+### R
+
+```r
+ca <- read.csv("series/variable-encoding/data/california.csv")
+ca$log_value <- log(ca$median_value)
+
+# Quantile bins
+cuts <- quantile(ca$MedInc, probs = seq(0, 1, length.out = 8))
+ca$bin <- cut(ca$MedInc, breaks = cuts, include.lowest = TRUE)
+m_bin <- lm(log_value ~ bin, data = ca)
+
+# Cubic B-spline, seven degrees of freedom
+m_spline <- lm(log_value ~ splines::bs(MedInc, df = 7), data = ca)
+anova(m_bin, m_spline)
+
+# Thermometer: cumulative indicators at the interior cuts
+cuts <- cuts[-c(1, length(cuts))]
+for (j in seq_along(cuts)) {
+  ca[[paste0("t", j)]] <- as.integer(ca$MedInc > cuts[j])
+}
+m_therm <- lm(log_value ~ ., data = ca[c("log_value", paste0("t", 1:6))])
+```
+:::
+
+## Widget: choose a basis
+
+Pick a basis and a column count. The curve is the fitted value on a grid; the score is five-fold CV RMSE.
+
+```{python}
+#| echo: false
+#| output: false
+grid = np.linspace(x.min(), x.max(), 120)
+curves = []
+for kind in ["equal", "quantile", "thermometer", "tent", "bspline"]:
+    ks = range(2, 13) if kind != "bspline" else range(4, 13)
+    for k in ks:
+        r = ve.bases.fit_basis(x, y, kind, k, grid=grid)
+        curves.append({"kind": kind, "k": k, "cols": int(r["B"].shape[1]),
+                       "cv": float(r["cv_rmse"]),
+                       "points": [{"x": float(a), "y": float(b)}
+                                  for a, b in zip(grid, r["grid_pred"])]})
+scatter = [{"x": float(a), "y": float(b)}
+           for a, b in zip(x[idx], y[idx])]
+ojs_define(curves=curves, scatter=scatter)
+```
+
+```{ojs}
+//| echo: false
+viewof basis = Inputs.select(["equal", "quantile", "thermometer", "tent", "bspline"],
+  {label: "Basis", value: "bspline"})
+viewof cols = Inputs.select(
+  curves.filter(d => d.kind === basis).map(d => d.cols),
+  {label: "Columns", value: 7}
+)
+curve = curves.find(d => d.kind === basis && d.cols === cols)
+html`<div class="widget-stats"><div class="widget-stat">
+  <div class="widget-stat-value">${curve.cv.toFixed(4)}</div>
+  <div class="widget-stat-label">5-fold CV RMSE · ${basis} · ${cols} columns</div>
+</div></div>`
+Plot.plot({
+  width: 640,
+  height: 300,
+  style: {background: "transparent"},
+  x: {label: "Median household income (10k USD)", grid: true},
+  y: {label: "log median house value", grid: true},
+  marks: [
+    Plot.dot(scatter, {x: "x", y: "y", r: 1.2, fill: "var(--w-muted)", fillOpacity: 0.25}),
+    Plot.line(curve.points, {x: "x", y: "y", stroke: "var(--w-c1)", strokeWidth: 2}),
+  ],
+})
+```
+
+The widget shows the same data under every basis. A step that looks reasonable with 12 columns is a staircase with 7; a spline with 12 columns is nearly the same curve as a spline with 7. The column count and the basis are two separate decisions.
+
+## References
+
+::: {#refs}
+:::
+
+Bin. Cut. Step. Spline. Bias. Falls. Columns. Cost.

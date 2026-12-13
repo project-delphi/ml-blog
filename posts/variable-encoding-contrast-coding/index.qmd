@@ -1,0 +1,281 @@
+---
+title: "Variable Encoding, Part 2: Contrast Coding"
+subtitle: "One-hot, treatment, sum-to-zero, Helmert and polynomial contrasts span the same space but answer different questions"
+description: "Five ways to code one categorical column, worked on the four chest-pain types in the UCI Heart Disease data. The fitted values are identical; the coefficients, the tests and the ridge penalty are not."
+author: "Ravi Kalia"
+date: "2026-12-12"
+categories: [Variable Encoding, Statistics, Machine Learning]
+image: "./cover.png"
+tags: [contrast-coding, design-matrix, ridge-regression, heart-disease, observable]
+jupyter: variable-encoding-blog
+series-dir: ../../series/variable-encoding
+bibliography: ../../series/variable-encoding/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+    number-sections: true
+execute:
+  warning: false
+---
+
+![Contrast Coding](./cover.png)
+
+{{< series-nav top >}}
+
+A categorical column enters a linear model as a set of numbers, and the set you choose decides which comparisons the coefficients report even when the fitted values cannot change.
+
+The UCI Heart Disease data [@detrano1989] has 297 complete records from the Cleveland clinic. `cp` records chest pain as one of four types, and `thalach` is the maximum heart rate reached on a stress test. We ask whether pain type predicts that rate after adjusting for age and sex. The four levels are nominal: nothing in the data orders them.
+
+```{python}
+#| label: setup
+import numpy as np
+import pandas as pd
+import statsmodels.api as sm
+import matplotlib.pyplot as plt
+import vencoding as ve
+
+ve.plot.setup()
+h = ve.data.heart()
+h["male"] = (h.sex == "male").astype(float)
+levels = ["typical angina", "asymptomatic", "non-anginal", "atypical angina"]
+y = h.thalach.to_numpy(float)
+```
+
+## The invariant: fitted values and the model F
+
+Every coding below produces a design matrix with an intercept and $K-1=3$ columns for `cp`. Each spans the same column space, so OLS gives the same fitted values, the same residuals and the same $R^2$.
+
+```{python}
+#| label: invariants
+X0 = np.column_stack([np.ones(len(h)), h[["age", "male"]].to_numpy(float)])
+base = sm.OLS(y, X0).fit()
+rows = []
+fitted = {}
+for kind in ["treatment", "sum", "helmert", "poly"]:
+    X, names, _ = ve.contrasts.design(h.cp, kind, levels=levels)
+    X = np.column_stack([X, h[["age", "male"]].to_numpy(float)])
+    fit = sm.OLS(y, X).fit()
+    fitted[kind] = fit.fittedvalues
+    F = ((base.ssr - fit.ssr) / 3) / (fit.ssr / fit.df_resid)
+    rows.append({"coding": kind, "columns": X.shape[1], "rank": np.linalg.matrix_rank(X),
+                 "R2": fit.rsquared, "F": F})
+pd.DataFrame(rows).round(4)
+```
+
+The model $F$ for the `cp` block is 14.22 on 3 and 291 degrees of freedom, $p=1.1\times10^{-8}$, under every coding. The fitted values agree to machine precision. If the only goal were prediction, the choice would not matter here.
+
+## The coefficients are the question
+
+The codings differ in what each column compares. Treatment coding uses typical angina as the reference: its three coefficients are differences from that group. Sum-to-zero coding uses the grand mean: its three coefficients are deviations from the average group, and the omitted fourth is minus their sum. Helmert coding compares each level with the mean of the levels before it. Polynomial coding fits linear, quadratic and cubic trends across the level order.
+
+```{python}
+#| label: coefficients
+coefs = []
+for kind in ["treatment", "sum", "helmert", "poly"]:
+    X, names, _ = ve.contrasts.design(h.cp, kind, levels=levels)
+    X = np.column_stack([X, h[["age", "male"]].to_numpy(float)])
+    fit = sm.OLS(y, X).fit()
+    for name, b, se in zip(names + ["age", "male"], fit.params, fit.bse):
+        if name.startswith(("(Intercept)", "age", "male")):
+            continue
+        coefs.append({"coding": kind, "term": name, "estimate": float(b),
+                      "se": float(se)})
+coefs = pd.DataFrame(coefs)
+coefs.pivot(index="term", columns="coding", values="estimate").round(2)
+```
+
+Treatment coding reports asymptomatic as 15.8 bpm slower than typical angina, with a standard error of 4.4. Sum coding reports it as 11.6 bpm below the grand mean, with a standard error of 1.9. The second test is sharper because it borrows the other three groups; the first is the comparison a clinician would actually make. Neither is more correct.
+
+Helmert coding reports -7.9 for the first row. That is half the typical-versus-asymptomatic difference, because its column takes the values $(-1,+1,0,0)$ and the coefficient scales with the column. The $t$ statistic is identical to treatment coding's, at -3.55. Sum coding's asymptomatic $t$ is -6.26. The same underlying difference can produce three different $t$ statistics depending on what the contrast is compared against.
+
+Polynomial coding is the cautionary case. It reports a significant linear trend of 10.4 bpm ($p<0.001$) across an order that the data does not have. Reorder the four strings and the polynomial coefficients change. Polynomial contrasts are for genuinely ordered, roughly equally spaced levels, such as doses or factor levels set by the experimenter. They are not a default for a nominal column.
+
+## The penalty is not contrast-invariant
+
+Ridge regression adds $\lambda\lVert\beta\rVert^2$ to the loss. The intercept is usually left unpenalized, but the $K-1$ contrast columns are not, and their scale and meaning depend on the coding. The result is that at any finite $\lambda$ the four codings fit different group means, even though they agree at $\lambda=0$ and converge to the grand mean as $\lambda\to\infty$.
+
+```{python}
+#| label: fig-ridge
+#| fig-cap: "Fitted maximum heart rate by chest-pain type as the ridge penalty grows, under four codings. At small penalties the curves coincide; at large penalties they separate, because the penalty shrinks different coefficients."
+#| echo: false
+lams = np.logspace(-2, 4, 80)
+fig, axes = plt.subplots(2, 2, figsize=(8.6, 5.4), sharey=True, sharex=True)
+colors = [ve.plot.BLUE, ve.plot.AMBER, ve.plot.GREEN, ve.plot.PINK]
+for ax, kind in zip(axes.ravel(), ["treatment", "sum", "helmert", "poly"]):
+    X, _, _ = ve.contrasts.design(h.cp, kind, levels=levels)
+    X = np.column_stack([X, h[["age", "male"]].to_numpy(float)])
+    B = ve.contrasts.ridge_path(X, y, lams)
+    Xg, _, _ = ve.contrasts.design(pd.Series(levels), kind, levels=levels)
+    grid = np.column_stack([Xg, np.full(4, h.age.mean()), np.zeros(4)])
+    P = grid @ B.T
+    for j, level in enumerate(levels):
+        ax.plot(lams, P[j], color=colors[j], lw=1.6, label=level)
+    ax.set_xscale("log")
+    ax.set_title(kind)
+    ax.axhline(y.mean(), color=ve.plot.MUTED, lw=0.8, ls=":")
+    ax.set_ylim(138, 166)
+axes[0, 0].set_ylabel("Fitted max heart rate")
+axes[1, 0].set_ylabel("Fitted max heart rate")
+axes[1, 0].set_xlabel("Ridge penalty $\\lambda$")
+axes[1, 1].set_xlabel("Ridge penalty $\\lambda$")
+axes[0, 0].legend(frameon=False, fontsize=7, ncol=2, loc="lower right")
+fig.suptitle("The same fit, four penalty geometries", fontsize=12, fontweight="bold")
+fig.tight_layout()
+plt.show()
+```
+
+At $\lambda=100$, the fitted mean for asymptomatic heart rate is 146.8 under treatment coding, 146.2 under sum coding and 144.4 under Helmert coding. At $\lambda=1000$ the spread is wider. Cross-validation over the same 297 rows puts every coding within 0.01 bpm RMSE of the others at its best penalty, so the difference is a difference in the prior the penalty imposes, not in predictive accuracy.
+
+Three rules follow:
+
+- Use **treatment coding** when one level is a real control and the reader needs differences from it.
+- Use **sum-to-zero coding** when the levels are interchangeable and the question is which groups depart from the average.
+- Use **Helmert coding** only when the levels have a defensible sequence and each step should be tested against the mean of the earlier steps.
+- Use **polynomial coding** only when the level spacing is numeric and roughly equal, and the trend is the question.
+- Use **one-hot without an intercept** for trees and networks; the rank deficiency of one-hot plus an intercept is a feature of the linear model, not a property of the data.
+
+## Code
+
+::: {.panel-tabset}
+### Python
+
+```python
+import numpy as np
+import statsmodels.api as sm
+import vencoding as ve
+
+h = ve.data.heart()
+h["male"] = (h.sex == "male").astype(float)
+levels = ["typical angina", "asymptomatic", "non-anginal", "atypical angina"]
+X, names, _ = ve.contrasts.design(h.cp, "sum", levels=levels)
+X = np.column_stack([X, h[["age", "male"]].to_numpy(float)])
+fit = sm.OLS(h.thalach.to_numpy(float), X).fit()
+print(fit.summary().tables[1])
+```
+
+### R
+
+```r
+library(MASS)
+heart <- read.csv("series/variable-encoding/data/heart.csv")
+heart$cp <- factor(heart$cp,
+  levels = c(1, 4, 3, 2),
+  labels = c("typical", "asymptomatic", "non-anginal", "atypical"))
+
+contrasts(heart$cp) <- contr.sum(4)
+m_sum <- lm(thalach ~ cp + age + sex, data = heart)
+summary(m_sum)$coefficients
+
+contrasts(heart$cp) <- contr.helmert(4)
+m_helm <- lm(thalach ~ cp + age + sex, data = heart)
+summary(m_helm)$coefficients
+```
+
+`contr.sum(4)` gives the same deviation coding as the Python table; `contr.helmert(4)` gives the sequential comparisons. Both models have the same $R^2$ and the same fitted values as `contr.treatment(4)`.
+:::
+
+```{python}
+#| echo: false
+#| output: false
+fig, axes = plt.subplots(1, 2, figsize=(8.57, 4.5), gridspec_kw={"width_ratios": [1.15, 1]})
+ax = axes[0]
+terms = ["asymptomatic", "non-anginal"]
+pos = np.arange(len(terms))
+for offset, kind, color in [(-0.12, "treatment", ve.plot.BLUE), (0.12, "sum", ve.plot.AMBER)]:
+    names = terms if kind == "treatment" else [f"sum[{t}]" for t in terms]
+    sub = coefs[(coefs.coding == kind) & (coefs.term.isin(names))].set_index("term").loc[names]
+    ax.errorbar(sub.estimate, pos + offset, xerr=1.96 * sub.se, fmt="o",
+                color=color, capsize=2, ms=4, label=kind)
+ax.axvline(0, color=ve.plot.MUTED, lw=0.8)
+ax.set_yticks(pos)
+ax.set_yticklabels(["asymptomatic", "non-anginal"])
+ax.set_xlabel("Coefficient for max heart rate (bpm)")
+ax.set_title("Two questions of the same contrast")
+ax.legend(frameon=False, fontsize=8, loc="lower right")
+
+ax = axes[1]
+lams = np.logspace(-2, 4, 80)
+for kind, color in [("treatment", ve.plot.BLUE), ("sum", ve.plot.AMBER)]:
+    X, _, _ = ve.contrasts.design(h.cp, kind, levels=levels)
+    X = np.column_stack([X, h[["age", "male"]].to_numpy(float)])
+    B = ve.contrasts.ridge_path(X, y, lams)
+    Xg, _, _ = ve.contrasts.design(pd.Series(levels), kind, levels=levels)
+    grid = np.column_stack([Xg, np.full(4, h.age.mean()), np.zeros(4)])
+    P = grid @ B.T
+    for j, level in enumerate(levels):
+        ax.plot(lams, P[j], color=color, lw=1.2 if j else 1.8,
+                ls="-" if j == 1 else "--" if j == 3 else ":")
+ax.set_xscale("log")
+ax.set_xlabel("Ridge penalty $\\lambda$")
+ax.set_ylabel("Fitted max heart rate")
+ax.set_title("The penalty picks a different limit")
+fig.suptitle("One column space, many coefficient questions", fontsize=12, fontweight="bold")
+fig.tight_layout()
+ve.plot.save_cover(fig, ".")
+```
+
+## Widget: what each coefficient asks
+
+Choose a coding. The coefficient table and the group means update; the group means do not move.
+
+```{python}
+#| echo: false
+#| output: false
+coef_rows = coefs.to_dict("records")
+mean_rows = []
+for kind in ["treatment", "sum", "helmert", "poly"]:
+    X, _, _ = ve.contrasts.design(h.cp, kind, levels=levels)
+    X = np.column_stack([X, h[["age", "male"]].to_numpy(float)])
+    fit = sm.OLS(y, X).fit()
+    Xg, _, _ = ve.contrasts.design(pd.Series(levels), kind, levels=levels)
+    grid = np.column_stack([Xg, np.full(4, h.age.mean()), np.zeros(4)])
+    for level, value in zip(levels, grid @ fit.params):
+        mean_rows.append({"coding": kind, "level": level, "mean": float(value)})
+
+notes = {
+    "treatment": "Each coefficient is a difference from typical angina; the intercept is that reference group at age 0 and female.",
+    "sum": "Each coefficient is a deviation from the grand mean; the omitted level is minus their sum.",
+    "helmert": "Each coefficient compares a level with the mean of the levels before it, on the contrast's scale.",
+    "poly": "Each coefficient is a polynomial trend across the level order. cp has no order, so the trend is an artifact of the string order.",
+}
+ojs_define(coefs=coef_rows, means=mean_rows, notes=notes)
+```
+
+```{ojs}
+//| echo: false
+viewof coding = Inputs.select(
+  ["treatment", "sum", "helmert", "poly"],
+  {label: "Contrast coding", value: "treatment"}
+)
+coef = coefs.filter(d => d.coding === coding)
+html`<p class="mt-2">${notes[coding]}</p>`
+Plot.plot({
+  width: 640,
+  height: 220,
+  marginLeft: 120,
+  style: {background: "transparent"},
+  x: {label: "Coefficient (bpm)", grid: true, zero: true},
+  y: {label: null},
+  marks: [
+    Plot.ruleX([0], {stroke: "var(--w-muted)", strokeDasharray: "3 3"}),
+    Plot.dot(coef, {x: "estimate", y: "term", fill: "var(--w-c1)", r: 5}),
+    Plot.text(coef, {x: "estimate", y: "term", text: d => d.estimate.toFixed(1),
+      dx: 8, fill: "var(--w-ink)", fontSize: 10}),
+  ],
+})
+Inputs.table(means.filter(d => d.coding === coding),
+  {columns: ["level", "mean"], header: ["Level", "Fitted mean"], format: {mean: x => x.toFixed(2)}})
+```
+
+The widget makes the trade visible. The fitted group means are fixed; the coefficient column changes with the question. A table of coefficients without the coding is not a result.
+
+Same. Space. Different. Question. Choose. Then. Test. Report.
+
+## References
+
+::: {#refs}
+:::

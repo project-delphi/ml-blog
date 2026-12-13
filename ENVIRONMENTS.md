@@ -297,6 +297,39 @@ fits on California housing), and `data/california_housing.csv.gz`, written by
 `src/fetch_data.py` so a render never downloads. Quarto hashes `index.qmd` alone, so a
 rerun of the sweep needs an explicit re-render of that post.
 
+## The Variable Encoding posts share one venv and one editable package
+
+The ten parts (`variable-encoding-*`) pin the kernel **`variable-encoding-blog`**
+over `.venv-variable-encoding`. Their shared assets live outside `posts/`, in
+`series/variable-encoding/` (its `README.md` maps the folder): the `vencoding`
+package, which the venv installs editable, so posts write `import vencoding` with no
+`sys.path` line; the R scripts; the bibliography; the data; and the benchmark cache.
+
+```bash
+uv venv .venv-variable-encoding --python 3.12
+uv pip install --python .venv-variable-encoding/bin/python \
+  numpy pandas scipy scikit-learn statsmodels matplotlib tabulate category_encoders \
+  palmerpenguins openml pyarrow torch keras jax jaxlib \
+  ipykernel jupyter nbclient nbformat pyyaml
+uv pip install --python .venv-variable-encoding/bin/python -e series/variable-encoding/python
+KERAS_BACKEND=jax .venv-variable-encoding/bin/python -m ipykernel install --user \
+  --name variable-encoding-blog
+.venv-variable-encoding/bin/python series/variable-encoding/python/prepare_data.py
+.venv-variable-encoding/bin/python -m vencoding.bench
+```
+
+Three things are not obvious:
+
+- **`KERAS_BACKEND=jax` is set when the kernel is registered**, because three posts
+  import Keras and the default TensorFlow backend is not installed; they also set it in
+  the first cell. Re-register the kernel if it moves.
+- **The data are committed** under `series/variable-encoding/data/` (provenance in its
+  `README.md`), and `prepare_data.py` only rebuilds them from the raw downloads. A
+  render never downloads.
+- **`vencoding.bench` is a manual run**, not a render step: it writes
+  `cache/benchmark.csv`, which Part 10 reads. Quarto hashes `index.qmd` alone, so
+  re-running the benchmark needs an explicit re-render of Part 10.
+
 ## The Contrasting Clusters posts share one venv, one R environment and one package
 
 The sixteen parts (`contrasting-clusters-*`) pin the kernel

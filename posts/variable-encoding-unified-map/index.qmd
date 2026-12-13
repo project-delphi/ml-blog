@@ -1,0 +1,236 @@
+---
+title: "Variable Encoding, Part 1: The Unified Map"
+subtitle: "Measurement scales, design rank and metric geometry all decide what a model can learn from the same column"
+description: "Why a statistician and a neural network ask different questions of a categorical column, and how to read the design matrix each one builds. Worked on Palmer Penguins and the UCI Heart Disease data."
+author: "Ravi Kalia"
+date: "2026-12-12"
+categories: [Variable Encoding, Statistics, Machine Learning]
+image: "./cover.png"
+tags: [measurement-scales, design-matrix, contrast-coding, penguins, heart-disease, observable]
+jupyter: variable-encoding-blog
+series-dir: ../../series/variable-encoding
+bibliography: ../../series/variable-encoding/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+    number-sections: true
+execute:
+  warning: false
+---
+
+![The Unified Map](./cover.png)
+
+{{< series-nav top >}}
+
+A model never sees a category, a rating or a dollar price; it sees the matrix an encoding produces, so the first decision is what kind of variable you have and what job the model will do with it.
+
+Stevens' four scales [@stevens1946] are the usual starting point. A **nominal** variable names groups with no order (`species`, `island`). An **ordinal** variable has a order but no fixed spacing (`quality` rated 3 to 8). An **interval** variable has equal spacing but an arbitrary zero (`year`), and a **ratio** variable has a meaningful zero (`body_mass_g`). Two more cases sit outside the list: **cyclic** variables (`hour`, `month`) wrap around, and **text or sets** (`genres`, `diagnoses`) are not a single level at all.
+
+| Scale | Example here | Legal summaries | Naive numeric code |
+|---|---|---|---|
+| nominal | penguin `species` | counts, modes, chi-square | invents an order |
+| ordinal | wine `quality` | medians, cumulative proportions | invents equal spacing |
+| interval | `year` | means, differences | zero is arbitrary |
+| ratio | `body_mass_g` | ratios, geometric means | usually safe |
+| cyclic | `month` | circular means | December and January look far apart |
+
+The scale tells you what arithmetic is meaningful. It does not tell you what the model needs.
+
+## What statistics asks of a column
+
+Classical statistics treats an encoding as a choice of **estimable contrasts** in a design matrix [@venables2002; @agresti2002]. The question is whether a coefficient can be identified from the data, not whether the column looks tidy.
+
+Fit body mass on species, island and bill length for the 333 complete penguins:
+
+```{python}
+#| label: design-rank
+import numpy as np
+import pandas as pd
+import vencoding as ve
+
+p = ve.data.penguins()
+D = pd.get_dummies(p[["species", "island"]], drop_first=True).astype(float)
+D["bill_length_mm"] = p["bill_length_mm"].to_numpy()
+D.insert(0, "Intercept", 1.0)
+rank = np.linalg.matrix_rank(D.to_numpy())
+print(D.shape, rank)
+print(pd.crosstab(p["species"], p["island"]))
+```
+
+The treatment-coded main-effects model is full rank: six columns, rank six. The full one-hot block with an intercept is not. Three species indicators plus an intercept make four columns whose rank is three, because the indicators sum to the intercept. Drop one level, or drop the intercept, but not both.
+
+The crosstab shows the deeper issue. Gentoo appears only on Biscoe and Chinstrap only on Dream, so the species-by-island interaction has empty cells. Those cell means are not observed; an additive model extrapolates them. A coefficient can be estimable and still rest on a combination no penguin occupies.
+
+## What machine learning asks
+
+A gradient-boosted tree does not need a full-rank matrix. It needs a split that separates rows, and it can split a raw integer code or a one-hot column. A neural network needs a numeric geometry: one-hot columns are orthogonal, an integer code puts Chinstrap between Adelie and Gentoo, and a standardized ratio feature has unit variance. The same `species` column becomes three different objects.
+
+The second difference is leakage. The statistical and machine-learning literatures disagree about which encodings are safe, and the disagreement is mostly about this boundary [@pargent2022; @zhu2024]. A statistician fixes the design before seeing the response; a pipeline that computes a category mean, a target statistic or a scaler on all rows has already let the response into the predictors. That is why the series treats `fit` and `transform` as separate operations, not formatting.
+
+![Left: body mass separates the three penguin species. Right: the heart-disease target is not a smooth function of age alone.](./fig-map.png){#fig-map}
+
+The heart data make the output side concrete. `disease` is binary, `cp` and `thal` are nominal, `oldpeak` is ratio, and a logistic model needs a full-rank design for the same reason OLS does. The encoding of $y$ is a separate choice, taken up in Parts 7 to 9.
+
+## Encoding explorer
+
+Pick a variable and a model family. The widget shows the matrix the model receives, its rank, and the warning that matters for that family.
+
+```{python}
+#| echo: false
+from pathlib import Path
+import matplotlib.pyplot as plt
+
+ve.plot.setup()
+
+def preview(X, names, n=4):
+    return [{k: float(v) for k, v in zip(names, row)}
+            for row in np.round(np.asarray(X)[:n], 3)]
+
+def onehot(var, drop=False):
+    d = pd.get_dummies(p[var], drop_first=drop).astype(float)
+    return d.to_numpy(), d.columns.tolist()
+
+explorer = []
+for var in ["species", "island", "bill_length_mm", "body_mass_g"]:
+    is_cat = var in {"species", "island"}
+    if is_cat:
+        Xt, nt, _ = ve.contrasts.design(p[var], "treatment")
+        Xo, no = onehot(var)
+        Xo = np.column_stack([np.ones(len(p)), Xo])
+        no = ["Intercept"] + no
+        codes = pd.Categorical(p[var]).codes.reshape(-1, 1)
+    else:
+        x = p[var].to_numpy(float)
+        Xt = np.column_stack([np.ones(len(p)), x])
+        nt = ["Intercept", var]
+        Xo, no = Xt, nt
+        codes = x.reshape(-1, 1)
+    z = (p[var] - p[var].mean()) / p[var].std() if not is_cat else None
+    Xm = np.column_stack([np.ones(len(p)), onehot(var)[0]]) if is_cat else np.column_stack([np.ones(len(p)), z])
+    nm = ["Intercept"] + (onehot(var)[1] if is_cat else [var + " (z)"])
+    entries = [
+        ("OLS", Xt, nt, "Treatment coding with an intercept: full rank. The reference level is absorbed by the intercept.",
+         "model = sm.OLS(y, sm.add_constant(X)).fit()"),
+        ("GBDT", codes, [var + " (code)"], "No rank requirement. The tree chooses splits; the integer code is only an ordering device.",
+         "HistGradientBoostingRegressor(categorical_features=[0])"),
+        ("MLP", Xm, nm, "One-hot geometry for categories, standardized values for ratios. Rank matters less than scale and width.",
+         "nn.Embedding(K, d)  # or one-hot -> Linear"),
+    ]
+    for model, X, names, note, snippet in entries:
+        explorer.append({
+            "variable": var,
+            "model": model,
+            "n": int(X.shape[0]),
+            "p": int(X.shape[1]),
+            "rank": int(np.linalg.matrix_rank(X)),
+            "preview": preview(X, names),
+            "warning": ("One-hot plus intercept is rank deficient."
+                        if model == "OLS" and is_cat and X.shape[1] > np.linalg.matrix_rank(X)
+                        else ""),
+            "note": note,
+            "snippet": snippet,
+        })
+
+# Cover: the one-hot block for species, first 40 rows.
+fig, ax = plt.subplots(figsize=(8.57, 4.5))
+ax.imshow(onehot("species")[0][:40], aspect="auto", cmap="Purples", interpolation="nearest")
+ax.set_yticks([]); ax.set_xticks(range(3)); ax.set_xticklabels(onehot("species")[1], rotation=0)
+ax.set_title("A categorical column becomes a block of indicators")
+ve.plot.save_cover(fig, ".")
+
+# Figure for the prose: two views of the same two data sets.
+fig, axes = plt.subplots(1, 2, figsize=(9, 3.6))
+order = ["Adelie", "Chinstrap", "Gentoo"]
+colors = {"Adelie": ve.plot.BLUE, "Chinstrap": ve.plot.AMBER, "Gentoo": ve.plot.PURPLE}
+for i, sp in enumerate(order):
+    d = p[p.species == sp]
+    axes[0].scatter(np.full(len(d), i) + np.random.default_rng(0).normal(0, .06, len(d)),
+                    d.body_mass_g, s=8, alpha=.6, color=colors[sp])
+axes[0].set_xticks(range(3)); axes[0].set_xticklabels(order)
+axes[0].set_ylabel("Body mass (g)")
+axes[0].set_title("Penguins: ratio outcome, nominal group")
+h = ve.data.heart()
+for lab, c in [(0, ve.plot.BLUE), (1, ve.plot.PINK)]:
+    d = h[h.disease == lab]
+    axes[1].scatter(d.age, d.thalach, s=9, alpha=.65, color=c,
+                    label="disease" if lab else "no disease")
+axes[1].set_xlabel("Age (years)"); axes[1].set_ylabel("Max heart rate")
+axes[1].set_title("Heart: binary outcome, mixed inputs")
+axes[1].legend(frameon=False, fontsize=8)
+fig.tight_layout()
+fig.savefig("fig-map.png", dpi=140)
+plt.close(fig)
+
+ojs_define(explorer=explorer)
+```
+
+```{ojs}
+//| echo: false
+viewof variable = Inputs.select(
+  ["species", "island", "bill_length_mm", "body_mass_g"],
+  {label: "Variable", value: "species"}
+)
+viewof model = Inputs.select(["OLS", "GBDT", "MLP"], {label: "Model family", value: "OLS"})
+row = explorer.find(d => d.variable === variable && d.model === model)
+
+html`<div class="mb-2"><strong>${row.variable}</strong> · ${row.model} ·
+  <span class="text-muted">${row.n} rows × ${row.p} columns · rank ${row.rank}</span></div>`
+row.warning ? html`<div class="alert alert-warning py-1">${row.warning}</div>` : ""
+Inputs.table(row.preview, {columns: Object.keys(row.preview[0]), rows: 4})
+html`<p class="mt-2">${row.note}</p>`
+md("```python\n" + row.snippet + "\n```")
+```
+
+## The same choice in four ecosystems
+
+::: {.panel-tabset}
+### scikit-learn
+
+```python
+from sklearn.compose import ColumnTransformer
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+pre = ColumnTransformer([
+    ("cat", OneHotEncoder(drop="first", handle_unknown="ignore"), ["species", "island"]),
+    ("num", StandardScaler(), ["bill_length_mm"]),
+])
+```
+
+### PyTorch
+
+```python
+import torch.nn as nn
+emb = nn.Embedding(num_species, 2)      # learned geometry
+x = emb(species_idx)                    # (n, 2)
+```
+
+### Keras
+
+```python
+import keras
+inp = keras.Input(shape=(1,))
+x = keras.layers.Embedding(num_species, 2)(inp)
+x = keras.layers.Flatten()(x)
+```
+
+### R
+
+```r
+m <- lm(body_mass_g ~ species + island + bill_length_mm, data = penguins)
+model.matrix(m)[1:4, ]
+```
+
+:::
+
+The formulas are different; the question is the same. For OLS, ask whether the columns are identifiable. For a tree, ask whether a split can separate the rows. For a network, ask what distances the input geometry creates. Part 2 takes the first question apart: one-hot, treatment, sum-to-zero, Helmert and polynomial contrasts span the same column space in an unpenalized fit, yet they change what each coefficient means and how a penalty shrinks it.
+
+Statistics. Geometry. Rank. Meaning. Encode. Then. Model.
+
+## References
+
+::: {#refs}
+:::

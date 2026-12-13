@@ -1,0 +1,336 @@
+---
+title: "Variable Encoding, Part 4: Hashing and Embeddings"
+subtitle: "Two ways to stop a wide one-hot column: collisions in a fixed table, or a dense vector learned from the task"
+description: "Signed feature hashing and entity embeddings on the UCI Adult data. Forty-one country levels lose nothing in eight buckets; 340 levels do, until the table grows. A learned embedding reaches 0.872 holdout AUC against 0.864 for a one-hot MLP."
+author: "Ravi Kalia"
+date: "2026-12-12"
+categories: [Variable Encoding, Machine Learning]
+image: "./cover.png"
+tags: [feature-hashing, entity-embeddings, adult-income, pytorch, keras, observable]
+jupyter: variable-encoding-blog
+series-dir: ../../series/variable-encoding
+bibliography: ../../series/variable-encoding/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+    number-sections: true
+execute:
+  warning: false
+---
+
+![Hashing and Embeddings](./cover.png)
+
+{{< series-nav top >}}
+
+A column with hundreds of levels cannot become hundreds of one-hot columns in every model, so hashing and embeddings compress it: hashing into a fixed number of buckets, embeddings into a short learned vector.
+
+Both methods give up the one-column-per-level map. Hashing keeps the levels anonymous and pays for collisions. Embeddings keep a vector per level and pay for estimation: rare levels get noisy vectors.
+
+## Signed feature hashing
+
+Choose a table size $m$. Map each level to a bucket with a hash function $h$, and optionally flip the sign with a second hash:
+
+$$
+\phi(x)_j = \sum_{k:\,h(k)=j} s(k),
+$$
+
+where $s(k)\in\{-1,+1\}$. The signed version keeps collisions from always adding mass. Scikit-learn's `FeatureHasher` and the Vowpal Wabbit style both use this trick [@weinberger2009].
+
+The collision probability for two distinct levels is $1/m$. With $K$ levels and $m$ buckets, the expected number of colliding pairs is $\binom{K}{2}/m$. The table is fixed before the data arrives, so a new level can be hashed without refitting, and the model's width does not grow with the vocabulary.
+
+## Data and the collision budget
+
+The UCI Adult data [@kohavi1996] has 12,000 rows sampled from the 1994 Census, with a binary income target. `native_country` has 41 levels; the interaction `native_country: occupation` has 340. The median interaction count is 35 rows per level, so a table that is too small merges genuinely different countries and occupations.
+
+```{python}
+#| label: hash-table
+import numpy as np
+import pandas as pd
+import vencoding as ve
+
+ad = ve.data.adult()
+ad["country_occ"] = ad.native_country + ": " + ad.occupation
+rows = []
+for cat in ["native_country", "country_occ"]:
+    for m in [8, 16, 32, 64]:
+        s = ve.hashing.collision_summary(ad[cat].astype(str), m)
+        rows.append({"variable": cat, "K": s["distinct"], "m": m,
+                     "occupied": s["occupied"], "max_bucket": s["max_bucket"],
+                     "collision_rate": s["collision_rate"]})
+pd.DataFrame(rows).round(3)
+```
+
+At $m=8$ the 41 countries fill all eight buckets, and one bucket holds 12 of them. The 340 interactions also fill eight buckets, but the largest holds 50 levels. At $m=64$ the countries occupy 30 buckets with at most four levels each; the interactions occupy 63 buckets with at most ten.
+
+## What the collisions cost
+
+Cross-validated AUC on the Adult target, with age, education, hours, capital gain and capital loss as numeric features:
+
+```{python}
+#| label: hash-auc
+nums = ["age", "education_num", "hours_per_week", "capital_gain", "capital_loss"]
+rows = []
+for cat in ["native_country", "country_occ"]:
+    base = ve.hashing.cv_auc_onehot(ad, cat, nums, "income")
+    for m in [8, 16, 32, 64]:
+        rows.append({"variable": cat, "m": m, "onehot": base,
+                     "hash": ve.hashing.cv_auc_hash(ad, cat, nums, "income", m)})
+pd.DataFrame(rows).round(4)
+```
+
+For `native_country`, every hash size matches one-hot at 0.833 within 0.001. Eight buckets are enough because 41 levels and 12,000 rows put 293 rows in each level; collisions merge levels that the model can afford to merge.
+
+For the 340-level interaction, eight buckets cost 0.007 AUC: 0.8429 against 0.8500. Sixteen buckets recover most of it (0.8481), and 64 buckets reach 0.8492. The last 0.0008 is the price of the remaining collisions, and it is small because the numeric features carry most of the signal.
+
+The pattern is the practical rule: hash when $K$ is large and $m$ can be at least a few times $K$, or when the model is wide and the level identity is weak. Do not expect eight buckets to preserve 340 distinctions.
+
+## Entity embeddings
+
+An embedding is a lookup table $E\in\mathbb{R}^{K\times d}$. The model learns it by backpropagation, so the geometry is shaped by the prediction task rather than by a hash. The original tabular argument is Guo and Berkhahn [@guo2016]; the same idea appears in recommender systems and in every transformer's token table.
+
+The Adult model uses two embedding tables, six dimensions for `native_country` and four for `occupation`, concatenated with the five numeric features and passed through a 64-unit hidden layer. The split is 80/20, stratified, with the scaler fit on the training rows.
+
+```{python}
+#| label: embeddings
+res = ve.hashing.train_embeddings_split(
+    ad, ["native_country", "occupation"], nums, "income",
+    test_size=0.2, epochs=15, seed=0,
+)
+pd.DataFrame(res["history"]).round(3)
+```
+
+The held-out AUC is 0.872 at epoch 15, against 0.835 at epoch 1. A one-hot MLP with the same 64-unit hidden layer reaches 0.864; a hashed MLP with 64 buckets reaches 0.867. The embedding gain is 0.008 AUC, not a different regime. On this dataset the dense table mainly shares strength between the two categorical columns and avoids a 56-column one-hot block.
+
+The learned country geometry is not a clean income axis. The first two principal components correlate -0.15 and -0.28 with a country's income rate. Yugoslavia sits high on PC 2 with a rate of 0.75; Ecuador and Peru sit high with a rate of 0.00. The task separates some countries for reasons that involve occupation and the numeric features, not income alone.
+
+```{python}
+#| label: fig-hash
+#| fig-cap: "Left: cross-validated AUC against hash size, with the one-hot baseline dotted. Right: the first two principal components of the learned country embeddings, colored by the country's income rate."
+#| echo: false
+import matplotlib.pyplot as plt
+ve.plot.setup()
+grid = pd.DataFrame(rows)
+rate = ad.groupby("native_country").income.mean()
+proj = ve.hashing.embedding_projection(
+    res["emb"]["native_country"], res["levels"]["native_country"], rate)
+
+fig, axes = plt.subplots(1, 2, figsize=(8.6, 3.8))
+for cat, color, label in [("native_country", ve.plot.BLUE, "native_country (K=41)"),
+                          ("country_occ", ve.plot.PINK, "country_occ (K=340)")]:
+    d = grid[grid.variable == cat]
+    axes[0].plot(d.m, d.hash, "o-", color=color, ms=4, lw=1.8, label=label)
+    axes[0].axhline(d.onehot.iloc[0], color=color, ls=":", lw=1)
+axes[0].set_xscale("log", base=2)
+axes[0].set_xlabel("Hash size m")
+axes[0].set_ylabel("CV AUC")
+axes[0].set_title("Hashing approaches one-hot as m grows")
+axes[0].legend(frameon=False, fontsize=7)
+axes[0].set_ylim(0.828, 0.855)
+
+sc = axes[1].scatter(proj.x, proj.y, c=proj.rate, cmap="viridis", s=28,
+                     edgecolor="white", lw=0.4)
+for _, r in proj.iterrows():
+    if r.level in ["Yugoslavia", "Ecuador", "Peru", "India", "Japan"]:
+        axes[1].annotate(r.level, (r.x, r.y), fontsize=7, xytext=(3, 3),
+                         textcoords="offset points")
+axes[1].set_xlabel("PC 1")
+axes[1].set_ylabel("PC 2")
+axes[1].set_title("Learned country embeddings")
+fig.colorbar(sc, ax=axes[1], shrink=0.8, label="income rate")
+fig.tight_layout()
+fig.savefig("fig-hash.png", dpi=140)
+plt.show()
+```
+
+The MLP comparison uses the same 80/20 split and a 64-unit hidden layer:
+
+```{python}
+#| label: mlp-baselines
+from sklearn.compose import ColumnTransformer
+from sklearn.metrics import roc_auc_score
+from sklearn.model_selection import train_test_split
+from sklearn.neural_network import MLPClassifier
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+tr, te = train_test_split(ad, test_size=0.2, stratify=ad.income, random_state=0)
+pre = ColumnTransformer([
+    ("cat", OneHotEncoder(handle_unknown="ignore", sparse_output=False),
+     ["native_country", "occupation"]),
+    ("num", StandardScaler(), nums),
+])
+Xtr, Xte = pre.fit_transform(tr), pre.transform(te)
+onehot_mlp = MLPClassifier(hidden_layer_sizes=(64,), max_iter=300, random_state=0)
+onehot_mlp.fit(Xtr, tr.income)
+print("one-hot MLP", round(roc_auc_score(te.income, onehot_mlp.predict_proba(Xte)[:, 1]), 3))
+
+Xtr_hash = np.column_stack([ve.hashing.hash_matrix(tr[c].astype(str), 64, salt=c)
+                            for c in ["native_country", "occupation"]]
+                           + [StandardScaler().fit_transform(tr[nums])])
+Xte_hash = np.column_stack([ve.hashing.hash_matrix(te[c].astype(str), 64, salt=c)
+                            for c in ["native_country", "occupation"]]
+                           + [StandardScaler().fit_transform(te[nums])])
+hash_mlp = MLPClassifier(hidden_layer_sizes=(64,), max_iter=300, random_state=0)
+hash_mlp.fit(Xtr_hash, tr.income)
+print("hash MLP", round(roc_auc_score(te.income, hash_mlp.predict_proba(Xte_hash)[:, 1]), 3))
+```
+
+## Code
+
+::: {.panel-tabset}
+### PyTorch
+
+```python
+import torch
+from torch import nn
+
+class TabularNet(nn.Module):
+    def __init__(self, levels, dims, n_num):
+        super().__init__()
+        self.embs = nn.ModuleDict({
+            c: nn.Embedding(len(levels[c]), dims[c]) for c in levels
+        })
+        width = sum(dims.values()) + n_num
+        self.mlp = nn.Sequential(nn.Linear(width, 64), nn.ReLU(), nn.Linear(64, 1))
+
+    def forward(self, idx, x):
+        parts = [self.embs[c](idx[c]) for c in idx] + [x]
+        return self.mlp(torch.cat(parts, dim=1)).squeeze(1)
+```
+
+### Keras
+
+```python
+import os
+os.environ["KERAS_BACKEND"] = "jax"
+import keras
+
+country_in = keras.Input(shape=(1,), dtype="int32")
+occupation_in = keras.Input(shape=(1,), dtype="int32")
+num_in = keras.Input(shape=(5,))
+
+country = keras.layers.Embedding(41, 6)(country_in)
+occupation = keras.layers.Embedding(15, 4)(occupation_in)
+x = keras.layers.Concatenate()(
+    [keras.layers.Flatten()(country), keras.layers.Flatten()(occupation), num_in]
+)
+x = keras.layers.Dense(64, activation="relu")(x)
+out = keras.layers.Dense(1, activation="sigmoid")(x)
+model = keras.Model([country_in, occupation_in, num_in], out)
+model.compile(optimizer="adam", loss="binary_crossentropy", metrics=["AUC"])
+```
+
+### scikit-learn
+
+```python
+from sklearn.feature_extraction import FeatureHasher
+
+hasher = FeatureHasher(n_features=2 ** 6, input_type="string")
+X = hasher.transform(ad[["native_country"]].astype(str).to_numpy())
+```
+
+### R
+
+```r
+library(FeatureHashing)
+adult <- read.csv("series/variable-encoding/data/adult.csv.gz")
+X <- hashed.model.matrix(
+  ~ native_country + occupation + age + education_num + hours_per_week,
+  data = adult, hash.size = 2^6
+)
+```
+
+`embed::step_embed()` wraps the same embedding idea in a `recipes` pipeline when the model is a Keras network; `FeatureHashing::hashed.model.matrix()` is the sparse hashing equivalent for a linear model.
+:::
+
+```{python}
+#| echo: false
+#| output: false
+fig, axes = plt.subplots(1, 2, figsize=(8.57, 4.5), gridspec_kw={"width_ratios": [1, 1.1]})
+for cat, color, label in [("native_country", ve.plot.BLUE, "native_country (K=41)"),
+                          ("country_occ", ve.plot.PINK, "country_occ (K=340)")]:
+    d = grid[grid.variable == cat]
+    axes[0].plot(d.m, d.hash, "o-", color=color, ms=4, lw=1.8, label=label)
+    axes[0].axhline(d.onehot.iloc[0], color=color, ls=":", lw=1)
+axes[0].set_xscale("log", base=2)
+axes[0].set_xlabel("Hash size m")
+axes[0].set_ylabel("CV AUC")
+axes[0].set_title("Fewer buckets, lower AUC")
+axes[0].legend(frameon=False, fontsize=8)
+axes[0].set_ylim(0.83, 0.855)
+
+sc = axes[1].scatter(proj.x, proj.y, c=proj.rate, cmap="viridis", s=34,
+                     edgecolor="white", lw=0.5)
+for _, r in proj.iterrows():
+    if r.level in ["Yugoslavia", "Ecuador", "Peru", "India", "Japan"]:
+        axes[1].annotate(r.level, (r.x, r.y), fontsize=7, xytext=(3, 3),
+                         textcoords="offset points")
+axes[1].set_xlabel("PC 1")
+axes[1].set_ylabel("PC 2")
+axes[1].set_title("The geometry the task learned")
+fig.colorbar(sc, ax=axes[1], shrink=0.8, label="income rate")
+fig.suptitle("Hashing compresses; embeddings learn", fontsize=12, fontweight="bold")
+fig.tight_layout()
+ve.plot.save_cover(fig, ".")
+```
+
+## Widget: collisions and the cost
+
+Choose a variable and a table size. The panel reports the occupied buckets, the largest bucket, the collision rate and the cross-validated AUC against the one-hot baseline.
+
+```{python}
+#| echo: false
+#| output: false
+wid = []
+for cat in ["native_country", "country_occ"]:
+    base = float(grid[grid.variable == cat].onehot.iloc[0])
+    for m in [8, 16, 32, 64]:
+        s = ve.hashing.collision_summary(ad[cat].astype(str), m)
+        auc = float(grid[(grid.variable == cat) & (grid.m == m)].hash.iloc[0])
+        wid.append({"variable": cat, "m": m, "onehot": base, "auc": auc,
+                    "occupied": s["occupied"], "max_bucket": s["max_bucket"],
+                    "collision_rate": s["collision_rate"]})
+ojs_define(hash_rows=wid)
+```
+
+```{ojs}
+//| echo: false
+viewof hashvar = Inputs.select(["native_country", "country_occ"],
+  {label: "Variable", value: "country_occ"})
+viewof hashm = Inputs.select([8, 16, 32, 64], {label: "Hash size m", value: 16})
+d = hash_rows.find(r => r.variable === hashvar && r.m === hashm)
+html`<div class="widget-stats">
+  <div class="widget-stat"><div class="widget-stat-value">${d.occupied} / ${hashm}</div>
+    <div class="widget-stat-label">buckets occupied</div></div>
+  <div class="widget-stat"><div class="widget-stat-value">${d.max_bucket}</div>
+    <div class="widget-stat-label">levels in the largest bucket</div></div>
+  <div class="widget-stat"><div class="widget-stat-value">${(100 * d.collision_rate).toFixed(1)}%</div>
+    <div class="widget-stat-label">colliding level pairs</div></div>
+  <div class="widget-stat"><div class="widget-stat-value">${d.auc.toFixed(4)}</div>
+    <div class="widget-stat-label">CV AUC · one-hot ${d.onehot.toFixed(4)}</div></div>
+</div>`
+Plot.plot({
+  width: 620,
+  height: 240,
+  style: {background: "transparent"},
+  x: {label: "Hash size m", type: "log", domain: [8, 64], grid: true},
+  y: {label: "CV AUC", domain: [0.83, 0.855], grid: true},
+  marks: [
+    Plot.line(hash_rows.filter(r => r.variable === hashvar), {x: "m", y: "auc", stroke: "var(--w-c1)"}),
+    Plot.dot(hash_rows.filter(r => r.variable === hashvar), {x: "m", y: "auc", fill: "var(--w-c1)", r: 4}),
+    Plot.ruleY([d.onehot], {stroke: "var(--w-muted)", strokeDasharray: "3 3"}),
+  ],
+})
+```
+
+The dotted line is one-hot. The table starts to meet it when the largest bucket stops swallowing dozens of levels. Hashing is a memory decision before it is a modelling decision.
+
+## References
+
+::: {#refs}
+:::
+
+Hash. Collide. Embed. Share. Both. Compress. Choose. Scale.

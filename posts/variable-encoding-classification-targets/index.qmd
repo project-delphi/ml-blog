@@ -1,0 +1,298 @@
+---
+title: "Variable Encoding, Part 7: Classification Targets"
+subtitle: "The label is a variable too: integer codes imply a distance, one-hot vectors do not, and smoothing decides how confident the model is allowed to be"
+description: "Multinomial, regression-on-codes, label smoothing and multi-label targets. Wine quality accuracy is 0.593 either way, but macro F1 falls from 0.314 to 0.261 when the six classes become an integer."
+author: "Ravi Kalia"
+date: "2026-12-12"
+categories: [Variable Encoding, Machine Learning]
+image: "./cover.png"
+tags: [classification-targets, label-smoothing, multi-label, wine-quality, yeast, observable]
+jupyter: variable-encoding-blog
+series-dir: ../../series/variable-encoding
+bibliography: ../../series/variable-encoding/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+    number-sections: true
+execute:
+  warning: false
+---
+
+![Classification Targets](./cover.png)
+
+{{< series-nav top >}}
+
+Every post so far encoded the inputs. The target has a coding too, and it is just as consequential: an integer `3, 4, 5, 6, 7, 8` tells a model that class 8 is twice as far from class 4 as class 6 is, and a neural network trained on those integers will believe it.
+
+The wine data [@cortez2009] has 1,599 red wines, 11 physicochemical features, and a sensory quality score from 3 to 8. The classes are wildly unbalanced: 681 wines at 5, 638 at 6, 199 at 7, and 10 at 3. The yeast data [@tsoumakas2007] is a different shape altogether: 2,417 proteins, 40 features, and 14 binary labels at once.
+
+## Codes, one-hot, and what each assumes
+
+Three target representations for the same six wine classes:
+
+- **Integer code**: one column with values 3–8, usually trained with squared error. The model assumes the classes are ordered and equally spaced.
+- **One-hot**: six columns, trained with cross-entropy. The model assumes the classes are unordered and gives each its own score.
+- **Smoothed one-hot**: replace the 1 with $1-\epsilon$ and spread $\epsilon$ over the other classes. The model is told that a label is probably right, not certainly right.
+
+The wine classes are ordered, so the integer code is not absurd. The question is what the ordering buys and what it costs.
+
+```{python}
+#| label: wine-targets
+import numpy as np
+import pandas as pd
+import vencoding as ve
+from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.metrics import accuracy_score, f1_score
+from sklearn.model_selection import StratifiedKFold, cross_val_predict
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+wine = ve.data.wine()
+Xw = wine.drop(columns=["quality"]).to_numpy(float)
+yw = wine.quality.to_numpy()
+folds_w = StratifiedKFold(5, shuffle=True, random_state=0)
+
+multi = cross_val_predict(
+    make_pipeline(StandardScaler(), LogisticRegression(max_iter=3000)),
+    Xw, yw, cv=folds_w)
+codes = cross_val_predict(
+    make_pipeline(StandardScaler(), LinearRegression()), Xw, yw, cv=folds_w)
+rounded = np.clip(np.round(codes), 3, 8).astype(int)
+
+summary = pd.DataFrame({
+    "target": ["one-hot + softmax", "integer code + OLS, rounded"],
+    "accuracy": [accuracy_score(yw, multi), accuracy_score(yw, rounded)],
+    "macro_f1": [f1_score(yw, multi, average="macro"),
+                 f1_score(yw, rounded, average="macro")],
+    "mae": [np.mean(np.abs(yw - multi)), np.mean(np.abs(yw - codes))],
+})
+summary.round(4)
+```
+
+Accuracy is a near tie: 0.593 against 0.590. Macro F1 is not: 0.314 against 0.261. The integer model spends its capacity on the middle of the scale and never predicts class 3 or class 8, because a squared-error loss is happiest near the mean. The per-class F1 scores make the collapse visible: 0.154 and 0.000 for class 3, 0.100 and 0.000 for class 4, 0.000 for class 8 under both.
+
+That is the trade. If the classes are genuinely ordered and the extremes are rare, regression on the code can win on mean absolute error and lose every class that is far from the centre. If the ordering is arbitrary, the code invents a distance that does not exist.
+
+## Label smoothing
+
+A one-hot target says the true class has probability 1. A model trained to match it drives its logits apart and reports confidence it has not earned [@guo2017]. Label smoothing replaces the target with
+
+$$
+q_k = (1-\epsilon)\,\mathbb{1}[k=y] + \frac{\epsilon}{K},
+$$
+
+so the best achievable loss is bounded away from zero and the model has less incentive to be certain [@muller2019]. On a six-class problem with 480 held-out wines, a small Keras network gives:
+
+| $\epsilon$ | accuracy | NLL | mean max probability |
+|---:|---:|---:|---:|
+| 0.0 | 0.631 | 0.915 | 0.606 |
+| 0.1 | 0.631 | 0.984 | 0.520 |
+| 0.2 | 0.631 | 1.084 | 0.444 |
+
+Accuracy does not move. Confidence falls by nine points at $\epsilon=0.1$ and by sixteen at $\epsilon=0.2$, and the likelihood gets worse. Smoothing is a calibration knob, not an accuracy knob, and on this small noisy dataset the un-smoothed model's confidence was not the problem. Use it when the labels themselves are noisy or when downstream decisions need calibrated probabilities; do not expect it to find signal that is not there.
+
+## Many labels at once
+
+The yeast target is a $2{,}417 \times 14$ binary matrix. Each protein has 4.24 labels on average, a density of 30%, and the prevalence runs from 75% for Class12 to 1.4% for Class14. A one-vs-rest logistic model per label, with balanced class weights and five folds, reaches micro F1 0.499 and macro F1 0.430.
+
+The per-label average precision tracks prevalence almost monotonically: 0.834 for Class12, 0.561 for Class5, 0.089 for Class9, and 0.024 for Class14. With 34 positive examples, no encoder rescues the label; the target is the bottleneck.
+
+```{python}
+#| label: fig-targets
+#| fig-cap: "Left: per-class F1 for the multinomial and integer-code models on wine quality. Right: average precision against positive prevalence for the 14 yeast labels."
+#| echo: false
+import matplotlib.pyplot as plt
+from sklearn.metrics import average_precision_score
+ve.plot.setup()
+
+classes = sorted(set(yw))
+f1_multi = f1_score(yw, multi, average=None, labels=classes)
+f1_code = f1_score(yw, rounded, average=None, labels=classes)
+
+Xy, Yy = ve.data.yeast()
+Xya, Yya = Xy.to_numpy(float), Yy.to_numpy(int)
+probs = np.zeros_like(Yya, dtype=float)
+from sklearn.model_selection import KFold
+for tr, va in KFold(5, shuffle=True, random_state=0).split(Xya):
+    for j in range(Yya.shape[1]):
+        model = make_pipeline(StandardScaler(),
+                              LogisticRegression(max_iter=2000, class_weight="balanced"))
+        model.fit(Xya[tr], Yya[tr, j])
+        probs[va, j] = model.predict_proba(Xya[va])[:, 1]
+ap = np.array([average_precision_score(Yya[:, j], probs[:, j])
+               for j in range(Yya.shape[1])])
+prevalence = Yya.mean(axis=0)
+
+fig, axes = plt.subplots(1, 2, figsize=(8.6, 3.6))
+pos = np.arange(len(classes))
+axes[0].bar(pos - 0.2, f1_multi, 0.38, color=ve.plot.BLUE, label="one-hot, softmax")
+axes[0].bar(pos + 0.2, f1_code, 0.38, color=ve.plot.AMBER, label="integer code, rounded")
+axes[0].set_xticks(pos)
+axes[0].set_xticklabels(classes)
+axes[0].set_xlabel("Wine quality class")
+axes[0].set_ylabel("Per-class F1")
+axes[0].set_title("Codes collapse the rare classes")
+axes[0].legend(frameon=False, fontsize=8)
+
+axes[1].scatter(prevalence, ap, s=30, color=ve.plot.BLUE, edgecolor="white", lw=0.5)
+for p, a, label in zip(prevalence, ap, Yy.columns):
+    if label in ["Class14", "Class9", "Class7", "Class12"]:
+        axes[1].annotate(label, (p, a), fontsize=7, xytext=(3, 3),
+                         textcoords="offset points")
+axes[1].set_xscale("log")
+axes[1].set_xticks([0.02, 0.05, 0.1, 0.2, 0.4, 0.8])
+axes[1].set_xticklabels(["2%", "5%", "10%", "20%", "40%", "80%"])
+axes[1].minorticks_off()
+axes[1].set_xlabel("Positive prevalence")
+axes[1].set_ylabel("Average precision")
+axes[1].set_title("Rare labels are the hard targets")
+fig.tight_layout()
+fig.savefig("fig-targets.png", dpi=140)
+plt.show()
+```
+
+## Thresholds are part of the target
+
+A classifier returns a probability, and the probability becomes a label only after a threshold. With balanced class weights the model is pushed toward predicting positives, so the F1-optimal threshold is below 0.5. On the yeast matrix it is 0.375, where micro F1 is 0.524 and the model predicts 9.1 labels per protein against a true 4.24. At 0.5, micro F1 is 0.499 and the model predicts 5.9. The threshold trades precision for recall, and the class weights moved the default.
+
+That is not a bug to be tuned away. It is a consequence of telling the model that a 1.4%-prevalence label matters as much as a 75% one. If the application wants a realistic number of labels per row, tune the threshold to the desired cardinality instead of to F1.
+
+## Code
+
+::: {.panel-tabset}
+### PyTorch
+
+```python
+import torch
+from torch import nn
+
+loss_fn = nn.CrossEntropyLoss(label_smoothing=0.1)
+logits = model(x)                 # shape (batch, 6)
+loss = loss_fn(logits, y)         # y is an int64 vector of class indices
+```
+
+### Keras
+
+```python
+import os
+os.environ["KERAS_BACKEND"] = "jax"
+import keras
+
+model = keras.Sequential([
+    keras.Input((11,)),
+    keras.layers.Dense(64, activation="relu"),
+    keras.layers.Dense(6, activation="softmax"),
+])
+model.compile(
+    optimizer="adam",
+    loss=keras.losses.CategoricalCrossentropy(label_smoothing=0.1),
+    metrics=["accuracy"],
+)
+```
+
+### R
+
+```r
+wine <- read.csv("series/variable-encoding/data/wine.csv")
+wine$quality <- factor(wine$quality, ordered = FALSE)
+
+# One-hot is what model.matrix does for a factor; the first level is the reference.
+X <- model.matrix(quality ~ ., data = wine)[, -1]
+fit <- nnet::multinom(quality ~ ., data = wine, maxit = 500)
+
+# The integer-code version, for comparison.
+wine$code <- as.numeric(as.character(wine$quality))
+ols <- lm(code ~ . - quality, data = wine)
+```
+
+`nnet::multinom` fits the softmax model; `MASS::polr` fits the ordinal model that Part 8 uses. The choice between them is a claim about the target, not about the optimiser.
+:::
+
+```{python}
+#| echo: false
+#| output: false
+fig, axes = plt.subplots(1, 2, figsize=(8.57, 3.8),
+                         gridspec_kw={"width_ratios": [1, 1.1]})
+onehot = np.eye(6)
+smoothed = (1 - 0.1) * np.eye(6) + 0.1 / 6
+for ax, M, title in zip(axes, [onehot, smoothed],
+                        ["one-hot, eps=0", "smoothed, eps=0.1"]):
+    ax.imshow(M, cmap="Blues", vmin=0, vmax=1)
+    ax.set_title(title, fontsize=10)
+    ax.set_xticks(range(6))
+    ax.set_yticks(range(6))
+    ax.set_xticklabels(classes)
+    ax.set_yticklabels(classes)
+    ax.set_xlabel("Target column")
+    ax.set_ylabel("True class")
+    for i in range(6):
+        for j in range(6):
+            ax.text(j, i, f"{M[i, j]:.2f}", ha="center", va="center",
+                    fontsize=6, color="white" if M[i, j] > 0.5 else "black")
+fig.suptitle("A classification target is a vector, not a code",
+             fontsize=12, fontweight="bold")
+fig.tight_layout()
+ve.plot.save_cover(fig, ".")
+```
+
+## Widget: the threshold curve
+
+The widget uses the 14 one-vs-rest yeast models. Move the threshold and watch micro F1, macro F1 and the predicted labels per protein. The vertical line is the F1-optimal threshold.
+
+```{python}
+#| echo: false
+#| output: false
+thresholds = np.round(np.arange(0.05, 0.951, 0.025), 3)
+curve = []
+for t in thresholds:
+    pred = (probs >= t).astype(int)
+    curve.append({"t": float(t),
+                  "micro": float(f1_score(Yya, pred, average="micro")),
+                  "macro": float(f1_score(Yya, pred, average="macro")),
+                  "cardinality": float(pred.sum(axis=1).mean())})
+ojs_define(threshold_curve=curve, true_cardinality=float(Yya.sum(axis=1).mean()))
+```
+
+```{ojs}
+//| echo: false
+viewof threshold = Inputs.range([0.05, 0.95], {step: 0.025, value: 0.5, label: "Threshold"})
+point = threshold_curve.reduce((a, b) =>
+  Math.abs(b.t - threshold) < Math.abs(a.t - threshold) ? b : a)
+best = threshold_curve.reduce((a, b) => b.micro > a.micro ? b : a)
+html`<div class="widget-stats">
+  <div class="widget-stat"><div class="widget-stat-value">${point.micro.toFixed(3)}</div>
+    <div class="widget-stat-label">micro F1 at t=${point.t.toFixed(2)}</div></div>
+  <div class="widget-stat"><div class="widget-stat-value">${point.macro.toFixed(3)}</div>
+    <div class="widget-stat-label">macro F1</div></div>
+  <div class="widget-stat"><div class="widget-stat-value">${point.cardinality.toFixed(1)}</div>
+    <div class="widget-stat-label">labels per protein · true ${true_cardinality.toFixed(1)}</div></div>
+</div>`
+Plot.plot({
+  width: 640,
+  height: 280,
+  style: {background: "transparent"},
+  x: {label: "Threshold", grid: true},
+  y: {label: "F1", domain: [0, 0.6], grid: true},
+  marks: [
+    Plot.line(threshold_curve, {x: "t", y: "micro", stroke: "var(--w-c1)", strokeWidth: 2}),
+    Plot.line(threshold_curve, {x: "t", y: "macro", stroke: "var(--w-c2)", strokeWidth: 2}),
+    Plot.ruleX([point.t], {stroke: "var(--w-muted)", strokeDasharray: "3 3"}),
+    Plot.ruleY([best.micro], {stroke: "var(--w-muted)", strokeDasharray: "2 4"}),
+    Plot.dot([point], {x: "t", y: "micro", fill: "var(--w-c1)", r: 4}),
+    Plot.dot([point], {x: "t", y: "macro", fill: "var(--w-c2)", r: 4}),
+  ],
+})
+```
+
+The two curves peak at different thresholds. Micro F1 is dominated by the common labels; macro F1 wants the rare ones, and pushing the threshold down buys their recall at the cost of a flood of false positives on the common ones.
+
+## References
+
+::: {#refs}
+:::
+
+Code. One-hot. Smooth. Threshold. Count. Labels. Twice.
