@@ -1,16 +1,20 @@
-"""Build the small, committed datasets the series reads.
+"""Rebuild the small, committed datasets the series reads.
 
-Run once from the repository root:
+The committed files are what the posts and the cache were built from, so this
+is only for regenerating them. Name the datasets to rebuild, from the
+repository root:
 
-    .venv-variable-encoding/bin/python series/variable-encoding/python/prepare_data.py
+    .venv-variable-encoding/bin/python series/variable-encoding/python/prepare_data.py adult wine
 
-Raw downloads live in ``series/variable-encoding/data/raw/`` (git-ignored).  The
-script writes the compact CSVs the posts read, so a render never touches the
-network.  Provenance is recorded in ``data/README.md``.
+Adult and wine read files you download first into
+``series/variable-encoding/data/raw/`` (git-ignored); the URLs are in ``RAW_URLS``.
+Ames and yeast download from OpenML over the network. A render never runs this.
+Provenance is recorded in ``data/README.md``.
 """
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pandas as pd
@@ -20,12 +24,26 @@ DATA = SERIES / "data"
 RAW = DATA / "raw"
 DATA.mkdir(exist_ok=True)
 RAW.mkdir(exist_ok=True)
+UCI = "https://archive.ics.uci.edu/ml/machine-learning-databases"
+RAW_URLS = {
+    "adult.data": f"{UCI}/adult/adult.data",
+    "winequality-red.csv": f"{UCI}/wine-quality/winequality-red.csv",
+}
+# mtime 0 so a rebuild of the same rows gives the same bytes.
+GZIP = {"method": "gzip", "mtime": 0}
+
+
+def _raw(name: str) -> Path:
+    path = RAW / name
+    if not path.exists():
+        sys.exit(f"missing {path}: download {RAW_URLS[name]} into {RAW}")
+    return path
 
 
 def adult() -> None:
     """All 30,162 complete rows of the UCI Adult training file.
 
-    Download ``adult.data`` from the UCI repository into ``data/raw/`` first.
+    Reads ``data/raw/adult.data`` (see ``RAW_URLS``).
     ``fnlwgt`` (a survey weight, not a person's attribute) is dropped; the
     text ``education`` column is kept beside its integer ``education_num``,
     because Part 2 compares the two.
@@ -48,7 +66,7 @@ def adult() -> None:
         "income",
     ]
     df = pd.read_csv(
-        RAW / "adult.data",
+        _raw("adult.data"),
         header=None,
         names=cols,
         na_values="?",
@@ -56,7 +74,7 @@ def adult() -> None:
     )
     df = df.dropna().drop(columns=["fnlwgt"]).reset_index(drop=True)
     df["income"] = (df["income"].str.strip() == ">50K").astype(int)
-    df.to_csv(DATA / "adult.csv.gz", index=False, compression="gzip")
+    df.to_csv(DATA / "adult.csv.gz", index=False, compression=GZIP)
     print("adult", df.shape)
 
 
@@ -101,7 +119,7 @@ def ames() -> None:
 
 
 def wine() -> None:
-    df = pd.read_csv(DATA / "winequality-red.csv", sep=";")
+    df = pd.read_csv(_raw("winequality-red.csv"), sep=";")
     df.columns = [c.replace(" ", "_") for c in df.columns]
     df.to_csv(DATA / "wine.csv", index=False)
     print("wine", df.shape)
@@ -120,12 +138,16 @@ def yeast() -> None:
     out.columns = [f"x{i}" for i in range(len(keep))] + [
         f"label_{c}" for c in Y.columns
     ]
-    out.to_csv(DATA / "yeast.csv.gz", index=False, compression="gzip")
+    out.to_csv(DATA / "yeast.csv.gz", index=False, compression=GZIP)
     print("yeast", out.shape, "labels", Y.sum().astype(int).to_dict())
 
 
+BUILDERS = {"adult": adult, "ames": ames, "wine": wine, "yeast": yeast}
+
 if __name__ == "__main__":
-    adult()
-    ames()
-    wine()
-    yeast()
+    names = sys.argv[1:]
+    unknown = [n for n in names if n not in BUILDERS]
+    if not names or unknown:
+        sys.exit(f"usage: prepare_data.py {{{','.join(BUILDERS)}}} ...")
+    for n in names:
+        BUILDERS[n]()

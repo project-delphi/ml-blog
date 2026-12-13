@@ -43,8 +43,13 @@ def run(code: str, timeout: int = 300) -> str:
     return result.stdout.rstrip()
 
 
-def show(code: str) -> None:
-    """Print ``code`` as an R block and its output as a plain block (``output: asis``)."""
+def show(code: str) -> str:
+    """Print ``code`` as an R block and its output as a plain block (``output: asis``).
+
+    Returns what R printed, so a post can quote a number from it. Assign the
+    result, or Jupyter will display the string a second time.
+    """
     out = run(code)
     print("```r\n" + code.strip() + "\n```\n")
     print("```\n" + out + "\n```\n")
+    return out

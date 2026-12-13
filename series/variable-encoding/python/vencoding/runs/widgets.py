@@ -96,11 +96,8 @@ def part1() -> None:
         out.setdefault(model, {})[enc] = (
             d[["threshold", "tp", "fp", "fn", "tn"]].to_numpy().tolist()
         )
-    curves = R.load("categorical_curves")
-    curves = curves[curves.encoding.isin(["integer", "onehot"])]
     payload = {
         "thresholds": out,
-        "curves": R.curve_payload(curves, cols=("val_loss",)),
         "labels": {k: R.LABELS[k] for k in ["integer", "onehot", "logistic", "mlp"]},
         "tokens": R.TOKENS,
     }

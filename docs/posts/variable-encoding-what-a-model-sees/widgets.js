@@ -6,9 +6,12 @@
 WK.mount("widget-scorecard", function (root, WK) {
   var D = window.WK_DATA;
   var state = { model: "logistic", enc: "onehot", t: 0.5 };
+  var r0 = D.thresholds.logistic.onehot[0];  // [t, tp, fp, fn, tn]
+  var people = r0[1] + r0[2] + r0[3] + r0[4], earners = r0[1] + r0[3];
   var f = WK.frame({
     title: "The scorecard at any threshold",
-    note: "One test split of 6,033 people (seed 0), 1,502 of whom earn over $50K. " +
+    note: "One test split of " + people.toLocaleString("en-US") + " people (seed 0), " +
+      earners.toLocaleString("en-US") + " of whom earn over $50K. " +
       "The model outputs a probability; the threshold turns it into a yes or no."
   });
 

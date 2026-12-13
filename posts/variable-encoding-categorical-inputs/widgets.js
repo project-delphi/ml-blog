@@ -5,7 +5,7 @@
 
 WK.mount("widget-categorical", function (root, WK) {
   var D = window.WK_DATA;
-  var state = { model: "logistic", enc: "onehot", variable: "occupation", metric: "recall" };
+  var state = { model: "logistic", enc: "onehot", variable: "workclass", metric: "recall" };
   var f = WK.frame({
     title: "Encode, train, score",
     note: "Five seeds per setting. Lines and bars show the mean; bands and whiskers run from the lowest seed to the highest."

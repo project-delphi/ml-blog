@@ -1,8 +1,9 @@
 # Data provenance
 
 The render never downloads. These files are committed; `python/prepare_data.py`
-recreates them from the sources named here. Raw downloads go in `raw/`, which git
-ignores.
+recreates the ones it is named from the sources below. Adult and wine read raw
+files you download into `raw/`, which git ignores (URLs in the script's
+`RAW_URLS`); Ames and yeast download from OpenML.
 
 | File | Source | Rows | What the series uses it for |
 |---|---|---|---|

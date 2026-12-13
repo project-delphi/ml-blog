@@ -40,11 +40,13 @@ def setup() -> None:
 
 
 def save_cover(
-    fig, post_dir: str | Path, width: float = 8.57, height: float = 4.5
+    fig, post_dir: str | Path, width: float = 1200 / 140, height: float = 630 / 140
 ) -> None:
-    """Write the post's cover.png at 1200x630 from its own figure."""
+    """Write the post's cover.png at exactly 1200x630 from its own figure.
+
+    No ``bbox_inches="tight"``: it crops the canvas, and the cover must be the
+    full 1200x630 that the Open Graph card expects.
+    """
     fig.set_size_inches(width, height)
-    fig.savefig(
-        Path(post_dir) / "cover.png", dpi=140, bbox_inches="tight", facecolor="white"
-    )
+    fig.savefig(Path(post_dir) / "cover.png", dpi=140, facecolor="white")
     plt.close(fig)

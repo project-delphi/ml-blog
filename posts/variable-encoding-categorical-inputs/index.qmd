@@ -91,6 +91,22 @@ C = {
 }
 
 
+def settle(model, enc):
+    """Mean validation loss at the last epoch or round."""
+    return f"{R.curve_band(curves, model, enc)[1][-1]:.2f}"
+
+
+def span(*values):
+    """'0.40', or '0.39 to 0.41' when the rounded values differ."""
+    lo, hi = min(values), max(values)
+    return lo if lo == hi else f"{lo} to {hi}"
+
+
+WC = [f"{v:.3f}" for v in ad.groupby("workclass").income.mean()]
+WIDTH = {"integer": len(CAT) + len(NUM), "onehot": int(ad[CAT].nunique().sum()) + len(NUM)}
+WIDTH["keras"] = WIDTH["onehot"] + len(CAT)  # StringLookup adds an [UNK] column per variable
+
+
 def drop(model, a, b, col):
     """Points lost going from encoding a to encoding b, as a whole number."""
     diff = R.mean_of(scores, model, a, col) - R.mean_of(scores, model, b, col)
@@ -100,11 +116,11 @@ def drop(model, a, b, col):
 
 Turning a column of category names into numbers is the first chore of every tabular model, and this part of the series shows how much the choice of numbers matters. A column of strings, `Private` or `Self-emp-inc` or `Exec-managerial`, has to become numbers before any model can use it. You have done this many times, with `LabelEncoder`, `pd.get_dummies`, `factor()` or a Keras `StringLookup` layer, and it feels like plumbing. The code runs whichever you pick, and the model trains whichever you pick.
 
-That is what makes the choice easy to get wrong. On the census data in this post, one logistic regression scores `{python} m("logistic", "onehot", "accuracy")` accuracy when its categories are one-hot encoded and `{python} m("logistic", "integer", "accuracy")` when they are numbered 0, 1, 2, and so on. Five points looks like a small loss. But the second model's recall, the share of high earners it finds, is `{python} m("logistic", "integer", "recall")` against `{python} m("logistic", "onehot", "recall")` for the first. It finds about half as many of the people it was built to find.
+That is what makes the choice easy to get wrong. On the census data in this post, one logistic regression scores `{python} m("logistic", "onehot", "accuracy")` accuracy when its categories are one-hot encoded and `{python} m("logistic", "integer", "accuracy")` when they are numbered 0, 1, 2, and so on. A drop of `{python} drop("logistic", "onehot", "integer", "accuracy")` points looks small. But the second model's recall, the share of high earners it finds, is `{python} m("logistic", "integer", "recall")` against `{python} m("logistic", "onehot", "recall")` for the first. It finds about half as many of the people it was built to find.
 
 This post shows why, using the three lenses of the series: what the encoded matrix looks like, what it does to training, and what it does to the scorecard. It ends with how scikit-learn, PyTorch, Keras, base R and tidymodels spell the same encodings, and where they quietly disagree.
 
-## The data: who earns over $50,000
+## A quarter of the people in the data earn over $50,000
 
 The Adult data [@kohavi1996] is an extract of the 1994 US Census, prepared by Barry Becker and used by Ronny Kohavi to benchmark a decision-tree learner. After dropping rows with a missing value it has `{python} N["rows"]` adults, and the target is whether a person's income was over $50,000 a year. `{python} N["rate"]`% of them earned that much.
 
@@ -137,7 +153,7 @@ t.insert(0, "code", range(len(t)))
 R.md(t.assign(share=t.share.map("{:.3f}".format)))
 ```
 
-The model doesn't see the words, only the code. If that code goes into a logistic regression it gets one coefficient, so the model can only say "the higher the code, the more (or less) likely a high income". But the shares in the table go 0.387, 0.295, 0.219, then jump to 0.559 for `Self-emp-inc`, then fall back to 0.286. No straight line through those points can put a peak at code 3 and troughs on either side.
+The model doesn't see the words, only the code. If that code goes into a logistic regression it gets one coefficient, so the model can only say "the higher the code, the more (or less) likely a high income". But the shares in the table go `{python} WC[0]`, `{python} WC[1]`, `{python} WC[2]`, then jump to `{python} WC[3]` for `Self-emp-inc`, then fall back to `{python} WC[4]`. No straight line through those points can put a peak at code 3 and troughs on either side.
 
 Occupation, with 14 levels, shows the same problem.
 
@@ -171,7 +187,7 @@ Education is the one column whose levels have a real order: `Preschool`, `1st-4t
 
 ## One-hot gives every level its own column
 
-One-hot encoding replaces a column with `K` levels by `K` columns, one per level, with a 1 in the column of the row's level and 0 everywhere else. The seven columns become `{python} N["levels"]` columns, and every row has exactly seven 1s. A logistic regression then gets one coefficient per level, so it can fit each occupation's share separately, which is every dot in @fig-zigzag. This is the encoding the order problem doesn't touch. The cost is width: 57 columns instead of 7, and for a column with thousands of levels that cost becomes the subject of Part 3.
+One-hot encoding replaces a column with `K` levels by `K` columns, one per level, with a 1 in the column of the row's level and 0 everywhere else. The seven columns become `{python} N["levels"]` columns, and every row has exactly seven 1s. A logistic regression then gets one coefficient per level, so it can fit each occupation's share separately, which is every dot in @fig-zigzag. This is the encoding the order problem doesn't touch. The cost is width: `{python} N["levels"]` columns instead of `{python} len(CAT)`, and for a column with thousands of levels that cost becomes the subject of Part 3.
 
 ## Dummy coding drops one column per variable
 
@@ -202,7 +218,8 @@ fig, axes = plt.subplots(1, 3, figsize=(10, 3.4), sharey=False)
 for ax, model in zip(axes, ["logistic", "mlp", "gbdt"]):
     for enc in ORDER:
         x, y, lo, hi = R.curve_band(curves, model, enc)
-        x, y, lo, hi = x[1:], y[1:], lo[1:], hi[1:]
+        keep = x > 0  # drop the untrained epoch 0; boosting starts at round 1
+        x, y, lo, hi = x[keep], y[keep], lo[keep], hi[keep]
         ax.fill_between(x, lo, hi, color=R.COLOURS[enc], alpha=0.15, lw=0)
         ax.plot(x, y, color=R.COLOURS[enc], lw=1.8, label=R.LABELS[enc])
     ax.set_title(R.LABELS[model])
@@ -218,9 +235,9 @@ plt.show()
 
 The three models react in three different ways.
 
-- **Logistic regression is capped.** With one-hot or dummy coding it reaches a validation loss of about 0.33. With alphabetical integer codes it flattens out at about 0.44 within ten epochs and stays there. Training longer cannot help, because the model has already found the best straight line through the codes, and a straight line is all it can draw. Codes in a better order (education in years, or the levels by frequency) flatten lower, at about 0.40, but still well above one-hot.
+- **Logistic regression is capped.** With one-hot or dummy coding it reaches a validation loss of about `{python} settle("logistic", "onehot")`. With alphabetical integer codes it flattens out at about `{python} settle("logistic", "integer")` within ten epochs and stays there. Training longer cannot help, because the model has already found the best straight line through the codes, and a straight line is all it can draw. Codes in a better order (education in its natural order, or the levels by frequency) flatten lower, at about `{python} span(settle("logistic", "integer_ordered"), settle("logistic", "integer_frequency"))`, but still well above one-hot.
 - **The MLP is slowed down.** A network with hidden layers can bend the code line into steps, so integer codes are not a dead end for it. But learning those steps takes time. On integer codes its loss is still falling at epoch 30, and its best epoch averages `{python} best_epoch("mlp", "integer")`. On one-hot it reaches its best by about epoch `{python} best_epoch("mlp", "onehot")` and then starts to drift up slightly as it overfits. One-hot hands the network something it would otherwise have to work out for itself.
-- **Trees don't notice.** The five curves lie on top of each other. A tree splits a numeric column at a threshold, and a few splits on an integer code can isolate any level, so the order doesn't matter. What one-hot does cost a tree is time: 200 rounds took `{python} N["gbdt_t_oh"]` seconds on one-hot against `{python} N["gbdt_t_int"]` on integer codes, because there are 61 columns to search for splits instead of 11.
+- **Trees don't notice.** The five curves lie on top of each other. A tree splits a numeric column at a threshold, and a few splits on an integer code can isolate any level, so the order doesn't matter. What one-hot does cost a tree is time: 200 rounds took `{python} N["gbdt_t_oh"]` seconds on one-hot against `{python} N["gbdt_t_int"]` on integer codes, because there are `{python} WIDTH["onehot"]` columns to search for splits instead of `{python} WIDTH["integer"]`.
 
 One-hot and dummy coding give the same curve in all three panels, as the gradient-descent argument predicted.
 
@@ -254,7 +271,7 @@ Couldn't a lower threshold fix the recall? Partly. On one split (seed 0), the in
 
 The MLP narrows the gap (F1 `{python} m("mlp", "integer", "f1")` against `{python} m("mlp", "onehot", "f1")`), as the training curves suggested, and the boosted trees close it: every encoding scores within 0.01 of every other on all four scores.
 
-## Try it
+## The widget puts the three lenses side by side
 
 Pick a model and an encoding. The top panel shows what that encoding hands the model for one column and six people, the middle panel shows its training curve against the other four, and the bars show the test scores.
 
@@ -277,7 +294,7 @@ Three things to try:
 
 Every library offers integer codes, one-hot and dummy coding, but under different names and with different defaults. Some of these differences are cosmetic, such as column names. Others change the model, and the biggest of those is the order of the integers.
 
-### Who numbers the levels, and how
+### Five tools number the same levels in three different orders
 
 Here is `workclass` numbered by five common tools, each fitted on the same rows. The R columns come from the R code in the tabs below, run in R 4.5.
 
@@ -321,7 +338,7 @@ Does that change the scores? It does. The experiment above includes the frequenc
 
 ### One-hot and dummy: same columns, different names and defaults
 
-One-hot and dummy coding produce the same numbers in every toolkit. Fitted on the same split, the one-hot logistic regressions in the tabs below score F1 within 0.02 of each other. They differ in what they do by default and what they do with a level that never appeared in training:
+One-hot and dummy coding produce the same numbers in every toolkit. Fitted on the same split, the one-hot logistic regressions in the tabs below score nearly the same F1, as the end of this section shows. They differ in what they do by default and what they do with a level that never appeared in training:
 
 ::: {.table-responsive}
 
@@ -338,11 +355,11 @@ One-hot and dummy coding produce the same numbers in every toolkit. Fitted on th
 
 Three of these are easy to trip over:
 
-- **Keras adds a column per variable.** `StringLookup` keeps a slot for unknown levels, so its one-hot output is 68 columns wide here, not 61.
+- **Keras adds a column per variable.** `StringLookup` keeps a slot for unknown levels, so its one-hot output is `{python} WIDTH["keras"]` columns wide here, not `{python} WIDTH["onehot"]`.
 - **R's `~ x - 1` gives full one-hot for the first factor only.** Write `~ a + b - 1` and R still drops a level from `b`, because only one intercept was removed.
-- **R and recipes treat an ordered factor differently.** If you make `education` an ordered factor, they give it polynomial contrasts by default (columns named `.L`, `.Q`, `.C`, `^4` and so on), not an integer code. Those 15 columns span the same space as 15 dummy columns, so an unpenalised model fits exactly as it would with dummy coding. That behaviour is closer to one-hot than to the integer code its name suggests.
+- **R and recipes treat an ordered factor differently.** If you make `education` an ordered factor, they give it polynomial contrasts by default (columns named `.L`, `.Q`, `.C`, `^4` and so on), not an integer code. Those `{python} ad.education.nunique() - 1` columns span the same space as the same number of dummy columns, so an unpenalised model fits exactly as it would with dummy coding. That behaviour is closer to one-hot than to the integer code its name suggests.
 
-### The code
+### The same model scores alike in all five toolkits
 
 The same model in each toolkit: one-hot (or dummy) categories, standardised numbers, and a logistic regression or its equivalent. Every fifth row is held out for testing, a split that both Python and R can reproduce exactly.
 
@@ -368,8 +385,8 @@ model = make_pipeline(
     LogisticRegression(max_iter=1000),
 )
 model.fit(train_df, train_df.income)
-print("columns:", model[0].transform(test_df.head(1)).shape[1],
-      " F1:", round(f1_score(test_df.income, model.predict(test_df)), 3))
+f1_sk = f1_score(test_df.income, model.predict(test_df))
+print("columns:", model[0].transform(test_df.head(1)).shape[1], " F1:", round(f1_sk, 3))
 ```
 
 ### PyTorch
@@ -398,7 +415,8 @@ for epoch in range(30):
         nn.functional.binary_cross_entropy_with_logits(net(Xtr[idx]).squeeze(1), ytr[idx]).backward()
         opt.step()
 pred = (net(encode(test_df)).squeeze(1) > 0).numpy()
-print("columns:", Xtr.shape[1], " F1:", round(f1_score(test_df.income, pred), 3))
+f1_torch = f1_score(test_df.income, pred)
+print("columns:", Xtr.shape[1], " F1:", round(f1_torch, 3))
 ```
 
 ### Keras
@@ -429,7 +447,8 @@ def features(df):
 data = tf.data.Dataset.from_tensor_slices((features(train_df), train_df.income.to_numpy()))
 model.fit(data.shuffle(30_000, seed=0).batch(256), epochs=10, verbose=0)
 p = model.predict(tf.data.Dataset.from_tensor_slices(features(test_df)).batch(1024), verbose=0)
-print("columns:", x.shape[-1], " F1:", round(f1_score(test_df.income, p.ravel() >= 0.5), 3))
+f1_keras = f1_score(test_df.income, p.ravel() >= 0.5)
+print("columns:", x.shape[-1], " F1:", round(f1_keras, 3))
 ```
 
 ### base R
@@ -437,7 +456,7 @@ print("columns:", x.shape[-1], " F1:", round(f1_score(test_df.income, p.ravel() 
 ```{python}
 #| echo: false
 #| output: asis
-ve.rbridge.show("""
+r_glm = ve.rbridge.show("""
 d <- read.csv("adult.csv.gz", stringsAsFactors = TRUE)
 test <- seq_len(nrow(d)) %% 5 == 0           # every fifth row
 
@@ -462,7 +481,7 @@ cat("F1:", round(2 * precision * recall / (precision + recall), 3), "\\n")
 ```{python}
 #| echo: false
 #| output: asis
-ve.rbridge.show("""
+r_tidy = ve.rbridge.show("""
 suppressPackageStartupMessages(library(tidymodels))
 d <- read.csv("adult.csv.gz", stringsAsFactors = TRUE)
 d$income <- factor(d$income, levels = c(1, 0))   # first level = the event
@@ -481,9 +500,20 @@ augment(fit, d[test, ]) |> f_meas(truth = income, estimate = .pred_class)
 ```
 :::
 
-The F1 scores agree to within 0.02. The small differences come from the fitting methods, not the encodings: scikit-learn adds a light L2 penalty by default, R's `glm` fits by maximum likelihood, and the PyTorch and Keras models stop after a fixed number of passes. The column counts differ for the reasons in the table: R and recipes drop one level per variable, and Keras adds an unknown-level column per variable.
+```{python}
+#| include: false
+import re
 
-## Choosing an encoding for a few-level column
+f1_glm = float(re.search(r"F1: ([0-9.]+)", r_glm).group(1))
+f1_tidy = float(re.search(r"f_meas\s+binary\s+([0-9.]+)", r_tidy).group(1))
+TK = [f1_sk, f1_torch, f1_keras, f1_glm, f1_tidy]
+TKR = (f"{min(TK):.3f}", f"{max(TK):.3f}")
+assert x.shape[-1] == WIDTH["keras"], (x.shape, WIDTH)
+```
+
+The five F1 scores run from `{python} TKR[0]` to `{python} TKR[1]`. The small differences come from the fitting methods, not the encodings: scikit-learn adds a light L2 penalty by default, R's `glm` fits by maximum likelihood, and the PyTorch and Keras models stop after a fixed number of passes. The column counts differ for the reasons in the table: R and recipes drop one level per variable, and Keras adds an unknown-level column per variable.
+
+## One-hot for linear models and networks; trees don't mind
 
 - **For linear models and neural networks, use one-hot or dummy coding.** Use dummy coding when a statistical routine has to invert the design matrix, or when you want each coefficient read as a difference from a reference level. Under gradient descent the two are interchangeable.
 - **Use an integer code only when the order is real**, as with education, and even then a linear model gets one slope for the whole column. For unordered categories the integers are an accident of the library, and as the frequency-order run showed, the accident changes the scores.

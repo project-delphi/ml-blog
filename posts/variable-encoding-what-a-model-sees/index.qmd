@@ -82,6 +82,22 @@ N |= {
     "acc_lo": f"{upper.accuracy.min():.3f}", "acc_hi": f"{upper.accuracy.max():.3f}",
     "rec_hi": f"{upper.recall.max():.3f}", "rec_lo": f"{upper.recall.min():.3f}",
 }
+
+
+def settle(enc):
+    """Mean validation loss of the logistic regression at its last epoch."""
+    return f"{R.curve_band(curves, 'logistic', enc)[1][-1]:.2f}"
+
+
+EDU = {v: i for i, v in enumerate(sorted(ad.education.unique()))}  # alphabetical codes
+N |= {
+    "settle_oh": settle("onehot"), "settle_int": settle("integer"),
+    # The same statistic Part 2 quotes: the mean over seeds of each seed's best epoch.
+    "mlp_best_oh": f"{R.mean_of(scores, 'mlp', 'onehot', 'best_epoch'):.0f}",
+    "mlp_best_int": f"{R.mean_of(scores, 'mlp', 'integer', 'best_epoch'):.0f}",
+    "f1_alpha": f"{R.mean_of(scores, 'logistic', 'integer', 'f1'):.2f}",
+    "f1_freq": f"{R.mean_of(scores, 'logistic', 'integer_frequency', 'f1'):.2f}",
+}
 ```
 
 This series is about the step between a data frame and a model: turning each column into numbers, and turning the label into something a loss function can compare a prediction against. That step is called encoding. It is easy to overlook because it takes one line of code, `pd.get_dummies(df)` or `factor(x)` or a `StringLookup` layer, and the model trains whatever that line does.
@@ -105,7 +121,7 @@ Most of these values are words, and no model can multiply a word by a weight. An
 
 ```{python}
 #| label: fig-row
-#| fig-cap: "The same seven values under two encodings. Top: integer codes, one number per column, numbering each column's levels alphabetically. Bottom: one-hot, one column per level (57 in all), with a 1 in the column of this person's level."
+#| fig-cap: "The same seven values under two encodings. Top: integer codes, one number per column, numbering each column's levels alphabetically. Bottom: one-hot, one column per level, with a 1 in the column of this person's level."
 ints = E.IntegerCode(CAT, scale=False).fit(ad)
 oh = E.OneHot(CAT).fit(ad)
 xi, ni = ints.transform(person)
@@ -118,7 +134,7 @@ for j, v in enumerate(xi[0]):
     ax.text(j, 0, f"{ni[j]}\n{person[ni[j]].iloc[0]} = {int(v)}", ha="center", va="center", fontsize=8,
             color="white" if v > 8 else "black")
 ax.set_xticks([]); ax.set_yticks([])
-ax.set_title("integer codes: 7 numbers", fontsize=10, loc="left")
+ax.set_title(f"integer codes: {xi.shape[1]} numbers", fontsize=10, loc="left")
 ax = axes[1]
 ax.imshow(xo, cmap="Blues", aspect="auto", vmin=0, vmax=1.3)
 starts = np.cumsum([0] + [ad[c].nunique() for c in CAT])
@@ -129,12 +145,12 @@ for s0, s1, c in zip(starts[:-1], starts[1:], CAT):
 for j in np.flatnonzero(xo[0]):
     ax.text(j, 0, "1", ha="center", va="center", fontsize=8, color="white", fontweight="bold")
 ax.set_xticks([]); ax.set_yticks([])
-ax.set_title("one-hot: 57 numbers, seven of them 1", fontsize=10, loc="left")
+ax.set_title(f"one-hot: {xo.shape[1]} numbers, {int(xo.sum())} of them 1", fontsize=10, loc="left")
 fig.tight_layout()
 plt.show()
 ```
 
-The two vectors hold the same information but tell a model different things. The integer code numbers each column's levels in alphabetical order, so this person's `Bachelors` is 9 and `Masters` is 12, with `Preschool` at 13 between `Masters` and `Prof-school`. A model reading those numbers treats `Preschool` as one step above `Masters`, because P comes after M. The one-hot vector says only which level this person has, and treats every pair of levels as equally far apart. Part 2 shows what each does to training and to the scores. Parts 3 and 4 do the same for columns with many levels and for numeric columns, which need encoding too.
+The two vectors hold the same information but tell a model different things. The integer code numbers each column's levels in alphabetical order, so this person's `Bachelors` is `{python} EDU["Bachelors"]` and `Masters` is `{python} EDU["Masters"]`, with `Preschool` at `{python} EDU["Preschool"]` between `Masters` and `Prof-school`. A model reading those numbers treats `Preschool` as one step above `Masters`, because P comes after M. The one-hot vector says only which level this person has, and treats every pair of levels as equally far apart. Part 2 shows what each does to training and to the scores. Parts 3 and 4 do the same for columns with many levels and for numeric columns, which need encoding too.
 
 ## A label becomes a target and a loss
 
@@ -200,7 +216,8 @@ fig, ax = plt.subplots(figsize=(8.6, 3.5))
 for enc in ["integer", "onehot"]:
     for col, ls, lab in [("val_loss", "-", "validation"), ("train_loss", "--", "training")]:
         x, y, lo, hi = R.curve_band(curves, "logistic", enc, col)
-        x, y, lo, hi = x[1:], y[1:], lo[1:], hi[1:]
+        keep = x > 0  # drop the untrained epoch 0
+        x, y, lo, hi = x[keep], y[keep], lo[keep], hi[keep]
         if col == "val_loss":
             ax.fill_between(x, lo, hi, color=R.COLOURS[enc], alpha=0.18, lw=0)
         ax.plot(x, y, ls, color=R.COLOURS[enc], lw=1.8, label=f"{R.LABELS[enc]}, {lab}")
@@ -214,8 +231,8 @@ plt.show()
 
 Four things can be read off a curve like this:
 
-- **How low it settles.** One-hot settles near 0.33 and integer codes near 0.44. The higher curve is a model that can't fit the pattern, however long it trains.
-- **How fast it gets there.** Both curves are nearly flat after ten epochs here. In Part 2 the neural network on one-hot columns reaches its lowest validation loss around epoch 14, while on integer codes it is still improving near epoch 30, which is a cost in training time.
+- **How low it settles.** One-hot settles near `{python} N["settle_oh"]` and integer codes near `{python} N["settle_int"]`. The higher curve is a model that can't fit the pattern, however long it trains.
+- **How fast it gets there.** Both curves are nearly flat after ten epochs here. In Part 2 the neural network reaches its lowest validation loss at epoch `{python} N["mlp_best_oh"]` on average with one-hot columns, but not until epoch `{python} N["mlp_best_int"]` of 30 with integer codes, which is a cost in training time.
 - **The gap between training and validation.** Here the two lines sit almost on top of each other. A validation curve that rises while the training curve keeps falling is a model memorising its training rows.
 - **The width of the band.** It shows how much the result depends on the seed. Two curves whose bands overlap haven't been told apart.
 
@@ -292,7 +309,7 @@ Every encoding in this series exists in each of the main toolkits, under differe
 
 The names map one to one, but the defaults don't, and the defaults decide what you get when you don't specify. These are the differences that change a model:
 
-- **Which integers.** scikit-learn and R number levels alphabetically, Keras's `StringLookup` by frequency, and pandas' `factorize` in order of first appearance. Part 2 shows the same logistic regression scoring F1 0.44 on one order and 0.54 on another.
+- **Which integers.** scikit-learn and R number levels alphabetically, Keras's `StringLookup` by frequency, and pandas' `factorize` in order of first appearance. Part 2 shows the same logistic regression scoring F1 `{python} N["f1_alpha"]` on the alphabetical order and `{python} N["f1_freq"]` on the frequency order.
 - **One-hot or dummy by default.** Python's encoders keep every level. R's formulas and `step_dummy()` drop the first, which matters when you read coefficients and for any routine that solves for them exactly.
 - **What happens to a level never seen in training.** scikit-learn and base R stop with an error by default. Keras gives it its own column, scikit-learn can map it to all zeros, and recipes warns and produces `NA` unless you add `step_novel()`.
 - **Ordered factors.** In R and recipes they get polynomial contrasts, not integer codes.
@@ -328,11 +345,11 @@ fig, axes = plt.subplots(2, 1, figsize=(8.57, 4.5), gridspec_kw={"height_ratios"
 axes[0].imshow(xi, cmap="Purples", aspect="auto", vmin=0, vmax=16)
 for j, v in enumerate(xi[0]):
     axes[0].text(j, 0, f"{ni[j]}\n{int(v)}", ha="center", va="center", fontsize=8)
-axes[0].set_title("7 integer codes", fontsize=11, loc="left")
+axes[0].set_title(f"{xi.shape[1]} integer codes", fontsize=11, loc="left")
 axes[1].imshow(xo, cmap="Blues", aspect="auto", vmin=0, vmax=1.3)
 for s0 in starts[:-1]:
     axes[1].axvline(s0 - 0.5, color="white", lw=2)
-axes[1].set_title("57 one-hot columns", fontsize=11, loc="left")
+axes[1].set_title(f"{xo.shape[1]} one-hot columns", fontsize=11, loc="left")
 for ax in axes:
     ax.set_xticks([]); ax.set_yticks([])
 fig.suptitle("The same person, two encodings", fontsize=14, fontweight="bold")

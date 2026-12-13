@@ -314,8 +314,18 @@ uv pip install --python .venv-variable-encoding/bin/python -e series/variable-en
 .venv-variable-encoding/bin/python -m ipykernel install --user --name variable-encoding-blog
 CONDA_SUBDIR=osx-arm64 ~/miniconda3/bin/conda env create -y \
   -p .renv-variable-encoding -f series/variable-encoding/R/environment.yml
-.venv-variable-encoding/bin/python series/variable-encoding/python/prepare_data.py
-.venv-variable-encoding/bin/python -m vencoding.runs.categorical
+```
+
+That is all a render needs: the data, the experiment cache and the widget data are
+committed. Regenerating them is a separate, deliberate step, because it overwrites the
+numbers the frozen posts quote:
+
+```bash
+# data: download the raw files listed in prepare_data.py's RAW_URLS into
+# series/variable-encoding/data/raw/ first; ames and yeast come from OpenML
+.venv-variable-encoding/bin/python series/variable-encoding/python/prepare_data.py adult wine
+# experiments, then the widget data built from their cache
+caffeinate -i -s .venv-variable-encoding/bin/python -m vencoding.runs.categorical
 .venv-variable-encoding/bin/python -m vencoding.runs.widgets
 ```
 
@@ -329,13 +339,14 @@ Four things are not obvious:
   `vencoding.rbridge`. Call the env's own `conda` binary: the shell function
   `conda` can fail with `__conda_exe: permission denied`.
 - **The data are committed** under `series/variable-encoding/data/` (provenance in its
-  `README.md`), and `prepare_data.py` only rebuilds them from the raw downloads in
-  `data/raw/`, which git ignores. A render never downloads.
+  `README.md`). `prepare_data.py` rebuilds only the datasets it is named: Adult and
+  wine from raw files in `data/raw/`, which git ignores, and Ames and yeast from
+  OpenML. A render never downloads.
 - **The experiments are manual runs**, not render steps. `vencoding.runs.<part>` trains
   five seeds of every configuration and writes `cache/`; `vencoding.runs.widgets`
   turns the cache into each post's `widget-data/data.js`. Quarto hashes `index.qmd`
   alone, so a rerun needs an explicit re-render of the parts that read it. The
-  runs take minutes, so wrap them in `caffeinate -i -s`.
+  runs take minutes, hence the `caffeinate -i -s`.
 
 ## The Contrasting Clusters posts share one venv, one R environment and one package
 
