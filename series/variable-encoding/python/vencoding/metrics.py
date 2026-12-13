@@ -89,13 +89,16 @@ def multilabel(Y: np.ndarray, Yhat: np.ndarray) -> dict:
 
     p, r, f = prf(tp, fp, fn)
     mp, mr, mf = prf(np.array([tp.sum()]), np.array([fp.sum()]), np.array([fn.sum()]))
+    # Macro averages over labels with at least one true example, as multiclass()
+    # averages over the classes present.
+    present = (tp + fn) > 0
     return {
         "micro_precision": float(mp[0]),
         "micro_recall": float(mr[0]),
         "micro_f1": float(mf[0]),
-        "macro_precision": float(p.mean()),
-        "macro_recall": float(r.mean()),
-        "macro_f1": float(f.mean()),
+        "macro_precision": float(p[present].mean()),
+        "macro_recall": float(r[present].mean()),
+        "macro_f1": float(f[present].mean()),
         "labels_per_row": float(Yhat.sum(axis=1).mean()),
         "precision": p,
         "recall": r,

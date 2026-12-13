@@ -1,7 +1,9 @@
 """Read the experiment cache back as tables, figures and widget payloads.
 
-A score is always reported as the mean over seeds with its range (lowest and
-highest seed), never as one seed's number.
+Experiment scores are reported as the mean over seeds with the range from the
+lowest seed to the highest. The threshold sweeps behind the confusion matrices
+and the threshold widget come from one split (seed 0), and the posts say so
+wherever they quote them.
 """
 
 from __future__ import annotations

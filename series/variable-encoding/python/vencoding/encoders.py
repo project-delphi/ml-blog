@@ -50,7 +50,9 @@ class IntegerCode:
             self.maps[c] = {v: i for i, v in enumerate(levels)}
         raw = self._codes(df)
         self.mean = raw.mean(axis=0) if self.scale else 0.0
-        self.sd = raw.std(axis=0) if self.scale else 1.0
+        sd = raw.std(axis=0) if self.scale else 1.0
+        # A column with one level in the training rows has sd 0: leave it unscaled.
+        self.sd = np.where(np.asarray(sd) > 0, sd, 1.0) if self.scale else 1.0
         return self
 
     def _codes(self, df):
@@ -83,6 +85,8 @@ class OneHot:
             for level in self.levels[c]:
                 blocks.append((v == level).astype(float))
                 names.append(f"{c}={level}")
+        if not blocks:  # e.g. dummy coding of a column with one training level
+            return np.zeros((len(df), 0)), names
         return np.column_stack(blocks), names
 
 

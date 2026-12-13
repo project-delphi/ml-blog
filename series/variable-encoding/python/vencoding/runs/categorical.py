@@ -23,19 +23,10 @@ import pandas as pd
 from .. import encoders as E
 from .. import metrics as M
 from .. import train as T
-from ..data import adult
+from ..data import ADULT_CAT, ADULT_NUM, adult
 from .common import SEEDS, save
 
-CAT = [
-    "workclass",
-    "education",
-    "marital_status",
-    "occupation",
-    "relationship",
-    "race",
-    "sex",
-]
-NUM = ["age", "hours_per_week", "capital_gain", "capital_loss"]
+CAT, NUM = ADULT_CAT, ADULT_NUM
 MODELS = ["logistic", "mlp", "gbdt"]
 EPOCHS = 30
 

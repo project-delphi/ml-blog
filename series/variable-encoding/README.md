@@ -24,8 +24,10 @@ Navigation comes from `_extensions/series-nav/`: each post sets
    validation or test rows leaks into the encoding.
 2. **Write the widget data.** `python -m vencoding.runs.widgets` turns the cache into
    each post's `widget-data/data.js`.
-3. **Render.** The post reads the cache and quotes its numbers inline; it never
-   trains a model in the render. Quarto hashes `index.qmd` alone, so a rerun of
+3. **Render.** The post reads the cache and quotes its numbers inline. Only its
+   toolkit section fits small models live, to show each library's code running,
+   so a render needs the R environment and TensorFlow but never reruns an
+   experiment. Quarto hashes `index.qmd` alone, so a rerun of
    either step needs an explicit re-render of the parts that read it.
 
 The toolkit sections call R through `vencoding.rbridge`, which runs

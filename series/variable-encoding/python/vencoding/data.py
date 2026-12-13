@@ -17,6 +17,20 @@ DATA = SERIES / "data"
 CACHE = SERIES / "cache"
 
 
+# The Adult columns Part 2 encodes. native_country (41 levels) waits for Part 3;
+# education_num is education's rank as a number, so it is left out.
+ADULT_CAT = [
+    "workclass",
+    "education",
+    "marital_status",
+    "occupation",
+    "relationship",
+    "race",
+    "sex",
+]
+ADULT_NUM = ["age", "hours_per_week", "capital_gain", "capital_loss"]
+
+
 def adult() -> pd.DataFrame:
     """UCI Adult: 30,162 complete rows, binary ``income`` (1 = over $50K)."""
     return pd.read_csv(DATA / "adult.csv.gz")
