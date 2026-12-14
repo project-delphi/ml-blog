@@ -14,8 +14,11 @@ is written for the model to learn:
 
 ``smeared`` is not trained: it is the ``log_standard`` model with Duan's
 smearing correction, ``exp`` of the prediction times the mean of ``exp`` of
-the training residuals, which turns a prediction of the typical price (the
-median) into one of the average price (the mean).
+the residuals, which turns a prediction of the typical price (the median)
+into one of the average price (the mean). The linear model's residuals are
+its training residuals, as Duan proposed. The MLP and the trees use their
+validation residuals: a model that can bend to its training rows leaves
+them residuals that say little about a new house.
 
 Every model is scored at the epoch (networks) or round (trees) where its
 validation RMSE in dollars was lowest, so an encoding that converges fast is
@@ -186,14 +189,17 @@ def main(seeds=SEEDS, write: bool = True) -> None:
         for model in MODELS:
             for name in TRAINED:
                 if model == "gbdt":
-                    hist, tgt, (o_tr, _, o_te) = fit_trees(name, X, price, tr, va, seed)
+                    hist, tgt, (o_tr, o_va, o_te) = fit_trees(
+                        name, X, price, tr, va, seed
+                    )
                 else:
-                    hist, tgt, (o_tr, _, o_te) = fit_net(
+                    hist, tgt, (o_tr, o_va, o_te) = fit_net(
                         name, model, X, price, tr, va, seed
                     )
                 runs = [(name, 1.0)]
                 if name == "log_standard":
-                    resid = tgt.encode(price[tr]) - o_tr
+                    rows, out = (tr, o_tr) if model == "linear" else (va, o_va)
+                    resid = tgt.encode(price[rows]) - out
                     runs.append(("smeared", float(np.mean(np.exp(resid * tgt.sd)))))
                 for run, factor in runs:
                     key = {"encoding": run, "model": model, "seed": seed}

@@ -105,6 +105,11 @@ for _m in ["linear", "gbdt"]:
     assert (per_seed(_m, "bias").log_standard < 0).all()  # log models under-predict on average
 _bias = per_seed("linear", "bias")
 assert (_bias.smeared.abs() < _bias.log_standard.abs()).all()  # smearing shrinks the bias
+for _m in ["mlp", "gbdt"]:  # smeared with validation residuals
+    _bm = per_seed(_m, "bias")
+    assert (per_seed(_m, "smear").smeared >= 1).all()
+    assert abs(_bm.smeared.mean()) < abs(_bm.log_standard.mean())  # closer to zero on average
+    assert not (_bm.smeared.abs() < _bm.log_standard.abs()).all()  # but not on every seed
 NEG = preds[(preds.model == "linear") & (preds.encoding == "standard") & (preds.pred < 0)]
 assert len(NEG) > 0 and (preds[preds.encoding.str.startswith("log") | (preds.encoding == "smeared")].pred > 0).all()
 MLP_LOG_PEAK = curves[(curves.model == "mlp") & (curves.encoding == "log")].groupby("epoch").val_rmse.mean()
@@ -270,7 +275,7 @@ Every log model's bias is negative on average over the seeds: the linear regress
 
 A model trained with squared error predicts the average of its answers. Trained on log prices, it predicts the average log price, and `exp` of the average log is not the average price. For all 1,460 houses, `exp` of the average log price is `{python} usd(np.exp(np.log(price).mean()))`, much closer to the median, `{python} usd(np.median(price))`, than to the mean, `{python} usd(price.mean())`. When the errors in log terms are roughly symmetric, a log model's prediction behaves like a typical price for houses like this one: about half sell for more and half for less. The expensive half's misses are larger in dollars, so the average dollar error comes out negative.
 
-Smearing [@duan1983] corrects for this. It multiplies every prediction by the average of `exp` of the training residuals, measured in log terms, which turns a prediction of the typical price into one of the average price. For the linear regression the factor is `{python} f"{m('linear', 'smeared', 'smear'):.3f}"`, and it shrinks the bias from `{python} usd(m('linear', 'log_standard', 'bias'))` to `{python} usd(m('linear', 'smeared', 'bias'))`, closer to zero on every seed. For the MLP and the trees the factor is `{python} f"{m('mlp', 'smeared', 'smear'):.3f}"` and `{python} f"{m('gbdt', 'smeared', 'smear'):.3f}"`: they fit their training houses so closely that the training residuals are tiny, and the correction comes out at almost nothing. For a flexible model, the residuals would have to come from held-out rows.
+Smearing [@duan1983] corrects for this. It multiplies every prediction by the average of `exp` of the residuals, measured in log terms, which turns a prediction of the typical price into one of the average price. For the linear regression the factor comes from its training residuals, as Duan proposed: `{python} f"{m('linear', 'smeared', 'smear'):.3f}"`, and it shrinks the bias from `{python} usd(m('linear', 'log_standard', 'bias'))` to `{python} usd(m('linear', 'smeared', 'bias'))`, closer to zero on every seed. The MLP and the trees take theirs from the validation rows instead. A model that can bend to its training houses leaves them residuals that say little about how far a new house lands from its prediction. From the validation rows the factors are `{python} f"{m('mlp', 'smeared', 'smear'):.3f}"` (MLP) and `{python} f"{m('gbdt', 'smeared', 'smear'):.3f}"` (trees), and the bias moves from `{python} usd(m('mlp', 'log_standard', 'bias'))` to `{python} usd(m('mlp', 'smeared', 'bias'))` and from `{python} usd(m('gbdt', 'log_standard', 'bias'))` to `{python} usd(m('gbdt', 'smeared', 'bias'))`: closer to zero on average over the seeds, though not on every seed.
 
 Which one you want depends on the question. To estimate what one house will sell for, the typical price is a fair answer. To add up the value of a thousand houses, a typical price per house comes out short, and the smeared, mean-predicting version is the one to sum.
 

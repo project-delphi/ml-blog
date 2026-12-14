@@ -158,6 +158,8 @@ def fit_net(
         if best is not None and row[best] < best_value:
             best_value = row[best]
             best_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
+    if best is not None and best_state is None:
+        raise RuntimeError(f"best={best!r} was never finite: no epoch to restore")
     if best_state is not None:
         model.load_state_dict(best_state)
     return history, model
