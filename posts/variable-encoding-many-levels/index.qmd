@@ -89,6 +89,9 @@ def lowest(model, enc):
     return f"{yv[i]:.3f}", f"{x[i]:.0f}"
 
 
+assert int(lowest("mlp", "onehot")[1]) <= 5  # the heading: "within five epochs"
+
+
 def _lows(model, encs):
     return [float(lowest(model, e)[0]) for e in encs]
 
@@ -166,15 +169,15 @@ oh = E.OneHot(MANY).fit(train0)
 rare = E.OneHot(MANY, min_count=MIN_COUNT).fit(train0)
 tgt = E.TargetMean(MANY, smooth="auto").fit(train0, y[tr])  # new rows: shares from all training rows
 h64 = E.Hashed(MANY, 64).fit(train0)
-codes = E.Codes(MANY).fit(train0)
+look_codes = E.Codes(MANY).fit(train0)
 
 # One logistic regression with an 8-number embedding per level, trained on seed 0.
 rest = dense().fit(train0)
-split = {k: (codes.transform(ad.iloc[i])[0], rest.transform(ad.iloc[i])[0]) for k, i in [("tr", tr), ("va", va)]}
-net = T.EmbedNet(codes.sizes, 8, split["tr"][1].shape[1])
-_, net = T.fit_net(net, split["tr"], y[tr], split["va"], y[va], epochs=30, lr=1e-2, seed=0)
+split = {k: (look_codes.transform(ad.iloc[i])[0], rest.transform(ad.iloc[i])[0]) for k, i in [("tr", tr), ("va", va)]}
+look_net = T.EmbedNet(look_codes.sizes, 8, split["tr"][1].shape[1])
+_, look_net = T.fit_net(look_net, split["tr"], y[tr], split["va"], y[va], epochs=30, lr=1e-2, seed=0)
 emb = np.concatenate([
-    net.tables[i].weight.detach().numpy()[codes.transform(pick)[0][0, i]] for i in range(len(MANY))
+    look_net.tables[i].weight.detach().numpy()[look_codes.transform(pick)[0][0, i]] for i in range(len(MANY))
 ])
 LOOK = {
     "onehot": oh.transform(pick),
@@ -287,7 +290,7 @@ HASH = {
 }
 ```
 
-Feature hashing [@weinberger2009] skips the vocabulary altogether. It runs each value, written as `job=Sales|HS-grad|Private`, through a hash function that picks one of a fixed number of columns, and puts a +1 or a −1 there (the sign comes from a second hash). Nothing is learned from the data, so the encoder needs no memory and handles a level it has never seen.
+Feature hashing [@weinberger2009] skips the vocabulary altogether. It runs each value, written as `job=Sales|HS-grad|Private`, through a hash function that picks one of a fixed number of columns, and puts a +1 or a −1 there (the paper takes the sign from a second hash; scikit-learn takes it from whether the same hash value is negative). Nothing is learned from the data, so the encoder needs no memory and handles a level it has never seen.
 
 The price is collisions. With 64 columns, the `{python} HASH["levels"]` levels in the training rows share about `{python} HASH["per64"]` to a column, and a linear model gets one weight for all of them, with the sign flipped for some. With 1,024 columns, `{python} HASH["shared1024"]`% of the levels still share their column with at least one other level, though each shares it with only a few others.
 
@@ -325,7 +328,7 @@ plt.show()
 
 The curves split along the width of the input.
 
-- **The MLP overfits the wide encodings.** On one-hot and on 1,024 hashed columns its validation loss is lowest by about epoch `{python} lowest("mlp", "onehot")[1]` (`{python} lowest("mlp", "onehot")[0]`), then climbs to `{python} settle("mlp", "onehot")` by epoch 30, while its training loss keeps falling to `{python} settle("mlp", "onehot", "train_loss")`. Hundreds of columns that are each 1 for a few rows are easy to memorise. Lumping slows that (`{python} settle("mlp", "onehot_rare")` at epoch 30), and the target encoding, two numbers in place of hundreds of columns, barely overfits at all: its validation loss is lowest at epoch `{python} lowest("mlp", "target")[1]` and ends at `{python} settle("mlp", "target")`, the lowest final loss of any MLP.
+- **The MLP overfits the wide encodings.** On one-hot its validation loss is lowest by about epoch `{python} lowest("mlp", "onehot")[1]` (`{python} lowest("mlp", "onehot")[0]`), then climbs to `{python} settle("mlp", "onehot")` by epoch 30 (1,024 hashed columns: `{python} lowest("mlp", "hash1024")[0]` at epoch `{python} lowest("mlp", "hash1024")[1]`, then `{python} settle("mlp", "hash1024")`), while its training loss keeps falling to `{python} settle("mlp", "onehot", "train_loss")`. Hundreds of columns that are each 1 for a few rows are easy to memorise. Lumping slows that (`{python} settle("mlp", "onehot_rare")` at epoch 30), and the target encoding, two numbers in place of hundreds of columns, barely overfits at all: its validation loss is lowest at epoch `{python} lowest("mlp", "target")[1]` and ends at `{python} settle("mlp", "target")`, the lowest final loss of any MLP.
 - **Hashing into 64 columns caps logistic regression.** Every other encoding bottoms out between `{python} LOGLO[0]` and `{python} LOGLO[1]`, but 64 hashed columns stay at `{python} settle("logistic", "hash64")`: with about `{python} HASH["per64"]` levels per column, the model can't separate them, the way Part 2's integer code couldn't separate the levels it put on one line.
 - **Boosted trees learn fastest from the target encoding.** Its validation loss bottoms out at round `{python} lowest("gbdt", "target")[1]`, against about `{python} lowest("gbdt", "onehot")[1]` for one-hot, because one split on a column of shares does the work of many splits on one-hot columns.
 
@@ -615,8 +618,8 @@ inputs, encoded = {}, []
 for c in MANY:
     inputs[c] = keras.Input(shape=(1,), dtype="string", name=c)
     # Index 0 is [UNK]. Levels with one training row go there too, so that row gets trained.
-    counts = train_df[c].value_counts()
-    lookup = keras.layers.StringLookup(vocabulary=counts.index[counts > 1].to_numpy().astype(str))
+    n = train_df[c].value_counts()
+    lookup = keras.layers.StringLookup(vocabulary=n.index[n > 1].to_numpy().astype(str))
     embedding = keras.layers.Embedding(lookup.vocabulary_size(), 8)
     encoded.append(keras.layers.Flatten()(embedding(lookup(inputs[c]))))
 for c in FEW:

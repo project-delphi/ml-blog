@@ -314,9 +314,6 @@ uv pip install --python .venv-variable-encoding/bin/python -e series/variable-en
 .venv-variable-encoding/bin/python -m ipykernel install --user --name variable-encoding-blog
 CONDA_SUBDIR=osx-arm64 ~/miniconda3/bin/conda env create -y \
   -p .renv-variable-encoding -f series/variable-encoding/R/environment.yml
-# text2vec (for step_dummy_hash) has no osx-arm64 conda build: compile it from CRAN
-PATH=$PWD/.renv-variable-encoding/bin:$PATH .renv-variable-encoding/bin/Rscript \
-  -e 'install.packages("text2vec", type = "source", repos = "https://cloud.r-project.org")'
 ```
 
 That is all a render needs: the data, the experiment cache and the widget data are
@@ -340,8 +337,9 @@ Four things are not obvious:
   imports TensorFlow even under JAX, so the posts set `KERAS_BACKEND=tensorflow` in
   their first cell and feed string inputs as `tf.constant` or `tf.data` objects.
 - **The toolkit sections run real R**, from `.renv-variable-encoding` (R 4.5 with
-  recipes, embed, textrecipes, lme4 and tidymodels from conda-forge, and text2vec
-  compiled from CRAN with the env's own clang), through `vencoding.rbridge`. Call
+  recipes, embed, textrecipes, lme4 and tidymodels from conda-forge), through
+  `vencoding.rbridge`. No render needs text2vec, which `textrecipes::step_dummy_hash`
+  loads; `R/environment.yml` says how to compile it if you want that step. Call
   the env's own `conda` binary: the shell function `conda` can fail with
   `__conda_exe: permission denied`.
 - **The data are committed** under `series/variable-encoding/data/` (provenance in its
