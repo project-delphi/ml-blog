@@ -154,6 +154,10 @@ for name in ["raw", "standard", "minmax", "log"]:
 WIDE = {name: make(name).fit(train0).transform(pick)[0].shape[1] for name in ["bins", "spline"]}
 BINS = {c: int(make("bins", [c]).fit(train0).model.n_bins_[0]) for c in NUM}
 assert BINS["capital_gain"] == BINS["capital_loss"] == 1  # "each for the two capital columns"
+# Spline columns that are 0 for every training row: the quantile knots collapse too.
+DEAD = {c: int((make("spline", [c]).fit(train0).transform(train0)[0].std(axis=0) == 0).sum()) for c in NUM}
+assert DEAD["capital_gain"] == DEAD["capital_loss"] == 4 and not any(DEAD[c] for c in NUM if c not in SKEW)
+LIVE = WIDE["spline"] - sum(DEAD.values())
 ```
 
 Take one person from the test rows: `{python} PERSON["age"]` years old, `{python} PERSON["education_num"]` years of education, `{python} PERSON["hours_per_week"]` hours a week, and a capital gain of $`{python} f"{PERSON['capital_gain']:,}"`. Here are the numbers a model receives under the four encodings that keep one column per input:
@@ -205,6 +209,8 @@ plt.show()
 
 Binning has a trap. Quantile bins cut a column where its rows are evenly shared, and when `{python} f"{ZERO['capital_gain']:.0f}"`% of the rows are 0, every cut-point lands on 0. The bins collapse into one, and a column that is 1 for everybody carries no information. On these training rows, the eight bins asked for come out as `{python} BINS["age"]` for age, `{python} BINS["hours_per_week"]` for hours, `{python} BINS["education_num"]` for years of education (it has only `{python} train0.education_num.nunique()` distinct values to cut), and `{python} BINS["capital_gain"]` each for the two capital columns. The binned encoding has thrown both capital columns away.
 
+Splines fall into a milder version of the same trap, since their knots sit at the quantiles too. On the capital columns every knot inside the range lands on 0, so `{python} DEAD["capital_gain"]` of each one's eight spline columns are 0 for every row, and the other four make a single cubic curve from 0 to the column's largest value. That keeps the column, unlike the one bin, but the curve can't bend where most of the gains are. Splines suit numbers that bend, such as age and hours; a skewed column wants the log, which is what the toolkit tabs at the end do.
+
 ## Raw numbers make gradient descent lurch
 
 Each encoding was used to train the same three models as Parts 2 and 3, on five seeds: a logistic regression and an MLP (hidden layers of 64 and 32) in PyTorch, trained with Adam for 30 epochs, and gradient-boosted trees (`HistGradientBoostingClassifier`, 200 rounds). A seed reshuffles the 60/20/20 split and the starting weights, and every encoder is fitted on the training rows only.
@@ -233,7 +239,7 @@ Only three of the six curves settle within a few epochs. Splines take longer, mi
 
 - **Raw numbers swing the loss wildly.** After one epoch the raw logistic regression's validation loss averages `{python} f"{FIRST['raw']:.1f}"`, against `{python} f"{FIRST['standard']:.2f}"` standardised, and from then on it jumps by `{python} f"{JUMP['raw']:.2f}"` from one epoch to the next on average, against `{python} f"{JUMP['standard']:.3f}"`. Adam, the optimiser used here, moves each weight by roughly the same small amount per step, about its learning rate of 0.01. For age that is gentle: a change of 0.01 in age's weight moves a 40-year-old's log-odds by 0.4. For capital gain it is violent: the same change moves the log-odds of someone with a $99,999 gain by about 1,000. So the model overshoots back and forth. Where training happens to stop decides the score: the raw logistic regression's F1 runs from `{python} rng("logistic", "raw")` across the five seeds.
 - **Min-max scaling is steady but slow.** Squeezed onto 0 to 1, capital gain is within a few hundredths of 0 for nearly everyone, so its weight needs many more updates to grow large enough to matter. Logistic regression's loss is still falling at epoch 30.
-- **The rest settle quickly.** Standardised, logged and binned inputs bring logistic regression's validation loss within 1% of where it ends by epoch `{python} max(SETTLE[e] for e in ["standard", "log", "bins"])`. Splines take until epoch `{python} SETTLE["spline"]`, since there are 40 columns' weights to fit rather than five.
+- **The rest settle quickly.** Standardised, logged and binned inputs bring logistic regression's validation loss within 1% of where it ends by epoch `{python} max(SETTLE[e] for e in ["standard", "log", "bins"])`. Splines take until epoch `{python} SETTLE["spline"]`, since there are `{python} LIVE` columns that vary, rather than five.
 
 The MLP shows the same pattern with smaller swings, and its raw version ends `{python} f"{100 * (R.mean_of(scores, 'mlp', 'standard', 'f1') - R.mean_of(scores, 'mlp', 'raw', 'f1')):.0f}"` points of F1 behind its standardised one.
 

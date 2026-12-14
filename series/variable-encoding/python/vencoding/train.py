@@ -98,9 +98,14 @@ def fit_net(
     class), or a callable ``f(logits, y) -> scalar``. ``score(y, out)`` turns
     validation outputs into a dict of metrics logged each epoch; ``out`` is
     the model's raw output as a NumPy array. ``best`` names one of those
-    metrics: the model returned is then the one from the epoch where it was
-    lowest, not the last one (early stopping, judged after the fact).
+    metrics where lower is better, a loss or an error such as ``val_rmse``:
+    the model returned is then the one from the epoch where it was lowest,
+    not the last one (early stopping, judged after the fact).
     """
+    if best is not None and not best.endswith(("loss", "rmse", "mae")):
+        raise ValueError(
+            f"best={best!r}: name a loss or an error, where lower is better"
+        )
     torch.manual_seed(seed)
     gen = torch.Generator().manual_seed(seed)
     for m in model.modules():
