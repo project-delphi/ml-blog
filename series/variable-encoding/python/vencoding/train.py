@@ -90,13 +90,16 @@ def fit_net(
     batch: int = 256,
     seed: int = 0,
     score=None,
+    best: str | None = None,
 ):
     """Train with Adam; return (history, model).
 
     ``loss`` is ``bce`` (binary, one logit), ``ce`` (multiclass, one logit per
     class), or a callable ``f(logits, y) -> scalar``. ``score(y, out)`` turns
     validation outputs into a dict of metrics logged each epoch; ``out`` is
-    the model's raw output as a NumPy array.
+    the model's raw output as a NumPy array. ``best`` names one of those
+    metrics: the model returned is then the one from the epoch where it was
+    lowest, not the last one (early stopping, judged after the fact).
     """
     torch.manual_seed(seed)
     gen = torch.Generator().manual_seed(seed)
@@ -123,6 +126,7 @@ def fit_net(
     opt = torch.optim.Adam(model.parameters(), lr=lr)
     n = len(ytr_t)
     history = []
+    best_value, best_state = np.inf, None
     start = time.perf_counter()
     for epoch in range(epochs + 1):
         if epoch > 0:
@@ -146,6 +150,11 @@ def fit_net(
         if score is not None:
             row.update(score(np.asarray(yva), out_va.numpy()))
         history.append(row)
+        if best is not None and row[best] < best_value:
+            best_value = row[best]
+            best_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
+    if best_state is not None:
+        model.load_state_dict(best_state)
     return history, model
 
 

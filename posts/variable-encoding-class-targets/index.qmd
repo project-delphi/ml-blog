@@ -1,0 +1,517 @@
+---
+title: "Variable Encoding, Part 5: Encoding the Answer: One Label"
+subtitle: "A wine grade written as a number, one-hot, smoothed, weighted and ordinal, and what each does to training, accuracy and the rare grades"
+description: "Red-wine quality grades written five ways, three models, five seeds. The encoding barely moves accuracy; a grade written as a number trains slowest, smoothing only changes how sure the model sounds, and the rare grades need weighting, which costs a third of the accuracy."
+author: "Ravi Kalia"
+date: "2026-12-13"
+categories: [Variable Encoding, Machine Learning, Statistics]
+image: "./cover.png"
+tags: [multiclass, one-hot, label-smoothing, class-weights, ordinal-regression, wine-quality, scikit-learn, pytorch, keras, r, tidymodels]
+jupyter: variable-encoding-blog
+series-dir: ../../series/variable-encoding
+bibliography: ../../series/variable-encoding/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+  - widgets.js
+  - widget-data/data.js
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![Encoding the Answer: One Label](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import os
+
+os.environ.setdefault("KERAS_BACKEND", "tensorflow")
+os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
+
+import warnings
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+import vencoding as ve
+from vencoding import report as R
+from vencoding import train as T
+from vencoding.runs.class_targets import ENCODINGS, FEATURES, GRADES, K, SMOOTH, balanced, target
+
+ve.plot.setup()
+wine = ve.data.wine()
+q = wine.quality.to_numpy()
+scores = R.load("class_scores")
+curves = R.load("class_curves")
+conf = R.load("class_confusion")
+ORDER = ENCODINGS
+NETS = ["logistic", "mlp"]
+tr, va, te = T.split(len(wine), q, 0)
+
+
+def m(model, enc, col="accuracy", d=3):
+    return f"{R.mean_of(scores, model, enc, col):.{d}f}"
+
+
+def pct(model, enc, col, d=0):
+    return f"{100 * R.mean_of(scores, model, enc, col):.{d}f}"
+
+
+def per_seed(model, col):
+    return scores[scores.model == model].pivot(index="seed", columns="encoding", values=col)
+
+
+def predicted(model, enc, grades):
+    d = conf[(conf.model == model) & (conf.encoding == enc) & conf.pred.isin(grades)]
+    return d.n.sum() / d.seed.nunique()
+
+
+def actual(grades):
+    d = conf[(conf.model == "logistic") & (conf.encoding == "onehot") & conf.true.isin(grades)]
+    return d.n.sum() / d.seed.nunique()
+
+
+def acc_at(model, enc, epoch):
+    d = curves[(curves.model == model) & (curves.encoding == enc) & (curves.epoch == epoch)]
+    return d.accuracy.mean()
+
+
+# Claims the prose makes, checked against the cache.
+for _m in NETS:
+    _a, _o, _r4 = per_seed(_m, "accuracy"), per_seed(_m, "off_by_2"), per_seed(_m, "recall_4")
+    _others = [e for e in ORDER if e != "weighted"]
+    assert (_a[_others].min(axis=1) > _a.weighted).all()  # weighting always costs accuracy
+    assert (_o[_others].max(axis=1) < _o.weighted).all()  # and always adds big misses
+    _c = per_seed(_m, "confidence")
+    assert (_c.smooth < _c.onehot).all()  # smoothing lowers confidence on every seed
+_r4 = per_seed("logistic", "recall_4")
+assert (_r4[_others].max(axis=1) < _r4.weighted).all()  # weighted logistic finds more grade-4 wines, every seed
+assert scores[scores.model == "gbdt"].train_accuracy.min() > 0.99
+_s = scores[(scores.model == "logistic") & (scores.encoding == "onehot")]
+assert _s.recall_3.max() == 0 and _s.recall_8.max() == 0  # "never does"
+NUM50 = {mdl: next(e for e in range(1, 101) if acc_at(mdl, "number", e) > 0.5) for mdl in NETS}
+```
+
+Parts 2 to 4 were about the inputs: the columns a model reads. But a model also has to be told the answer, and the answer has to be written as numbers too. For a yes-or-no answer like Part 2's income there is only one sensible way: 1 for yes and 0 for no. As soon as the answer has more than two values, there are several.
+
+This part takes an answer with six values, the quality grade a panel of tasters gave a red wine, and writes it five ways. Each one tells the model something different about how grades relate to each other: whether a 4 is closer to a 5 than to an 8, whether the model should ever be fully sure, and whether a rare grade matters as much as a common one. The surprise is how little most of them change the scorecard, and how much the one that does change it costs.
+
+## Six grades, and two of them hold four wines in five
+
+The data is the red half of the Wine Quality data [@cortez2009]: `{python} f"{len(wine):,}"` Portuguese red wines, eleven lab measurements each (acidity, sugar, sulphates, alcohol and so on), and a grade from 0 to 10, of which only 3 to 8 occur.
+
+```{python}
+#| label: tbl-grades
+#| tbl-cap: "How many wines have each grade, and how many land in one test set of 20%."
+counts = wine.quality.value_counts().sort_index()
+R.md(pd.DataFrame({
+    "wines": [f"{counts[g]:,}" for g in GRADES],
+    "share": [f"{100 * counts[g] / len(wine):.1f}%" for g in GRADES],
+    "in a test set": [f"{np.isin(q[te], [g]).sum()}" for g in GRADES],
+}, index=[f"grade {g}" for g in GRADES]))
+```
+
+Grades 5 and 6 hold `{python} f"{100 * counts[[5, 6]].sum() / len(wine):.0f}"`% of the wines. Grade 3 has `{python} counts[3]` wines in all, so a test set of a fifth of the data holds two of them, and a model's recall on grade 3 can only be 0, 50% or 100%. Every number below is a mean over five seeds, and for the rare grades the seed-to-seed range is wide.
+
+The inputs are the eleven measurements, standardised, in every run. Only the answer changes.
+
+## Five ways to write a grade 4
+
+```{python}
+#| label: fig-look
+#| fig-cap: "A grade-4 wine's answer as each encoding hands it to the model. The weighted encoding is the one-hot row plus a weight that multiplies this wine's term in the loss."
+w = balanced(q[tr])
+rows = [
+    ("grade as a number", [4.0], ["grade"]),
+    ("one-hot", list(target("onehot", np.array([4]))[0]), [str(g) for g in GRADES]),
+    ("one-hot, smoothed labels",
+     list(target("onehot", np.array([4]))[0] * (1 - SMOOTH) + SMOOTH / K), [str(g) for g in GRADES]),
+    ("one-hot, rare grades weighted",
+     list(target("onehot", np.array([4]))[0]) + [w[1]], [str(g) for g in GRADES] + ["weight"]),
+    ("ordinal, 5 yes/no columns", list(target("ordinal", np.array([4]))[0]), [f">{g}" for g in GRADES[:-1]]),
+]
+fig, axes = plt.subplots(len(rows), 1, figsize=(9, 5.6))
+for ax, (name, vals, heads) in zip(axes, rows):
+    for j, (v, hd) in enumerate(zip(vals, heads)):
+        weight = hd == "weight"
+        shade = ve.plot.AMBER if weight else ve.plot.BLUE
+        alpha = 0.85 if weight else 0.08 + 0.8 * min(abs(v), 1)
+        ax.add_patch(plt.Rectangle((j, 0), 0.94, 1, color=shade, alpha=alpha, lw=0))
+        txt = f"{v:g}" if name == "grade as a number" else f"{v:.3g}"
+        ax.text(j + 0.47, 0.5, txt, ha="center", va="center", fontsize=10,
+                color="white" if alpha > 0.55 else ve.plot.INK)
+        ax.text(j + 0.47, 1.12, hd, ha="center", va="bottom", fontsize=8.5, color=ve.plot.MUTED)
+    ax.set_xlim(0, 7)
+    ax.set_ylim(0, 1.6)
+    ax.axis("off")
+    ax.set_title(name, fontsize=10.5, loc="left", pad=1)
+fig.tight_layout(h_pad=0.6)
+plt.show()
+```
+
+### A number says 4 sits between 3 and 5
+
+The plainest encoding keeps the grade as it is, a single number, and trains the model to predict it the way it would predict a price: by squared error, rounding the prediction to the nearest grade. It tells the model that grades are ordered and evenly spaced, so predicting 5 for a 4 is a small mistake and predicting 8 is a large one.
+
+### One-hot says every wrong grade is equally wrong
+
+One-hot is the encoding from Part 2, now applied to the answer: six columns, one per grade, with a 1 in the right one. The model outputs six scores, a softmax turns them into six probabilities that add up to 1, and the loss is cross-entropy, which only cares how much probability went to the right grade. Calling a 4 a 5 costs exactly as much as calling it an 8. This is the standard way to write a class answer.
+
+### Smoothing takes a little certainty off the 1
+
+Label smoothing [@muller2019] replaces the 1 with `{python} f"{1 - SMOOTH + SMOOTH / K:.3f}"` and each 0 with `{python} f"{SMOOTH / K:.3f}"`, spreading a tenth of the certainty across all six grades. The model is never asked to be completely sure, which is meant to stop it from becoming overconfident.
+
+### Weighting makes a rare grade's mistakes cost more
+
+The weighted encoding keeps one-hot but multiplies each wine's term in the loss by a weight: the inverse of its grade's share of the training rows, scaled so the average weight is 1 (scikit-learn calls this `class_weight="balanced"`). A grade-4 wine counts `{python} f"{w[1]:.1f}"` times, a grade-5 wine `{python} f"{w[2]:.2f}"` times, and a grade-3 wine `{python} f"{w[0]:.0f}"` times. Each rare grade now pulls on the model as hard, in total, as a common one.
+
+### Ordinal writes the grade as five yes/no questions
+
+The ordinal encoding asks five questions: is this wine better than 3, better than 4, and so on up to better than 7. A grade 4 answers yes, then no, no, no, no. The networks learn one score per wine and five cut-points along it, so the answers can't contradict each other, a model known as proportional odds [@mccullagh1980; @cao2020]. The predicted grade is 3 plus the number of yes answers. Like the number, this keeps the order; unlike the number, it doesn't assume the grades are evenly spaced.
+
+## A grade written as a number starts far from the answer
+
+Each encoding was used to train the same three models as in earlier parts, on five seeds: a logistic regression and an MLP (hidden layers of 64 and 32) in PyTorch, trained with Adam for 100 epochs because the data is small, and gradient-boosted trees (`HistGradientBoostingClassifier`, or its regression twin for the number, 200 rounds). For logistic regression, "grade as a number" means a linear regression. Scikit-learn's trees have no label smoothing, so they skip it.
+
+The losses differ between encodings, so they can't be compared on one axis. Accuracy on the validation rows can:
+
+```{python}
+#| label: fig-curves
+#| fig-cap: "Validation accuracy after each epoch, mean over five seeds; bands span the lowest and highest seed."
+fig, axes = plt.subplots(1, 2, figsize=(10, 3.8), sharey=True)
+for ax, model in zip(axes, NETS):
+    for enc in ORDER:
+        x, mean, lo, hi = R.curve_band(curves, model, enc, "accuracy")
+        ax.plot(x, mean, color=R.COLOURS[enc], lw=2, label=R.LABELS[enc])
+        ax.fill_between(x, lo, hi, color=R.COLOURS[enc], alpha=0.12, lw=0)
+    ax.set_title(R.LABELS[model], fontsize=11, loc="left")
+    ax.set_xlabel("epoch")
+axes[0].set_ylabel("validation accuracy")
+handles, labels = axes[0].get_legend_handles_labels()
+fig.legend(handles, labels, loc="lower center", ncol=3, frameon=False)
+fig.tight_layout(rect=(0, 0.14, 1, 1))
+plt.show()
+```
+
+- **The grade as a number is the slowest to train by far.** A fresh network outputs numbers near 0, every one of which rounds to the lowest grade, 3, so for the first epochs it calls almost every wine a 3 and its accuracy is close to `{python} f"{acc_at('logistic', 'number', 1):.3f}"`. It has to climb to an average grade near 5.6 before it predicts anything useful: logistic regression first passes 50% accuracy at epoch `{python} NUM50["logistic"]`, the MLP at epoch `{python} NUM50["mlp"]`. Part 7 is about exactly this problem: a numeric answer far from where the model starts.
+- **The ordinal encoding is the fastest.** Its five cut-points start spread around zero, so an untrained model, whose score is near zero, already answers yes to the first two questions and no to the rest: grade 5, the commonest grade. After one epoch it is already at `{python} f"{acc_at('mlp', 'ordinal', 1):.2f}"` accuracy for the MLP.
+- **Weighting holds accuracy down from the start.** It levels off near `{python} f"{acc_at('logistic', 'weighted', 100):.2f}"` for logistic regression, against about `{python} f"{acc_at('logistic', 'onehot', 100):.2f}"` for the rest.
+
+## The encoding barely moves accuracy until the rare grades are weighted
+
+```{python}
+#| include: false
+def table(model):
+    order = [e for e in ORDER if not (model == "gbdt" and e == "smooth")]
+    t = R.score_table(scores, model, order, ["accuracy", "macro_precision", "macro_recall", "macro_f1"])
+    t.columns = ["accuracy", "precision", "recall", "F1"]
+    s = scores[scores.model == model].groupby("encoding")["off_by_2"].mean()
+    t["off by 2+"] = [f"{100 * s.loc[e]:.1f}%" for e in order]
+    return R.md(t)
+```
+
+Scores on the test rows, mean over five seeds with the lowest and highest seed in brackets. Precision, recall and F1 are macro averages: worked out for each grade, then averaged, so every grade counts equally however rare. The last column is the share of wines missed by two grades or more.
+
+::: {.panel-tabset}
+### Logistic regression
+
+```{python}
+table("logistic")
+```
+
+### MLP
+
+```{python}
+table("mlp")
+```
+
+### Boosted trees
+
+```{python}
+table("gbdt")
+```
+:::
+
+Four of the five encodings land within a few points of each other on every score. Logistic regression's accuracy runs from `{python} min(m("logistic", e) for e in ["number", "onehot", "smooth", "ordinal"])` to `{python} max(m("logistic", e) for e in ["number", "onehot", "smooth", "ordinal"])` across them, the MLP's from `{python} min(m("mlp", e) for e in ["number", "onehot", "smooth", "ordinal"])` to `{python} max(m("mlp", e) for e in ["number", "onehot", "smooth", "ordinal"])`, and the seed ranges overlap throughout. Keeping the order, with a number or the ordinal questions, doesn't buy a visible drop in big mistakes either: logistic regression misses between `{python} min(pct("logistic", e, "off_by_2", 1) for e in ["number", "onehot", "smooth", "ordinal"])`% and `{python} max(pct("logistic", e, "off_by_2", 1) for e in ["number", "onehot", "smooth", "ordinal"])`% of wines by two grades or more, whichever of the four it is given.
+
+The weighted encoding is the outlier, and the next section is about why.
+
+### Rare grades are a weighting problem, not an encoding problem
+
+Without weights, the models all but ignore the rare grades. Each test set holds about `{python} f"{actual([3, 4, 8]):.0f}"` wines of grade 3, 4 or 8. One-hot logistic regression calls `{python} f"{predicted('logistic', 'onehot', [3, 4, 8]):.1f}"` wines one of those grades, and its recall on grade 4 is `{python} pct("logistic", "onehot", "recall_4")`%. Nothing in the encoding stops a model from settling on 5s and 6s, which between them are four wines in five.
+
+Weighting changes that, at a price:
+
+```{python}
+#| label: fig-recall
+#| fig-cap: "Recall of each grade on the test rows for logistic regression, one-hot against one-hot with weights; mean over five seeds, whiskers from the lowest to the highest seed."
+fig, ax = plt.subplots(figsize=(9, 3.6))
+width = 0.38
+for k, enc in enumerate(["onehot", "weighted"]):
+    s = scores[(scores.model == "logistic") & (scores.encoding == enc)]
+    means = [s[f"recall_{g}"].mean() for g in GRADES]
+    los = [s[f"recall_{g}"].min() for g in GRADES]
+    his = [s[f"recall_{g}"].max() for g in GRADES]
+    pos = np.arange(len(GRADES)) + (k - 0.5) * width
+    ax.bar(pos, means, width, color=R.COLOURS[enc], label=R.LABELS[enc])
+    ax.vlines(pos, los, his, color=ve.plot.INK, lw=1)
+ax.set_xticks(np.arange(len(GRADES)), [f"grade {g}" for g in GRADES])
+ax.set_ylabel("recall")
+ax.set_ylim(0, 1)
+ax.legend(frameon=False, loc="upper right")
+fig.tight_layout()
+plt.show()
+```
+
+- **The rare grades get found.** Weighted logistic regression's recall on grade 4 rises to `{python} pct("logistic", "weighted", "recall_4")`%, higher on every seed, and it finds some grade-3 and grade-8 wines, which the unweighted model never does.
+- **But mostly by guessing them often.** It calls `{python} f"{predicted('logistic', 'weighted', [3, 4, 8]):.0f}"` wines a 3, 4 or 8, when about `{python} f"{actual([3, 4, 8]):.0f}"` are. Most of those calls are wrong.
+- **Accuracy falls by a third**, from `{python} m("logistic", "onehot")` to `{python} m("logistic", "weighted")`, and the share of wines missed by two grades or more rises from `{python} pct("logistic", "onehot", "off_by_2")`% to `{python} pct("logistic", "weighted", "off_by_2")`%. Both hold on every seed, for logistic regression and the MLP.
+- **Macro F1 doesn't improve** (`{python} m("logistic", "weighted", "macro_f1")` against `{python} m("logistic", "onehot", "macro_f1")`): the recall gained on rare grades is paid for in precision on the same grades and recall on the common ones.
+
+Whether that trade is worth it depends on what a miss costs. If the point is to flag every wine that might be exceptional or faulty for a human to taste, recall on 3 and 8 is what matters and the weights earn their keep. If the point is to print the right grade on the label, they don't.
+
+### Smoothing changes how sure the model sounds, not what it picks
+
+Label smoothing left accuracy where it was (`{python} m("mlp", "smooth")` against `{python} m("mlp", "onehot")` for the MLP). What it changed is confidence: the average probability the MLP gives its chosen grade fell from `{python} m("mlp", "onehot", "confidence", 2)` to `{python} m("mlp", "smooth", "confidence", 2)`, lower on every seed, as it did for logistic regression. On data this small and noisy, where the model is right only about 60% of the time, being less sure is closer to the truth [@guo2017].
+
+### Trees memorise the training wines, so weights have nothing to do
+
+Boosted trees score highest on accuracy (`{python} m("gbdt", "ordinal")` with the ordinal encoding), but weighting does nothing for them: grade-4 recall stays at `{python} pct("gbdt", "weighted", "recall_4")`%. With 200 rounds on about a thousand wines, the trees classify `{python} f"{100 * scores[scores.model == 'gbdt'].train_accuracy.mean():.2f}"`% of their training wines correctly. A weight multiplies the cost of a mistake, and on the training rows there are almost no mistakes left to weigh.
+
+## The widget shows which grades each encoding dares to predict
+
+Pick a model and a way of writing the grade. The matrix counts, for an average test set, how often each actual grade (down the side) was predicted as each grade (along the top); the bars show each grade's recall. Three things to try:
+
+- **Logistic regression, one-hot.** The rows for grades 3, 4 and 8 are almost empty in their own column: the model predicts 5, 6 or 7.
+- **Switch to weighted.** The predictions fan out across the whole matrix, the rare grades' recall rises, and accuracy drops.
+- **Boosted trees, one-hot then weighted.** The matrix barely changes.
+
+::: {#widget-grades}
+:::
+
+```{=html}
+<script src="../../series/variable-encoding/widgets/vekit.js"></script>
+<script src="widget-data/data.js"></script>
+<script src="widgets.js"></script>
+```
+
+## Five toolkits, and two of them want the grades renumbered
+
+::: {.table-responsive}
+
+| | scikit-learn | PyTorch | Keras | base R | tidymodels |
+|---|---|---|---|---|---|
+| the answer as classes | any labels, used as given | integer class indices 0 to K − 1 | integer indices 0 to K − 1 (`sparse_categorical_crossentropy`) | a `factor` | a `factor`, or the fit stops |
+| one-hot answer | not needed; `LabelBinarizer` if wanted | optional: `CrossEntropyLoss` also takes probability rows | `to_categorical`, with `categorical_crossentropy` | `model.matrix(~ y - 1)` | not needed |
+| label smoothing | none | `CrossEntropyLoss(label_smoothing=...)` | `label_smoothing=` on either cross-entropy loss | none | none |
+| class weights | `class_weight="balanced"` | `CrossEntropyLoss(weight=...)` | `fit(class_weight={...})` | `weights=` in `nnet::multinom` | `importance_weights()` as case weights |
+| ordinal answer | none | none; by hand | none; by hand | `MASS::polr` | `ordinal_reg()` |
+
+:::
+
+### Each toolkit fits a multinomial logistic regression its own way
+
+Each tab fits a logistic regression with one output per grade on the eleven measurements, standardised, with every fifth wine held out for testing.
+
+::: {.panel-tabset}
+### scikit-learn
+
+```{python}
+#| code-fold: false
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import accuracy_score, f1_score, recall_score
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+test = np.arange(len(wine)) % 5 == 4          # every fifth wine
+train_df, test_df = wine[~test], wine[test]
+
+def report(name, pred):
+    print(f"{name:9s} accuracy {accuracy_score(test_df.quality, pred):.3f}",
+          f" macro F1 {f1_score(test_df.quality, pred, average='macro'):.3f}",
+          f" grade-4 recall {recall_score(test_df.quality, pred, labels=[4], average='macro'):.2f}")
+    return accuracy_score(test_df.quality, pred)
+
+results = {}
+for weights in [None, "balanced"]:                # the grades 3..8 are used as labels as they are
+    model = make_pipeline(StandardScaler(), LogisticRegression(class_weight=weights, max_iter=2000))
+    model.fit(train_df[FEATURES], train_df.quality)
+    results[weights] = report(str(weights), model.predict(test_df[FEATURES]))
+acc_sk = results[None]
+```
+
+### PyTorch
+
+```{python}
+#| code-fold: false
+import torch
+from torch import nn
+
+x = torch.tensor(StandardScaler().fit(train_df[FEATURES]).transform(wine[FEATURES]), dtype=torch.float32)
+grades = torch.tensor(wine.quality.to_numpy())
+
+# The trap: CrossEntropyLoss wants class numbers 0..5, not grades 3..8.
+try:
+    nn.CrossEntropyLoss()(torch.zeros(4, 6), grades[:4])
+except IndexError as err:
+    print("grades as targets:", err)
+
+cls = grades - 3                                  # grade 3 -> class 0, ..., grade 8 -> class 5
+torch.manual_seed(0)
+net = nn.Linear(len(FEATURES), 6)
+opt = torch.optim.Adam(net.parameters(), lr=0.01)
+loss_fn = nn.CrossEntropyLoss(label_smoothing=0.1)
+xtr, ytr = x[~torch.tensor(test)], cls[~torch.tensor(test)]
+for epoch in range(100):
+    for idx in torch.randperm(len(ytr)).split(64):
+        opt.zero_grad()
+        loss_fn(net(xtr[idx]), ytr[idx]).backward()
+        opt.step()
+with torch.no_grad():
+    pred = net(x[torch.tensor(test)]).argmax(1).numpy() + 3
+acc_torch = report("smoothed", pred)
+```
+
+### Keras
+
+```{python}
+#| code-fold: false
+import keras
+
+# The trap: to_categorical numbers its columns from 0, so grades 3..8 make 9 columns.
+print("to_categorical(grades) shape:", keras.utils.to_categorical(train_df.quality).shape)
+
+keras.utils.set_random_seed(0)
+norm = keras.layers.Normalization()
+norm.adapt(train_df[FEATURES].to_numpy("float32"))
+kmodel = keras.Sequential([keras.Input(shape=(len(FEATURES),)), norm,
+                           keras.layers.Dense(6, activation="softmax")])
+kmodel.compile(optimizer=keras.optimizers.Adam(0.01),
+               loss=keras.losses.SparseCategoricalCrossentropy())
+kmodel.fit(train_df[FEATURES].to_numpy("float32"), train_df.quality.to_numpy() - 3,
+           epochs=100, batch_size=64, verbose=0)
+pred = kmodel.predict(test_df[FEATURES].to_numpy("float32"), verbose=0).argmax(1) + 3
+acc_keras = report("plain", pred)
+```
+
+### base R
+
+```{python}
+#| echo: false
+#| output: asis
+r_base = ve.rbridge.show("""
+suppressPackageStartupMessages({library(nnet); library(MASS)})
+d <- read.csv("wine.csv")
+test <- seq_len(nrow(d)) %% 5 == 0
+x <- scale(d[, names(d) != "quality"],
+           center = colMeans(d[!test, names(d) != "quality"]),
+           scale = apply(d[!test, names(d) != "quality"], 2, sd))
+d <- data.frame(x, quality = d$quality)
+
+score <- function(name, pred) {
+  truth <- d$quality[test]
+  f1 <- sapply(3:8, function(g) {
+    p <- sum(pred == g & truth == g) / max(sum(pred == g), 1)
+    r <- sum(pred == g & truth == g) / sum(truth == g)
+    if (p + r == 0) 0 else 2 * p * r / (p + r)
+  })
+  cat(sprintf("%-14s accuracy %.3f  macro F1 %.3f\\n", name, mean(pred == truth), mean(f1)))
+}
+one_hot <- multinom(factor(quality) ~ ., data = d[!test, ], trace = FALSE, maxit = 500)
+score("multinom", as.numeric(as.character(predict(one_hot, d[test, ]))))
+ordered_fit <- polr(factor(quality) ~ ., data = d[!test, ])   # proportional odds
+score("polr, ordinal", as.numeric(as.character(predict(ordered_fit, d[test, ]))))
+""")
+```
+
+### tidymodels
+
+```{python}
+#| echo: false
+#| output: asis
+r_tidy = ve.rbridge.show("""
+suppressPackageStartupMessages(library(tidymodels))
+d <- read.csv("wine.csv")
+test <- seq_len(nrow(d)) %% 5 == 0
+
+# The trap: a numeric grade is not a class.
+tryCatch(fit(multinom_reg(), quality ~ ., data = d[!test, ]),
+         error = function(e) cat("integer outcome:", conditionMessage(e), "\\n"))
+
+d$quality <- factor(d$quality)
+rec <- recipe(quality ~ ., data = d[!test, ]) |> step_normalize(all_numeric_predictors())
+fit <- workflow(rec, multinom_reg()) |> fit(d[!test, ])
+augment(fit, d[test, ]) |> accuracy(truth = quality, estimate = .pred_class)
+""")
+```
+:::
+
+```{python}
+#| include: false
+import re
+
+acc_base = float(re.search(r"multinom\s+accuracy ([0-9.]+)", r_base).group(1))
+acc_polr = float(re.search(r"polr, ordinal\s+accuracy ([0-9.]+)", r_base).group(1))
+acc_tidy = float(re.search(r"accuracy\s+multiclass\s+([0-9.]+)", r_tidy).group(1))
+TK = [acc_sk, acc_torch, acc_keras, acc_base, acc_tidy]
+TKR = (f"{min(TK):.3f}", f"{max(TK):.3f}")
+BAL = results["balanced"]
+```
+
+The five accuracies run from `{python} TKR[0]` to `{python} TKR[1]`, and base R's ordinal `polr` scores `{python} f"{acc_polr:.3f}"`, the same story as the experiment: the encoding barely matters. scikit-learn's balanced weights drop accuracy to `{python} f"{BAL:.3f}"`, also as in the experiment. The traps are about renumbering:
+
+- **scikit-learn takes the grades as they are.** Labels 3 to 8 go in and come out unchanged.
+- **PyTorch wants classes numbered from 0.** Hand `CrossEntropyLoss` the grades and it fails: six outputs are classes 0 to 5, so a grade of 6 is out of bounds. Subtract 3 first, and add it back to the predictions.
+- **Keras's `to_categorical` numbers columns from 0 too.** Grades 3 to 8 become nine columns, the first three of them always 0: a model trained on that would spend outputs on grades that don't exist.
+- **Base R ships the ordinal model.** `MASS::polr`, a recommended package installed with R, fits proportional odds in one line; no Python toolkit here has one.
+- **tidymodels refuses a numeric grade for classification**, with a clear message, rather than quietly fitting a regression.
+
+## Write the grade one-hot, weight it only on purpose, and don't expect the order to save you
+
+- **One-hot with softmax is the right default** for a class answer. The alternatives scored about the same.
+- **Don't write classes as a number** unless they really are a quantity: it trained slowest, and it needs its scale handled, which Part 7 is about.
+- **The ordinal encoding is cheap insurance for ordered classes.** It trained fastest and lost nothing, though on this data it didn't cut the big mistakes either.
+- **Weight the classes only when you mean to trade accuracy for the rare ones.** Weighting found more rare wines by predicting rare grades far too often, and it does nothing for trees that already fit every training row.
+- **Smooth the labels if you care about the probabilities**, not the predictions: it made the model less sure without changing what it chose.
+
+Grades. Are. Classes. Rare. Ones. Need. Weights. Weights. Cost.
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| include: false
+# Cover: the post's main claim, weighting trades accuracy for rare-grade recall.
+fig, ax = plt.subplots(figsize=(8.57, 4.5))
+labels = ["accuracy", "grade-4 recall", "wines called 3, 4 or 8\n(per 100 test wines)"]
+n_test = conf[(conf.model == "logistic") & (conf.encoding == "onehot")].groupby("seed").n.sum().mean()
+vals = {
+    enc: [R.mean_of(scores, "logistic", enc, "accuracy"), R.mean_of(scores, "logistic", enc, "recall_4"),
+          predicted("logistic", enc, [3, 4, 8]) / n_test]
+    for enc in ["onehot", "weighted"]
+}
+pos = np.arange(3)
+for k, enc in enumerate(["onehot", "weighted"]):
+    ax.barh(pos + (0.2 if k == 0 else -0.2), vals[enc], 0.38, color=R.COLOURS[enc], label=R.LABELS[enc])
+    for i, v in enumerate(vals[enc]):
+        shown = f"{100 * v:.0f}" if i == 2 else f"{v:.2f}"
+        ax.text(v + 0.01, i + (0.2 if k == 0 else -0.2), shown, va="center", fontsize=10)
+ax.set_yticks(pos, labels, fontsize=11)
+ax.invert_yaxis()
+ax.set_xlim(0, 0.75)
+ax.set_xlabel("Logistic regression on red-wine grades, mean of five seeds")
+ax.legend(frameon=False, loc="lower right")
+fig.suptitle("Weighting the rare grades: found more, guessed far more", fontsize=14, fontweight="bold")
+fig.tight_layout()
+ve.plot.save_cover(fig, ".")
+```
