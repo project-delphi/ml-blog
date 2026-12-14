@@ -54,6 +54,7 @@ from .common import SEEDS, save
 MODELS = ["logistic", "mlp", "gbdt"]
 TRAINED = ["sigmoid", "weighted", "softmax", "powerset"]
 ENCODINGS = ["sigmoid", "tuned", "weighted", "softmax", "powerset"]
+THRESHOLDED = {"sigmoid", "weighted", "tuned"}  # the runs that apply a threshold
 EPOCHS = 60
 BATCH = 64
 ROUNDS = 100
@@ -78,7 +79,7 @@ def scorecard(Y: np.ndarray, Yhat: np.ndarray) -> dict:
 def decode(name, out, classes=None, thresholds=0.5):
     """A 0/1 label matrix from a model's raw output."""
     out = np.asarray(out)
-    if name in {"sigmoid", "weighted", "tuned"}:
+    if name in THRESHOLDED:
         return (T.sigmoid(out) >= thresholds).astype(int)
     if name == "softmax":
         top = np.argsort(-out, axis=1)[:, :TOP_K]
@@ -225,7 +226,7 @@ def main(seeds=SEEDS, write: bool = True) -> None:
                     # combination: neither has a threshold to record.
                     th_rec = (
                         np.broadcast_to(th, (len(labels),))
-                        if run in {"sigmoid", "weighted", "tuned"}
+                        if run in THRESHOLDED
                         else np.full(len(labels), np.nan)
                     )
                     if run == name:
