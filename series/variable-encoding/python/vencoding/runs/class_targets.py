@@ -172,10 +172,6 @@ def fit_net(name, model, X, q, tr, va, seed):
         s = scorecard(q[va], decode(name, out))
         return {k: s[k] for k in ("accuracy", "macro_f1", "macro_recall")}
 
-    torch.manual_seed(seed)
-    if name == "ordinal":
-        with torch.no_grad():
-            net.cuts.copy_(torch.linspace(-2, 2, K - 1))
     hist, net = T.fit_net(
         net,
         X[0],
@@ -227,7 +223,10 @@ def fit_trees(name, X, q, tr, va, seed):
             p[:, cls] = stage_outputs[0]
             return np.log(np.clip(p, 1e-9, 1))
         return np.column_stack(
-            [np.log(p[:, 1] / np.clip(p[:, 0], 1e-9, 1)) for p in stage_outputs]
+            [
+                np.log(np.clip(p[:, 1], 1e-9, 1) / np.clip(p[:, 0], 1e-9, 1))
+                for p in stage_outputs
+            ]
         )
 
     def staged(m, Xs):

@@ -25,7 +25,8 @@ labels is a network's idea, so trees skip ``softmax``.
 
 Writes ``cache/multilabel_curves.csv.gz`` (validation scores per epoch or
 round), ``cache/multilabel_scores.csv`` (the test scorecard),
-``cache/multilabel_labels.csv`` (per-label test precision and recall) and
+``cache/multilabel_labels.csv`` (per-label test precision and recall, and
+the threshold used, blank for softmax and powerset, which apply none) and
 ``cache/multilabel_thresholds.csv`` (test scores as one shared threshold
 moves, for the sigmoid and weighted runs).
 
@@ -220,6 +221,13 @@ def main(seeds=SEEDS, write: bool = True) -> None:
                     runs.append(("tuned", tune(T.sigmoid(out_va), Y[va])))
                 for run, th in runs:
                     key = {"encoding": run, "model": model, "seed": seed}
+                    # softmax keeps the top TOP_K and powerset the likeliest
+                    # combination: neither has a threshold to record.
+                    th_rec = (
+                        np.broadcast_to(th, (len(labels),))
+                        if run in {"sigmoid", "weighted", "tuned"}
+                        else np.full(len(labels), np.nan)
+                    )
                     if run == name:
                         curves += [{**key, **row} for row in hist]
                     Yhat = decode(run, out_te, classes, th)
@@ -243,7 +251,7 @@ def main(seeds=SEEDS, write: bool = True) -> None:
                             "precision": float(full["precision"][j]),
                             "recall": float(full["recall"][j]),
                             "f1": float(full["f1"][j]),
-                            "threshold": float(np.broadcast_to(th, (len(labels),))[j]),
+                            "threshold": float(th_rec[j]),
                         }
                         for j, lab in enumerate(labels)
                     ]

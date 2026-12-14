@@ -68,8 +68,10 @@ WK.mount("widget-prices", function (root, WK) {
   function draw() {
     var pred = D.pred[state.model][state.enc], token = D.tokens[state.enc];
     var low = pred.filter(function (v) { return v < LO; }).length;
+    var high = pred.filter(function (v) { return v > HI; }).length;
     var title = "Predicted against actual, " + D.price.length + " test houses; on the dashed line a prediction is exact";
     if (low) title += ". " + low + " predictions below $30k sit on the bottom edge";
+    if (high) title += ". " + high + " predictions above $800k sit on the top edge";
     WK.clear(scatterBox);
     scatterBox.appendChild(VE.panel(title, scatter(pred, token)));
 
