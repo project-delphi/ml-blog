@@ -1,9 +1,10 @@
 """Read the experiment cache back as tables, figures and widget payloads.
 
 Experiment scores are reported as the mean over seeds with the range from the
-lowest seed to the highest. The threshold sweeps behind the confusion matrices
-and the threshold widget come from one split (seed 0), and the posts say so
-wherever they quote them.
+lowest seed to the highest. In Parts 1 to 3, the threshold sweeps behind the
+confusion matrices and the threshold widget come from one split (seed 0), and
+the posts say so wherever they quote them; Part 6's sweep covers all five
+seeds.
 """
 
 from __future__ import annotations
