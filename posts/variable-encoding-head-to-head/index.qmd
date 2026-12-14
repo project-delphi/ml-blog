@@ -66,6 +66,12 @@ _g = per_seed("gbdt")
 assert (_g[["naive", "default", "careful"]].max(axis=1) - _g[["naive", "default", "careful"]].min(axis=1)).max() < 0.015
 assert scores[scores.encoding == "tuned"].threshold.max() < 0.5
 GAIN = {mdl: R.mean_of(scores, mdl, "tuned", "f1") - R.mean_of(scores, mdl, "naive", "f1") for mdl in MODELS}
+_lift = {p: R.mean_of(scores, "logistic", p, "f1") / R.mean_of(scores, "logistic", "naive", "f1") for p in ["careful", "tuned"]}
+assert 1.45 < _lift["careful"] < _lift["tuned"] < 1.65  # "by half"
+_spread = scores.groupby(["model", "encoding"]).f1.agg(lambda f: f.max() - f.min())
+assert _spread.idxmax() == ("logistic", "naive")  # "varies the most between seeds"
+_c = {p: scores[(scores.model == "logistic") & (scores.encoding == p)][["tp", "fp"]].mean() for p in ["naive", "careful"]}
+assert _c["careful"].tp > 1.5 * _c["naive"].tp and _c["careful"].fp < _c["naive"].fp
 ```
 
 Each part of this series changed one thing and held everything else still: the categories in Part 2, the numbers in Part 4, the answer in Parts 5 to 7. That is the only way to see what one choice does. It is not how a model gets built. In practice every choice is made at once, and most of them are made by default, by whatever the first function called happens to do.
@@ -81,16 +87,16 @@ The task is Part 2's: predict whether a person earns over $50,000 a year from th
 #| tbl-cap: "The four pipelines. Each is fitted on the training rows of each seed's split."
 cols = scores.groupby("encoding").columns.first()
 R.md(pd.DataFrame({
-    "categories": ["integer codes, alphabetical", "one-hot", "one-hot", "one-hot"],
+    "categories": ["integer codes from 0, alphabetical", "one-hot", "one-hot", "one-hot"],
     "numbers": ["raw", "standardised", "cubic splines", "cubic splines"],
     "threshold": ["0.5", "0.5", "0.5", "chosen on the validation rows for F1"],
     "columns": [f"{int(cols[p])}" for p in PIPELINES],
 }, index=[NAMES[p] for p in PIPELINES]))
 ```
 
-- **Integer codes, raw numbers** is what a model gets when nobody chooses: the codes scikit-learn's `OrdinalEncoder` and R's `factor()` hand out, and the numbers as they come. Part 2 showed what the codes do to a linear model, and Part 4 what raw capital gains do to training with Adam.
+- **Integer codes, raw numbers** is what a model gets when nobody chooses: the codes scikit-learn's `OrdinalEncoder` hands out, 0 upwards in alphabetical order and unscaled, and the numbers as they come. R's `as.integer(factor(x))` gives the same order, counting from 1. Part 2 showed what the codes do to a linear model, and Part 4 what raw capital gains do to training with Adam.
 - **One-hot, standardised** is the usual default, the first thing most tutorials do.
-- **One-hot, splines** adds Part 4's best encoding for numbers, which lets a straight line bend.
+- **One-hot, splines** adds Part 4's best-scoring encoding for numbers, which lets a straight line bend. It splines all four numbers as they come. Part 4's other advice, to log what is skewed, is left out: there the log changed what the model believed about large capital gains, not its F1.
 - **Threshold tuned** keeps that model and changes only the decision: instead of saying yes at a probability of 0.5, it says yes at whichever threshold gave the best F1 on the validation rows, as in Part 6.
 
 The models are the same three as throughout, on the same five seeds: logistic regression and an MLP (hidden layers of 64 and 32) trained with Adam for 30 epochs, and gradient-boosted trees, 200 rounds.
@@ -163,7 +169,7 @@ The cost, as in Parts 5 and 6, is accuracy. The tuned models say yes more often,
 Pick a model and a pipeline. The matrix counts, for an average test set, how many people were predicted to earn over $50,000 against how many do; the bars compare the four pipelines' F1. Three things to try:
 
 - **Logistic regression, integer codes and raw numbers.** The "found" corner is small: the model misses most of the high earners.
-- **Step through to one-hot, splines.** The found corner nearly doubles, while false alarms fall a little.
+- **Step through to one-hot, splines.** The found corner grows from `{python} f"{_c['naive'].tp:.0f}"` people to `{python} f"{_c['careful'].tp:.0f}"`, while false alarms fall from `{python} f"{_c['naive'].fp:.0f}"` to `{python} f"{_c['careful'].fp:.0f}"`.
 - **Boosted trees, integer codes then one-hot.** Almost nothing changes until the threshold is tuned.
 
 ::: {#widget-h2h}
@@ -284,7 +290,7 @@ The same ideas go by different names in each toolkit, and the defaults differ mo
 
 ## Encode on purpose
 
-- **For a linear model, every encoding is a modelling decision.** One-hot the categories, scale and shape the numbers, and the same model gains half again in F1.
+- **For a linear model, every encoding is a modelling decision.** One-hot the categories, scale and shape the numbers, and the same model's F1 rises by half.
 - **For a network, encoding is mostly about training.** Poor encodings cost it speed and stability more than they cap what it can learn.
 - **For trees, leave the inputs alone** and spend the effort on the answer and the threshold.
 - **Choose the answer's encoding for what you'll do with the prediction**: a probability you'll threshold, a set of labels, a typical value or an average.

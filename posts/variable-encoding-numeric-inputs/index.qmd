@@ -103,7 +103,7 @@ def settle(model, enc):
 
 
 SETTLE = {e: settle("logistic", e) for e in ENCODINGS}
-assert max(SETTLE[e] for e in ["standard", "log", "bins"]) <= 5 < SETTLE["spline"]
+assert max(SETTLE[e] for e in ["standard", "log", "bins"]) <= 5 < min(SETTLE[e] for e in ["spline", "minmax", "raw"])
 _s = train0.capital_gain
 CGMAX = (ad.capital_gain.max() - _s.mean()) / _s.std(ddof=0)
 ZERO = {c: 100 * (ad[c] == 0).mean() for c in SKEW}
@@ -153,6 +153,7 @@ for name in ["raw", "standard", "minmax", "log"]:
     look[R.LABELS[name]] = {NAMES[c]: (f"{x:,.0f}" if name == "raw" else f"{x:.2f}") for c, x in zip(NUM, X)}
 WIDE = {name: make(name).fit(train0).transform(pick)[0].shape[1] for name in ["bins", "spline"]}
 BINS = {c: int(make("bins", [c]).fit(train0).model.n_bins_[0]) for c in NUM}
+assert BINS["capital_gain"] == BINS["capital_loss"] == 1  # "each for the two capital columns"
 ```
 
 Take one person from the test rows: `{python} PERSON["age"]` years old, `{python} PERSON["education_num"]` years of education, `{python} PERSON["hours_per_week"]` hours a week, and a capital gain of $`{python} f"{PERSON['capital_gain']:,}"`. Here are the numbers a model receives under the four encodings that keep one column per input:
@@ -228,7 +229,7 @@ fig.tight_layout(rect=(0, 0.14, 1, 1))
 plt.show()
 ```
 
-Five of the curves settle within a few epochs. The raw one doesn't.
+Only three of the six curves settle within a few epochs. Splines take longer, min-max is still falling when training stops, and the raw one lurches from epoch to epoch.
 
 - **Raw numbers swing the loss wildly.** After one epoch the raw logistic regression's validation loss averages `{python} f"{FIRST['raw']:.1f}"`, against `{python} f"{FIRST['standard']:.2f}"` standardised, and from then on it jumps by `{python} f"{JUMP['raw']:.2f}"` from one epoch to the next on average, against `{python} f"{JUMP['standard']:.3f}"`. Adam, the optimiser used here, moves each weight by roughly the same small amount per step, about its learning rate of 0.01. For age that is gentle: a change of 0.01 in age's weight moves a 40-year-old's log-odds by 0.4. For capital gain it is violent: the same change moves the log-odds of someone with a $99,999 gain by about 1,000. So the model overshoots back and forth. Where training happens to stop decides the score: the raw logistic regression's F1 runs from `{python} rng("logistic", "raw")` across the five seeds.
 - **Min-max scaling is steady but slow.** Squeezed onto 0 to 1, capital gain is within a few hundredths of 0 for nearly everyone, so its weight needs many more updates to grow large enough to matter. Logistic regression's loss is still falling at epoch 30.
@@ -333,7 +334,7 @@ Pick an input and an encoding. The top panel draws the columns the model receive
 
 - **Age, then switch from standardised to cubic splines.** The straight line turns into the hump the grey dots trace.
 - **Capital gain under 8 quantile bins.** One column, flat at 1, and a learned effect of zero: the bins threw the column away.
-- **Capital gain under raw, then standardised, then the log.** The columns differ only in scale until the log, and the learned effect goes from absurd to plausible.
+- **Capital gain under raw, then standardised, then the log.** The columns differ only in scale until the log. Raw and standardised, the learned line runs off the top of the chart, and the panel's title says how far; under the log it levels off at `{python} f"{CG['log']:+.1f}"`.
 
 ::: {#widget-numeric}
 :::

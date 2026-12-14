@@ -104,6 +104,10 @@ def target(name, Y, classes=None):
         return Y / Y.sum(axis=1, keepdims=True)
     keys, _ = combos(Y)
     idx = {k: i for i, k in enumerate(classes)}
+    # A validation row whose combination the training split never had is
+    # given class 0 here. That only skews the logged powerset val_loss, which
+    # nothing reads: training runs a fixed number of epochs, and the scores
+    # compare decoded label sets with the true ones.
     return np.eye(len(classes))[[idx.get(k, 0) for k in keys]]
 
 

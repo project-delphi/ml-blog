@@ -4,11 +4,14 @@ Three input pipelines feed the same three models as the earlier parts, on the
 same five seeds; a fourth row changes only the decision threshold:
 
 - ``naive``: the seven categorical columns as integer codes in alphabetical
-  order, the four numeric columns raw, and a threshold of 0.5. What a model
-  gets when nobody chooses.
+  order, 0 upwards and unscaled, the four numeric columns raw, and a
+  threshold of 0.5. What a model gets when nobody chooses.
 - ``default``: one-hot categories and standardised numbers (Parts 2 and 4).
-- ``careful``: one-hot categories and cubic splines on the numbers, so a
-  linear model can bend (Part 4).
+- ``careful``: one-hot categories and cubic splines on all four numbers, so a
+  linear model can bend (Part 4's best-scoring encoding). The capital columns
+  are splined as they come, not logged first. In a trial run, logging them
+  instead lowered F1 for logistic regression and the MLP; Part 4 found the
+  log changes what a model believes about large gains, not its F1.
 - ``tuned``: the ``careful`` model, with the threshold chosen on the
   validation rows to maximise F1 (Part 6).
 
@@ -44,7 +47,7 @@ THRESHOLDS = np.round(np.arange(0.05, 0.951, 0.01), 2)
 
 def make(name: str):
     if name == "naive":
-        return E.Combined(E.IntegerCode(CAT), E.Numeric(NUM, "raw"))
+        return E.Combined(E.IntegerCode(CAT, scale=False), E.Numeric(NUM, "raw"))
     if name == "default":
         return E.Combined(E.OneHot(CAT), E.Numeric(NUM, "standard"))
     return E.Combined(E.OneHot(CAT), E.Numeric(NUM, "spline"))

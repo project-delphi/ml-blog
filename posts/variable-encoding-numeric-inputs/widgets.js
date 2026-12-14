@@ -33,6 +33,8 @@ WK.mount("widget-numeric", function (root, WK) {
   Object.keys(tiles).forEach(function (k) { f.stats.appendChild(tiles[k].root); });
   root.appendChild(f.root);
 
+  var YLIM = [-5, 7];
+
   function xlabel(c) {
     return c === "capital_gain" ? "capital gain, as log10(1 + dollars)" : D.names[c];
   }
@@ -57,15 +59,20 @@ WK.mount("widget-numeric", function (root, WK) {
 
     // 2. What logistic regression learned, against the raw log-odds.
     var E = D.effect[c][e], emp = D.empirical[c];
+    var title = "What logistic regression learned: change in log-odds of a high income, other inputs at their medians";
+    // The chart keeps one scale so encodings compare; say when a line leaves it.
+    var top = Math.max.apply(null, E.y), bottom = Math.min.apply(null, E.y);
+    if (top > YLIM[1]) title += ". The line leaves the top of the chart and reaches " + VE.num(top, 0);
+    if (bottom < YLIM[0]) title += ". The line leaves the bottom of the chart and reaches " + VE.num(bottom, 0);
     WK.clear(learnBox);
     learnBox.appendChild(VE.panel(
-      "What logistic regression learned: change in log-odds of a high income, other inputs at their medians",
+      title,
       VE.lines({
         series: [
           { label: "the data, raw", token: "muted", x: emp.x, y: emp.y, strong: false, dash: "2 3" },
           { label: D.labels[e], token: tok, x: x, y: E.y, lo: E.lo, hi: E.hi }
         ],
-        width: 660, height: 250, ylim: [-5, 7], xlabel: xlabel(c), ylabel: "change in log-odds"
+        width: 660, height: 250, ylim: YLIM, xlabel: xlabel(c), ylabel: "change in log-odds"
       })));
 
     tiles.cols.set(String(B.length));
