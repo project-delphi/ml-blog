@@ -54,14 +54,16 @@ class EmbedNet(nn.Module):
 
     Each many-level column gets a table of ``dim`` numbers per level
     (``nn.Embedding``), indexed by :class:`~vencoding.encoders.Codes`. Row 0 of
-    each table stands for a level the training rows never had. The looked-up
+    each table stands for a level the training rows never had; no training row
+    reaches it, so it is held at zeros (``padding_idx=0``) rather than left at
+    its random start, and an unseen level adds nothing to the input. The looked-up
     rows are joined to the dense columns and fed to a linear layer
     (``hidden=()``, a logistic regression) or an MLP.
     """
 
     def __init__(self, sizes, dim: int, d_dense: int, hidden=()):
         super().__init__()
-        self.tables = nn.ModuleList(nn.Embedding(k, dim) for k in sizes)
+        self.tables = nn.ModuleList(nn.Embedding(k, dim, padding_idx=0) for k in sizes)
         self.head = mlp(dim * len(sizes) + d_dense, 1, hidden)
 
     def forward(self, codes, dense):

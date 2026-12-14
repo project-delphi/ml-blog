@@ -100,6 +100,7 @@ class OneHot:
         self.levels, self.kept = {}, {}
         for c in self.columns:
             counts = df[c].value_counts()
+            counts = counts[counts > 0]  # a categorical dtype lists unused levels
             levels = sorted(counts.index[counts >= self.min_count])
             self.kept[c] = levels
             self.levels[c] = levels[1:] if self.drop_first else levels
@@ -280,7 +281,8 @@ class Codes:
 
     Levels are numbered 1 to K by frequency in the training rows; 0 is kept
     for a level the training rows never had, as Keras's ``StringLookup``
-    keeps 0 for ``[UNK]``.
+    keeps 0 for ``[UNK]``. Training never updates that row, so
+    :class:`~vencoding.train.EmbedNet` holds it at zeros.
     """
 
     def __init__(self, columns):

@@ -52,6 +52,11 @@ y = ad.income.to_numpy()
 scores = R.load("many_levels_scores")
 curves = R.load("many_levels_curves")
 leak = R.load("leakage_scores")
+# "never gets back down to that low": the leaky MLP's mean validation curve on the rarest column
+_lc = R.load("leakage_curves")
+_lc = _lc[(_lc.column == "job_age_hours") & (_lc.encoding == "naive") & (_lc.model == "mlp")]
+_v = _lc.groupby("epoch").val_loss.mean()
+assert (_v.loc[_v.idxmin() + 1 :] > _v.min()).all()
 ORDER = ["onehot", "onehot_rare", "target", "hash64", "hash1024", "embed8"]
 LEAK = ["naive", "smoothed", "crossfit"]
 
@@ -288,7 +293,7 @@ The price is collisions. With 64 columns, the `{python} HASH["levels"]` levels i
 
 ### An embedding learns a few numbers per level
 
-An embedding [@guo2016] gives each level its own short row of numbers, here 8, stored in a table and learned during training like any other weight. A network looks up the person's job and country, joins the two rows to the other inputs, and carries on. The 16 numbers in @fig-look came out of one trained logistic regression. Levels that push the prediction the same way tend to end up with similar rows [@guo2016]. An embedding needs a model trained by gradient descent, so the boosted trees below don't get one.
+An embedding [@guo2016] gives each level its own short row of numbers, here 8, stored in a table and learned during training like any other weight. A network looks up the person's job and country, joins the two rows to the other inputs, and carries on. The 16 numbers in @fig-look came out of one trained logistic regression. A job the training rows never had gets a row of zeros, so it adds nothing and the model leans on the other inputs; left at its random starting values, that row would add noise, because no training row ever updates it. Levels that push the prediction the same way tend to end up with similar rows [@guo2016]. An embedding needs a model trained by gradient descent, so the boosted trees below don't get one.
 
 ## Wide inputs make the network overfit within five epochs
 
@@ -434,7 +439,7 @@ Without smoothing the value is the label itself. Over all the lone rows, its cor
 
 The smoothed column in the table is identical to the one without smoothing. scikit-learn's automatic smoothing pulls a level toward the overall share by how much its rows disagree, and a level with one row has nothing to disagree with, so it isn't pulled at all. The correlation with the row's own label stays `{python} LONE["smoothed"]`.
 
-A fixed amount of smoothing, such as `smooth=10`, would pull every lone row toward the overall share, a lone 1 to about `{python} FIXED["one"]` and a lone 0 to about `{python} FIXED["zero"]`. The numbers look tamer, but the order survives: every lone row with label 1 still gets a higher value than every lone row with label 0, and a model only needs the order. The tidymodels encoder later in this post shrinks every level toward the average, lone levels included, and leaks just the same.
+A fixed amount of smoothing, such as `smooth=10`, would pull every lone row toward the overall share, a lone 1 to about `{python} FIXED["one"]` and a lone 0 to about `{python} FIXED["zero"]`. The numbers look tamer, but the order survives: every lone row with label 1 still gets a higher value than every lone row with label 0, and a model only needs the order. The tidymodels encoder later in this post shrinks every level toward the average, lone levels included, and still gives lone rows a feature that tracks their own label.
 
 ### Cross-fitting closes it
 
@@ -472,7 +477,7 @@ Three things show.
 - **On the rarer columns the training score races ahead and the test score falls.** With job, age and hours, boosted trees score `{python} lk("job_age_hours", "naive", "gbdt", "train_f1")` on their training rows and `{python} lk("job_age_hours", "naive", "gbdt")` on test rows; logistic regression `{python} lk("job_age_hours", "naive", "logistic", "train_f1")` and `{python} lk("job_age_hours", "naive", "logistic")`. Recall takes the worst of it: logistic regression's test recall is `{python} lk("job_age_hours", "naive", "logistic", "recall")`, against `{python} lk("job_age_hours", "crossfit", "logistic", "recall")` cross-fitted.
 - **Smoothing changes nothing that matters; cross-fitting closes the gap.** The smoothed results sit on top of the unsmoothed ones. Cross-fitted, the linear model's and the MLP's training and test scores meet, the trees' gap shrinks from `{python} GAP['naive']` to `{python} GAP['crossfit']`, and the test score is higher for every model: `{python} lk("job_age_hours", "crossfit", "gbdt")` for the trees, `{python} lk("job_age_hours", "crossfit", "mlp")` for the MLP and `{python} lk("job_age_hours", "crossfit", "logistic")` for logistic regression.
 
-A training score that is too good is the leak's signature. It shows in the training curves too: with a leaky encoding of the rarest column, the MLP's validation loss is lowest after epoch `{python} lk("job_age_hours", "naive", "mlp", "best_epoch", 0)`, and every epoch after that makes it worse. The widget below draws it.
+A training score that is too good is the leak's signature. It shows in the training curves too: with a leaky encoding of the rarest column, the MLP's validation loss is lowest after epoch `{python} lk("job_age_hours", "naive", "mlp", "best_epoch", 0)` and never gets back down to that low, climbing to `{python} lk("job_age_hours", "naive", "mlp", "val_loss")` by epoch 30. The widget below draws it.
 
 ## The widget shows the leak grow as the levels get rarer
 
@@ -505,7 +510,7 @@ Every library can do some of this, but the names differ, and so do the defaults 
 | hashing | `FeatureHasher`: 2^20 columns by default, signed | none | `Hashing(num_bins)`: one bin number, no sign | none | `textrecipes::step_dummy_hash`: 32 columns by default, signed |
 | embedding | none | `nn.Embedding` | `Embedding`, after `StringLookup` | none | `embed::step_embed` (trains a Keras model) |
 | lumping rare levels | `OneHotEncoder(min_frequency=...)`, off by default | none | `StringLookup(max_tokens=...)` keeps the most frequent | by hand, or `forcats::fct_lump_min` in the tidyverse | `step_other`: pools levels under 5% of rows by default |
-| a level never seen in training | target encoding gives the overall share; hashing hashes it like any other | an index error, unless you keep a row for it | `[UNK]`, index 0 | `NA`, and `predict` stops | `step_lencode_mixed` gives the average level's effect |
+| a level never seen in training | target encoding gives the overall share; hashing hashes it like any other | an index error, unless you keep a row for it (`padding_idx` holds it at zeros) | `[UNK]`, index 0, untrained unless rare levels share it | `NA`, and `predict` stops | `step_lencode_mixed` gives the average level's effect |
 
 :::
 
@@ -575,7 +580,8 @@ def encode(df):
 class Net(nn.Module):
     def __init__(self, d_dense, dim=8):
         super().__init__()
-        self.tables = nn.ModuleList(nn.Embedding(len(vocab[c]) + 1, dim) for c in MANY)
+        # padding_idx=0: no training row has code 0, so hold that row at zeros, not random
+        self.tables = nn.ModuleList(nn.Embedding(len(vocab[c]) + 1, dim, padding_idx=0) for c in MANY)
         self.out = nn.Linear(dim * len(MANY) + d_dense, 1)
 
     def forward(self, codes, dense):
@@ -608,8 +614,9 @@ keras.utils.set_random_seed(0)
 inputs, encoded = {}, []
 for c in MANY:
     inputs[c] = keras.Input(shape=(1,), dtype="string", name=c)
-    lookup = keras.layers.StringLookup()             # index 0 is [UNK]
-    lookup.adapt(train_df[c].to_numpy().astype(str))
+    # Index 0 is [UNK]. Levels with one training row go there too, so that row gets trained.
+    counts = train_df[c].value_counts()
+    lookup = keras.layers.StringLookup(vocabulary=counts.index[counts > 1].to_numpy().astype(str))
     embedding = keras.layers.Embedding(lookup.vocabulary_size(), 8)
     encoded.append(keras.layers.Flatten()(embedding(lookup(inputs[c]))))
 for c in FEW:
@@ -713,6 +720,7 @@ f1_tidy = float(re.search(r"f_meas\s+binary\s+([0-9.]+)", r_tidy).group(1))
 tidy_corr = float(re.search(r"correlation with own label: ([0-9.-]+)", r_tidy).group(1))
 TK = [f1_sk, f1_torch, f1_keras, f1_base, f1_tidy]
 TKR = (f"{min(TK):.3f}", f"{max(TK):.3f}")
+assert min(f1_torch, f1_keras) > max(f1_sk, f1_base, f1_tidy)  # "embeddings above the target encodings"
 CORR = {
     "hand": f"{np.corrcoef(by_hand[alone, 0], own)[0, 1]:.2f}",
     "cross": f"{np.corrcoef(crossed[alone, 0], own)[0, 1]:.2f}",
@@ -720,10 +728,10 @@ CORR = {
 }
 ```
 
-The five F1 scores run from `{python} TKR[0]` to `{python} TKR[1]`, with the embeddings at the top, as in the experiment. The more useful output is the correlation each toolkit prints for the training rows alone in their job:
+The five F1 scores run from `{python} TKR[0]` to `{python} TKR[1]`, with the embeddings above the target encodings, as in the experiment. The more useful output is the correlation each toolkit prints for the training rows alone in their job:
 
 - **scikit-learn protects you only inside a pipeline.** Called by hand, `fit` then `transform` gives those rows a feature with correlation `{python} CORR["hand"]` to their own label, the leak in full. `fit_transform` cross-fits, giving `{python} CORR["cross"]`, and a `Pipeline` or `ColumnTransformer` calls `fit_transform` for you.
-- **tidymodels doesn't cross-fit at all.** `step_lencode_mixed` smooths, by fitting a mixed model with a random effect per level, but the training rows are encoded with their own labels inside, correlation `{python} CORR["tidy"]`. On the job column the damage is small, as the experiment showed. On a column whose levels are mostly singletons, it is the leaky version in @fig-leak.
+- **tidymodels doesn't cross-fit at all.** `step_lencode_mixed` smooths, by fitting a mixed model with a random effect per level, but the training rows are encoded with their own labels inside, correlation `{python} CORR["tidy"]`. On the job column the damage is small, as the experiment showed. This post didn't run it on the rarer columns, but there too each training row would carry its own label, the condition behind the leak in @fig-leak, and only cross-fitting removes it.
 - **Base R does what you write.** The tab above cross-fits by hand in a dozen lines; the one-line version, `ave(tr$income, tr$job)`, leaks.
 
 ## One-hot or embeddings for linear models and networks, a cross-fitted target encoding for trees

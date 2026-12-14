@@ -24,7 +24,9 @@ same scorecard on the training rows with a ``train_`` prefix).
 
 Run from series/variable-encoding/python as
 ``.venv-variable-encoding/bin/python -m vencoding.runs.many_levels``;
-``--seeds 0`` runs one seed and writes nothing (a timing pilot).
+``--seeds 0`` runs one seed and writes nothing (a timing pilot);
+``--only embed8`` reruns the named encodings on every seed and replaces just
+their rows in the cache.
 """
 
 from __future__ import annotations
@@ -38,7 +40,7 @@ from .. import encoders as E
 from .. import metrics as M
 from .. import train as T
 from ..data import ADULT_NUM, adult
-from .common import SEEDS, save
+from .common import CACHE, SEEDS, save
 
 MANY = ["job", "native_country"]
 FEW = ["marital_status", "relationship", "race", "sex"]
@@ -131,13 +133,13 @@ def width(X) -> int:
     return X.shape[1]
 
 
-def main(seeds=SEEDS, write: bool = True) -> None:
+def main(seeds=SEEDS, write: bool = True, only=None) -> None:
     df = with_job(adult())
     y = df["income"].to_numpy()
     curves, scores = [], []
     for seed in seeds:
         tr, va, te = T.split(len(df), y, seed)
-        for name in ENCODINGS:
+        for name in only or ENCODINGS:
             X, sizes = encode(name, df, y, tr, va, te, seed)
             for model in MODELS:
                 if name == "embed8" and model == "gbdt":
@@ -173,16 +175,41 @@ def main(seeds=SEEDS, write: bool = True) -> None:
                     f"{hist[-1]['seconds']:.0f}s",
                     flush=True,
                 )
-    if write:
-        save(pd.DataFrame(curves), "many_levels_curves.csv.gz")
-        save(pd.DataFrame(scores), "many_levels_scores.csv")
+    if not write:
+        return
+    curves, scores = pd.DataFrame(curves), pd.DataFrame(scores)
+    if only:
+        curves, scores = (
+            _splice(curves, "many_levels_curves.csv.gz", only),
+            _splice(scores, "many_levels_scores.csv", only),
+        )
+    save(curves, "many_levels_curves.csv.gz")
+    save(scores, "many_levels_scores.csv")
+
+
+def _splice(new: pd.DataFrame, name: str, only) -> pd.DataFrame:
+    """The cached table with the rows of the ``only`` encodings replaced."""
+    old = pd.read_csv(CACHE / name)
+    out = pd.concat([old[~old.encoding.isin(only)], new], ignore_index=True)
+    rank = {e: i for i, e in enumerate(ENCODINGS)}
+    keys = pd.DataFrame(
+        {
+            "seed": out.seed,
+            "encoding": out.encoding.map(rank),
+            "model": out.model.map(MODELS.index),
+        }
+    )
+    return out.loc[keys.sort_values(list(keys), kind="stable").index].reset_index(
+        drop=True
+    )
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--seeds", type=int, nargs="*", help="a pilot: writes nothing")
+    ap.add_argument("--seeds", type=int, nargs="+", help="a pilot: writes nothing")
+    ap.add_argument("--only", nargs="+", choices=ENCODINGS, help="rerun these, splice")
     a = ap.parse_args()
-    if a.seeds:
-        main(a.seeds, write=False)
+    if a.seeds is not None:
+        main(a.seeds, write=False, only=a.only)
     else:
-        main()
+        main(only=a.only)
