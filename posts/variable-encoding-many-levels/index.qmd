@@ -1,0 +1,762 @@
+---
+title: "Variable Encoding, Part 3: Categories With Many Levels"
+subtitle: "One-hot, lumping, target encoding, hashing and embeddings on a 727-level column, and how a target encoding leaks the answer"
+description: "Six encodings of a census job column with hundreds of levels, three models, five seeds. One-hot and embeddings suit networks, a cross-fitted target encoding suits trees, and a target encoding fitted the obvious way scores F1 0.94 on its training rows and 0.54 on new ones."
+author: "Ravi Kalia"
+date: "2026-12-13"
+categories: [Variable Encoding, Machine Learning, Statistics]
+image: "./cover.png"
+tags: [target-encoding, feature-hashing, embeddings, leakage, adult-income, scikit-learn, pytorch, keras, r, tidymodels]
+jupyter: variable-encoding-blog
+series-dir: ../../series/variable-encoding
+bibliography: ../../series/variable-encoding/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+  - widgets.js
+  - widget-data/data.js
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![Categories With Many Levels](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import os
+
+os.environ.setdefault("KERAS_BACKEND", "tensorflow")
+os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+import vencoding as ve
+from vencoding import encoders as E
+from vencoding import report as R
+from vencoding import train as T
+from vencoding.runs.leakage import COLUMNS, target, with_rare
+from vencoding.runs.many_levels import FEW, MANY, MIN_COUNT, NUM, dense
+
+ve.plot.setup()
+ad = with_rare(ve.data.adult())
+y = ad.income.to_numpy()
+scores = R.load("many_levels_scores")
+curves = R.load("many_levels_curves")
+leak = R.load("leakage_scores")
+ORDER = ["onehot", "onehot_rare", "target", "hash64", "hash1024", "embed8"]
+LEAK = ["naive", "smoothed", "crossfit"]
+
+tr, va, te = T.split(len(ad), y, 0)  # seed 0's split, for the pictures
+train0 = ad.iloc[tr]
+
+
+def m(model, enc, col, d=3):
+    return f"{R.mean_of(scores, model, enc, col):.{d}f}"
+
+
+def lk(column, enc, model, col="f1", d=3):
+    s = leak[(leak.column == column) & (leak.encoding == enc) & (leak.model == model)]
+    return f"{s[col].mean():.{d}f}"
+
+
+def secs(model, enc):
+    return f"{R.mean_of(scores, model, enc, 'seconds'):.0f}"
+
+
+def settle(model, enc, col="val_loss"):
+    """Mean loss at the last epoch or round."""
+    return f"{R.curve_band(curves, model, enc, col)[1][-1]:.3f}"
+
+
+def lowest(model, enc):
+    """(lowest mean validation loss, the epoch or round where it falls)."""
+    x, yv, _, _ = R.curve_band(curves, model, enc)
+    i = int(np.argmin(yv))
+    return f"{yv[i]:.3f}", f"{x[i]:.0f}"
+
+
+def _lows(model, encs):
+    return [float(lowest(model, e)[0]) for e in encs]
+
+
+LOGLO = (f"{min(_lows('logistic', ['onehot', 'onehot_rare', 'target', 'hash1024', 'embed8'])):.3f}",
+         f"{max(_lows('logistic', ['onehot', 'onehot_rare', 'target', 'hash1024', 'embed8'])):.3f}")
+
+
+def counts(col, rows=ad):
+    return rows[col].value_counts()
+
+
+JOB = counts("job")
+J = {
+    "rows": f"{len(ad):,}",
+    "levels": f"{len(JOB):,}",
+    "single": f"{(JOB == 1).sum():,}",
+    "median": f"{JOB.median():.0f}",
+    "under": f"{(JOB < MIN_COUNT).sum():,}",
+    "countries": f"{ad.native_country.nunique()}",
+    "us": f"{100 * (ad.native_country == 'United-States').mean():.0f}",
+}
+FIFTH = ad[np.arange(len(ad)) % 5 != 4]  # the toolkit section's training rows
+assert (FIFTH.job.value_counts(normalize=True) < 0.05).all()  # step_other keeps only the top job
+WID = {
+    name: E.fit_transform(enc, train0, y[tr])[0].shape[1]
+    for name, enc in {
+        "onehot": E.OneHot(MANY),
+        "onehot_rare": E.OneHot(MANY, min_count=MIN_COUNT),
+        "dense": dense(),
+    }.items()
+}
+```
+
+You have met columns like these. A postcode, a product code, a job title typed into a form, the name of a hospital or a school. Each has hundreds or thousands of different values, most of them rare. [Part 2](../variable-encoding-categorical-inputs/) settled what to do with a column of a handful of levels, sixteen at most: one-hot for linear models and networks, anything for trees. One-hot still works on a column with a thousand levels, but it spends a column on every level, including levels that turn up once. So the libraries offer other ways to turn a level into numbers, and one of them, target encoding, can quietly leak the answer into the features.
+
+On a column built from the census data used in this series, one where most levels hold a single person, boosted trees given a target encoding fitted the obvious way score an F1 of `{python} lk("job_age_hours", "naive", "gbdt", "train_f1")` on the rows they trained on and `{python} lk("job_age_hours", "naive", "gbdt")` on new rows. The same column encoded with one extra precaution scores `{python} lk("job_age_hours", "crossfit", "gbdt")` on new rows. This post shows where that gap comes from, using the series' three lenses: what each encoding hands the model, what it does to training, and what it does to the scorecard. It ends, as each part does, with how scikit-learn, PyTorch, Keras, base R and tidymodels name these encodings, and which of them protects you from the leak.
+
+## A job description has 727 levels, most held by a handful of people
+
+The data is Adult again [@kohavi1996]: `{python} J["rows"]` people from the 1994 US Census, and whether each earned over $50,000 a year. None of its columns has hundreds of levels, so this post makes one the way such columns usually arise, by joining fields: a **job** is an occupation, an education and a type of employer, such as `Prof-specialty|Masters|Private`. The second many-level column is native country, which Part 2 left out.
+
+```{python}
+#| label: tbl-many
+#| tbl-cap: "The two many-level columns. A level is one distinct value; 'rows' counts people."
+def describe(col):
+    c = counts(col)
+    return {
+        "levels": f"{len(c):,}",
+        "levels held by one person": f"{(c == 1).sum():,}",
+        "median rows per level": f"{c.median():.0f}",
+        f"levels with under {MIN_COUNT} rows": f"{(c < MIN_COUNT).sum():,}",
+        "most common level": f"{c.index[0]} ({c.iloc[0]:,} rows)",
+    }
+
+
+R.md(pd.DataFrame({"job": describe("job"), "native country": describe("native_country")}).T)
+```
+
+Half the jobs are held by `{python} J["median"]` people or fewer, and `{python} J["single"]` are held by one person. Native country has fewer levels, but `{python} J["us"]`% of the people were born in the United States, so most of its other levels are rare too. The other inputs are the four few-level columns that the job doesn't absorb (marital status, relationship, race and sex), one-hot encoded, and the four numeric columns, standardised. Only the encoding of the two many-level columns changes from run to run.
+
+## Six encodings turn one rare job into very different numbers
+
+```{python}
+#| label: person
+#| include: false
+cnt = counts("job", train0)
+test0 = ad.iloc[te]
+# A job with a few training rows that disagree, so smoothing has something to do.
+pick = test0[(test0.job == "Tech-support|Some-college|Local-gov")
+             & (test0.native_country == "United-States")].iloc[[0]]
+PERSON = {"job": pick.job.iloc[0], "count": int(cnt[pick.job.iloc[0]])}
+
+oh = E.OneHot(MANY).fit(train0)
+rare = E.OneHot(MANY, min_count=MIN_COUNT).fit(train0)
+tgt = E.TargetMean(MANY, smooth="auto").fit(train0, y[tr])  # new rows: shares from all training rows
+h64 = E.Hashed(MANY, 64).fit(train0)
+codes = E.Codes(MANY).fit(train0)
+
+# One logistic regression with an 8-number embedding per level, trained on seed 0.
+rest = dense().fit(train0)
+split = {k: (codes.transform(ad.iloc[i])[0], rest.transform(ad.iloc[i])[0]) for k, i in [("tr", tr), ("va", va)]}
+net = T.EmbedNet(codes.sizes, 8, split["tr"][1].shape[1])
+_, net = T.fit_net(net, split["tr"], y[tr], split["va"], y[va], epochs=30, lr=1e-2, seed=0)
+emb = np.concatenate([
+    net.tables[i].weight.detach().numpy()[codes.transform(pick)[0][0, i]] for i in range(len(MANY))
+])
+LOOK = {
+    "onehot": oh.transform(pick),
+    "onehot_rare": rare.transform(pick),
+    "target": tgt.transform(pick),
+    "hash64": h64.transform(pick),
+}
+SHARE = {c: f"{v:.2f}" for c, v in zip(MANY, LOOK["target"][0][0])}
+JOB_SHARE = f"{y[tr][train0.job == PERSON['job']].mean():.2f}"
+ALL_SHARE = f"{y[tr].mean():.2f}"
+```
+
+@fig-look shows what each encoding hands a model for one person from the test rows, a person the models never trained on. Their job, `{python} PERSON["job"]`, has `{python} PERSON["count"]` rows in the training data. Every encoder was fitted on the training rows of one split.
+
+
+```{python}
+#| label: fig-look
+#| fig-cap: "One person's job and native country as five of the encodings hand them to a model; hashing into 1,024 columns looks like the 64-column row, only wider. One-hot, lumped one-hot and hashing are drawn as strips with a mark at each number that isn't 0; the target and embedding rows show every number."
+fig, axes = plt.subplots(5, 1, figsize=(10, 6.2))
+
+
+def strip(ax, x, title, labels, cmap="Blues", vmin=0, vmax=1.3):
+    """A long row of numbers, with each nonzero entry marked and labelled."""
+    ax.imshow(x, cmap=cmap, aspect="auto", vmin=vmin, vmax=vmax)
+    ax.set_xticks([]); ax.set_yticks([])
+    ax.set_title(title, fontsize=10, loc="left")
+    width, marks = x.shape[1], np.flatnonzero(x[0])
+    gap = max(0.01 * width, 1.2)
+    right = marks.min() > 0.6 * width  # near the right edge, write the labels to the left
+    anchor = marks.min() - gap if right else marks.max() + gap  # clear of every mark
+    for k, j in enumerate(marks):
+        ax.axvline(j, color=ve.plot.INK, lw=1.6)
+        ax.text(anchor, -0.22 + 0.44 * k, labels[j], fontsize=8,
+                ha="right" if right else "left", va="center", color=ve.plot.INK)
+
+
+def level(name):
+    col, value = name.split("=", 1)
+    return f"{col.replace('_', ' ')} = {value}"
+
+
+X, n = LOOK["onehot"]
+strip(axes[0], X, f"one-hot: {X.shape[1]} numbers for the two columns, two of them 1",
+      {j: level(n[j]) for j in range(len(n))})
+X, n = LOOK["onehot_rare"]
+strip(axes[1], X, f"one-hot, levels under {MIN_COUNT} rows lumped: {X.shape[1]} numbers",
+      {j: level(n[j]) for j in range(len(n))})
+X, n = LOOK["target"]
+ax = axes[2]
+ax.imshow(X, cmap="Purples", aspect="auto", vmin=0, vmax=1)
+for j, (c, v) in enumerate(zip(MANY, X[0])):
+    ax.text(j, 0, f"{c.replace('_', ' ')}: {v:.2f}", ha="center", va="center", fontsize=9)
+ax.set_xticks([]); ax.set_yticks([])
+ax.set_title("target encoding: 2 numbers, each level's share of high earners", fontsize=10, loc="left")
+X, n = LOOK["hash64"]
+where = {}
+for tok in h64.tokens(pick)[0]:  # which column each value hashes to, and with which sign
+    x = h64.hasher.transform([[tok]]).toarray()[0]
+    j = int(np.flatnonzero(x)[0])
+    where[j] = f"{level(tok)}: column {j}, {x[j]:+.0f}"
+strip(axes[3], X, "hashed into 64 columns: 64 numbers, a +1 or -1 where each value lands", where,
+      cmap="RdBu", vmin=-1.6, vmax=1.6)
+ax = axes[4]
+ax.imshow(emb[None, :], cmap="RdBu", aspect="auto", vmin=-np.abs(emb).max() * 1.4, vmax=np.abs(emb).max() * 1.4)
+for j, v in enumerate(emb):
+    ax.text(j, 0, f"{v:.2f}", ha="center", va="center", fontsize=7.5)
+ax.axvline(7.5, color="white", lw=3)
+ax.set_xticks([]); ax.set_yticks([])
+ax.set_title("embedding: 16 numbers, 8 for the job and 8 for the country, learned in training",
+             fontsize=10, loc="left")
+fig.tight_layout()
+plt.show()
+```
+
+### One-hot spends a column on every level, even a level held by one person
+
+One-hot gives this person two 1s in a row of `{python} WID["onehot"]` numbers, one for each job and country seen in training. Nothing is lost, and a linear model gets one weight per level. The cost is the width, and the weights for rare levels are learned from a handful of rows, so a flexible model can memorise them.
+
+### Lumping pools the rare levels into one column
+
+Lumping keeps a column for each level with at least `{python} MIN_COUNT` training rows and sends every other level to a shared **other** column. This person's job has only `{python} PERSON["count"]`, so it goes to `job=other`. The row shrinks to `{python} WID["onehot_rare"]` numbers, and the model can no longer tell the rare jobs apart.
+
+### Target encoding swaps a level for its share of high earners
+
+A target encoding [@micci2001] replaces each level with the share of training rows at that level whose label is 1. The person's whole job becomes one number, and their country another. With only `{python} PERSON["count"]` rows behind it, a raw share is noisy, so the usual version **smooths** it, pulling a level's share toward the overall share of `{python} ALL_SHARE`. This person's job has a raw share of `{python} JOB_SHARE`; smoothed, it is the `{python} SHARE["job"]` in the figure, beside `{python} SHARE["native_country"]` for their country. scikit-learn's default, `smooth="auto"`, decides how far to pull each level from two things: how many rows it has, and how much those rows disagree with each other. A level with many rows is barely moved. So is a level whose rows all have the same label, however few they are, which matters in a moment.
+
+Two numbers instead of `{python} WID["onehot"]`, and each one points straight at the answer. That is what makes target encoding strong, and also what makes it dangerous, as a later section shows.
+
+### Hashing folds levels into a fixed number of columns, and some collide
+
+```{python}
+#| label: collisions
+#| include: false
+def buckets(n):
+    h = E.Hashed(MANY, n).fit(train0)
+    out = []
+    for c in MANY:
+        for v in train0[c].unique():
+            x = h.hasher.transform([[f"{c}={v}"]]).toarray()[0]
+            out.append(int(np.flatnonzero(x)[0]))
+    return pd.Series(out)
+
+
+b64, b1024 = buckets(64), buckets(1024)
+N_LEVELS = len(b64)
+HASH = {
+    "per64": f"{N_LEVELS / 64:.0f}",
+    "shared1024": f"{100 * b1024.map(b1024.value_counts()).gt(1).mean():.0f}",
+    "levels": f"{N_LEVELS:,}",
+}
+```
+
+Feature hashing [@weinberger2009] skips the vocabulary altogether. It runs each value, written as `job=Sales|HS-grad|Private`, through a hash function that picks one of a fixed number of columns, and puts a +1 or a −1 there (the sign comes from a second hash). Nothing is learned from the data, so the encoder needs no memory and handles a level it has never seen.
+
+The price is collisions. With 64 columns, the `{python} HASH["levels"]` levels in the training rows share about `{python} HASH["per64"]` to a column, and a linear model gets one weight for all of them, with the sign flipped for some. With 1,024 columns, `{python} HASH["shared1024"]`% of the levels still share their column with at least one other level, though each shares it with only a few others.
+
+### An embedding learns a few numbers per level
+
+An embedding [@guo2016] gives each level its own short row of numbers, here 8, stored in a table and learned during training like any other weight. A network looks up the person's job and country, joins the two rows to the other inputs, and carries on. The 16 numbers in @fig-look came out of one trained logistic regression. Levels that push the prediction the same way tend to end up with similar rows [@guo2016]. An embedding needs a model trained by gradient descent, so the boosted trees below don't get one.
+
+## Wide inputs make the network overfit within five epochs
+
+Each encoding was used to train the three models from Part 2, on five seeds: a logistic regression and an MLP (hidden layers of 64 and 32) in PyTorch, and gradient-boosted trees (`HistGradientBoostingClassifier`, 200 rounds). A seed reshuffles the 60/20/20 split and the starting weights, and every encoder is fitted on the training rows only. The target encoding here is scikit-learn's `TargetEncoder` with its default smoothing and five-fold cross-fitting, and a later section explains why the cross-fitting matters.
+
+```{python}
+#| label: fig-curves
+#| fig-cap: "Validation loss (log loss, lower is better) during training, averaged over five seeds; bands span the lowest and highest seed. Logistic regression and the MLP are measured per epoch, boosted trees per round. Boosted trees can't use an embedding."
+fig, axes = plt.subplots(1, 3, figsize=(10, 3.6))
+for ax, model in zip(axes, ["logistic", "mlp", "gbdt"]):
+    for enc in ORDER:
+        if model == "gbdt" and enc == "embed8":
+            continue
+        x, yv, lo, hi = R.curve_band(curves, model, enc)
+        keep = x > 0
+        ax.fill_between(x[keep], lo[keep], hi[keep], color=R.COLOURS[enc], alpha=0.12, lw=0)
+        ax.plot(x[keep], yv[keep], color=R.COLOURS[enc], lw=1.6, label=R.LABELS[enc])
+    ax.set_title(R.LABELS[model])
+    ax.set_xlabel("boosting round" if model == "gbdt" else "epoch")
+axes[0].set_ylabel("validation loss")
+axes[0].set_ylim(bottom=0.32)
+axes[1].set_ylim(bottom=0.31)
+axes[2].set_ylim(bottom=0.28)
+handles, labels = axes[0].get_legend_handles_labels()
+fig.legend(handles, labels, loc="lower center", ncol=3, frameon=False, fontsize=8)
+fig.tight_layout(rect=(0, 0.12, 1, 1))
+plt.show()
+```
+
+The curves split along the width of the input.
+
+- **The MLP overfits the wide encodings.** On one-hot and on 1,024 hashed columns its validation loss is lowest by about epoch `{python} lowest("mlp", "onehot")[1]` (`{python} lowest("mlp", "onehot")[0]`), then climbs to `{python} settle("mlp", "onehot")` by epoch 30, while its training loss keeps falling to `{python} settle("mlp", "onehot", "train_loss")`. Hundreds of columns that are each 1 for a few rows are easy to memorise. Lumping slows that (`{python} settle("mlp", "onehot_rare")` at epoch 30), and the target encoding, two numbers in place of hundreds of columns, barely overfits at all: its validation loss is lowest at epoch `{python} lowest("mlp", "target")[1]` and ends at `{python} settle("mlp", "target")`, the lowest final loss of any MLP.
+- **Logistic regression is capped by collisions.** Every encoding but one bottoms out between `{python} LOGLO[0]` and `{python} LOGLO[1]`. The exception is hashing into 64 columns, stuck at `{python} settle("logistic", "hash64")`: with about `{python} HASH["per64"]` levels per column, the model can't separate them, the way Part 2's integer code couldn't separate the levels it put on one line.
+- **Boosted trees learn fastest from the target encoding.** Its validation loss bottoms out at round `{python} lowest("gbdt", "target")[1]`, against about `{python} lowest("gbdt", "onehot")[1]` for one-hot, because one split on a column of shares does the work of many splits on one-hot columns.
+
+## Each model scores best with a different encoding
+
+Scores on the test rows at the default threshold of 0.5, mean over five seeds with the lowest and highest seed in brackets. The last two columns are the width of the input and the training time.
+
+```{python}
+#| include: false
+def table(model):
+    order = [e for e in ORDER if not (model == "gbdt" and e == "embed8")]
+    t = R.score_table(scores, model, order)
+    s = scores[scores.model == model].groupby("encoding")[["columns", "seconds"]].mean()
+    t["columns"] = [f"{s.loc[e, 'columns']:,.0f}" for e in order]
+    t["seconds"] = [f"{s.loc[e, 'seconds']:.1f}" for e in order]
+    return R.md(t)
+```
+
+::: {.panel-tabset}
+### Logistic regression
+
+```{python}
+table("logistic")
+```
+
+### MLP
+
+```{python}
+table("mlp")
+```
+
+### Boosted trees
+
+```{python}
+table("gbdt")
+```
+:::
+
+- **Logistic regression** does best with one-hot (F1 `{python} m("logistic", "onehot", "f1")`) or an embedding (`{python} m("logistic", "embed8", "f1")`), and hashing into 1,024 columns comes close (`{python} m("logistic", "hash1024", "f1")`). The target encoding costs it `{python} f"{100 * (R.mean_of(scores, 'logistic', 'onehot', 'f1') - R.mean_of(scores, 'logistic', 'target', 'f1')):.0f}"` points of F1 and more of recall (`{python} m("logistic", "target", "recall")` against `{python} m("logistic", "onehot", "recall")`): each share is computed from the job alone, before the model sees age, hours or anything else, and the model can only scale it by one slope. One-hot lets the regression fit each job's weight alongside the other inputs. Hashing into 64 columns is the worst encoding for every model, with F1 `{python} m("logistic", "hash64", "f1")` here.
+- **The MLP** scores within a point or two on everything except the 64 hashed columns. The embedding is best (`{python} m("mlp", "embed8", "f1")`), with one-hot at `{python} m("mlp", "onehot", "f1")`, and the target encoding at `{python} m("mlp", "target", "f1")` despite its lower log loss.
+- **Boosted trees** do best with the target encoding (`{python} m("gbdt", "target", "f1")`), on `{python} m("gbdt", "target", "columns", 0)` columns in `{python} secs("gbdt", "target")` seconds, against one-hot's `{python} m("gbdt", "onehot", "f1")` on about `{python} m("gbdt", "onehot", "columns", 0)` columns in `{python} secs("gbdt", "onehot")` seconds.
+
+Lumping costs a point or two for the linear model and the network, which lose the distinctions between rare jobs, and almost nothing for the trees, which seldom split on a column that is 1 for three people anyway. These are small differences, a couple of points of F1, compared with the leak in the next section.
+
+## Target encoding leaks the label when levels are rare
+
+Look again at how a target encoding treats a level with a single training row. Its share of high earners is that row's own label: 1 if the person earned over $50,000, 0 if not. Encode the training rows with shares computed from all the training rows, which is what `fit` followed by `transform` does in every library that offers a target encoder, and each lone row's feature is its own answer. A model trained on those rows learns to trust the feature completely. On new rows the feature is an honest share computed from other people, and the trust is misplaced.
+
+### A level held by one person is encoded as that person's answer
+
+The rarer the levels, the more training rows sit alone in theirs. Joining the job with age, and then with hours worked a week, gives two rarer columns built the same way as a real one would be:
+
+```{python}
+#| label: tbl-rare
+#| tbl-cap: "The job column and two rarer versions of it, on one split's training rows."
+rows = {}
+for col in COLUMNS:
+    c = counts(col, train0)
+    rows[R.LABELS[col].split(" (")[0]] = {
+        "levels": f"{ad[col].nunique():,}",
+        "training rows alone in their level": f"{100 * (train0[col].map(c) == 1).mean():.0f}%",
+    }
+R.md(pd.DataFrame(rows).T)
+```
+
+```{python}
+#| label: lone
+#| include: false
+col = "job_age_hours"
+c = counts(col, train0)
+alone = (train0[col].map(c) == 1).to_numpy()
+LONE, LONE_ROWS = {}, {}
+for name in LEAK:
+    enc = target(col, name, 0)
+    X, _ = E.fit_transform(enc, train0, y[tr])
+    LONE[name] = f"{np.corrcoef(X[alone, 0], y[tr][alone])[0, 1]:.2f}"
+    LONE_ROWS[name] = X[alone, 0][:6]
+    if name == "smoothed":  # auto smoothing leaves a one-row level where it is
+        assert np.allclose(X[alone, 0], y[tr][alone])
+fixed = E.TargetMean([col], smooth=10.0).fit(train0, y[tr]).transform(train0)[0][alone, 0]
+f1_, f0_ = fixed[y[tr][alone] == 1], fixed[y[tr][alone] == 0]
+assert f1_.min() > f0_.max(), "fixed smoothing keeps lone rows' order"
+FIXED = {"one": f"{np.median(f1_):.2f}", "zero": f"{np.median(f0_):.2f}"}
+GAP = {
+    e: f"{float(lk('job_age_hours', e, 'gbdt', 'train_f1')) - float(lk('job_age_hours', e, 'gbdt')):.2f}"
+    for e in LEAK
+}
+```
+
+Take the rarest version, where most training rows are alone in their level. Here are six of those lone rows, with each target encoding of their level:
+
+```{python}
+#| label: tbl-lone
+#| tbl-cap: "Six training rows alone in their level of the job, age and hours column: the row's own label and the value each target encoding gives it."
+R.md(pd.DataFrame({
+    "level": train0[col].to_numpy()[alone][:6],
+    "own label": y[tr][alone][:6],
+    "no smoothing": [f"{v:.2f}" for v in LONE_ROWS["naive"]],
+    "smoothed": [f"{v:.2f}" for v in LONE_ROWS["smoothed"]],
+    "cross-fitted": [f"{v:.2f}" for v in LONE_ROWS["crossfit"]],
+}), index=False)
+```
+
+Without smoothing the value is the label itself. Over all the lone rows, its correlation with the row's own label is `{python} LONE["naive"]`.
+
+### Smoothing doesn't help, and scikit-learn's doesn't even try
+
+The smoothed column in the table is identical to the one without smoothing. scikit-learn's automatic smoothing pulls a level toward the overall share by how much its rows disagree, and a level with one row has nothing to disagree with, so it isn't pulled at all. The correlation with the row's own label stays `{python} LONE["smoothed"]`.
+
+A fixed amount of smoothing, such as `smooth=10`, would pull every lone row toward the overall share, a lone 1 to about `{python} FIXED["one"]` and a lone 0 to about `{python} FIXED["zero"]`. The numbers look tamer, but the order survives: every lone row with label 1 still gets a higher value than every lone row with label 0, and a model only needs the order. The tidymodels encoder later in this post shrinks every level toward the average, lone levels included, and leaks just the same.
+
+### Cross-fitting closes it
+
+Cross-fitting [@pargent2022] splits the training rows into five folds and encodes each fold with shares computed from the other four. A row's own label is never inside its own feature. A lone row's level has no other rows in the other folds, so it gets the overall share, and its correlation with its own label falls to `{python} LONE["crossfit"]`. New rows still get shares from all the training rows. CatBoost's ordered target statistics [@prokhorenkova2018] solve the same problem a different way, by encoding each row with only the rows before it in a random order.
+
+### The rarer the column, the bigger the leak
+
+The same three models were trained on each of the three columns under each target encoding, five seeds each. @fig-leak puts each model's F1 on its own training rows beside its F1 on the test rows.
+
+```{python}
+#| label: fig-leak
+#| fig-cap: "F1 on the training rows (open circles) and on the test rows (filled), mean of five seeds, for three target encodings of three columns of increasing rarity. The line between the two is the leak: the score a model claims and the score it delivers."
+fig, axes = plt.subplots(1, 3, figsize=(10, 3.6), sharey=True)
+for ax, model in zip(axes, ["logistic", "mlp", "gbdt"]):
+    for k, enc in enumerate(LEAK):
+        xs = np.arange(len(COLUMNS)) + (k - 1) * 0.22
+        trf = [float(lk(c, enc, model, "train_f1")) for c in COLUMNS]
+        tef = [float(lk(c, enc, model)) for c in COLUMNS]
+        for x0, a, b in zip(xs, trf, tef):
+            ax.plot([x0, x0], [a, b], color=R.COLOURS[enc], lw=1.4, alpha=0.7)
+        ax.scatter(xs, trf, facecolor="white", edgecolor=R.COLOURS[enc], s=34, lw=1.6, zorder=3)
+        ax.scatter(xs, tef, color=R.COLOURS[enc], s=34, zorder=3, label=R.LABELS[enc])
+    ax.set_xticks(range(len(COLUMNS)))
+    ax.set_xticklabels(["job", "job + age", "job + age\n+ hours"])
+    ax.set_title(R.LABELS[model])
+axes[0].set_ylabel("F1")
+axes[0].legend(frameon=False, fontsize=7.5, loc="lower left")
+fig.tight_layout()
+plt.show()
+```
+
+Three things show.
+
+- **On the job column the leak is invisible.** Only `{python} f"{100 * leak[leak.column == 'job'].alone.mean():.0f}"`% of its training rows are alone, and the encodings score alike; without smoothing the trees even score slightly higher on test rows (`{python} lk("job", "naive", "gbdt")` against `{python} lk("job", "crossfit", "gbdt")` cross-fitted). This is why the leak survives in practice: on the column where someone first tries it, nothing goes wrong.
+- **On the rarer columns the training score races ahead and the test score falls.** With job, age and hours, boosted trees score `{python} lk("job_age_hours", "naive", "gbdt", "train_f1")` on their training rows and `{python} lk("job_age_hours", "naive", "gbdt")` on test rows; logistic regression `{python} lk("job_age_hours", "naive", "logistic", "train_f1")` and `{python} lk("job_age_hours", "naive", "logistic")`. Recall takes the worst of it: logistic regression's test recall is `{python} lk("job_age_hours", "naive", "logistic", "recall")`, against `{python} lk("job_age_hours", "crossfit", "logistic", "recall")` cross-fitted.
+- **Smoothing changes nothing that matters; cross-fitting closes the gap.** The smoothed results sit on top of the unsmoothed ones. Cross-fitted, the linear model's and the MLP's training and test scores meet, the trees' gap shrinks from `{python} GAP['naive']` to `{python} GAP['crossfit']`, and the test score is higher for every model: `{python} lk("job_age_hours", "crossfit", "gbdt")` for the trees, `{python} lk("job_age_hours", "crossfit", "mlp")` for the MLP and `{python} lk("job_age_hours", "crossfit", "logistic")` for logistic regression.
+
+A training score that is too good is the leak's signature. It shows in the training curves too: with a leaky encoding of the rarest column, the MLP's validation loss is lowest after epoch `{python} lk("job_age_hours", "naive", "mlp", "best_epoch", 0)`, and every epoch after that makes it worse. The widget below draws it.
+
+## The widget shows the leak grow as the levels get rarer
+
+Pick a column, a model and a target encoding. The top panel shows the loss on the training rows (dashed) and the validation rows (solid) as training goes on. The bars show F1 on the training rows and on the test rows for all three encodings.
+
+::: {#widget-leakage}
+:::
+
+```{=html}
+<script src="../../series/variable-encoding/widgets/vekit.js"></script>
+<script src="widget-data/data.js"></script>
+<script src="widgets.js"></script>
+```
+
+Three things to try:
+
+- With **boosted trees** and **target, own label in**, step the column from **job** to **job, age and hours**. The training F1 climbs from `{python} lk("job", "naive", "gbdt", "train_f1")` to `{python} lk("job_age_hours", "naive", "gbdt", "train_f1")` while the test F1 falls from `{python} lk("job", "naive", "gbdt")` to `{python} lk("job_age_hours", "naive", "gbdt")`.
+- Keep the rarest column and switch the model to the **MLP**: the two loss curves part at the first epoch, the training loss heading down and the validation loss up. Then pick **target, cross-fitted** and watch them run together.
+- Compare **target, own label in** with **target, smoothed, own label in** on any column. The bars barely move.
+
+## Five toolkits, and only one cross-fits for you
+
+Every library can do some of this, but the names differ, and so do the defaults that decide whether you leak.
+
+::: {.table-responsive}
+
+| | scikit-learn | PyTorch | Keras | base R | tidymodels |
+|---|---|---|---|---|---|
+| target encoding | `TargetEncoder`: shares, smoothed by default; `fit_transform` cross-fits, `fit` then `transform` does not | none | none | none; `tapply` or `ave` by hand | `embed::step_lencode_glm`, `_mixed`, `_bayes`: log-odds, never cross-fitted |
+| hashing | `FeatureHasher`: 2^20 columns by default, signed | none | `Hashing(num_bins)`: one bin number, no sign | none | `textrecipes::step_dummy_hash`: 32 columns by default, signed |
+| embedding | none | `nn.Embedding` | `Embedding`, after `StringLookup` | none | `embed::step_embed` (trains a Keras model) |
+| lumping rare levels | `OneHotEncoder(min_frequency=...)`, off by default | none | `StringLookup(max_tokens=...)` keeps the most frequent | by hand, or `forcats::fct_lump_min` in the tidyverse | `step_other`: pools levels under 5% of rows by default |
+| a level never seen in training | target encoding gives the overall share; hashing hashes it like any other | an index error, unless you keep a row for it | `[UNK]`, index 0 | `NA`, and `predict` stops | `step_lencode_mixed` gives the average level's effect |
+
+:::
+
+Two of these defaults deserve a second look. `step_other`'s threshold is a share of rows, not a count, and no job reaches 5% of the rows, so recipes falls back to keeping only the most common one and pools the other `{python} f"{FIFTH.job.nunique() - 1:,}"`. And scikit-learn's `TargetEncoder` shuffles its folds at random unless it is given a seeded splitter, so two runs of the same code give different encodings; the code below passes one.
+
+### Each toolkit fits a logistic regression its own way
+
+Each tab fits the same kind of model on the same rows: the job and native country encoded for many levels, the four few-level columns one-hot, the numbers standardised, and a logistic regression or its equivalent. Every fifth row is held out for testing, as in Part 2. The Python toolkits use what each offers: scikit-learn a target encoding, PyTorch and Keras embeddings. R gets a target encoding, by hand in base R and from `embed` in tidymodels.
+
+::: {.panel-tabset}
+### scikit-learn
+
+```{python}
+#| code-fold: false
+from sklearn.compose import ColumnTransformer
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import f1_score
+from sklearn.model_selection import StratifiedKFold
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler, TargetEncoder
+
+test = np.arange(len(ad)) % 5 == 4          # every fifth row
+train_df, test_df = ad[~test], ad[test]
+folds = StratifiedKFold(5, shuffle=True, random_state=0)   # seeded, so it repeats
+
+model = make_pipeline(
+    ColumnTransformer([
+        ("many", TargetEncoder(cv=folds), MANY),
+        ("few", OneHotEncoder(handle_unknown="ignore"), FEW),
+        ("num", StandardScaler(), NUM),
+    ]),
+    LogisticRegression(max_iter=1000),
+)
+model.fit(train_df, train_df.income)        # the pipeline calls fit_transform: cross-fitted
+f1_sk = f1_score(test_df.income, model.predict(test_df))
+print("F1:", round(f1_sk, 3))
+
+# The trap: the same encoder, called by hand on the training rows.
+alone = (train_df.job.map(train_df.job.value_counts()) == 1).to_numpy()
+own = train_df.income.to_numpy()[alone]
+by_hand = TargetEncoder(cv=folds).fit(train_df[MANY], train_df.income).transform(train_df[MANY])
+crossed = TargetEncoder(cv=folds).fit_transform(train_df[MANY], train_df.income)
+print("rows alone in their job:", alone.sum())
+print("correlation with own label, fit() then transform():",
+      round(np.corrcoef(by_hand[alone, 0], own)[0, 1], 3))
+print("correlation with own label, fit_transform():       ",
+      round(np.corrcoef(crossed[alone, 0], own)[0, 1], 3))
+```
+
+### PyTorch
+
+```{python}
+#| code-fold: false
+import torch
+from torch import nn
+
+# A code per level from the training rows; 0 is kept for a level they never had.
+vocab = {c: {v: i + 1 for i, v in enumerate(train_df[c].unique())} for c in MANY + FEW}
+
+def encode(df):
+    codes = torch.tensor(np.column_stack([df[c].map(vocab[c]).fillna(0).astype(int) for c in MANY]))
+    few = [nn.functional.one_hot(torch.tensor(df[c].map(vocab[c]).fillna(0).astype(int).to_numpy()),
+                                 num_classes=len(vocab[c]) + 1) for c in FEW]
+    num = torch.tensor(((df[NUM] - train_df[NUM].mean()) / train_df[NUM].std()).to_numpy())
+    return codes, torch.cat(few + [num], dim=1).float()
+
+class Net(nn.Module):
+    def __init__(self, d_dense, dim=8):
+        super().__init__()
+        self.tables = nn.ModuleList(nn.Embedding(len(vocab[c]) + 1, dim) for c in MANY)
+        self.out = nn.Linear(dim * len(MANY) + d_dense, 1)
+
+    def forward(self, codes, dense):
+        looked_up = [t(codes[:, i]) for i, t in enumerate(self.tables)]
+        return self.out(torch.cat(looked_up + [dense], dim=1)).squeeze(1)
+
+torch.manual_seed(0)
+(codes, dense_x), ytr = encode(train_df), torch.tensor(train_df.income.to_numpy()).float()
+net = Net(dense_x.shape[1])
+opt = torch.optim.Adam(net.parameters(), lr=0.01)
+for epoch in range(10):
+    for idx in torch.randperm(len(ytr)).split(256):
+        opt.zero_grad()
+        nn.functional.binary_cross_entropy_with_logits(net(codes[idx], dense_x[idx]), ytr[idx]).backward()
+        opt.step()
+with torch.no_grad():
+    pred = (net(*encode(test_df)) > 0).numpy()
+f1_torch = f1_score(test_df.income, pred)
+print("job table:", tuple(net.tables[0].weight.shape), " F1:", round(f1_torch, 3))
+```
+
+### Keras
+
+```{python}
+#| code-fold: false
+import keras
+import tensorflow as tf
+
+keras.utils.set_random_seed(0)
+inputs, encoded = {}, []
+for c in MANY:
+    inputs[c] = keras.Input(shape=(1,), dtype="string", name=c)
+    lookup = keras.layers.StringLookup()             # index 0 is [UNK]
+    lookup.adapt(train_df[c].to_numpy().astype(str))
+    embedding = keras.layers.Embedding(lookup.vocabulary_size(), 8)
+    encoded.append(keras.layers.Flatten()(embedding(lookup(inputs[c]))))
+for c in FEW:
+    inputs[c] = keras.Input(shape=(1,), dtype="string", name=c)
+    lookup = keras.layers.StringLookup(output_mode="one_hot")
+    lookup.adapt(train_df[c].to_numpy().astype(str))
+    encoded.append(lookup(inputs[c]))
+inputs["num"] = keras.Input(shape=(len(NUM),), name="num")
+norm = keras.layers.Normalization()
+norm.adapt(train_df[NUM].to_numpy("float32"))
+encoded.append(norm(inputs["num"]))
+x = keras.layers.Concatenate()(encoded)
+kmodel = keras.Model(inputs, keras.layers.Dense(1, activation="sigmoid")(x))
+kmodel.compile(optimizer=keras.optimizers.Adam(0.01), loss="binary_crossentropy")
+
+def features(df):
+    return {**{c: tf.constant(df[c].to_numpy().astype(str).reshape(-1, 1)) for c in MANY + FEW},
+            "num": tf.constant(df[NUM].to_numpy("float32"))}
+
+data = tf.data.Dataset.from_tensor_slices((features(train_df), train_df.income.to_numpy()))
+kmodel.fit(data.shuffle(30_000, seed=0).batch(256), epochs=10, verbose=0)
+p = kmodel.predict(tf.data.Dataset.from_tensor_slices(features(test_df)).batch(1024), verbose=0)
+f1_keras = f1_score(test_df.income, p.ravel() >= 0.5)
+print("F1:", round(f1_keras, 3))
+```
+
+### base R
+
+```{python}
+#| echo: false
+#| output: asis
+r_base = ve.rbridge.show("""
+d <- read.csv("adult.csv.gz", stringsAsFactors = FALSE)
+d$job <- paste(d$occupation, d$education, d$workclass, sep = "|")
+test <- seq_len(nrow(d)) %% 5 == 0            # every fifth row
+tr <- d[!test, ]
+te <- d[test, ]
+
+# Each level's share of high earners, from some training rows, looked up for others.
+share <- function(col, from, to) {
+  s <- tapply(tr$income[from], tr[[col]][from], mean)
+  out <- unname(s[to[[col]]])
+  out[is.na(out)] <- mean(tr$income[from])     # a level those rows never had
+  out
+}
+fold <- seq_len(nrow(tr)) %% 5                # five folds of the training rows
+for (col in c("job", "native_country")) {
+  enc <- paste0(col, "_share")
+  tr[[enc]] <- NA_real_
+  for (k in 0:4) tr[[enc]][fold == k] <- share(col, fold != k, tr[fold == k, ])
+  te[[enc]] <- share(col, rep(TRUE, nrow(tr)), te)
+}
+fit <- glm(income ~ job_share + native_country_share + marital_status + relationship +
+             race + sex + scale(age) + scale(hours_per_week) + scale(capital_gain) +
+             scale(capital_loss), family = binomial, data = tr)
+pred <- predict(fit, te, type = "response") >= 0.5
+truth <- te$income == 1
+precision <- sum(pred & truth) / sum(pred)
+recall <- sum(pred & truth) / sum(truth)
+cat("F1:", round(2 * precision * recall / (precision + recall), 3), "\\n")
+""")
+```
+
+### tidymodels
+
+```{python}
+#| echo: false
+#| output: asis
+r_tidy = ve.rbridge.show("""
+suppressPackageStartupMessages({library(tidymodels); library(embed)})
+d <- read.csv("adult.csv.gz", stringsAsFactors = TRUE)
+d$job <- factor(paste(d$occupation, d$education, d$workclass, sep = "|"))
+d$income <- factor(d$income, levels = c(1, 0))   # first level = the event
+test <- seq_len(nrow(d)) %% 5 == 0
+
+rec <- recipe(income ~ job + native_country + marital_status + relationship + race +
+                sex + age + hours_per_week + capital_gain + capital_loss,
+              data = d[!test, ]) |>
+  step_lencode_mixed(job, native_country, outcome = vars(income)) |>
+  step_normalize(all_numeric_predictors()) |>
+  step_dummy(all_nominal_predictors())
+
+baked <- bake(prep(rec), new_data = NULL)      # the training rows, as the model sees them
+alone <- table(d$job[!test])[as.character(d$job[!test])] == 1
+cat("rows alone in their job:", sum(alone),
+    " correlation with own label:",
+    round(cor(baked$job[alone], baked$income[alone] == "1"), 3), "\\n")
+
+fit <- workflow(rec, logistic_reg()) |> fit(d[!test, ])
+augment(fit, d[test, ]) |> f_meas(truth = income, estimate = .pred_class)
+""")
+```
+:::
+
+```{python}
+#| include: false
+import re
+
+f1_base = float(re.search(r"F1: ([0-9.]+)", r_base).group(1))
+f1_tidy = float(re.search(r"f_meas\s+binary\s+([0-9.]+)", r_tidy).group(1))
+tidy_corr = float(re.search(r"correlation with own label: ([0-9.-]+)", r_tidy).group(1))
+TK = [f1_sk, f1_torch, f1_keras, f1_base, f1_tidy]
+TKR = (f"{min(TK):.3f}", f"{max(TK):.3f}")
+CORR = {
+    "hand": f"{np.corrcoef(by_hand[alone, 0], own)[0, 1]:.2f}",
+    "cross": f"{np.corrcoef(crossed[alone, 0], own)[0, 1]:.2f}",
+    "tidy": f"{tidy_corr:.2f}",
+}
+```
+
+The five F1 scores run from `{python} TKR[0]` to `{python} TKR[1]`, with the embeddings at the top, as in the experiment. The more useful output is the correlation each toolkit prints for the training rows alone in their job:
+
+- **scikit-learn protects you only inside a pipeline.** Called by hand, `fit` then `transform` gives those rows a feature with correlation `{python} CORR["hand"]` to their own label, the leak in full. `fit_transform` cross-fits, giving `{python} CORR["cross"]`, and a `Pipeline` or `ColumnTransformer` calls `fit_transform` for you.
+- **tidymodels doesn't cross-fit at all.** `step_lencode_mixed` smooths, by fitting a mixed model with a random effect per level, but the training rows are encoded with their own labels inside, correlation `{python} CORR["tidy"]`. On the job column the damage is small, as the experiment showed. On a column whose levels are mostly singletons, it is the leaky version in @fig-leak.
+- **Base R does what you write.** The tab above cross-fits by hand in a dozen lines; the one-line version, `ave(tr$income, tr$job)`, leaks.
+
+## One-hot or embeddings for linear models and networks, a cross-fitted target encoding for trees
+
+- **For linear models and networks, start with one-hot.** At hundreds of levels it still works, and an embedding does as well or better in a network. Watch the network's validation curve: wide one-hot inputs overfit within a few epochs, so stop early or lump the rarest levels.
+- **For trees, use a target encoding, and always cross-fit it.** It scored best here, on `{python} m("gbdt", "target", "columns", 0)` columns instead of about `{python} m("gbdt", "onehot", "columns", 0)`, in a third of the training time.
+- **Hash when you can't keep a vocabulary**, because levels keep arriving or there are millions of them, and give it enough columns. Sixty-four columns were too few here; 1,024 came within a point of one-hot.
+- **Treat smoothing as a cure for noise, not for leakage.** Only cross-fitting keeps a row's own label out of its own feature.
+- **Compare the training score with the validation score.** A target-encoded model that does far better on its training rows than on new rows is reading its own answers.
+
+Rare. Levels. One-hot. Holds. Targets. Leak. Smoothing. Hides. Folds. Fix.
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| include: false
+# Cover: the post's main claim, the leak as training F1 against test F1.
+fig, ax = plt.subplots(figsize=(8.57, 4.5))
+labels = ["target, own label in", "target, smoothed", "target, cross-fitted"]
+pos = np.arange(len(LEAK))
+trf = [float(lk("job_age_hours", e, "gbdt", "train_f1")) for e in LEAK]
+tef = [float(lk("job_age_hours", e, "gbdt")) for e in LEAK]
+ax.barh(pos + 0.2, trf, 0.38, color=ve.plot.MUTED, label="F1 on its training rows")
+ax.barh(pos - 0.2, tef, 0.38, color=ve.plot.PINK, label="F1 on new rows")
+for i, (a, b) in enumerate(zip(trf, tef)):
+    ax.text(a + 0.01, i + 0.2, f"{a:.2f}", va="center", fontsize=10)
+    ax.text(b + 0.01, i - 0.2, f"{b:.2f}", va="center", fontsize=10)
+ax.set_yticks(pos)
+ax.set_yticklabels(labels, fontsize=11)
+ax.invert_yaxis()
+ax.set_xlim(0, 1.08)
+ax.set_xlabel("Boosted trees on a census column with mostly one-person levels, mean of five seeds")
+ax.legend(frameon=False, loc="lower right")
+fig.suptitle("A target encoding that reads its own answers", fontsize=14, fontweight="bold")
+fig.tight_layout()
+ve.plot.save_cover(fig, ".")
+```

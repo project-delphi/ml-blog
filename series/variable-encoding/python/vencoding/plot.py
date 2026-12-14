@@ -20,6 +20,7 @@ AMBER = "#9A5B00"
 BLUE = "#0072B2"
 PINK = "#A8437A"
 GREEN = "#2E7D4F"
+TEAL = "#1D6E6E"
 
 
 def setup() -> None:

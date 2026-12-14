@@ -6,7 +6,7 @@
 | `index.qmd`, `parts.ejs` | The landing page: a Quarto listing of `parts.yml` |
 | `references.bib` | The series bibliography; DOIs checked against Crossref |
 | `python/vencoding/` | Data loaders, encoders, the PyTorch and boosted-tree trainers, metrics, the R bridge and report helpers |
-| `python/vencoding/runs/` | The experiments: one module per part, each writing its results to `cache/` |
+| `python/vencoding/runs/` | The experiments: one module per experiment (a part may have two), each writing its results to `cache/` |
 | `python/prepare_data.py` | Rebuilds the committed data files from the raw downloads |
 | `data/` | The compact real-data files every post reads (provenance in its `README.md`) |
 | `cache/` | Five-seed results the posts read; never written by a render |

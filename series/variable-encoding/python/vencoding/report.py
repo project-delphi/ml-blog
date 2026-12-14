@@ -20,6 +20,17 @@ LABELS = {
     "integer_ordered": "integer, education in order",
     "onehot": "one-hot",
     "dummy": "dummy (drop first)",
+    "onehot_rare": "one-hot, rare levels lumped",
+    "target": "target, cross-fitted",
+    "hash64": "hashed, 64 columns",
+    "hash1024": "hashed, 1,024 columns",
+    "embed8": "embedding, 8 numbers",
+    "naive": "target, own label in",
+    "smoothed": "target, smoothed, own label in",
+    "crossfit": "target, cross-fitted",
+    "job": "job (727 levels)",
+    "job_age": "job and age",
+    "job_age_hours": "job, age and hours",
     "logistic": "logistic regression",
     "mlp": "MLP",
     "gbdt": "boosted trees",
@@ -31,6 +42,14 @@ COLOURS = {
     "integer_ordered": plot.PURPLE,
     "onehot": plot.BLUE,
     "dummy": plot.GREEN,
+    "onehot_rare": plot.GREEN,
+    "target": plot.PINK,
+    "hash64": plot.AMBER,
+    "hash1024": plot.PURPLE,
+    "embed8": plot.TEAL,
+    "naive": plot.PINK,
+    "smoothed": plot.AMBER,
+    "crossfit": plot.BLUE,
 }
 
 TOKENS = {
@@ -39,6 +58,14 @@ TOKENS = {
     "integer_ordered": "c1",
     "onehot": "c5",
     "dummy": "c6",
+    "onehot_rare": "c6",
+    "target": "c4",
+    "hash64": "c3",
+    "hash1024": "c1",
+    "embed8": "c2",
+    "naive": "c4",
+    "smoothed": "c3",
+    "crossfit": "c5",
 }
 
 
