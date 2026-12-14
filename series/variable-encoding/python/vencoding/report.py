@@ -1,9 +1,10 @@
 """Read the experiment cache back as tables, figures and widget payloads.
 
 Experiment scores are reported as the mean over seeds with the range from the
-lowest seed to the highest. The threshold sweeps behind the confusion matrices
-and the threshold widget come from one split (seed 0), and the posts say so
-wherever they quote them.
+lowest seed to the highest. In Parts 1 to 3, the threshold sweeps behind the
+confusion matrices and the threshold widget come from one split (seed 0), and
+the posts say so wherever they quote them; Part 6's sweep covers all five
+seeds.
 """
 
 from __future__ import annotations
@@ -31,7 +32,24 @@ LABELS = {
     "job": "job (727 levels)",
     "job_age": "job and age",
     "job_age_hours": "job, age and hours",
+    "raw": "raw",
+    "standard": "standardised",
+    "minmax": "min-max, 0 to 1",
+    "log": "standardised, capital logged",
+    "bins": "8 quantile bins",
+    "spline": "cubic splines",
+    "number": "grade as a number",
+    "smooth": "one-hot, smoothed labels",
+    "weighted": "one-hot, rare grades weighted",
+    "ordinal": "ordinal, 5 yes/no columns",
+    "sigmoid": "14 sigmoids",
+    "tuned": "14 sigmoids, thresholds tuned",
+    "softmax": "one softmax, top 4",
+    "powerset": "one class per combination",
+    "log_standard": "log, standardised",
+    "smeared": "log, standardised, smeared",
     "logistic": "logistic regression",
+    "linear": "linear regression",
     "mlp": "MLP",
     "gbdt": "boosted trees",
 }
@@ -50,6 +68,22 @@ COLOURS = {
     "naive": plot.PINK,
     "smoothed": plot.AMBER,
     "crossfit": plot.BLUE,
+    "raw": plot.PINK,
+    "standard": plot.BLUE,
+    "minmax": plot.AMBER,
+    "log": plot.TEAL,
+    "bins": plot.GREEN,
+    "spline": plot.PURPLE,
+    "number": plot.PINK,
+    "smooth": plot.AMBER,
+    "weighted": plot.GREEN,
+    "ordinal": plot.PURPLE,
+    "sigmoid": plot.BLUE,
+    "tuned": plot.PINK,
+    "softmax": plot.AMBER,
+    "powerset": plot.PURPLE,
+    "log_standard": plot.GREEN,
+    "smeared": plot.PURPLE,
 }
 
 TOKENS = {
@@ -66,7 +100,53 @@ TOKENS = {
     "naive": "c4",
     "smoothed": "c3",
     "crossfit": "c5",
+    "raw": "c4",
+    "standard": "c5",
+    "minmax": "c3",
+    "log": "c2",
+    "bins": "c6",
+    "spline": "c1",
+    "number": "c4",
+    "smooth": "c3",
+    "weighted": "c6",
+    "ordinal": "c1",
+    "sigmoid": "c5",
+    "tuned": "c4",
+    "softmax": "c3",
+    "powerset": "c1",
+    "log_standard": "c6",
+    "smeared": "c1",
 }
+
+# Parts that reuse a short name for a different idea say so here.
+PART_LABELS = {
+    "multilabel": {"weighted": "14 sigmoids, rare labels weighted"},
+    "regression": {
+        "raw": "raw dollars",
+        "standard": "dollars, standardised",
+        "log": "log dollars",
+    },
+    "head_to_head": {
+        "naive": "integer codes, raw numbers",
+        "default": "one-hot, standardised",
+        "careful": "one-hot, splines",
+        "tuned": "one-hot, splines, threshold tuned",
+    },
+}
+
+# Part 8's pipelines reuse names the earlier parts coloured differently.
+PIPELINE_COLOURS = {
+    "naive": plot.PINK,
+    "default": plot.BLUE,
+    "careful": plot.PURPLE,
+    "tuned": plot.TEAL,
+}
+PIPELINE_TOKENS = {"naive": "c4", "default": "c5", "careful": "c1", "tuned": "c2"}
+
+
+def labels(part: str) -> dict:
+    """LABELS with one part's own names in place of the shared ones."""
+    return {**LABELS, **PART_LABELS.get(part, {})}
 
 
 def load(name: str) -> pd.DataFrame:
@@ -99,17 +179,20 @@ def md(df: pd.DataFrame, index: bool = True):
     return Markdown(df.to_markdown(index=index, disable_numparse=True))
 
 
-def score_table(scores: pd.DataFrame, model: str, order: list[str], cols=None):
+def score_table(
+    scores: pd.DataFrame, model: str, order: list[str], cols=None, names=None, digits=3
+):
     """The scorecard for one model: one row per encoding, 'mean (lo–hi)' cells."""
     cols = cols or ["accuracy", "precision", "recall", "f1"]
+    names = names or LABELS
     s = spread(scores[scores.model == model], ["encoding"], cols).set_index("encoding")
     rows = []
     for enc in order:
         r = s.loc[enc]
         rows.append(
             {
-                "encoding": LABELS.get(enc, enc),
-                **{c: fmt(r[c], r[c + "_lo"], r[c + "_hi"]) for c in cols},
+                "encoding": names.get(enc, enc),
+                **{c: fmt(r[c], r[c + "_lo"], r[c + "_hi"], digits) for c in cols},
             }
         )
     return pd.DataFrame(rows).set_index("encoding")

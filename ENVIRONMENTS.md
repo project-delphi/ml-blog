@@ -328,6 +328,11 @@ numbers the frozen posts quote:
 caffeinate -i -s .venv-variable-encoding/bin/python -m vencoding.runs.categorical
 caffeinate -i -s .venv-variable-encoding/bin/python -m vencoding.runs.many_levels
 caffeinate -i -s .venv-variable-encoding/bin/python -m vencoding.runs.leakage
+caffeinate -i -s .venv-variable-encoding/bin/python -m vencoding.runs.numeric
+caffeinate -i -s .venv-variable-encoding/bin/python -m vencoding.runs.class_targets
+caffeinate -i -s .venv-variable-encoding/bin/python -m vencoding.runs.multilabel
+caffeinate -i -s .venv-variable-encoding/bin/python -m vencoding.runs.regression
+caffeinate -i -s .venv-variable-encoding/bin/python -m vencoding.runs.head_to_head
 .venv-variable-encoding/bin/python -m vencoding.runs.widgets
 ```
 

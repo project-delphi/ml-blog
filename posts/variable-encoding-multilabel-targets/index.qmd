@@ -1,0 +1,585 @@
+---
+title: "Variable Encoding, Part 6: Encoding the Answer: Many Labels"
+subtitle: "Fourteen gene functions written as fourteen yes/no columns, as one softmax and as one class per combination, and what the 0.5 threshold does to precision and recall"
+description: "Yeast genes with up to fourteen functions each, written four ways, three models, five seeds. The way the labels are written moves the scores less than the threshold that turns probabilities into yes or no, and 0.5 is too high for every F1."
+author: "Ravi Kalia"
+date: "2026-12-13"
+categories: [Variable Encoding, Machine Learning, Statistics]
+image: "./cover.png"
+tags: [multilabel, multi-hot, sigmoid, softmax, label-powerset, thresholds, class-weights, f1, yeast, scikit-learn, pytorch, keras, r, tidymodels]
+jupyter: variable-encoding-blog
+series-dir: ../../series/variable-encoding
+bibliography: ../../series/variable-encoding/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+  - widgets.js
+  - widget-data/data.js
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![Encoding the Answer: Many Labels](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import os
+
+os.environ.setdefault("KERAS_BACKEND", "tensorflow")
+os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+import vencoding as ve
+from vencoding import report as R
+from vencoding import train as T
+from vencoding.runs.multilabel import ENCODINGS, TOP_K, TRAINED, combos
+
+ve.plot.setup()
+X, Yd = ve.data.yeast()
+Y = Yd.to_numpy()
+LABS = list(Yd.columns)
+NAMES = R.labels("multilabel")
+scores = R.load("multilabel_scores")
+curves = R.load("multilabel_curves")
+per_label = R.load("multilabel_labels")
+sweep = R.load("multilabel_thresholds")
+NETS = ["logistic", "mlp"]
+MODELS = ["logistic", "mlp", "gbdt"]
+TRUE_K = Y.sum(axis=1).mean()
+share = Y.mean(axis=0)
+by_share = [LABS[j] for j in np.argsort(-share)]
+keys, all_combos = combos(Y)
+combo_counts = pd.Series(keys).value_counts()
+
+
+def m(model, enc, col="micro_f1", d=3):
+    return f"{R.mean_of(scores, model, enc, col):.{d}f}"
+
+
+def per_seed(model, col):
+    return scores[scores.model == model].pivot(index="seed", columns="encoding", values=col)
+
+
+def swept(model, enc, t, col):
+    d = sweep[(sweep.model == model) & (sweep.encoding == enc) & np.isclose(sweep.threshold, t)]
+    return float(d[col].mean())
+
+
+def best(model, enc, col):
+    g = sweep[(sweep.model == model) & (sweep.encoding == enc)].groupby("threshold")[col].mean()
+    return float(g.idxmax()), float(g.max())
+
+
+def matching(model, t=0.5):
+    """The unweighted threshold that predicts as many labels as the weighted model at t."""
+    g = sweep[(sweep.model == model) & (sweep.encoding == "sigmoid")].groupby("threshold").labels_per_row.mean()
+    return float((g - swept(model, "weighted", t, "labels_per_row")).abs().idxmin())
+
+
+def recall(model, enc, label):
+    d = per_label[(per_label.model == model) & (per_label.encoding == enc) & (per_label.label == label)]
+    return float(d.recall.mean())
+
+
+unseen, n_classes = [], []
+for seed in range(5):
+    tr, va, te = T.split(len(Y), np.zeros(len(Y)), seed)
+    seen = {keys[i] for i in tr}
+    n_classes.append(len(seen))
+    unseen.append(np.mean([keys[i] not in seen for i in te]))
+
+# Claims the prose makes, checked against the cache.
+_k = np.bincount(Y.sum(axis=1).astype(int))
+assert _k.argmax() == 4 and 0.4 < _k[4] / _k.sum() < 0.5  # four is the commonest count, nearly half
+for _m in MODELS:
+    _p, _r = per_seed(_m, "micro_precision"), per_seed(_m, "micro_recall")
+    assert (_p.sigmoid > _r.sigmoid).all()  # at 0.5, precision above recall on every seed
+    assert per_seed(_m, "labels_per_row").sigmoid.max() < 4.1  # fewer labels than the truth (4.2)
+    _ma, _mi = per_seed(_m, "macro_f1"), per_seed(_m, "micro_f1")
+    assert (_ma.tuned > _ma.sigmoid).all()  # tuning lifts macro F1 on every seed
+    assert (_ma.weighted > _ma.sigmoid).all() and (_mi.weighted < _mi.sigmoid).all()
+    _ex = per_seed(_m, "exact_match")
+    assert (_ex.powerset >= _ex.drop(columns="powerset").max(axis=1)).all()  # most whole sets right
+    assert best(_m, "sigmoid", "micro_f1")[0] < 0.5 and best(_m, "sigmoid", "macro_f1")[0] < 0.5
+    assert abs(best(_m, "weighted", "macro_f1")[1] - best(_m, "sigmoid", "macro_f1")[1]) < 0.01
+    assert best(_m, "weighted", "micro_f1")[1] < best(_m, "sigmoid", "micro_f1")[1]
+    assert best(_m, "weighted", "macro_f1")[0] > best(_m, "sigmoid", "macro_f1")[0]  # weighting moves the peak right
+    assert matching(_m) < 0.5
+    assert abs(R.mean_of(scores, _m, "tuned", "macro_f1") - best(_m, "sigmoid", "macro_f1")[1]) < 0.015
+assert (per_seed("logistic", "micro_f1").tuned < per_seed("logistic", "micro_f1").sigmoid).all()
+assert (per_seed("logistic", "micro_f1").softmax > per_seed("logistic", "micro_f1").sigmoid).all()
+assert per_label[per_label.encoding == "tuned"].threshold.max() < 0.5
+_pl = per_label[(per_label.model == "mlp") & (per_label.encoding == "sigmoid")]
+assert _pl[_pl.label.isin(["Class9", "Class14"])].recall.max() == 0  # "none of Class9 or Class14"
+_pl = per_label[(per_label.encoding == "tuned") & per_label.label.isin(["Class12", "Class13"])]
+assert _pl.recall.min() > 0.97  # tuned thresholds say yes to nearly every gene
+```
+
+Part 5's wines each had one grade. Plenty of answers come as a set instead: a film can be a comedy and a romance, an email can be urgent and about billing, a photo can hold a dog and a beach. The model has to say yes or no to each label, and any number of them can be yes at once.
+
+This part writes such an answer four ways, from fourteen separate yes/no questions to one class for every combination of labels, and trains the same three models on each. The way the labels are written turns out to matter less than a number most code never mentions: the threshold that turns a predicted probability into a yes. It is 0.5 almost everywhere, and on this data it is too high for every F1 score.
+
+## Fourteen labels, from three genes in four to one in seventy
+
+The data is the yeast gene data [@elisseeff2001]: `{python} f"{len(Y):,}"` genes of baker's yeast, each described by measurements of how active it is under different conditions, and each belonging to some of fourteen functional classes. The original has 103 measurements; the series keeps the 40 that vary most, to keep the file small. A gene has `{python} f"{TRUE_K:.2f}"` labels on average, and `{python} f"{100 * (Y.sum(axis=1) == 4).mean():.0f}"`% of genes have exactly four.
+
+```{python}
+#| label: tbl-labels
+#| tbl-cap: "How many genes carry each label, and how many of those land in one test set of 20%. The labels have no names in the data, only numbers."
+R.md(pd.DataFrame({
+    "genes": [f"{int(Y[:, LABS.index(lab)].sum()):,}" for lab in by_share],
+    "share": [f"{100 * share[LABS.index(lab)]:.1f}%" for lab in by_share],
+    "in a test set": [f"{share[LABS.index(lab)] * len(Y) / 5:.0f}" for lab in by_share],
+}, index=by_share))
+```
+
+Two labels, Class12 and Class13, are on three genes in four. Class14 is on `{python} int(Y[:, LABS.index("Class14")].sum())` genes, one in seventy, so a test set holds about seven of them. The inputs are the forty measurements, standardised, in every run. Only the answer changes.
+
+## Four ways to write a gene's labels
+
+```{python}
+#| label: fig-look
+#| fig-cap: "One gene's labels, Class3, Class4, Class12 and Class13, as each encoding hands them to the model. The weights are the ones the weighted encoding puts on a yes for each label, from one training split."
+tr0, va0, te0 = T.split(len(Y), np.zeros(len(Y)), 0)
+gene = np.array([1 if lab in {"Class3", "Class4", "Class12", "Class13"} else 0 for lab in LABS])
+pos = Y[tr0].sum(axis=0)
+pos_weight = (len(tr0) - pos) / pos
+heads = [lab.replace("Class", "") for lab in LABS]
+rows = [
+    ("multi-hot, one yes/no column per label", gene.astype(float), "{:g}"),
+    ("the weight on a yes, for the weighted encoding", pos_weight, "{:.1f}"),
+    ("one softmax: the yeses share the probability", gene / gene.sum(), "{:g}"),
+]
+fig, axes = plt.subplots(4, 1, figsize=(10, 5.4))
+for ax, (name, vals, f) in zip(axes, rows):
+    weight = name.startswith("the weight")
+    for j, v in enumerate(vals):
+        shade = ve.plot.AMBER if weight else ve.plot.BLUE
+        alpha = 0.15 + 0.7 * np.log1p(v) / np.log1p(vals.max()) if weight else 0.08 + 0.8 * min(v * 2 if v < 1 else v, 1)
+        ax.add_patch(plt.Rectangle((j, 0), 0.94, 1, color=shade, alpha=alpha, lw=0))
+        ax.text(j + 0.47, 0.5, f.format(v), ha="center", va="center", fontsize=9,
+                color="white" if alpha > 0.55 else ve.plot.INK)
+        ax.text(j + 0.47, 1.12, heads[j], ha="center", va="bottom", fontsize=8.5, color=ve.plot.MUTED)
+    ax.set_title(name, fontsize=10.5, loc="left", pad=1)
+ax = axes[3]
+ax.add_patch(plt.Rectangle((0, 0), 13.94, 1, color=ve.plot.PURPLE, alpha=0.85, lw=0))
+ax.text(7, 0.5, f"one answer out of {n_classes[0]}: the set {{3, 4, 12, 13}}, which "
+        f"{combo_counts[''.join(map(str, gene))]} genes share", ha="center", va="center", fontsize=10, color="white")
+ax.set_title("one class per combination of labels", fontsize=10.5, loc="left", pad=1)
+for ax in axes:
+    ax.set_xlim(0, 14)
+    ax.set_ylim(0, 1.6)
+    ax.axis("off")
+fig.tight_layout(h_pad=0.6)
+plt.show()
+```
+
+### Multi-hot asks fourteen yes/no questions
+
+The standard encoding writes the answer as fourteen columns, a 1 for each label the gene has and a 0 for each it lacks. This is one-hot with more than one 1 in a row, so it is called multi-hot. The model has fourteen outputs, each turned into a probability by its own sigmoid, and the loss is binary cross-entropy summed over the fourteen: one Part 2 problem per label, sharing one set of inputs [@tsoumakas2007]. A label is predicted when its probability reaches the threshold, 0.5 unless someone changes it.
+
+### Weighting makes a rare label's yes count more
+
+The weighted encoding keeps multi-hot but multiplies the loss on each label's yeses by that label's ratio of no to yes in the training rows: `{python} f"{pos_weight[LABS.index('Class12')]:.2f}"` for Class12, `{python} f"{pos_weight[LABS.index('Class14')]:.0f}"` for Class14. A Class14 yes now weighs as much as `{python} f"{pos_weight[LABS.index('Class14')]:.0f}"` no answers, so the label's yes and no answers pull equally hard in total. This is Part 5's weighting applied label by label.
+
+### One softmax makes the labels compete
+
+The softmax encoding pretends a gene has one label after all. It divides the multi-hot row by the number of labels, so a four-label gene becomes 0.25 on each, and trains one softmax over all fourteen with cross-entropy, as in Part 5. The fourteen probabilities now add up to 1, so a label can only go up if others go down. A softmax gives no natural way to say how many labels to predict, so this one always predicts the `{python} TOP_K` most probable, `{python} TOP_K` being about the average.
+
+### One class per combination treats the set as a single answer
+
+The last encoding, called label powerset, gives every combination of labels its own class: {3, 4, 12, 13} is one class, {1, 2, 12, 13} another. A training split of 60% holds `{python} min(n_classes)` to `{python} max(n_classes)` different combinations, so the model is a softmax over that many classes, and its prediction is a whole set at once. It can only ever predict a combination it has seen.
+
+### Tuning the thresholds is a fifth option that changes no encoding
+
+One more row in the results is not an encoding at all: the multi-hot model, unchanged, with each label's threshold moved from 0.5 to the value that gives that label the best F1 on the validation rows. It is listed as "thresholds tuned" because it competes with the encodings for the same job.
+
+## Fourteen sigmoids learn to say no
+
+The models are the same three as in the earlier parts, each trained on five seeds: logistic regression and an MLP (hidden layers of 64 and 32) in PyTorch, trained with Adam for 60 epochs, and gradient-boosted trees, one `HistGradientBoostingClassifier` of 100 rounds per label, or a single one over the combinations for label powerset. A softmax over labels only makes sense for a network, so the trees skip that one.
+
+The plainest view of what each encoding teaches is how many labels the model gives a gene as it trains:
+
+```{python}
+#| label: fig-curves
+#| fig-cap: "Labels predicted per gene, and macro F1, on the validation rows after each epoch; mean over five seeds, bands from the lowest to the highest seed. The dashed line is the true average, 4.2 labels per gene."
+fig, axes = plt.subplots(2, 2, figsize=(10, 6.4), sharex=True)
+for col, model in enumerate(NETS):
+    for row, (stat, ylab) in enumerate([("labels_per_row", "labels per gene"), ("macro_f1", "macro F1")]):
+        ax = axes[row, col]
+        for enc in TRAINED:
+            x, mean, lo, hi = R.curve_band(curves, model, enc, stat)
+            ax.plot(x, mean, color=R.COLOURS[enc], lw=2, label=NAMES[enc])
+            ax.fill_between(x, lo, hi, color=R.COLOURS[enc], alpha=0.12, lw=0)
+        if stat == "labels_per_row":
+            ax.axhline(TRUE_K, color=ve.plot.INK, lw=1, ls="--")
+            ax.set_title(R.LABELS[model], fontsize=11, loc="left")
+        else:
+            ax.set_xlabel("epoch")
+        if col == 0:
+            ax.set_ylabel(ylab)
+handles, labels = axes[0, 0].get_legend_handles_labels()
+fig.legend(handles, labels, loc="lower center", ncol=4, frameon=False)
+fig.tight_layout(rect=(0, 0.06, 1, 1))
+plt.show()
+```
+
+```{python}
+#| include: false
+def at(model, enc, epoch, col):
+    d = curves[(curves.model == model) & (curves.encoding == enc) & (curves.epoch == epoch)]
+    return float(d[col].mean())
+```
+
+- **The multi-hot models end up predicting too few labels.** Logistic regression starts out generous, at `{python} f"{at('logistic', 'sigmoid', 1, 'labels_per_row'):.1f}"` labels per gene after the first epoch, then settles near `{python} f"{at('logistic', 'sigmoid', 60, 'labels_per_row'):.1f}"`. The MLP drops to `{python} f"{at('mlp', 'sigmoid', 2, 'labels_per_row'):.1f}"` at epoch 2, with macro F1 down to `{python} f"{at('mlp', 'sigmoid', 2, 'macro_f1'):.2f}"`, and is still climbing back at epoch 60. The reason is in the label counts. Twelve of the fourteen labels are on fewer than half the genes, and for such a label the loss is lowest, before the model has learned anything, when it gives every gene a probability equal to the label's share: 12% for Class11, which is below 0.5, so a no. The model only says yes once a gene's measurements push its probability past 0.5, which for a rare label takes strong evidence.
+- **Weighting overshoots the other way.** With each label's yes and no answers pulling equally, a probability of 0.5 now means "as likely as this label's share of genes", not "more likely than not", and the weighted models predict `{python} f"{at('logistic', 'weighted', 60, 'labels_per_row'):.1f}"` (logistic) and `{python} f"{at('mlp', 'weighted', 60, 'labels_per_row'):.1f}"` (MLP) labels per gene. Their macro F1 is the highest of the four for almost the whole run.
+- **One softmax predicts exactly four labels by construction**, and the combinations encoding settles near four on its own, since every answer it can give is a set some gene really had.
+
+## The encoding matters less than the threshold
+
+```{python}
+#| include: false
+def table(model):
+    order = [e for e in ENCODINGS if not (model == "gbdt" and e == "softmax")]
+    cols = ["micro_f1", "macro_f1", "micro_precision", "micro_recall", "exact_match"]
+    t = R.score_table(scores, model, order, cols, names=NAMES)
+    t.columns = ["micro F1", "macro F1", "precision", "recall", "exact match"]
+    s = scores[scores.model == model].groupby("encoding")["labels_per_row"].mean()
+    t["labels per gene"] = [f"{s.loc[e]:.1f}" for e in order]
+    return R.md(t)
+```
+
+A model that gives each gene a set of labels can be scored three ways, and they disagree:
+
+- **Micro** pools every gene-and-label decision into one count of right and wrong yeses, so the common labels dominate. Precision and recall in the table are micro.
+- **Macro** works out F1 for each label and averages the fourteen, so Class14's `{python} f"{share[LABS.index('Class14')] * len(Y) / 5:.0f}"` test genes count as much as Class12's `{python} f"{share[LABS.index('Class12')] * len(Y) / 5:.0f}"`.
+- **Exact match** is the share of genes whose whole set of labels is right.
+
+Scores on the test rows, mean over five seeds with the lowest and highest seed in brackets:
+
+::: {.panel-tabset}
+### Logistic regression
+
+```{python}
+table("logistic")
+```
+
+### MLP
+
+```{python}
+table("mlp")
+```
+
+### Boosted trees
+
+```{python}
+table("gbdt")
+```
+:::
+
+At the default threshold, three of the four encodings land within five points of each other on micro F1 for every model: from `{python} min(m("logistic", e) for e in ["sigmoid", "softmax", "powerset"])` to `{python} max(m("logistic", e) for e in ["sigmoid", "softmax", "powerset"])` for logistic regression. The weighted encoding is lower, for a reason that comes up below. What the encodings differ on most is which kind of mistake they make.
+
+### At 0.5, the multi-hot model is sure but timid
+
+The multi-hot models' precision is well above their recall: logistic regression is right `{python} f"{100 * R.mean_of(scores, 'logistic', 'sigmoid', 'micro_precision'):.0f}"`% of the time when it says yes, but finds only `{python} f"{100 * R.mean_of(scores, 'logistic', 'sigmoid', 'micro_recall'):.0f}"`% of the true labels. It predicts `{python} m("logistic", "sigmoid", "labels_per_row", 1)` labels per gene when the truth is `{python} f"{TRUE_K:.1f}"`, and that holds for all three models on every seed. On the rare labels, the timidity becomes silence:
+
+```{python}
+#| label: fig-recall
+#| fig-cap: "Recall of each label on the test rows for the MLP: multi-hot at 0.5, the same model with tuned thresholds, and the weighted encoding at 0.5. Labels run from commonest to rarest; mean over five seeds, whiskers from the lowest to the highest seed."
+fig, ax = plt.subplots(figsize=(10, 3.8))
+width = 0.27
+show = ["sigmoid", "tuned", "weighted"]
+for k, enc in enumerate(show):
+    d = per_label[(per_label.model == "mlp") & (per_label.encoding == enc)].groupby("label").recall
+    means, los, his = d.mean()[by_share], d.min()[by_share], d.max()[by_share]
+    x = np.arange(len(by_share)) + (k - 1) * width
+    ax.bar(x, means, width, color=R.COLOURS[enc], label=NAMES[enc])
+    ax.vlines(x, los, his, color=ve.plot.INK, lw=1)
+ax.set_xticks(np.arange(len(by_share)), [lab.replace("Class", "") for lab in by_share])
+ax.set_xlabel("label (Class number), commonest first")
+ax.set_ylabel("recall")
+ax.set_ylim(0, 1.05)
+ax.legend(frameon=False, loc="upper right", ncol=3)
+fig.tight_layout()
+plt.show()
+```
+
+The MLP finds `{python} f"{100 * recall('mlp', 'sigmoid', 'Class12'):.0f}"`% of Class12 genes, `{python} f"{100 * recall('mlp', 'sigmoid', 'Class10'):.0f}"`% of Class10 and `{python} f"{100 * recall('mlp', 'sigmoid', 'Class11'):.0f}"`% of Class11, and on no seed does it find a single Class9 or Class14 gene. Those labels might as well not be in the encoding.
+
+### A lower threshold finds the rare labels, and buys macro F1 with micro F1
+
+Tuning each label's threshold on the validation rows lifts macro F1 for every model, on every seed: from `{python} m("logistic", "sigmoid", "macro_f1")` to `{python} m("logistic", "tuned", "macro_f1")` for logistic regression, `{python} m("mlp", "sigmoid", "macro_f1")` to `{python} m("mlp", "tuned", "macro_f1")` for the MLP, and `{python} m("gbdt", "sigmoid", "macro_f1")` to `{python} m("gbdt", "tuned", "macro_f1")` for the trees. The MLP's recall on Class9 goes from `{python} f"{100 * recall('mlp', 'sigmoid', 'Class9'):.0f}"`% to `{python} f"{100 * recall('mlp', 'tuned', 'Class9'):.0f}"`%.
+
+Every tuned threshold came out below 0.5, and that is no accident. For a model whose probabilities are honest, the threshold that maximises a label's F1 is half of that best F1 [@lipton2014], so it can't be above 0.5, and a label the model can only reach an F1 of 0.3 on wants a threshold near 0.15. For the two labels on three genes in four, the tuned thresholds say yes to nearly every gene: when a label is that common, yes to everything already has an F1 of `{python} f"{2 * share[LABS.index('Class12')] / (1 + share[LABS.index('Class12')]):.2f}"`, which is hard to beat.
+
+The price is in the other scores. The tuned MLP predicts `{python} m("mlp", "tuned", "labels_per_row", 1)` labels per gene against a true `{python} f"{TRUE_K:.1f}"`, its precision falls to `{python} f"{100 * R.mean_of(scores, 'mlp', 'tuned', 'micro_precision'):.0f}"`%, and the networks' micro F1 drops (lower on every seed for logistic regression). Each label's threshold was set for that label's F1, and nothing asked the fourteen together to stay near four.
+
+### Weighting the labels does what moving the thresholds does, less flexibly
+
+The weighted encoding raises macro F1 and lowers micro F1 on every seed for all three models, the same trade as tuning. It has to, roughly: weighting a label's yeses multiplies the odds the model gives every gene for that label by about the weight, and multiplying every gene's odds by the same factor is the same as moving that label's threshold. For a rare label the weight is large and the threshold in effect drops. For Class12 and Class13 the weights are below 1, so in effect their thresholds rise, and the weighted MLP finds only `{python} f"{100 * recall('mlp', 'weighted', 'Class12'):.0f}"`% of Class12 genes, against `{python} f"{100 * recall('mlp', 'sigmoid', 'Class12'):.0f}"`% unweighted. The difference from a threshold is that it is baked into the training. In the widget below, at the best shared threshold for each, picked on the test rows so that both are flattered alike, the weighted models' macro F1 is within a point of the unweighted ones', and their micro F1 is lower. Weighting bought nothing a threshold couldn't, and the threshold can still be changed after training.
+
+### One softmax works because four is the commonest number of labels
+
+Predicting the top four labels from one softmax scores about as well as fourteen sigmoids: micro F1 `{python} m("logistic", "softmax")` against `{python} m("logistic", "sigmoid")` for logistic regression, `{python} m("mlp", "softmax")` against `{python} m("mlp", "sigmoid")` for the MLP. That is mostly luck in the data: `{python} f"{100 * (Y.sum(axis=1) == 4).mean():.0f}"`% of genes have exactly four labels, so "always say four" is exactly right for nearly half of them. A gene with two labels gets at least two wrong ones, and a gene with seven loses at least three. On data where the number of labels varies more, the fixed count would cost more.
+
+### One class per combination gets the most whole sets right
+
+Label powerset has the best exact match for every model, on every seed: `{python} m("gbdt", "powerset", "exact_match")` for the trees against `{python} m("gbdt", "sigmoid", "exact_match")` for fourteen separate models. It only ever predicts combinations that really occur, while fourteen separate yes/no answers can assemble a set no gene has. Its limits are the flip side:
+
+- **It can't predict a new combination.** The data holds `{python} len(all_combos)` different combinations, `{python} int((combo_counts == 1).sum())` of them on a single gene, and `{python} f"{100 * min(unseen):.1f}"`% to `{python} f"{100 * max(unseen):.1f}"`% of the genes in each test set have a combination its training split never saw. Those can never be exactly right.
+- **The classes multiply.** Fourteen labels allow 16,384 combinations. Here only a couple of hundred occur, so it works; on data with more labels, most classes would have one gene or none. For the trees, a class means a tree per round, so the combinations model took about `{python} f"{R.mean_of(scores, 'gbdt', 'powerset', 'seconds') / R.mean_of(scores, 'gbdt', 'sigmoid', 'seconds'):.0f}"` times as long to train as fourteen yes/no models.
+
+A middle way, which this post doesn't test, is a classifier chain [@read2009]: fourteen yes/no models, each given the previous labels' answers as extra inputs, so the labels can inform each other without one class per combination.
+
+## The widget moves one threshold for all fourteen labels
+
+Pick a model and an encoding, and move the threshold. The top chart pools all the decisions (micro); the bottom averages the labels (macro). Three things to try:
+
+- **MLP, 14 sigmoids, threshold 0.50.** Precision sits well above recall, and the model predicts `{python} f"{swept('mlp', 'sigmoid', 0.5, 'labels_per_row'):.1f}"` labels per gene.
+- **Slide down to `{python} f"{best('mlp', 'sigmoid', 'micro_f1')[0]:.2f}"`.** Micro F1 peaks at `{python} f"{best('mlp', 'sigmoid', 'micro_f1')[1]:.3f}"`, with `{python} f"{swept('mlp', 'sigmoid', best('mlp', 'sigmoid', 'micro_f1')[0], 'labels_per_row'):.1f}"` labels per gene, close to the truth. Keep going to `{python} f"{best('mlp', 'sigmoid', 'macro_f1')[0]:.2f}"` and macro F1 peaks instead, at `{python} f"{best('mlp', 'sigmoid', 'macro_f1')[1]:.3f}"`, about what tuning each label separately reached, while the model now predicts `{python} f"{swept('mlp', 'sigmoid', best('mlp', 'sigmoid', 'macro_f1')[0], 'labels_per_row'):.1f}"` labels per gene.
+- **Switch to the weighted encoding.** The model says yes more often at every threshold. At 0.50 the weighted MLP predicts `{python} f"{swept('mlp', 'weighted', 0.5, 'labels_per_row'):.1f}"` labels per gene, about what the unweighted one predicts at `{python} f"{matching('mlp'):.2f}"`, and macro F1 peaks at `{python} f"{best('mlp', 'weighted', 'macro_f1')[0]:.2f}"` instead of `{python} f"{best('mlp', 'sigmoid', 'macro_f1')[0]:.2f}"`. The weights have already lowered the threshold, by a different amount for each label.
+
+The peaks here were picked by looking at the test rows, so they flatter the shared threshold a little. The lesson survives: 0.5 sits above both peaks for every model, and a single lower threshold gets most of what tuning each label separately does.
+
+::: {#widget-threshold}
+:::
+
+```{=html}
+<script src="../../series/variable-encoding/widgets/vekit.js"></script>
+<script src="widget-data/data.js"></script>
+<script src="widgets.js"></script>
+```
+
+## Five toolkits, and three of them have a quiet trap
+
+::: {.table-responsive}
+
+| | scikit-learn | PyTorch | Keras | base R | tidymodels |
+|---|---|---|---|---|---|
+| sets to multi-hot | `MultiLabelBinarizer` | by hand, as floats | `StringLookup(output_mode="multi_hot")` | by hand, a 0/1 column per label | by hand |
+| fourteen yes/no models | `OneVsRestClassifier`; `MLPClassifier` and random forests take the 0/1 matrix as it is | `BCEWithLogitsLoss` | `Dense(14, activation="sigmoid")` with `binary_crossentropy` | one `glm(family = binomial)` per label | one `logistic_reg()` per label |
+| rare-label weights | `class_weight="balanced"` inside each binary model | `BCEWithLogitsLoss(pos_weight=...)` | none built in | `weights=` in each `glm` | case weights in each model |
+| a threshold per label | none (`TunedThresholdClassifierCV` is binary only) | by hand | by hand | by hand | by hand |
+| labels that inform each other | `ClassifierChain` | by hand | by hand | by hand | by hand |
+| exact match | `accuracy_score` on 0/1 matrices | by hand | by hand | by hand | by hand |
+
+:::
+
+### Each toolkit fits fourteen logistic regressions its own way
+
+Each tab fits one logistic regression per label on the forty measurements, standardised, with every fifth gene held out for testing, and predicts at 0.5.
+
+::: {.panel-tabset}
+### scikit-learn
+
+```{python}
+#| code-fold: false
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import accuracy_score, f1_score
+from sklearn.multiclass import OneVsRestClassifier
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import MultiLabelBinarizer, StandardScaler
+
+# Labels often arrive as a set per row; MultiLabelBinarizer makes them multi-hot.
+sets = [{lab for lab in LABS if row[lab]} for _, row in Yd.iterrows()]
+Ym = MultiLabelBinarizer(classes=LABS).fit_transform(sets)
+test = np.arange(len(Ym)) % 5 == 4                 # every fifth gene
+
+def report(name, Yhat):
+    micro = f1_score(Ym[test], Yhat, average="micro", zero_division=0)
+    macro = f1_score(Ym[test], Yhat, average="macro", zero_division=0)
+    print(f"{name:12s} micro F1 {micro:.3f}  macro F1 {macro:.3f}",
+          f" exact {accuracy_score(Ym[test], Yhat):.3f}  labels/gene {Yhat.sum(1).mean():.1f}")
+    return micro, macro
+
+# The trap: most estimators take one answer per row.
+try:
+    LogisticRegression().fit(X[~test], Ym[~test])
+except ValueError as err:
+    print("LogisticRegression:", err)
+
+model = make_pipeline(StandardScaler(), OneVsRestClassifier(LogisticRegression(max_iter=2000)))
+model.fit(X[~test], Ym[~test])
+tk = {"scikit-learn": report("one-vs-rest", model.predict(X[test]))}
+```
+
+### PyTorch
+
+```{python}
+#| code-fold: false
+import torch
+from torch import nn
+
+x = torch.tensor(StandardScaler().fit(X[~test]).transform(X), dtype=torch.float32)
+y = torch.tensor(Ym, dtype=torch.float32)          # BCE wants float targets
+trn = torch.tensor(~test)
+
+# The trap: CrossEntropyLoss accepts multi-hot rows without complaint, reading
+# each as a probability row. That trains one softmax, not fourteen yes/no answers.
+print("CrossEntropyLoss on multi-hot rows:", nn.CrossEntropyLoss()(torch.zeros(2, 14), y[:2]).item())
+
+torch.manual_seed(0)
+net = nn.Linear(40, 14)
+opt = torch.optim.Adam(net.parameters(), lr=0.01)
+loss_fn = nn.BCEWithLogitsLoss()                   # pos_weight= would weight each label's yeses
+xtr, ytr = x[trn], y[trn]
+for epoch in range(60):
+    for idx in torch.randperm(len(ytr)).split(64):
+        opt.zero_grad()
+        loss_fn(net(xtr[idx]), ytr[idx]).backward()
+        opt.step()
+with torch.no_grad():
+    Yhat = (torch.sigmoid(net(x[~trn])) >= 0.5).int().numpy()
+tk["PyTorch"] = report("14 sigmoids", Yhat)
+```
+
+### Keras
+
+```{python}
+#| code-fold: false
+import keras
+
+keras.utils.set_random_seed(0)
+norm = keras.layers.Normalization()
+norm.adapt(X[~test].to_numpy("float32"))
+kmodel = keras.Sequential([keras.Input(shape=(40,)), norm,
+                           keras.layers.Dense(14, activation="sigmoid")])
+kmodel.compile(optimizer=keras.optimizers.Adam(0.01), loss="binary_crossentropy")
+kmodel.fit(X[~test].to_numpy("float32"), Ym[~test].astype("float32"),
+           epochs=60, batch_size=64, verbose=0)
+Yhat = (kmodel.predict(X[test].to_numpy("float32"), verbose=0) >= 0.5).astype(int)
+tk["Keras"] = report("14 sigmoids", Yhat)
+
+# The trap: fit(class_weight=...) looks each row up by its argmax, which for a
+# multi-hot row is its first label. A weight on Class14 (column 13) reaches no gene.
+print("genes with Class14:", Ym[:, 13].sum(),
+      " genes class_weight={13: ...} would weight:", (Ym.argmax(1) == 13).sum())
+```
+
+### base R
+
+```{python}
+#| echo: false
+#| output: asis
+r_base = ve.rbridge.show("""
+d <- read.csv("yeast.csv.gz")
+labs <- grep("^label_", names(d), value = TRUE)
+x <- setdiff(names(d), labs)
+test <- seq_len(nrow(d)) %% 5 == 0
+d[x] <- scale(d[x], center = colMeans(d[!test, x]), scale = apply(d[!test, x], 2, sd))
+
+# The trap: cbind() on the left of a binomial glm means successes and failures,
+# so this is one model of a proportion, not two labels.
+g <- glm(cbind(label_Class1, label_Class2) ~ ., family = binomial,
+         data = d[!test, c(x, "label_Class1", "label_Class2")])
+cat("cbind(Class1, Class2) ~ .:", length(coef(g)), "coefficients, one model\\n")
+
+# One logistic regression per label.
+pred <- sapply(labs, function(l) {
+  fit <- glm(reformulate(x, response = l), family = binomial, data = d[!test, ])
+  as.integer(predict(fit, d[test, ], type = "response") >= 0.5)
+})
+truth <- as.matrix(d[test, labs])
+tp <- colSums(pred & truth); fp <- colSums(pred & !truth); fn <- colSums(!pred & truth)
+f1 <- ifelse(tp == 0, 0, 2 * tp / (2 * tp + fp + fn))
+cat(sprintf("14 glms      micro F1 %.3f  macro F1 %.3f  labels/gene %.1f\\n",
+            2 * sum(tp) / (2 * sum(tp) + sum(fp) + sum(fn)), mean(f1), mean(rowSums(pred))))
+""")
+```
+
+### tidymodels
+
+```{python}
+#| echo: false
+#| output: asis
+r_tidy = ve.rbridge.show("""
+suppressPackageStartupMessages(library(tidymodels))
+d <- read.csv("yeast.csv.gz")
+labs <- grep("^label_", names(d), value = TRUE)
+x <- setdiff(names(d), labs)
+d[labs] <- lapply(d[labs], factor, levels = c(0, 1))
+test <- seq_len(nrow(d)) %% 5 == 0
+
+# The trap: a formula can't name two outcomes; R tries to add the factors.
+tryCatch(fit(logistic_reg(), label_Class1 + label_Class2 ~ x0, data = d[!test, ]),
+         error = function(e) cat("two outcomes:", conditionMessage(e), "\\n"))
+
+# One workflow per label.
+pred <- map(labs, function(l) {
+  rec <- recipe(reformulate(x, response = l), data = d[!test, ]) |>
+    step_normalize(all_numeric_predictors())
+  fitted <- workflow(rec, logistic_reg()) |> fit(d[!test, ])
+  predict(fitted, d[test, ])$.pred_class == "1"
+}) |> set_names(labs) |> as_tibble() |> as.matrix()
+truth <- d[test, labs] == "1"
+tp <- colSums(pred & truth); fp <- colSums(pred & !truth); fn <- colSums(!pred & truth)
+f1 <- ifelse(tp == 0, 0, 2 * tp / (2 * tp + fp + fn))
+cat(sprintf("14 workflows micro F1 %.3f  macro F1 %.3f  labels/gene %.1f\\n",
+            2 * sum(tp) / (2 * sum(tp) + sum(fp) + sum(fn)), mean(f1), mean(rowSums(pred))))
+""")
+```
+:::
+
+```{python}
+#| include: false
+import re
+
+for name, out in [("base R", r_base), ("tidymodels", r_tidy)]:
+    hit = re.search(r"micro F1 ([0-9.]+)\s+macro F1 ([0-9.]+)", out)
+    tk[name] = (float(hit.group(1)), float(hit.group(2)))
+MICRO = (f"{min(v[0] for v in tk.values()):.3f}", f"{max(v[0] for v in tk.values()):.3f}")
+MACRO = (f"{min(v[1] for v in tk.values()):.3f}", f"{max(v[1] for v in tk.values()):.3f}")
+```
+
+The five micro F1 scores run from `{python} MICRO[0]` to `{python} MICRO[1]` and macro F1 from `{python} MACRO[0]` to `{python} MACRO[1]`, the same story as the experiment's logistic regression at 0.5: decent micro F1, poor macro F1, because the rare labels are hardly ever predicted. Where the toolkits differ is in what they do with a multi-label answer they weren't built for, and three of them do something quietly wrong:
+
+- **scikit-learn says no out loud.** `LogisticRegression` refuses a matrix of answers, and `OneVsRestClassifier` wraps it into fourteen.
+- **PyTorch's `CrossEntropyLoss` takes multi-hot rows without a word.** It reads each row as a set of probabilities, so the model trains as one softmax. `BCEWithLogitsLoss` is the one that asks fourteen questions.
+- **Keras's `class_weight` weights a row by its first label.** It finds each row's class with an argmax, which for a multi-hot row is the lowest-numbered label it has. A weight on Class14 reaches none of the `{python} int(Y[:, LABS.index("Class14")].sum())` genes that carry it, because every one of them has a lower-numbered label too. Per-label weights need a weighted loss instead.
+- **Base R's `cbind()` means something else to `glm`.** Two 0/1 columns on the left of a binomial model are read as successes and failures, and the fit is one model of a proportion, without a warning.
+- **tidymodels can't take two outcomes from a formula.** Two factors joined by `+` on the left don't make two outcomes: R can't add factors, the outcome becomes a column of `NA`, and the fit stops with a message about a logical vector. Multi-label means one model per label, mapped over the labels.
+
+## Write the labels as yes/no columns, and choose the threshold on purpose
+
+- **Multi-hot with one sigmoid per label is the right default.** Every toolkit supports it, and no other encoding beat it by much on any score.
+- **0.5 is a default, not a decision.** On this data it was above the best threshold for micro F1 and far above the best for macro F1, for every model. Pick the score you are judged by, then pick the threshold on validation rows.
+- **Lower the threshold before you weight the labels.** Weighting moved the scores the way a lower threshold does, no further, and it can't be undone after training.
+- **One softmax with a fixed count only suits data where every row has about the same number of labels.**
+- **One class per combination when the whole set has to be right**, and the combinations repeat. It can't predict a set it hasn't seen.
+
+Fourteen. Questions. One. Threshold. Choose. It.
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| include: false
+# Cover: the shared-threshold sweep, with 0.5 above both peaks.
+fig, ax = plt.subplots(figsize=(8.57, 4.5))
+for col, label, colour in [("micro_f1", "micro F1", ve.plot.BLUE), ("macro_f1", "macro F1", ve.plot.AMBER)]:
+    g = sweep[(sweep.model == "mlp") & (sweep.encoding == "sigmoid")].groupby("threshold")[col]
+    ax.plot(g.mean().index, g.mean(), color=colour, lw=3, label=label)
+    t, v = best("mlp", "sigmoid", col)
+    ax.plot([t], [v], "o", color=colour, ms=9)
+ax.axvline(0.5, color=ve.plot.INK, lw=1.5, ls="--")
+ax.text(0.51, 0.3, "the default, 0.5", fontsize=11, color=ve.plot.INK)
+ax.set_xlim(0, 1)
+ax.set_ylim(0, 0.7)
+ax.set_xlabel("one threshold for all fourteen labels (MLP on yeast genes, five seeds)")
+ax.legend(frameon=False, loc="upper right", fontsize=11)
+fig.suptitle("Both F1 scores peak below 0.5", fontsize=14, fontweight="bold")
+fig.tight_layout()
+ve.plot.save_cover(fig, ".")
+```

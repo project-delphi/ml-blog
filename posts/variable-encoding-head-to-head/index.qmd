@@ -1,0 +1,324 @@
+---
+title: "Variable Encoding, Part 8: Head to Head"
+subtitle: "The series' advice applied all at once to one dataset, then every rule and every toolkit's name for each encoding in one place"
+description: "The Adult census data encoded four ways, from integer codes and raw numbers to one-hot, splines and a tuned threshold. The advice lifts a linear model's F1 by half and barely touches boosted trees, except for the threshold. Then the rules and the names, gathered."
+author: "Ravi Kalia"
+date: "2026-12-13"
+categories: [Variable Encoding, Machine Learning, Statistics]
+image: "./cover.png"
+tags: [encoding, one-hot, splines, thresholds, f1, adult-income, scikit-learn, pytorch, keras, r, tidymodels]
+jupyter: variable-encoding-blog
+series-dir: ../../series/variable-encoding
+bibliography: ../../series/variable-encoding/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+  - widgets.js
+  - widget-data/data.js
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![Head to Head](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+import vencoding as ve
+from vencoding import report as R
+from vencoding.runs.head_to_head import PIPELINES
+
+ve.plot.setup()
+adult = ve.data.adult()
+NAMES = R.labels("head_to_head")
+scores = R.load("head_to_head_scores").rename(columns={"pipeline": "encoding"})
+MODELS = ["logistic", "mlp", "gbdt"]
+
+
+def m(model, pipe, col="f1", d=3):
+    return f"{R.mean_of(scores, model, pipe, col):.{d}f}"
+
+
+def per_seed(model, col="f1"):
+    return scores[scores.model == model].pivot(index="seed", columns="encoding", values=col)
+
+
+# Claims the prose makes, checked against the cache.
+for _m in MODELS:
+    _f, _a = per_seed(_m), per_seed(_m, "accuracy")
+    assert (_f.tuned > _f.careful).all()  # the threshold adds F1 for every model, every seed
+    assert (_a.tuned <= _a.careful).all()  # and costs accuracy
+for _m in ["logistic", "mlp"]:
+    _f = per_seed(_m)
+    assert (_f.naive < _f.default).all()
+assert (per_seed("logistic").careful > per_seed("logistic").default).all()
+_g = per_seed("gbdt")
+assert (_g[["naive", "default", "careful"]].max(axis=1) - _g[["naive", "default", "careful"]].min(axis=1)).max() < 0.015
+assert scores[scores.encoding == "tuned"].threshold.max() < 0.5
+GAIN = {mdl: R.mean_of(scores, mdl, "tuned", "f1") - R.mean_of(scores, mdl, "naive", "f1") for mdl in MODELS}
+_lift = {p: R.mean_of(scores, "logistic", p, "f1") / R.mean_of(scores, "logistic", "naive", "f1") for p in ["careful", "tuned"]}
+assert 1.45 < _lift["careful"] < _lift["tuned"] < 1.65  # "by half"
+_spread = scores.groupby(["model", "encoding"]).f1.agg(lambda f: f.max() - f.min())
+assert _spread.idxmax() == ("logistic", "naive")  # "varies the most between seeds"
+RECALL = scores[scores.encoding == "careful"].groupby("model").recall.mean()
+assert RECALL.max() <= 2 / 3  # "miss a third or more"
+HALF = scores[scores.encoding == "tuned"].groupby("model").f1.mean().mean() / 2
+_c = {p: scores[(scores.model == "logistic") & (scores.encoding == p)][["tp", "fp"]].mean() for p in ["naive", "careful"]}
+assert _c["careful"].tp > 1.5 * _c["naive"].tp and _c["careful"].fp < _c["naive"].fp
+```
+
+Each part of this series changed one thing and held everything else still: the categories in Part 2, the numbers in Part 4, the answer in Parts 5 to 7. That is the only way to see what one choice does. It is not how a model gets built. In practice every choice is made at once, and most of them are made by default, by whatever the first function called happens to do.
+
+So this last part makes all the choices at once, on the census data from Part 2, and asks how much the advice adds up to, and for which models. Then it puts every rule from the series in one table, and every toolkit's name for each encoding in another.
+
+## The same census data, four ways
+
+The task is Part 2's: predict whether a person earns over $50,000 a year from the 1994 US census [@kohavi1996], `{python} f"{len(adult):,}"` people, `{python} f"{100 * adult.income.mean():.1f}"`% of whom do. The inputs are seven categories (work class, education, marital status, occupation, relationship, race, sex) and four numbers (age, hours worked a week, capital gains and capital losses).
+
+```{python}
+#| label: tbl-pipelines
+#| tbl-cap: "The four pipelines. Each is fitted on the training rows of each seed's split."
+cols = scores.groupby("encoding").columns.first()
+R.md(pd.DataFrame({
+    "categories": ["integer codes from 0, alphabetical", "one-hot", "one-hot", "one-hot"],
+    "numbers": ["raw", "standardised", "cubic splines", "cubic splines"],
+    "threshold": ["0.5", "0.5", "0.5", "chosen on the validation rows for F1"],
+    "columns": [f"{int(cols[p])}" for p in PIPELINES],
+}, index=[NAMES[p] for p in PIPELINES]))
+```
+
+- **Integer codes, raw numbers** is what a model gets when nobody chooses: the codes scikit-learn's `OrdinalEncoder` hands out, 0 upwards in alphabetical order and unscaled, and the numbers as they come. R's `as.integer(factor(x))` gives the same order, counting from 1. Part 2 showed what the codes do to a linear model, and Part 4 what raw capital gains do to training with Adam.
+- **One-hot, standardised** is the usual default, the first thing most tutorials do.
+- **One-hot, splines** adds Part 4's best-scoring encoding for numbers, which lets a straight line bend. It splines all four numbers as they come, and on the two capital columns, as Part 4 showed, the quantile knots collapse onto 0, so each becomes one cubic curve across its whole range. Part 4's other advice, to log what is skewed, is left out: there the log changed what the model believed about large capital gains, not its F1.
+- **Threshold tuned** keeps that model and changes only the decision: instead of saying yes at a probability of 0.5, it says yes at whichever threshold gave the best F1 on the validation rows, as in Part 6.
+
+The models are the same three as throughout, on the same five seeds: logistic regression and an MLP (hidden layers of 64 and 32) trained with Adam for 30 epochs, and gradient-boosted trees, 200 rounds.
+
+## The advice is worth most to the linear model
+
+```{python}
+#| label: fig-ladder
+#| fig-cap: "F1 on the test rows for each pipeline and model; mean over five seeds, whiskers from the lowest to the highest seed."
+fig, ax = plt.subplots(figsize=(10, 3.8))
+width = 0.2
+for k, pipe in enumerate(PIPELINES):
+    s = scores[scores.encoding == pipe].groupby("model").f1
+    x = np.arange(len(MODELS)) + (k - 1.5) * width
+    ax.bar(x, s.mean()[MODELS], width, color=R.PIPELINE_COLOURS[pipe], label=NAMES[pipe])
+    ax.vlines(x, s.min()[MODELS], s.max()[MODELS], color=ve.plot.INK, lw=1)
+ax.set_xticks(np.arange(len(MODELS)), [R.LABELS[mdl] for mdl in MODELS])
+ax.set_ylabel("F1")
+ax.set_ylim(0, 0.8)
+fig.legend(*ax.get_legend_handles_labels(), loc="lower center", ncol=4, frameon=False, fontsize=9)
+fig.tight_layout(rect=(0, 0.08, 1, 1))
+plt.show()
+```
+
+```{python}
+#| include: false
+def table(model):
+    t = R.score_table(scores, model, PIPELINES, ["accuracy", "precision", "recall", "f1"], names=NAMES)
+    t.columns = ["accuracy", "precision", "recall", "F1"]
+    th = scores[scores.model == model].groupby("encoding").threshold.mean()
+    t["threshold"] = [f"{th[p]:.2f}" for p in PIPELINES]
+    return R.md(t)
+```
+
+Scores on the test rows, mean over five seeds, with the lowest and highest seed in brackets. The threshold column is the mean over the seeds.
+
+::: {.panel-tabset}
+### Logistic regression
+
+```{python}
+table("logistic")
+```
+
+### MLP
+
+```{python}
+table("mlp")
+```
+
+### Boosted trees
+
+```{python}
+table("gbdt")
+```
+:::
+
+- **Logistic regression gains the most.** Its F1 rises from `{python} m("logistic", "naive")` to `{python} m("logistic", "tuned")`, by `{python} f"{GAIN['logistic']:.2f}"`. Most of that comes from the first step, one-hot and standardised numbers, which fix two problems at once: integer codes that pretend the alphabet is a scale, and raw capital gains in the tens of thousands that make Adam's steps lurch. The naive F1 also varies the most between seeds, from `{python} f"{per_seed('logistic').naive.min():.3f}"` to `{python} f"{per_seed('logistic').naive.max():.3f}"`.
+- **Splines add a little, on every seed** (`{python} m("logistic", "default")` to `{python} m("logistic", "careful")`), since age and hours worked don't affect income in a straight line.
+- **The MLP gains less**, from `{python} m("mlp", "naive")` to `{python} m("mlp", "tuned")`. Its hidden layers can undo some of the damage of integer codes, as in Part 2, but raw numbers still slow it down.
+- **Boosted trees barely notice the encoding.** All three input pipelines land within a point and a half of each other on every seed: trees split on the order of a column's values, and none of these encodings changes much about which splits are possible. That matches Parts 2 and 4.
+
+### The threshold is the last encoding, and it helps every model
+
+The one step that lifts all three models is the threshold. Tuning it raised F1 on every seed for every model, the trees included (`{python} m("gbdt", "careful")` to `{python} m("gbdt", "tuned")`). The tuned thresholds came out between `{python} f"{scores[scores.encoding == 'tuned'].threshold.min():.2f}"` and `{python} f"{scores[scores.encoding == 'tuned'].threshold.max():.2f}"`, all below 0.5. At 0.5, the careful models miss a third or more of the high earners (recall `{python} f"{RECALL.min():.2f}"` to `{python} f"{RECALL.max():.2f}"`), and F1 counts a miss as heavily as a false alarm, so its best threshold sits lower: as in Part 6, close to half the best F1 a model can reach [@lipton2014], about `{python} f"{HALF:.2f}"` here.
+
+The cost, as in Parts 5 and 6, is accuracy. The tuned models say yes more often, find more of the high earners and raise more false alarms, and accuracy falls on every seed (`{python} m("logistic", "careful", "accuracy")` to `{python} m("logistic", "tuned", "accuracy")` for logistic regression). F1 and accuracy disagree about what good looks like, so the threshold is a decision about which one matters, not a detail of training.
+
+## The widget adds the advice one step at a time
+
+Pick a model and a pipeline. The matrix counts, for an average test set, how many people were predicted to earn over $50,000 against how many do; the bars compare the four pipelines' F1. Three things to try:
+
+- **Logistic regression, integer codes and raw numbers.** The "found" corner is small: the model misses most of the high earners.
+- **Step through to one-hot, splines.** The found corner grows from `{python} f"{_c['naive'].tp:.0f}"` people to `{python} f"{_c['careful'].tp:.0f}"`, while false alarms fall from `{python} f"{_c['naive'].fp:.0f}"` to `{python} f"{_c['careful'].fp:.0f}"`.
+- **Boosted trees, integer codes then one-hot.** Almost nothing changes until the threshold is tuned.
+
+::: {#widget-h2h}
+:::
+
+```{=html}
+<script src="../../series/variable-encoding/widgets/vekit.js"></script>
+<script src="widget-data/data.js"></script>
+<script src="widgets.js"></script>
+```
+
+## Every rule in one table
+
+```{python}
+#| include: false
+cat = R.load("categorical_scores")
+leak = R.load("leakage_scores")
+num = R.load("numeric_scores")
+cls = R.load("class_scores")
+ml = R.load("multilabel_scores")
+reg = R.load("regression_scores")
+
+
+def mean(df, **kw):
+    d = df
+    for k, v in kw.items():
+        d = d[d[k] == v]
+    return d
+
+
+def f3(df, col, **kw):
+    return f"{mean(df, **kw)[col].mean():.3f}"
+
+
+EVIDENCE = {
+    "few": f"logistic F1 {f3(cat, 'f1', model='logistic', encoding='integer')} with integer codes, "
+           f"{f3(cat, 'f1', model='logistic', encoding='onehot')} one-hot; trees "
+           f"{f3(cat, 'f1', model='gbdt', encoding='integer')} and {f3(cat, 'f1', model='gbdt', encoding='onehot')}",
+    "many": f"target encoding with each row's own label in: logistic F1 "
+            f"{f3(leak, 'train_f1', model='logistic', encoding='naive', column='job_age_hours')} on training rows, "
+            f"{f3(leak, 'f1', model='logistic', encoding='naive', column='job_age_hours')} on test rows",
+    "num": f"logistic F1 {f3(num, 'f1', model='logistic', encoding='raw')} raw, "
+           f"{f3(num, 'f1', model='logistic', encoding='standard')} standardised, "
+           f"{f3(num, 'f1', model='logistic', encoding='spline')} splines; trees "
+           f"{f3(num, 'f1', model='gbdt', encoding='raw')} either way",
+    "one": f"weighting rare grades: logistic accuracy {f3(cls, 'accuracy', model='logistic', encoding='onehot')} "
+           f"to {f3(cls, 'accuracy', model='logistic', encoding='weighted')}",
+    "multi": f"MLP macro F1 {f3(ml, 'macro_f1', model='mlp', encoding='sigmoid')} at 0.5, "
+             f"{f3(ml, 'macro_f1', model='mlp', encoding='tuned')} with tuned thresholds",
+    "number": f"linear regression trained with Adam: R² {f3(reg, 'r2', model='linear', encoding='raw')} on raw dollars; "
+              f"within 10% {100 * mean(reg, model='linear', encoding='standard').within_10.mean():.0f}% standardised, "
+              f"{100 * mean(reg, model='linear', encoding='log_standard').within_10.mean():.0f}% logged",
+    "threshold": f"logistic F1 {m('logistic', 'careful')} at 0.5, {m('logistic', 'tuned')} tuned (this part)",
+}
+RULES = pd.DataFrame([
+    ["[a category with a few levels](../variable-encoding-categorical-inputs/)",
+     "one-hot", "integer codes are fine", EVIDENCE["few"]],
+    ["[a category with hundreds of levels](../variable-encoding-many-levels/)",
+     "one-hot, or an embedding; target encoding only if cross-fitted", "target encoding, cross-fitted", EVIDENCE["many"]],
+    ["[a number](../variable-encoding-numeric-inputs/)",
+     "standardise; log what is skewed; splines to let a line bend", "nothing", EVIDENCE["num"]],
+    ["[one label from several](../variable-encoding-class-targets/)",
+     "one-hot with a softmax; weights only to trade accuracy for rare classes", "the same", EVIDENCE["one"]],
+    ["[several labels at once](../variable-encoding-multilabel-targets/)",
+     "a sigmoid per label, and a chosen threshold", "a model per label, and a chosen threshold", EVIDENCE["multi"]],
+    ["[a number to predict](../variable-encoding-regression-targets/)",
+     "standardise for Adam; log for percentages; smear for totals", "log for percentages", EVIDENCE["number"]],
+    ["the decision", "a threshold chosen on validation rows", "the same", EVIDENCE["threshold"]],
+], columns=["when you encode", "for a linear model or network", "for boosted trees", "what it changed in this series"])
+```
+
+```{python}
+#| label: tbl-rules
+#| tbl-cap: "Every rule in the series, with one number from the part that tested it. All numbers are means over five seeds."
+R.md(RULES, index=False)
+```
+
+The pattern across the table is that the encoding matters in proportion to how much the model has to take its inputs at face value. A linear model treats every column as a quantity to multiply, so it needs categories split into columns and numbers on a sensible scale and shape. A network can partly repair a poor encoding but trains slower for it. Trees only ask which side of a split a value falls on, so for inputs they need almost nothing. The answer is different: every model has to be told what to predict, and what threshold turns a probability into a decision, and no model makes those choices for you.
+
+## Every name in one table
+
+The same ideas go by different names in each toolkit, and the defaults differ more than the names. These are the names the earlier parts checked against scikit-learn 1.10, PyTorch 2.15, Keras 3.16, R 4.5 and the tidymodels packages.
+
+### Inputs
+
+::: {.table-responsive}
+
+| | scikit-learn | PyTorch | Keras | base R | tidymodels |
+|---|---|---|---|---|---|
+| integer codes | `OrdinalEncoder` (alphabetical) | by hand | `StringLookup()` (by frequency) | `as.integer(factor(x))` (alphabetical) | `step_integer()` |
+| one-hot | `OneHotEncoder()` | `F.one_hot(codes)`, codes you build | `StringLookup(output_mode="one_hot")` | `model.matrix(~ x - 1)`, first factor only | `step_dummy(one_hot = TRUE)` |
+| dummy (drop a level) | `OneHotEncoder(drop="first")` | by hand | no built-in option | `model.matrix(~ x)`, the default | `step_dummy()`, the default |
+| target encoding | `TargetEncoder` (cross-fits in `fit_transform`) | none | none | by hand | `embed::step_lencode_glm`, `_mixed`, `_bayes` (never cross-fitted) |
+| hashing | `FeatureHasher` | none | `Hashing(num_bins)` | none | `textrecipes::step_dummy_hash` |
+| embedding | none | `nn.Embedding` | `Embedding`, after `StringLookup` | none | `embed::step_embed` |
+| standardise | `StandardScaler` | by hand | `Normalization`, `adapt` on training data | `scale()` | `step_normalize` |
+| log | `FunctionTransformer(np.log1p)` | `torch.log1p` | `keras.ops.log1p` | `log1p()` | `step_log(offset = 1)` |
+| quantile bins | `KBinsDiscretizer` | none | `Discretization(num_bins=...)` | `cut()` with `quantile()` breaks | `step_discretize` |
+| splines | `SplineTransformer` | none | none | `splines::ns()`, `bs()` | `step_spline_natural`, `step_spline_b` |
+
+:::
+
+### Answers
+
+::: {.table-responsive}
+
+| | scikit-learn | PyTorch | Keras | base R | tidymodels |
+|---|---|---|---|---|---|
+| classes | any labels, used as given | class numbers 0 to K − 1 | class numbers 0 to K − 1 | a `factor` | a `factor`, or the fit stops |
+| label smoothing | none | `CrossEntropyLoss(label_smoothing=...)` | `label_smoothing=` on the cross-entropy losses | none | none |
+| class weights | `class_weight="balanced"` | `CrossEntropyLoss(weight=...)` | `fit(class_weight={...})`, single-label only | `weights=` | case weights |
+| ordered classes | none | by hand | by hand | `MASS::polr` | `ordinal_reg()` |
+| several labels | `MultiLabelBinarizer`, `OneVsRestClassifier` | `BCEWithLogitsLoss(pos_weight=...)` | `Dense(k, activation="sigmoid")` with `binary_crossentropy` | a `glm` per label | a model per label |
+| a threshold other than 0.5 | `TunedThresholdClassifierCV`, one label only | by hand | by hand | by hand | by hand |
+| a transformed number to predict | `TransformedTargetRegressor` | by hand | `Normalization(invert=True)` to undo | `lm(log(y) ~ ...)`, then `exp()` | log before the recipe, then `exp()` |
+
+:::
+
+## Encode on purpose
+
+- **For a linear model, every encoding is a modelling decision.** One-hot the categories, scale and shape the numbers, and the same model's F1 rises by half.
+- **For a network, encoding is mostly about training.** Poor encodings cost it speed and stability more than they cap what it can learn.
+- **For trees, leave the inputs alone** and spend the effort on the answer and the threshold.
+- **Choose the answer's encoding for what you'll do with the prediction**: a probability you'll threshold, a set of labels, a typical value or an average.
+- **Check every toolkit's default against the encoding you meant.** The same name can number levels in a different order, keep or drop a column, or hand back a prediction in logs.
+
+Every. Encoding. Is. A. Choice. Make. It.
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| include: false
+# Cover: the ladder for logistic regression.
+fig, ax = plt.subplots(figsize=(8.57, 4.5))
+vals = [R.mean_of(scores, "logistic", p, "f1") for p in PIPELINES]
+ax.barh(np.arange(4), vals, color=[R.PIPELINE_COLOURS[p] for p in PIPELINES], height=0.62)
+for i, v in enumerate(vals):
+    ax.text(v + 0.01, i, f"{v:.2f}", va="center", fontsize=12)
+ax.set_yticks(np.arange(4), [NAMES[p] for p in PIPELINES], fontsize=11)
+ax.invert_yaxis()
+ax.set_xlim(0, 0.8)
+ax.set_xlabel("F1, logistic regression on the Adult census data, mean of five seeds")
+fig.suptitle("Four ways to encode the same data", fontsize=14, fontweight="bold")
+fig.tight_layout()
+ve.plot.save_cover(fig, ".")
+```
