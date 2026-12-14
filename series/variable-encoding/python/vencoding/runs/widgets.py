@@ -30,6 +30,8 @@ def categorical_blocks() -> dict:
     df = adult()
     y = df["income"].to_numpy()
     tr, _, _ = T.split(len(df), y, 0)
+    # Encoders fitted on seed 0's training rows see every level of these rows.
+    assert np.isin(EXAMPLE_ROWS, tr).all(), "example rows must be training rows"
     train = df.iloc[tr]
     rows = df.iloc[EXAMPLE_ROWS]
     encs = {
@@ -68,7 +70,7 @@ def part2() -> None:
     payload = {
         "order": ORDER,
         "labels": {k: R.LABELS[k] for k in ORDER + ["logistic", "mlp", "gbdt"]},
-        "tokens": R.TOKENS,
+        "tokens": {k: R.TOKENS[k] for k in ORDER},
         "examples": categorical_blocks(),
         "curves": R.curve_payload(curves, cols=("val_loss", "f1")),
         "scores": R.score_payload(
@@ -99,14 +101,49 @@ def part1() -> None:
     payload = {
         "thresholds": out,
         "labels": {k: R.LABELS[k] for k in ["integer", "onehot", "logistic", "mlp"]},
-        "tokens": R.TOKENS,
+        "tokens": {k: R.TOKENS[k] for k in ORDER},
     }
     print(write_widget_data("variable-encoding-what-a-model-sees", payload))
+
+
+LEAK = ["naive", "smoothed", "crossfit"]
+
+
+def part3() -> None:
+    """The leakage widget: three columns of rising rarity, three target encodings."""
+    from .leakage import COLUMNS
+
+    curves = R.load("leakage_curves")
+    scores = R.load("leakage_scores")
+    cols = ["accuracy", "precision", "recall", "f1", "train_f1", "train_recall"]
+    payload: dict = {
+        "columns": COLUMNS,
+        "order": LEAK,
+        "labels": {
+            k: R.LABELS[k] for k in LEAK + COLUMNS + ["logistic", "mlp", "gbdt"]
+        },
+        "tokens": {k: R.TOKENS[k] for k in LEAK},
+        "curves": {},
+        "scores": {},
+        "rarity": {},
+    }
+    for c in COLUMNS:
+        payload["curves"][c] = R.curve_payload(
+            curves[curves.column == c], cols=("val_loss", "train_loss")
+        )
+        payload["scores"][c] = R.score_payload(scores[scores.column == c], cols)
+        d = scores[scores.column == c]
+        payload["rarity"][c] = {
+            "levels": int(d.levels.iloc[0]),
+            "alone": round(float(d.alone.mean()), 3),
+        }
+    print(write_widget_data("variable-encoding-many-levels", payload))
 
 
 def main() -> None:
     part1()
     part2()
+    part3()
 
 
 if __name__ == "__main__":

@@ -146,10 +146,11 @@ var VE = (function () {
   }
 
   /** Horizontal bars with a seed-range whisker.
-   *  opts: {items: [{label, mean, lo, hi, token, strong}], xlim: [lo, hi], xlabel, width} */
+   *  opts: {items: [{label, mean, lo, hi, token, strong}], xlim: [lo, hi], xlabel, width,
+   *         left (label column width, default 170)} */
   function bars(opts) {
     var W = opts.width || 640, rowH = 26;
-    var m = { l: 170, r: 70, t: 8, b: 34 };
+    var m = { l: opts.left || 170, r: 70, t: 8, b: 34 };
     var H = m.t + m.b + rowH * opts.items.length;
     var svg = WK.svg(W, H, { "aria-label": opts.label || opts.xlabel || "Bar chart" });
     var lo = opts.xlim[0], hi = opts.xlim[1];

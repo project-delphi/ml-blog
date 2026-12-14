@@ -3,12 +3,26 @@
 Every encoder has ``fit(df, y=None)`` and ``transform(df)``; ``transform``
 returns ``(matrix, column_names)``. Nothing here looks at validation or test
 rows, so the scores the posts report never see an encoding fitted on them.
+Encode the training rows with :func:`fit_transform`, which lets a cross-fitted
+target encoder treat them differently from new rows.
 """
 
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+
+
+def fit_transform(enc, df: pd.DataFrame, y=None):
+    """Fit on the training rows and encode them.
+
+    Most encoders encode their own training rows the same way as new rows. A
+    cross-fitted target encoder does not: it encodes each training row with
+    statistics from the other folds, so it supplies its own ``fit_transform``.
+    """
+    if hasattr(enc, "fit_transform"):
+        return enc.fit_transform(df, y)
+    return enc.fit(df, y).transform(df)
 
 
 class IntegerCode:
@@ -18,7 +32,11 @@ class IntegerCode:
     column is numbered by ``by``: ``"alphabet"`` (scikit-learn's
     ``OrdinalEncoder``, R's ``factor``, recipes' ``step_integer``) or
     ``"frequency"``, most common level first (Keras's ``StringLookup``).
-    Unseen levels get -1 before scaling. The integers are standardised with
+    A level the training rows never had gets -1 before scaling, as with
+    scikit-learn's ``OrdinalEncoder(handle_unknown="use_encoded_value",
+    unknown_value=-1)``; after standardising it sits just below the first
+    level, so callers should check for unseen levels (Part 2's splits have
+    none). The integers are standardised with
     training statistics, so a comparison with one-hot is about order, not
     about the size of the numbers (Part 4 is about size). Standardising also
     erases the difference between codes that start at 0 and codes that start
@@ -65,16 +83,26 @@ class IntegerCode:
 
 
 class OneHot:
-    """One 0/1 column per level; ``drop_first`` gives dummy (treatment) coding."""
+    """One 0/1 column per level; ``drop_first`` gives dummy (treatment) coding.
 
-    def __init__(self, columns, drop_first: bool = False):
+    With ``min_count``, levels with fewer training rows than that share one
+    ``other`` column, which also catches levels the training rows never had:
+    scikit-learn's ``OneHotEncoder(min_frequency=...,
+    handle_unknown="infrequent_if_exist")``, recipes' ``step_other``.
+    """
+
+    def __init__(self, columns, drop_first: bool = False, min_count: int = 0):
         self.columns = list(columns)
         self.drop_first = drop_first
+        self.min_count = min_count
 
     def fit(self, df: pd.DataFrame, y=None):
-        self.levels = {}
+        self.levels, self.kept = {}, {}
         for c in self.columns:
-            levels = sorted(df[c].unique())
+            counts = df[c].value_counts()
+            counts = counts[counts > 0]  # a categorical dtype lists unused levels
+            levels = sorted(counts.index[counts >= self.min_count])
+            self.kept[c] = levels
             self.levels[c] = levels[1:] if self.drop_first else levels
         return self
 
@@ -85,6 +113,10 @@ class OneHot:
             for level in self.levels[c]:
                 blocks.append((v == level).astype(float))
                 names.append(f"{c}={level}")
+            if self.min_count:
+                # against every kept level, so a dropped reference level isn't other
+                blocks.append((~np.isin(v, self.kept[c])).astype(float))
+                names.append(f"{c}=other")
         if not blocks:  # e.g. dummy coding of a column with one training level
             return np.zeros((len(df), 0)), names
         return np.column_stack(blocks), names
@@ -160,3 +192,117 @@ class Combined:
     def transform(self, df):
         mats, names = zip(*(p.transform(df) for p in self.parts))
         return np.column_stack(mats), [n for block in names for n in block]
+
+    def fit_transform(self, df, y=None):
+        mats, names = zip(*(fit_transform(p, df, y) for p in self.parts))
+        return np.column_stack(mats), [n for block in names for n in block]
+
+
+class TargetMean:
+    """Each level replaced by the share of positive labels among its training rows.
+
+    ``smooth`` pulls a rare level's share toward the overall share: ``0.0``
+    means none, ``"auto"`` is scikit-learn's empirical-Bayes default.
+    ``crossfit=False`` encodes the training rows with shares computed from all
+    of them, so each training row's own label is inside its own feature.
+    ``crossfit=True`` is scikit-learn's ``TargetEncoder.fit_transform``: each
+    training row is encoded with shares from the other four folds. New rows,
+    and levels the training rows never had, always get the shares from all
+    the training rows (an unseen level gets the overall share).
+    """
+
+    def __init__(self, columns, smooth=0.0, crossfit: bool = False, seed: int = 0):
+        self.columns = list(columns)
+        self.smooth = smooth
+        self.crossfit = crossfit
+        self.seed = seed
+
+    def _model(self):
+        from sklearn.model_selection import StratifiedKFold
+        from sklearn.preprocessing import TargetEncoder
+
+        # TargetEncoder's own default shuffles its folds without a seed, so
+        # fit_transform changes from run to run; a seeded splitter fixes them.
+        # (Its random_state argument does the same but is deprecated in 1.9.)
+        folds = StratifiedKFold(5, shuffle=True, random_state=self.seed)
+        return TargetEncoder(target_type="binary", smooth=self.smooth, cv=folds)
+
+    def fit(self, df: pd.DataFrame, y):
+        self.model = self._model().fit(df[self.columns], y)
+        return self
+
+    def fit_transform(self, df: pd.DataFrame, y):
+        if not self.crossfit:
+            return self.fit(df, y).transform(df)
+        self.model = self._model()
+        return self.model.fit_transform(df[self.columns], y), self.names()
+
+    def transform(self, df):
+        return self.model.transform(df[self.columns]), self.names()
+
+    def names(self):
+        return [f"{c}=share" for c in self.columns]
+
+
+class Hashed:
+    """Signed feature hashing (scikit-learn's ``FeatureHasher``).
+
+    Every ``column=level`` string lands in one of ``n`` columns with a +1 or
+    a -1, decided by a hash of the string. Nothing is learned from the data,
+    so a level the training rows never had still gets a column, and two
+    levels that hash to the same column are added together for good.
+    """
+
+    def __init__(self, columns, n: int = 64):
+        self.columns = list(columns)
+        self.n = n
+
+    def fit(self, df: pd.DataFrame, y=None):
+        from sklearn.feature_extraction import FeatureHasher
+
+        self.hasher = FeatureHasher(
+            n_features=self.n, input_type="string", alternate_sign=True
+        )
+        return self
+
+    def tokens(self, df):
+        return [
+            [f"{c}={v}" for c, v in zip(self.columns, row)]
+            for row in df[self.columns].astype(str).itertuples(index=False)
+        ]
+
+    def transform(self, df):
+        X = self.hasher.transform(self.tokens(df)).toarray()
+        return X, [f"hash{j}" for j in range(self.n)]
+
+
+class Codes:
+    """Integer codes that index an embedding table.
+
+    Levels are numbered 1 to K by frequency in the training rows; 0 is kept
+    for a level the training rows never had, as Keras's ``StringLookup``
+    keeps 0 for ``[UNK]``. Training never updates that row, so
+    :class:`~vencoding.train.EmbedNet` holds it at zeros.
+    """
+
+    def __init__(self, columns):
+        self.columns = list(columns)
+
+    def fit(self, df: pd.DataFrame, y=None):
+        self.maps = {}
+        for c in self.columns:
+            counts = df[c].value_counts()
+            levels = sorted(counts.index, key=lambda v: (-counts[v], v))
+            self.maps[c] = {v: i + 1 for i, v in enumerate(levels)}
+        return self
+
+    @property
+    def sizes(self) -> list[int]:
+        """Rows each embedding table needs: every level plus the unseen slot."""
+        return [len(self.maps[c]) + 1 for c in self.columns]
+
+    def transform(self, df):
+        X = np.column_stack(
+            [df[c].map(self.maps[c]).fillna(0).to_numpy(np.int64) for c in self.columns]
+        )
+        return X, [f"{c}=code" for c in self.columns]

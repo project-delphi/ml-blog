@@ -49,6 +49,28 @@ def mlp(d_in: int, d_out: int = 1, hidden=(64, 32)) -> nn.Module:
     return nn.Sequential(*layers)
 
 
+class EmbedNet(nn.Module):
+    """Learned embeddings for the many-level columns, joined to the dense columns.
+
+    Each many-level column gets a table of ``dim`` numbers per level
+    (``nn.Embedding``), indexed by :class:`~vencoding.encoders.Codes`. Row 0 of
+    each table stands for a level the training rows never had; no training row
+    reaches it, so it is held at zeros (``padding_idx=0``) rather than left at
+    its random start, and an unseen level adds nothing to the input. The looked-up
+    rows are joined to the dense columns and fed to a linear layer
+    (``hidden=()``, a logistic regression) or an MLP.
+    """
+
+    def __init__(self, sizes, dim: int, d_dense: int, hidden=()):
+        super().__init__()
+        self.tables = nn.ModuleList(nn.Embedding(k, dim, padding_idx=0) for k in sizes)
+        self.head = mlp(dim * len(sizes) + d_dense, 1, hidden)
+
+    def forward(self, codes, dense):
+        parts = [t(codes[:, i]) for i, t in enumerate(self.tables)]
+        return self.head(torch.cat(parts + [dense], dim=1))
+
+
 def _batches(n, batch, gen):
     order = torch.randperm(n, generator=gen)
     for i in range(0, n, batch):
