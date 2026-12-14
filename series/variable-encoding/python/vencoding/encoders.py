@@ -97,10 +97,11 @@ class OneHot:
         self.min_count = min_count
 
     def fit(self, df: pd.DataFrame, y=None):
-        self.levels = {}
+        self.levels, self.kept = {}, {}
         for c in self.columns:
             counts = df[c].value_counts()
             levels = sorted(counts.index[counts >= self.min_count])
+            self.kept[c] = levels
             self.levels[c] = levels[1:] if self.drop_first else levels
         return self
 
@@ -112,7 +113,8 @@ class OneHot:
                 blocks.append((v == level).astype(float))
                 names.append(f"{c}={level}")
             if self.min_count:
-                blocks.append((~np.isin(v, self.levels[c])).astype(float))
+                # against every kept level, so a dropped reference level isn't other
+                blocks.append((~np.isin(v, self.kept[c])).astype(float))
                 names.append(f"{c}=other")
         if not blocks:  # e.g. dummy coding of a column with one training level
             return np.zeros((len(df), 0)), names

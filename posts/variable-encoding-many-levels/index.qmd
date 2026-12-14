@@ -1,7 +1,7 @@
 ---
 title: "Variable Encoding, Part 3: Categories With Many Levels"
 subtitle: "One-hot, lumping, target encoding, hashing and embeddings on a 727-level column, and how a target encoding leaks the answer"
-description: "Six encodings of a census job column with hundreds of levels, three models, five seeds. One-hot and embeddings suit networks, a cross-fitted target encoding suits trees, and a target encoding fitted the obvious way scores F1 0.94 on its training rows and 0.54 on new ones."
+description: "Six encodings of a census job column with hundreds of levels, three models, five seeds. Most score within a couple of points of one-hot, and a target encoding fitted the obvious way scores F1 0.94 on its training rows and 0.54 on new ones."
 author: "Ravi Kalia"
 date: "2026-12-13"
 categories: [Variable Encoding, Machine Learning, Statistics]
@@ -321,10 +321,10 @@ plt.show()
 The curves split along the width of the input.
 
 - **The MLP overfits the wide encodings.** On one-hot and on 1,024 hashed columns its validation loss is lowest by about epoch `{python} lowest("mlp", "onehot")[1]` (`{python} lowest("mlp", "onehot")[0]`), then climbs to `{python} settle("mlp", "onehot")` by epoch 30, while its training loss keeps falling to `{python} settle("mlp", "onehot", "train_loss")`. Hundreds of columns that are each 1 for a few rows are easy to memorise. Lumping slows that (`{python} settle("mlp", "onehot_rare")` at epoch 30), and the target encoding, two numbers in place of hundreds of columns, barely overfits at all: its validation loss is lowest at epoch `{python} lowest("mlp", "target")[1]` and ends at `{python} settle("mlp", "target")`, the lowest final loss of any MLP.
-- **Logistic regression is capped by collisions.** Every encoding but one bottoms out between `{python} LOGLO[0]` and `{python} LOGLO[1]`. The exception is hashing into 64 columns, stuck at `{python} settle("logistic", "hash64")`: with about `{python} HASH["per64"]` levels per column, the model can't separate them, the way Part 2's integer code couldn't separate the levels it put on one line.
+- **Hashing into 64 columns caps logistic regression.** Every other encoding bottoms out between `{python} LOGLO[0]` and `{python} LOGLO[1]`, but 64 hashed columns stay at `{python} settle("logistic", "hash64")`: with about `{python} HASH["per64"]` levels per column, the model can't separate them, the way Part 2's integer code couldn't separate the levels it put on one line.
 - **Boosted trees learn fastest from the target encoding.** Its validation loss bottoms out at round `{python} lowest("gbdt", "target")[1]`, against about `{python} lowest("gbdt", "onehot")[1]` for one-hot, because one split on a column of shares does the work of many splits on one-hot columns.
 
-## Each model scores best with a different encoding
+## Most encodings score within a couple of points of one-hot
 
 Scores on the test rows at the default threshold of 0.5, mean over five seeds with the lowest and highest seed in brackets. The last two columns are the width of the input and the training time.
 
@@ -337,6 +337,10 @@ def table(model):
     t["columns"] = [f"{s.loc[e, 'columns']:,.0f}" for e in order]
     t["seconds"] = [f"{s.loc[e, 'seconds']:.1f}" for e in order]
     return R.md(t)
+
+
+_t = scores[scores.model == "gbdt"].pivot(index="seed", columns="encoding", values="seconds")
+assert (_t.target < _t.onehot).all()  # "trained faster on every seed"
 ```
 
 ::: {.panel-tabset}
@@ -359,9 +363,9 @@ table("gbdt")
 ```
 :::
 
-- **Logistic regression** does best with one-hot (F1 `{python} m("logistic", "onehot", "f1")`) or an embedding (`{python} m("logistic", "embed8", "f1")`), and hashing into 1,024 columns comes close (`{python} m("logistic", "hash1024", "f1")`). The target encoding costs it `{python} f"{100 * (R.mean_of(scores, 'logistic', 'onehot', 'f1') - R.mean_of(scores, 'logistic', 'target', 'f1')):.0f}"` points of F1 and more of recall (`{python} m("logistic", "target", "recall")` against `{python} m("logistic", "onehot", "recall")`): each share is computed from the job alone, before the model sees age, hours or anything else, and the model can only scale it by one slope. One-hot lets the regression fit each job's weight alongside the other inputs. Hashing into 64 columns is the worst encoding for every model, with F1 `{python} m("logistic", "hash64", "f1")` here.
-- **The MLP** scores within a point or two on everything except the 64 hashed columns. The embedding is best (`{python} m("mlp", "embed8", "f1")`), with one-hot at `{python} m("mlp", "onehot", "f1")`, and the target encoding at `{python} m("mlp", "target", "f1")` despite its lower log loss.
-- **Boosted trees** do best with the target encoding (`{python} m("gbdt", "target", "f1")`), on `{python} m("gbdt", "target", "columns", 0)` columns in `{python} secs("gbdt", "target")` seconds, against one-hot's `{python} m("gbdt", "onehot", "f1")` on about `{python} m("gbdt", "onehot", "columns", 0)` columns in `{python} secs("gbdt", "onehot")` seconds.
+- **Logistic regression** scores the same with one-hot (F1 `{python} m("logistic", "onehot", "f1")`) and with an embedding (`{python} m("logistic", "embed8", "f1")`), and hashing into 1,024 columns comes close (`{python} m("logistic", "hash1024", "f1")`). The target encoding costs it `{python} f"{100 * (R.mean_of(scores, 'logistic', 'onehot', 'f1') - R.mean_of(scores, 'logistic', 'target', 'f1')):.0f}"` points of F1 and more of recall (`{python} m("logistic", "target", "recall")` against `{python} m("logistic", "onehot", "recall")`): each share is computed from the job alone, before the model sees age, hours or anything else, and the model can only scale it by one slope. One-hot lets the regression fit each job's weight alongside the other inputs. Hashing into 64 columns is the worst encoding for every model, with F1 `{python} m("logistic", "hash64", "f1")` here.
+- **The MLP** scores within a point or two on everything except the 64 hashed columns. The embedding (`{python} m("mlp", "embed8", "f1")`) and one-hot (`{python} m("mlp", "onehot", "f1")`) tie again, with the target encoding at `{python} m("mlp", "target", "f1")` despite its lower log loss.
+- **Boosted trees** score about the same on every encoding but the 64 hashed columns. The target encoding matches one-hot, `{python} m("gbdt", "target", "f1")` against `{python} m("gbdt", "onehot", "f1")`, on `{python} m("gbdt", "target", "columns", 0)` columns instead of about `{python} m("gbdt", "onehot", "columns", 0)`. It trained faster on every seed, `{python} secs("gbdt", "target")` seconds on average against `{python} secs("gbdt", "onehot")`, though the time varies a lot from seed to seed.
 
 Lumping costs a point or two for the linear model and the network, which lose the distinctions between rare jobs, and almost nothing for the trees, which seldom split on a column that is 1 for three people anyway. These are small differences, a couple of points of F1, compared with the leak in the next section.
 
@@ -375,7 +379,7 @@ The rarer the levels, the more training rows sit alone in theirs. Joining the jo
 
 ```{python}
 #| label: tbl-rare
-#| tbl-cap: "The job column and two rarer versions of it, on one split's training rows."
+#| tbl-cap: "The job column and two rarer versions of it: levels over all rows, and the share of one split's training rows that sit alone in their level."
 rows = {}
 for col in COLUMNS:
     c = counts(col, train0)
@@ -438,7 +442,7 @@ Cross-fitting [@pargent2022] splits the training rows into five folds and encode
 
 ### The rarer the column, the bigger the leak
 
-The same three models were trained on each of the three columns under each target encoding, five seeds each. @fig-leak puts each model's F1 on its own training rows beside its F1 on the test rows.
+The same three models were trained on each of the three columns under each target encoding, five seeds each. Native country is left out of these runs, so the column under test is the only target-encoded input; that is why the cross-fitted job column scores a little lower with trees here (`{python} lk("job", "crossfit", "gbdt")`) than in the scorecard above (`{python} m("gbdt", "target", "f1")`). @fig-leak puts each model's F1 on its own training rows beside its F1 on the test rows.
 
 ```{python}
 #| label: fig-leak
@@ -725,7 +729,7 @@ The five F1 scores run from `{python} TKR[0]` to `{python} TKR[1]`, with the emb
 ## One-hot or embeddings for linear models and networks, a cross-fitted target encoding for trees
 
 - **For linear models and networks, start with one-hot.** At hundreds of levels it still works, and an embedding does as well or better in a network. Watch the network's validation curve: wide one-hot inputs overfit within a few epochs, so stop early or lump the rarest levels.
-- **For trees, use a target encoding, and always cross-fit it.** It scored best here, on `{python} m("gbdt", "target", "columns", 0)` columns instead of about `{python} m("gbdt", "onehot", "columns", 0)`, in a third of the training time.
+- **For trees, a target encoding saves width; always cross-fit it.** It matched one-hot here, on `{python} m("gbdt", "target", "columns", 0)` columns instead of about `{python} m("gbdt", "onehot", "columns", 0)`, and it trained faster on every seed.
 - **Hash when you can't keep a vocabulary**, because levels keep arriving or there are millions of them, and give it enough columns. Sixty-four columns were too few here; 1,024 came within a point of one-hot.
 - **Treat smoothing as a cure for noise, not for leakage.** Only cross-fitting keeps a row's own label out of its own feature.
 - **Compare the training score with the validation score.** A target-encoded model that does far better on its training rows than on new rows is reading its own answers.

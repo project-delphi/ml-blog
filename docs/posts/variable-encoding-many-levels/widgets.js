@@ -27,7 +27,7 @@ WK.mount("widget-leakage", function (root, WK) {
   f.body.appendChild(scoreBox);
 
   var tiles = {
-    levels: WK.stat({ label: "levels", value: "" }),
+    levels: WK.stat({ label: "levels, all rows", value: "" }),
     alone: WK.stat({ label: "training rows alone in their level", value: "" }),
     train: WK.stat({ label: "F1, training rows", value: "" }),
     test: WK.stat({ label: "F1, test rows", value: "" })

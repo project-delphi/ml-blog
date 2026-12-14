@@ -5,6 +5,8 @@ the column that get rarer: the job description from ``runs.many_levels``
 (727 levels), the job joined with age, and the job joined with age and hours
 worked a week (most of its levels hold one person). The few-level columns are
 one-hot and the numeric columns standardised, as in ``runs.many_levels``.
+Native country is left out, unlike ``runs.many_levels``, so the column under
+test is the only target-encoded input.
 
 Target encodings:
 
@@ -49,7 +51,10 @@ def with_rare(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def target(column: str, name: str, seed: int):
-    """One target encoding of ``column``, beside the shared dense columns."""
+    """One target encoding of ``column``, beside the shared dense columns.
+
+    No native country: ``dense`` gets only this one many-level column.
+    """
     smooth = 0.0 if name == "naive" else "auto"
     enc = E.TargetMean([column], smooth=smooth, crossfit=name == "crossfit", seed=seed)
     return dense(enc)
