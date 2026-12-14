@@ -131,3 +131,16 @@ format:
   `toc: true`, `toc-depth: 3` and the widget-kit include to every post.
 - `image:` and `description:` feed the Open Graph and Twitter cards; `categories:` feeds
   the home-page facets.
+
+## A series on the home page
+
+The home listing sorts by `date desc`, then by `order`, so a series reads Part 1 to
+Part N in place. Give every part of a series the same `date:`, day only with no time of
+day, and `order: <part number>`. A time of day defeats the tie: the parts then sort
+newest first, Part N on top. Without `order:`, parts that share a date fall back to slug
+order.
+
+When a part's frozen record cannot be realigned (hidden cells, `{{< include >}}`), put
+`order:` in `posts/<slug>/_metadata.yml` instead, as the Contrasting Clusters parts do.
+The freeze hash covers only `index.qmd`, and the listing merges directory metadata. A
+`date:` there does not work, because the document's own `date:` wins.
