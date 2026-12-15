@@ -46,14 +46,26 @@ CLS = [
     "AdaBoost (J48 trees)",
     "neural net (MLP)",
 ]
-REG_BASE = "Linear"
-REG = ["RandomForest", "XGB", "LGBM", "MLP"]
+REG_NAMES = {
+    "Linear": "linear regression",
+    "RandomForest": "random forest",
+    "XGB": "XGBoost",
+    "LGBM": "LightGBM",
+    "MLP": "MLP",
+}
+REG_BASE = REG_NAMES["Linear"]
+REG = [REG_NAMES[k] for k in ["RandomForest", "XGB", "LGBM", "MLP"]]
 CCOL = dict(zip(CLS, PAL))
 RCOL = dict(zip(REG, PAL))
 
 cls = pd.read_csv(POST / "data" / "openml_weka.csv")
 reg = pd.read_csv(POST / "data" / "srbench.csv")
-reg["family"] = reg.algorithm
+reg["family"] = reg.algorithm.map(REG_NAMES)
+
+
+def signed(x):
+    """One-decimal signed number without a negative zero."""
+    return f"{round(float(x), 1) + 0.0:+.1f}"
 
 
 def wide(df, index, col):
@@ -108,7 +120,7 @@ def boxdots(ax, series, names, cols, title, clip, unit):
         ax.text(
             1.01,
             i,
-            f"{np.median(raw):+.1f}{unit}\nn={len(raw)}",
+            f"{signed(np.median(raw))}{unit}\nn={len(raw)}",
             transform=ax.get_yaxis_transform(),
             ha="left",
             va="center",
@@ -349,7 +361,9 @@ fig.savefig(POST / "reg-gains.png", dpi=105, bbox_inches="tight")
 # ---------------------------------------------------------------- numbers quoted in the post
 s = pd.DataFrame(rows)
 s["cell"] = s.apply(
-    lambda q: f"{q['median']:+.1f} [{q.ci_lo:+.1f}, {q.ci_hi:+.1f}] · {q.win:.0%}",
+    lambda q: (
+        f"{signed(q['median'])} [{signed(q.ci_lo)}, {signed(q.ci_hi)}] · {q.win:.0%}"
+    ),
     axis=1,
 )
 for src in s.source.unique():
@@ -444,3 +458,9 @@ pooled = {
     f: round(np.median(diff(pr["rmse_test"], REG_BASE, f, "rel")), 1) for f in REG
 }
 print("pooled (all 122) RMSE reduction medians:", pooled)
+ad = pc["log_loss"][["random forest", "AdaBoost (J48 trees)"]].dropna()
+print(
+    "log loss > 1 on the shared forest/AdaBoost datasets:",
+    len(ad),
+    {f: round((ad[f] > 1).mean(), 3) for f in ad},
+)
