@@ -5,7 +5,7 @@ Fashion-MNIST (OpenML data_id=40996, 70000 x 784 pixels, 10 classes) are fetched
 through scikit-learn's OpenML loader and written to `data/` as small npz files:
 X as uint8, y as int64 in 0..n_classes-1.
 
-`data/` is git-ignored on purpose: it is 55 MB of third-party data that anyone
+`data/` is git-ignored on purpose: it is about 35 MB of third-party data that anyone
 can re-download with this script. The sweep's *results* live in `cache/`, which
 is committed.
 

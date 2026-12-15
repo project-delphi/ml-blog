@@ -4,7 +4,9 @@
 k-means codebook for every K in 2..16 fitted on those same points with
 `n_init=10, random_state=0`. The widget needs nothing else: the distances, the
 thresholds and every code are computed in `model.js` from these centroids, so
-the picture the reader drags is the same function the sweep measures.
+the picture the reader drags is the same function the sweep measures. One
+simplification: the widget's Gaussian bandwidth comes from the 400 fitted
+points, where the sweep uses held-out validation rows.
 
 Writes widget-data/data.js as `window.WK_DATA["triangles"]` (a `fetch()` of
 JSON fails from `file://`, so the data ships as a script).

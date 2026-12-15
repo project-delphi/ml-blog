@@ -88,7 +88,7 @@
       options: [{ value: "none", label: "none" },
         { value: "count", label: "active count a(x)" },
         { value: "code", label: "f_k · centroid 1" }],
-      onchange: function (v) { state.background = v; drawField(); }
+      onchange: function (v) { state.background = v; drawField(); markSelected(); }
     });
     f.controls.appendChild(kSlider.root);
     f.controls.appendChild(encToggle.root);

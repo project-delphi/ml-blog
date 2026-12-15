@@ -148,7 +148,7 @@ $$
    \lvert f_k(x) - f_k(x') \rvert \le \lvert \mu(x) - \mu(x') \rvert + \lvert z_k(x) - z_k(x') \rvert \le 2 \lVert x - x' \rVert .
    $$
    No triangle feature moves by more than twice the nudge, at a boundary or anywhere else. A one-hot feature can move by 1 for a nudge of any size.
-6. **"Roughly half" needs symmetric distances.** $a(x) = K/2$ when the median distance equals the mean distance. A few far centroids, such as centroids that k-means placed on outliers, skew the distances to the right, pull $\mu$ above the median, and push $a(x)$ above $K/2$. A few very near centroids skew them to the left and push $a(x)$ below $K/2$. The worked example has the second shape.
+6. **"Roughly half" needs symmetric distances.** $a(x) = \lfloor K/2 \rfloor$ when the median distance equals the mean distance. A few far centroids, such as centroids that k-means placed on outliers, skew the distances to the right, pull $\mu$ above the median, and push $a(x)$ above $K/2$. A few very near centroids skew them to the left and push $a(x)$ below $K/2$. The worked example has the second shape.
 
 ```{python}
 #| label: setup
@@ -354,7 +354,7 @@ Each run splits a dataset, preprocesses the inputs one of three ways, fits k-mea
 `src/run_experiments.py` fits 396 codebooks and 11,682 classifiers and writes `cache/results.csv`; the post reads that file and fits only three small k-means codebooks, all on Digits.
 :::
 
-Tables quote the mean over seeds and the range from the worst seed to the best.
+Tables quote the mean over seeds. The bands in @fig-acc show the range from the worst seed to the best, and @tbl-norm gives the extremes of each paired change.
 
 ```{python}
 #| label: results-setup
@@ -388,14 +388,6 @@ def acc(ds, enc, K, prep="raw", stat="mean"):
 
 def lin_acc(ds, prep="raw", stat="mean"):
     return float(lin_stats.loc[(ds, prep), stat])
-
-
-def span(lo, hi):
-    return f"({lo:.3f}–{hi:.3f})"
-
-
-def cell(ds, enc, K, prep="raw"):
-    return f"{acc(ds, enc, K, prep):.3f} " + span(acc(ds, enc, K, prep, "min"), acc(ds, enc, K, prep, "max"))
 
 
 def diff(other, base="triangle"):
@@ -481,6 +473,7 @@ rbf_tri = diff("rbf")
 rbf_mean = rbf_tri.groupby(level=["dataset", "prep"]).mean()
 assert rbf_mean.abs().max() < 0.02
 le25_rbf, le25_tri = acc("letter", "rbf", 25), acc("letter", "triangle", 25)
+assert le25_rbf > le25_tri  # "it wins at small K on Letter"
 ```
 
 - **Letter: a large gain.** A linear model on the 16 attributes scores `{python} a3(lin_acc("letter"))`. The triangle code passes it from $K =$ `{python} le_tri_pass` and adds `{python} pts(gain800["letter"])` points at $K = 800$. With the best preprocessing for each, the triangle code scores `{python} a3(best_tri["letter"])` and the linear model `{python} a3(best_lin["letter"])`. The cluster label is a poor feature at small $K$, `{python} a3(acc("letter", "onehot", 25))` against `{python} a3(acc("letter", "triangle", 25))` for the triangle code at $K = 25$, and passes the linear model only at $K =$ `{python} le_oh_pass`. Over every preprocessing, $K$ and seed, the triangle code leads one-hot by at least `{python} pts(le_lead)` points.
@@ -596,6 +589,9 @@ cz_other = cz_mean.drop(("letter", "raw"))
 assert cz_other.abs().max() < 0.002
 assert (l2_mean.loc[["letter", "fmnist"]] < 0).all()
 le_raw_l2 = {K: acc("letter", "triangle+row_l2", K) - acc("letter", "triangle", K) for K in (25, 800)}
+assert le_raw_l2[25] < 0 and le_raw_l2[800] < le_raw_l2[25]  # a loss that grows with K
+l2_digits = l2_mean.loc["digits"]
+assert (l2_digits < 0).all()
 nnz_cz = float(codes[codes.encoding == "triangle+col_z"].nnz_frac.min())
 nnz_tri = codes[codes.encoding == "triangle"].nnz_frac
 le_cz = cz.loc[("letter", "raw")]
@@ -611,9 +607,11 @@ best_C_200 = best.C.xs((200, "triangle"), level=["K", "encoding"])
 assert (best_C_200 > 100).all() and best_C_200.nunique() == 1
 at_C = pen[(pen.K == 200) & (pen.encoding == "triangle")].groupby("C").test_acc.mean()
 ceiling_cost = float(at_C.loc[best_C_200.iloc[0]] - at_C.loc[100.0])
+over_ceiling = (best.C.xs("triangle", level="encoding") > 100).groupby(level="K").sum()
+assert over_ceiling.loc[200] == over_ceiling.loc[400] == 3 and over_ceiling.loc[800] == 2
 ```
 
-- **Row L2 normalization loses accuracy on Letter and Fashion-MNIST.** The mean change is negative for all six of those dataset–preprocessing pairs, `{python} f"{100 * l2_neg_share:.0f}"`% of their paired runs are negative, and the worst run loses `{python} pts(-l2_worst)` points. On Letter with `raw` inputs the loss grows with $K$, from `{python} pts(-le_raw_l2[25])` points at $K = 25$ to `{python} pts(-le_raw_l2[800])` at $K = 800$. On Digits the mean change is within a quarter of a point either way.
+- **Row L2 normalization loses accuracy, most on Letter and Fashion-MNIST.** The mean change is negative for all six of those dataset–preprocessing pairs, `{python} f"{100 * l2_neg_share:.0f}"`% of their paired runs are negative, and the worst run loses `{python} pts(-l2_worst)` points. On Letter with `raw` inputs the loss grows with $K$, from `{python} pts(-le_raw_l2[25])` points at $K = 25$ to `{python} pts(-le_raw_l2[800])` at $K = 800$. On Digits it loses too, but less: at most `{python} pts(-l2_digits.min())` points on average.
 - **Column z-scoring moves mean accuracy by at most `{python} pts(cz_other.abs().max())` points**, in either direction, everywhere except Letter with `raw` inputs, and it turns every code dense: `{python} f"{100 * nnz_cz:.0f}"`% nonzero, against `{python} f"{100 * nnz_tri.min():.0f}"`–`{python} f"{100 * nnz_tri.max():.0f}"`% for the triangle code.
 - **The Letter exception comes from the penalty.** On Letter with `raw` inputs column z-scoring gains in every paired run, `{python} pts(le_cz.mean())` points on average. Standardizing gives each column its own amount of shrinkage, $\lambda \sum_k s_k^2 w_k^2$, and no single penalty strength on the raw code matches it: even with $C$ picked on the test split, the raw code stays `{python} pts(bound_gap.min())` to `{python} pts(bound_gap.max())` points behind.
 
@@ -798,7 +796,7 @@ cz_fm_std = float(cz_mean.loc[("fmnist", "standardize")])
 - **One k-means start per codebook.** At $K = 25$, ZCA-whitened Fashion-MNIST gives three codebooks so different that each code's accuracy spans `{python} pts(zca25_span.min())` to `{python} pts(zca25_span.max())` points over the three seeds.
 - **ZCA's $\epsilon$ was fixed** at 0.1 times the mean eigenvalue, not tuned; @coates2012learning advise setting it by cross-validation.
 - **Timings come from one machine**, with one thread per process.
-- **Logistic regression with a five-value grid for $C$**, not the L2-SVM of the original pipeline. The grid's ceiling of 100 binds for the raw triangle code on Letter at $K = 200$, where $C =$ `{python} f"{best_C_200.iloc[0]:,.0f}"` scores `{python} pts(ceiling_cost)` points higher (@sec-norm-results).
+- **Logistic regression with a five-value grid for $C$**, not the L2-SVM of the original pipeline. The grid's ceiling of 100 binds for the raw triangle code on Letter from $K = 200$: its best $C$ is higher for every seed at $K = 200$ and 400 and for two of three at $K = 800$. At $K = 200$, $C =$ `{python} f"{best_C_200.iloc[0]:,.0f}"` scores `{python} pts(ceiling_cost)` points higher (@sec-norm-results).
 - **Some fits stop at lbfgs's iteration cap.** Of the 11,682 fits, `{python} n_unconv` do, all on Fashion-MNIST, `{python} n_std` of them on `standardize` inputs, and they cost the triangle code little.
 
 ::: {.callout-note collapse="true" title="Which fits stopped"}
@@ -820,6 +818,7 @@ The experiments fix the defaults; the notes cover what changes at scale and wher
 ```{python}
 #| label: contrast
 rc = codes[codes.encoding == "triangle"].groupby(["dataset", "prep", "K"]).rel_contrast.mean()
+assert np.isfinite(rc).all()
 rc_raw = {ds: (float(rc.loc[(ds, "raw")].min()), float(rc.loc[(ds, "raw")].max())) for ds in DS}
 assert all((rc.loc[(ds, "zca")] < rc.loc[(ds, "raw")]).all() for ds in DS)
 rc_std = {ds: float(rc.loc[(ds, "standardize")].max()) for ds in ("digits", "fmnist")}

@@ -125,7 +125,8 @@ var TriangleModel = (function () {
   function l1(z) { return triangle(z).reduce(function (s, v) { return s + v; }, 0); }
   function l1Identity(z) { return 0.5 * z.length * mad(z); }
 
-  /** sigma = median over the points of their distance to the nearest centroid. */
+  /** sigma = median over the points of their distance to the nearest centroid.
+   *  The widget passes the 400 fitted points; the sweep uses held-out rows. */
   function sigmaFor(points, C) {
     var nearest = points.map(function (p) { return Math.min.apply(null, distances(p, C)); });
     nearest.sort(function (a, b) { return a - b; });

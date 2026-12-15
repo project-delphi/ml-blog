@@ -311,7 +311,7 @@ everything else from `cache/`:
   `src/check_penalty.py`, which reruns parts of the sweep with every fit logged.
 
 All of them read `data/letter.npz` and `data/fmnist.npz`, which `src/fetch_data.py`
-downloads from OpenML; `data/` stays ignored, since Fashion-MNIST is 50 MB. The
+downloads from OpenML; `data/` stays ignored, since Fashion-MNIST's file is about 35 MB. The
 widget's numbers come from `model.js`; run
 `node posts/kmeans-triangle-codes/src/check_model.js` after touching it.
 

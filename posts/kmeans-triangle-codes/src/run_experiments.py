@@ -284,7 +284,10 @@ def _active_stats(Z, threshold="mean"):
 def _rel_contrast(Z):
     lo = Z.min(axis=1)
     hi = Z.max(axis=1)
-    return float(np.mean((hi - lo) / lo))
+    # A test row that coincides with a centroid has lo = 0; leave it out
+    # rather than let one inf decide the mean.
+    keep = lo > 0
+    return float(np.mean((hi[keep] - lo[keep]) / lo[keep]))
 
 
 def _kmeans(X, K, seed):
