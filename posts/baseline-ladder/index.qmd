@@ -17,7 +17,7 @@ format:
 
 A baseline ladder fits four model families in order of capacity, so the score gap between neighbouring rungs says what structure the data has and whether the next model is worth its cost.
 
-Most projects already run one baseline: the first model someone reached for. Its score arrives alone, so 0.87 AUC could be excellent, trivial, or leaked. A ladder replaces that number with three gaps, each answering a separate question.
+Most projects already run one baseline: the first model someone reached for. Its score arrives alone, so 0.87 accuracy could be excellent, trivial, or leaked. A ladder replaces that number with three gaps, each answering a separate question.
 
 ## The four rungs
 
@@ -27,15 +27,15 @@ Fit the rungs in order, on shared folds and one metric.
 |---|---|---|---|
 | 0 | Dummy: majority class, mean, last value | trivial signal; metric sanity; floor for leak checks | (the floor) |
 | 1 | Linear / GLM | additive, linearly separable signal | features carry additive signal |
-| 2 | Trees: random forest, gradient boosting | thresholds and interactions | signal is non-additive or non-monotone |
-| 3 | Neural net, or linear probe on embeddings | smooth high-order structure; learned features | raw inputs need a learned representation |
+| 2 | Trees: random forest, gradient boosting | thresholds and interactions | signal is non-linear or non-additive |
+| 3 | Neural net, or linear probe on embeddings | smooth high-order structure; learned features | learned features beat hand-built ones |
 
 ### Rung 0: dummy
 
-The dummy ignores the features. Its score is the floor.
+The dummy ignores the features.
 
 - **Metric check.** On a 95/5 class split the dummy scores 0.95 accuracy; a model at 0.96 has learned little.
-- **Leakage check.** A rung-1 model that jumps from the dummy's 0.50 AUC to 0.99, with one feature carrying the weight, is usually reading the label through that feature ([common routes](../train-dev-test-splits/)).
+- **Leakage check.** Rerun the rung-1 pipeline, preprocessing included, on shuffled labels. It should score near the dummy; if not, a step such as feature selection saw held-out labels ([common routes](../train-dev-test-splits/)).
 
 ### Rung 1: linear and generalized linear models
 
@@ -45,7 +45,7 @@ $$
 \hat{y} = g^{-1}\!\left(\beta_0 + x^\top \beta\right),
 $$
 
-with $g$ the link: identity for regression, logit for classification. It tests whether the signal is additive on that scale. A regularized GLM is the strongest cheap rung and the most often skipped (Hastie, Tibshirani and Friedman, 2009, chapters 3–4).
+with $g$ the link: identity for regression, logit for classification. It tests whether the signal is additive on that scale. Regularize it (ridge or lasso; Hastie, Tibshirani and Friedman, 2009, chapters 3–4), or overfitting can inflate the gap to rung 2.
 
 ### Rung 2: tree ensembles
 
@@ -57,18 +57,18 @@ $$
 
 - Box edges express **thresholds** ("risk jumps above age 60").
 - Nested splits express **interactions** ("dose matters only at low weight").
-- Ensembles combine many trees: bagging with random feature subsets (Breiman, 2001), or boosting.
+- Ensembles combine many trees: bagging with random feature subsets per split (Breiman, 2001), or boosting.
 
-On tabular data this rung is often the top: Shwartz-Ziv and Armon (2022) found XGBoost beat deep tabular models on most of eleven datasets, many taken from those models' own papers.
+On tabular data this rung is often the top: Shwartz-Ziv and Armon (2022) found deep tabular models won mainly on their own papers' datasets; elsewhere XGBoost usually won, with less tuning.
 
-### Rung 3: non-linear and representation models
+### Rung 3: neural and representation models
 
-Neural networks fit smooth, high-order functions and learn features from raw inputs such as pixels and tokens. The rung has two forms.
+Neural networks fit smooth, high-order functions and learn features from raw pixels or tokens.
 
-- **Linear probe.** Freeze a pretrained encoder $\phi$ and fit a linear model on its embeddings, $\hat{y} = \sigma(w^\top \phi(x))$. Alain and Bengio (2016) introduced probes to measure how linearly separable a target is at each layer.
+- **Linear probe.** Freeze a pretrained encoder $\phi$ and fit a linear model on its embeddings, $\hat{y} = \sigma(w^\top \phi(x))$. Alain and Bengio (2016) introduced probes to measure linear separability layer by layer.
 - **End to end.** Train or fine-tune the whole network on the task.
 
-A probe is rung 1 on learned features, so its gain over rung 1 on hand-built features measures what the representation adds. Probe when a pretrained encoder exists, labels are scarce, or compute is tight. Fine-tune when the probe plateaus and the domain differs from pretraining; Kornblith et al. (2019) found fine-tuning beat probes on most image datasets they tested, sometimes narrowly. Tabular rows rarely have an encoder, so there rung 3 means end-to-end training against rung 2.
+A probe is rung 1 on learned features, so its gain over rung 1 on hand-built features measures what the representation adds. Probe when a pretrained encoder matches the domain and labels or compute are scarce. Fine-tune when labels are plentiful: Kornblith et al. (2019) found fine-tuning beat the probe on 11 of 12 full-size image datasets, but on subsets of 47 to 800 images the probe matched or beat it. Tabular rows rarely have an encoder, so there rung 3 means end-to-end training against rung 2.
 
 ## Running the ladder
 
@@ -97,14 +97,14 @@ For a probe, pass frozen embeddings as `X` to the `"linear"` pipeline.
 
 Climb only when the gain passes three tests.
 
-1. **Beats fold noise.** A mean per-fold difference within about two standard errors of those differences is a tie.
+1. **Beats fold noise.** A mean per-fold difference within two standard errors of zero is a tie. Overlapping training folds make that test too easy to pass.
 2. **Pays its cost.** Each rung adds training time, latency, tuning, and opacity; 0.002 AUC rarely pays for a production GPU.
 3. **Survives the test set.** A gain found while tuning on validation folds can vanish on held-out data.
 
 ## Avoiding over-engineering
 
 - **Ties go down the ladder.** If rung 1 matches rung 2, ship rung 1.
-- **Close small gaps by hand.** A rung-2 gain from one threshold can often be recovered by adding that cut-point, or a spline, to the GLM.
+- **Close small gaps by hand.** A rung-2 gain from one threshold often closes once the GLM gets that cut-point or a spline.
 - **Keep the losing rungs.** Rerun them at every retrain; a moving gap means the data changed.
 - **Never skip a rung.** A transformer at 0.91 AUC means little without the logistic regression beside it.
 
