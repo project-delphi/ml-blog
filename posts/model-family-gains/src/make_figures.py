@@ -398,19 +398,26 @@ print(
 )
 e0 = 1 - pc["accuracy"][CLS_BASE]
 e1 = 1 - pc["accuracy"]["random forest"]
+# keep datasets where logistic makes no errors in the counts and points; error-rate
+# reduction is undefined there, so only its median skips them
 t = pd.DataFrame(
     {
         "pts": 100 * (e0 - e1),
         "er": 100 * (e0 - e1) / e0.where(e0 > 0),
         "bin": pd.cut(e0, [-1e-9, 0.02, 0.05, 0.1, 0.2, 1]),
     }
-).dropna()
+).dropna(subset=["pts"])
+g = t.groupby("bin", observed=True)
 print(
     "\nforest accuracy gain by logistic error\n"
-    + t.groupby("bin", observed=True)[["pts", "er"]]
-    .agg(["size", "median"])
-    .round(1)
-    .to_markdown()
+    + pd.DataFrame(
+        {
+            "n": g.size(),
+            "pts_median": g.pts.median().round(1),
+            "er_n": g.er.count(),
+            "er_median": g.er.median().round(1),
+        }
+    ).to_markdown()
 )
 ll = pc["log_loss"]
 print(
@@ -425,7 +432,7 @@ print(
     len(shared),
     "accuracy gain medians:",
     {
-        f: round(100 * (shared[f] - shared[CLS_BASE]).median(), 2)
+        f: round(100 * (shared[f] - shared[CLS_BASE]).median(), 1)
         for f in ["random forest", "AdaBoost (J48 trees)"]
     },
 )
