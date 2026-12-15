@@ -280,9 +280,10 @@ Tests: `.venv-deep-clustering/bin/python -m pytest posts/deep-clustering-dec/tes
 
 ## The representation posts share one venv
 
-`what-is-representation-learning`, `supervised-learning-as-clustering` and
-`cluster-assignments-as-features` pin the kernel **`replearn-blog`** over
-`.venv-replearn`: numpy, pandas, matplotlib and scikit-learn only.
+`what-is-representation-learning`, `supervised-learning-as-clustering`,
+`cluster-assignments-as-features` and `kmeans-triangle-codes` pin the kernel
+**`replearn-blog`** over `.venv-replearn`: numpy, pandas, matplotlib and
+scikit-learn only.
 
 ```bash
 uv venv .venv-replearn --python 3.12
@@ -296,6 +297,24 @@ The first two train their small models inside the render, in seconds. The third 
 fits on California housing), and `data/california_housing.csv.gz`, written by
 `src/fetch_data.py` so a render never downloads. Quarto hashes `index.qmd` alone, so a
 rerun of the sweep needs an explicit re-render of that post.
+
+`kmeans-triangle-codes` fits three small k-means on digits in the render and reads
+everything else from `cache/`:
+
+- `results.csv`, `meta.json` and `sweep.log` from `src/run_experiments.py`: about 80
+  minutes on an M1 Pro with six workers, 396 codebooks and 11,682 logistic regressions on
+  digits, UCI Letter and Fashion-MNIST. The log is the only per-cell record of fits
+  that stopped at lbfgs's iteration cap, so redirect stdout to it, and start from an
+  empty `results.csv`: a resumed run does not write `meta.json`.
+- `timing.csv` from `src/time_encoders.py`.
+- `convergence_check.csv`, `penalty_check.csv`, `rowl2_check.csv` and
+  `baseline_check.csv` from `src/check_penalty.py`, which reruns parts of the sweep
+  with every fit logged or at every half-decade C, about 15 minutes in all.
+
+All of them read `data/letter.npz` and `data/fmnist.npz`, which `src/fetch_data.py`
+downloads from OpenML; `data/` stays ignored, since Fashion-MNIST's file is about 35 MB. The
+widget's numbers come from `model.js`; run
+`node posts/kmeans-triangle-codes/src/check_model.js` after touching it.
 
 ## The Variable Encoding posts share one venv, one R environment and one package
 
