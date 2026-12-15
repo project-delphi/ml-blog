@@ -2,7 +2,9 @@
 
 Reads the two per-dataset tables in ../data and writes the PNGs next to index.qmd.
 
-    uv run --no-project --with pandas,matplotlib,tabulate python src/make_figures.py
+    uv run --no-project --with pandas==3.1.2,matplotlib==3.11.2,tabulate python src/make_figures.py
+
+The committed PNGs were drawn with those pinned versions.
 
 Conventions:
 - every difference is challenger minus baseline, signed so that positive = better;
@@ -226,7 +228,12 @@ for ax, (m, title, lower, lim) in zip(
     axes,
     [
         ("auc", "ROC-AUC ↑: dots above the line, challenger better", False, (0.4, 1.0)),
-        ("err", "Error rate ↓: dots below the line, challenger better", True, (0, 0.6)),
+        (
+            "err",
+            "Error rate ↓ (symlog, linear below 1%): dots below the line, challenger better",
+            True,
+            (0, 0.6),
+        ),
     ],
 ):
     p = 1 - pc["accuracy"] if m == "err" else pc[m]
@@ -236,6 +243,19 @@ for ax, (m, title, lower, lim) in zip(
     ax.plot(lim, lim, color=TXT, lw=1)
     ax.set_xlim(*lim)
     ax.set_ylim(*lim)
+    pairs = pd.concat(
+        [p[[CLS_BASE, f]].dropna().set_axis(["x", "y"], axis=1) for f in CLS]
+    )
+    hidden = int(((pairs < lim[0]) | (pairs > lim[1])).any(axis=1).sum())
+    if hidden:
+        ax.text(
+            0,
+            -0.13,
+            f"{hidden} dataset-challenger pair(s) outside the axes are not drawn",
+            transform=ax.transAxes,
+            fontsize=7.5,
+            color=TXT2,
+        )
     if m == "err":
         ax.set_xscale("symlog", linthresh=0.01)
         ax.set_yscale("symlog", linthresh=0.01)
@@ -397,3 +417,23 @@ print(
     "\nshare of datasets with log loss > 1:",
     {f: round((ll[f].dropna() > 1).mean(), 3) for f in [CLS_BASE] + CLS},
 )
+
+# head-to-head on shared datasets, and the pooled regression medians quoted in the text
+shared = pc["accuracy"][[CLS_BASE, "random forest", "AdaBoost (J48 trees)"]].dropna()
+print(
+    "\nshared forest/AdaBoost datasets",
+    len(shared),
+    "accuracy gain medians:",
+    {
+        f: round(100 * (shared[f] - shared[CLS_BASE]).median(), 2)
+        for f in ["random forest", "AdaBoost (J48 trees)"]
+    },
+)
+print(
+    "logistic error-free datasets dropped from error-rate reduction:",
+    int((1 - pc["accuracy"][CLS_BASE] <= 1e-9).sum()),
+)
+pooled = {
+    f: round(np.median(diff(pr["rmse_test"], REG_BASE, f, "rel")), 1) for f in REG
+}
+print("pooled (all 122) RMSE reduction medians:", pooled)
