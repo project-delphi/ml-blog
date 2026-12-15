@@ -85,7 +85,7 @@ k-means measured the distance from every point to every centroid on the way to t
 - **How much it helps a linear classifier depends on the data.** Against a logistic regression on the inputs, a logistic regression on triangle codes ($K = 800$) gains `{python} f"{100 * TLDR['gain800']['letter']:.1f}"` points on UCI Letter, but only `{python} f"{100 * TLDR['gain800']['digits']:.1f}"` on Digits and `{python} f"{100 * TLDR['gain800']['fmnist']:.1f}"` on Fashion-MNIST, where it needs $K \ge 400$ to gain anything (@sec-gain).
 - **It beats the cluster label.** It beats one-hot labels in every run on Letter and Fashion-MNIST, by at least `{python} f"{100 * TLDR['lead']['letter']:.1f}"` and `{python} f"{100 * TLDR['lead']['fmnist']:.1f}"` points. The label catches up only when clusters get tiny: on Digits from $K = 400$, about three training images per cluster.
 - **With a small codebook, keep the inputs beside it.** Appending the code to the inputs, $[x, f]$, beats the linear model on average for every dataset, preprocessing and $K$. At $K = 25$ the triangle code alone loses `{python} f"{-100 * TLDR['beside25'].loc['letter', 'triangle']:.1f}"` points on Letter; beside the inputs it gains `{python} f"{100 * TLDR['beside25'].loc['letter', 'input+triangle']:.1f}"`. By $K = 800$ the inputs add nothing the code lacks (@sec-beside).
-- **Choose the input scaling; leave the code's scale alone.** Standardizing the code's columns afterwards moves mean accuracy by at most `{python} f"{100 * TLDR['cz_other']:.1f}"` points, `{python} f"{100 * TLDR['cz_letter']:.1f}"` in the one exception, and fills in every zero. Normalizing each code to unit length loses up to `{python} f"{100 * TLDR['l2_worst']:.1f}"` points. How the inputs are preprocessed before k-means moves accuracy by up to `{python} f"{100 * TLDR['prep_spread']:.1f}"` points.
+- **Choose the input scaling; leave the code's scale alone.** Standardizing the code's columns afterwards moves mean accuracy by at most `{python} f"{100 * TLDR['cz_other']:.1f}"` points, `{python} f"{100 * TLDR['cz_letter']:.1f}"` in the one exception, and fills in every zero. Normalizing each code to unit length loses up to `{python} f"{100 * TLDR['l2_worst']:.1f}"` points on the sweep's grid of penalty strengths, mostly because it needs a larger $C$ than the grid offers; tuned past the grid, it still trails, by less. How the inputs are preprocessed before k-means moves accuracy by up to `{python} f"{100 * TLDR['prep_spread']:.1f}"` points.
 - **"About half the features fire" is not guaranteed.** It holds on unscaled inputs, `{python} f"{TLDR['af_raw'][0]:.2f}"`–`{python} f"{TLDR['af_raw'][1]:.2f}"`, but standardized pixels push it to `{python} f"{TLDR['af_std']:.2f}"`. Thresholding at the median distance instead, our variant, pins it at half and stays within `{python} f"{100 * TLDR['med']:.1f}"` points of the mean version's accuracy.
 
 ## From hard Voronoi cells to triangle codes
@@ -557,7 +557,7 @@ xh_le = float(gain_mean.loc["letter", "input+onehot"].max())
 
 ### Post-code normalization in practice {#sec-norm-results}
 
-Normalizing each row costs accuracy. Standardizing each column costs the zeros and, with one exception, nothing else.
+Normalizing each row costs a little accuracy, and a lot when the penalty is not tuned past its usual range. Standardizing each column costs the zeros and, with one exception, nothing else.
 
 ```{python}
 #| label: tbl-norm
@@ -599,6 +599,25 @@ nnz_cz = float(codes[codes.encoding == "triangle+col_z"].nnz_frac.min())
 nnz_tri = codes[codes.encoding == "triangle"].nnz_frac
 le_cz = cz.loc[("letter", "raw")]
 assert (le_cz > 0).all()
+rl2_C = codes[(codes.encoding == "triangle+row_l2") & codes.dataset.isin(["letter", "fmnist"])].C
+assert (rl2_C == 100).all()  # the sweep's row-L2 code sits at the grid's top
+# src/check_penalty.py rowl2: both codes at every half-decade C, scored on the test split
+rl = pd.read_csv("cache/rowl2_check.csv")
+rl_best = rl.loc[rl.groupby(["dataset", "K", "seed", "encoding"]).test_acc.idxmax()].set_index(
+    ["dataset", "K", "seed", "encoding"]
+)
+rl_gap = (
+    rl_best.test_acc.xs("triangle+row_l2", level="encoding") - rl_best.test_acc.xs("triangle", level="encoding")
+).groupby(level=["dataset", "K"]).mean()
+assert (rl_gap < 0).all()
+rl_le, rl_fm = rl_gap.loc["letter"], float(rl_gap.loc[("fmnist", 200)])
+assert rl_le.is_monotonic_increasing and rl_le.idxmin() == 25  # the deficit shrinks with K
+rl_bestC = rl_best.C.xs("triangle+row_l2", level="encoding")
+rl_C_lo, rl_C_hi = float(rl_bestC.min()), float(rl_bestC.max())
+assert rl_C_lo > 100
+assert rl[(rl.dataset == "letter") | (rl.encoding == "triangle+row_l2")].converged.all()
+rl_fm_tri = rl[(rl.dataset == "fmnist") & (rl.encoding == "triangle")]
+rl_fm_stuck, rl_fm_n = int((~rl_fm_tri.converged).sum()), len(rl_fm_tri)
 
 # src/check_penalty.py: both codes on Letter/raw at every half-decade C, scored on the test split.
 pen = pd.read_csv("cache/penalty_check.csv")
@@ -611,12 +630,15 @@ assert (best_C_200 > 100).all() and best_C_200.nunique() == 1
 at_C = pen[(pen.K == 200) & (pen.encoding == "triangle")].groupby("C").test_acc.mean()
 ceiling_cost = float(at_C.loc[best_C_200.iloc[0]] - at_C.loc[100.0])
 over_ceiling = (best.C.xs("triangle", level="encoding") > 100).groupby(level="K").sum()
+le_tri_C = codes[(codes.dataset == "letter") & (codes.prep == "raw") & (codes.encoding == "triangle")].C
+assert (le_tri_C == 100).all()  # "picks C = 100 at every K and seed"
 assert over_ceiling.loc[200] == over_ceiling.loc[400] == 3 and over_ceiling.loc[800] == 2
 ```
 
 - **Row L2 normalization loses accuracy, most on Letter and Fashion-MNIST.** The mean change is negative for all six of those dataset–preprocessing pairs, `{python} f"{100 * l2_neg_share:.0f}"`% of their paired runs are negative, and the worst run loses `{python} pts(-l2_worst)` points. On Letter with `raw` inputs the loss grows with $K$, from `{python} pts(-le_raw_l2[25])` points at $K = 25$ to `{python} pts(-le_raw_l2[800])` at $K = 800$. On Digits it loses too, but less: at most `{python} pts(-l2_digits.min())` points on average.
+- **Most of that loss is the grid.** A unit-norm code's entries shrink as $K$ grows, so it needs a weaker penalty, a larger $C$, and on Letter and Fashion-MNIST it picks $C = 100$, the grid's top, in every run. `src/check_penalty.py` refits both codes on `raw` inputs at every half-decade $C$ and keeps each one's best test score: on Letter at every $K$, on Fashion-MNIST at $K = 200$. The row-L2 code's best $C$ is then `{python} f"{rl_C_lo:,.0f}"` to `{python} f"{rl_C_hi:,.0f}"`. It still trails the triangle code at every $K$, but on Letter by `{python} pts(-rl_le.min())` points at $K = 25$, shrinking to `{python} pts(-rl_le.loc[800])` at $K = 800$, where the sweep's grid showed `{python} pts(-le_raw_l2[800])`. On Fashion-MNIST at $K = 200$ it trails by `{python} pts(-rl_fm)` points, a floor: `{python} rl_fm_stuck` of the triangle code's `{python} rl_fm_n` fits there stopped at the iteration cap.
 - **Column z-scoring moves mean accuracy by at most `{python} pts(cz_other.abs().max())` points**, in either direction, everywhere except Letter with `raw` inputs, and it turns every code dense: `{python} f"{100 * nnz_cz:.0f}"`% nonzero, against `{python} f"{100 * nnz_tri.min():.0f}"`–`{python} f"{100 * nnz_tri.max():.0f}"`% for the triangle code.
-- **The Letter exception comes from the penalty.** On Letter with `raw` inputs column z-scoring gains in every paired run, `{python} pts(le_cz.mean())` points on average. Standardizing gives each column its own amount of shrinkage, $\lambda \sum_k s_k^2 w_k^2$, and no single penalty strength on the raw code matches it: even with $C$ picked on the test split, the raw code stays `{python} pts(bound_gap.min())` to `{python} pts(bound_gap.max())` points behind.
+- **The Letter exception comes from the penalty.** On Letter with `raw` inputs column z-scoring gains in every paired run, `{python} pts(le_cz.mean())` points on average. Standardizing gives each column its own amount of shrinkage, $\lambda \sum_k s_k^2 w_k^2$, and no single penalty strength on the raw code matches it: at $K = 200$, 400 and 800, even with $C$ picked on the test split, the raw code stays `{python} pts(bound_gap.min())` to `{python} pts(bound_gap.max())` points behind.
 
 ::: {.callout-note collapse="true" title="How the penalty check works"}
 Part of the gain is the sweep's grid: at $K = 200$ the raw code does best at $C =$ `{python} f"{best_C_200.iloc[0]:,.0f}"` for every seed, past the grid's ceiling of 100. The other part is the penalty's shape. `src/check_penalty.py` fits both codes at every half-decade $C$, 1 to $10^5$ for the raw code and 0.1 to $10^3$ for the z-scored one, at $K = 200$, 400 and 800, and keeps each code's best test score. That is an upper bound on what tuning $C$ can reach, and every one of those fits converged. The raw code's bound still trails column z-scoring's in all nine runs.
@@ -685,7 +707,7 @@ assert med_mean.abs().max() < 0.006
 ```
 
 - **"Roughly half" holds for `raw` inputs.** The active fraction stays between `{python} f"{af_raw.min():.2f}"` and `{python} f"{af_raw.max():.2f}"` on all three sets and every $K$.
-- **Standardizing pixels breaks it.** On Digits it lifts the active fraction as high as `{python} f"{af.loc[('digits', 'standardize')].max():.2f}"`. Pixels at the edge of the frame are almost always blank, so dividing by their tiny standard deviation turns a rare inked edge pixel into a coordinate many units long, and k-means gives those images centroids of their own. At $K = 200$ (seed 0), `{python} shape["standardize"]["remote"]` centroids are, for a typical test digit, more than twice as far away as its median centroid, up to `{python} f"{shape['standardize']['max_remote']:.1f}"` times. Each holds at most `{python} shape["standardize"]["max_size"]` training images, and each has its largest coordinate, `{python} f"{shape['standardize']['coord'][0]:.0f}"` to `{python} f"{shape['standardize']['coord'][1]:.0f}"` standard deviations, at an edge pixel inked in at most `{python} f"{100 * shape['standardize']['max_inked']:.1f}"`% of training digits. On `raw` inputs no centroid is that remote. The distances go from a left skew of `{python} minus(f"{shape['raw']['skew']:.2f}")` to a right skew of `{python} f"{shape['standardize']['skew']:.2f}"`, property 6's case: $\mu$ climbs above the median.
+- **Standardizing pixels breaks it.** On Digits it lifts the active fraction as high as `{python} f"{af.loc[('digits', 'standardize')].max():.2f}"`. Pixels at the edge of the frame are almost always blank, so dividing by their tiny standard deviation turns a rare inked edge pixel into a coordinate many units long, and k-means gives those images centroids of their own. In a refit of the $K = 200$ codebook for seed 0, `{python} shape["standardize"]["remote"]` centroids are, for a typical test digit, more than twice as far away as its median centroid, up to `{python} f"{shape['standardize']['max_remote']:.1f}"` times. Each holds at most `{python} shape["standardize"]["max_size"]` training images, and each has its largest coordinate, `{python} f"{shape['standardize']['coord'][0]:.0f}"` to `{python} f"{shape['standardize']['coord'][1]:.0f}"` standard deviations, at an edge pixel inked in at most `{python} f"{100 * shape['standardize']['max_inked']:.1f}"`% of training digits. On `raw` inputs no centroid is that remote. The distances go from a left skew of `{python} minus(f"{shape['raw']['skew']:.2f}")` to a right skew of `{python} f"{shape['standardize']['skew']:.2f}"`, property 6's case: $\mu$ climbs above the median.
 - **ZCA on Fashion-MNIST swings both ways**, from `{python} f"{af_zca_fm.loc[25]:.2f}"` at $K = 25$ to `{python} f"{af_zca_fm.loc[800]:.2f}"` at $K = 800$.
 - **The median threshold pins the fraction** at $\lfloor K/2 \rfloor / K$ for every input, and its mean accuracy differs from the mean threshold's by at most `{python} pts(med_mean.abs().max())` points for any dataset and preprocessing. Single runs differ by up to `{python} pts(med.abs().max())` points, in both directions; on Digits one test image is `{python} f"{100 / 540:.2f}"` points.
 
@@ -792,6 +814,13 @@ stuck_enc = {k: int(v) for k, v in stuck.encoding.value_counts().items()}
 assert set(stuck_enc) == {"triangle", "triangle_median", "input+triangle", "triangle+col_z"}
 assert stuck_enc["triangle+col_z"] == 1  # "one stopped fit" in the prose
 cz_fm_std = float(cz_mean.loc[("fmnist", "standardize")])
+# src/check_penalty.py baseline: the Letter linear model at every half-decade C, on the test split
+bl = pd.read_csv("cache/baseline_check.csv")
+assert bl.converged.all()
+lin_le = lin[lin.dataset == "letter"]
+lin_le_top, lin_le_n = int((lin_le.C == 100).sum()), len(lin_le)
+bl_lift = bl.groupby("seed").test_acc.max() - lin_le[lin_le.prep == "raw"].set_index("seed").test_acc
+assert (bl_lift >= 0).all() and bl_lift.max() < 0.005
 ```
 
 - **A linear baseline only.** The gains are over a logistic regression on the inputs: what the code adds to a linear classifier. These runs do not compare the triangle code with other nonlinear models, such as kernel machines or neural networks.
@@ -799,8 +828,9 @@ cz_fm_std = float(cz_mean.loc[("fmnist", "standardize")])
 - **One k-means start per codebook.** At $K = 25$, ZCA-whitened Fashion-MNIST gives three codebooks so different that each code's accuracy spans `{python} pts(zca25_span.min())` to `{python} pts(zca25_span.max())` points over the three seeds.
 - **ZCA's $\epsilon$ was fixed** at 0.1 times the mean eigenvalue, not tuned; @coates2012learning advise setting it by cross-validation.
 - **Timings come from one machine**, with one thread per process.
-- **Logistic regression with a five-value grid for $C$**, not the L2-SVM of the original pipeline. The grid's ceiling of 100 binds for the raw triangle code on Letter from $K = 200$: its best $C$ is higher for every seed at $K = 200$ and 400 and for two of three at $K = 800$. At $K = 200$, $C =$ `{python} f"{best_C_200.iloc[0]:,.0f}"` scores `{python} pts(ceiling_cost)` points higher (@sec-norm-results).
-- **The Gaussian code's grid binds too.** On Letter and Fashion-MNIST it picks $C = 100$, the grid's top, in every run, and its widest bandwidth, $s = 2$, in `{python} f"{100 * rbf_s_top:.0f}"`% of them. Its results are a lower bound on what it can do, so the comparison with the triangle code may understate it.
+- **Logistic regression with a five-value grid for $C$**, not the L2-SVM of the original pipeline. The grid's ceiling of 100 binds. The raw triangle code on Letter picks $C = 100$ at every $K$ and seed, and the test-split check, run at $K = 200$, 400 and 800, finds its best $C$ higher for every seed at $K = 200$ and 400 and for two of three at $K = 800$. At $K = 200$, $C =$ `{python} f"{best_C_200.iloc[0]:,.0f}"` scores `{python} pts(ceiling_cost)` points higher (@sec-norm-results).
+- **The Gaussian code's grid binds too.** On Letter and Fashion-MNIST it picks $C = 100$, the grid's top, in every run, and its widest bandwidth, $s = 2$, in `{python} f"{100 * rbf_s_top:.0f}"`% of them. Its results are a lower bound on what it can do, so the comparison with the triangle code may understate it. The row-L2 code's grid binds the same way (@sec-norm-results).
+- **The baseline's grid binds, a little.** On Letter the linear model picks $C = 100$ in `{python} lin_le_top` of `{python} lin_le_n` runs. Picked on the test split from 1 to $10^5$, $C$ lifts its accuracy on `raw` inputs by at most `{python} pts(bl_lift.max())` points, so the gains measured against it are overstated by no more than that.
 - **Some fits stop at lbfgs's iteration cap.** Of the 11,682 fits, `{python} n_unconv` do, all on Fashion-MNIST, `{python} n_std` of them on `standardize` inputs, and they cost the triangle code little.
 
 ::: {.callout-note collapse="true" title="Which fits stopped"}

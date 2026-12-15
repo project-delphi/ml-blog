@@ -307,8 +307,9 @@ everything else from `cache/`:
   that stopped at lbfgs's iteration cap, so redirect stdout to it, and start from an
   empty `results.csv`: a resumed run does not write `meta.json`.
 - `timing.csv` from `src/time_encoders.py`.
-- `convergence_check.csv` and `penalty_check.csv` from
-  `src/check_penalty.py`, which reruns parts of the sweep with every fit logged.
+- `convergence_check.csv`, `penalty_check.csv`, `rowl2_check.csv` and
+  `baseline_check.csv` from `src/check_penalty.py`, which reruns parts of the sweep
+  with every fit logged or at every half-decade C, about 15 minutes in all.
 
 All of them read `data/letter.npz` and `data/fmnist.npz`, which `src/fetch_data.py`
 downloads from OpenML; `data/` stays ignored, since Fashion-MNIST's file is about 35 MB. The

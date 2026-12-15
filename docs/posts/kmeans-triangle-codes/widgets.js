@@ -175,7 +175,9 @@
         })(k);
       }
 
-      // The probe, with a generous invisible hit circle for dragging on a phone.
+      // The probe, with a generous invisible hit circle for dragging. It sits above
+      // the centroids, so a press that never moves is passed on as a click to the
+      // centroid under it: x can sit on a centroid and both stay usable.
       probeG = WK.h("g", {});
       var hit = WK.h("circle", { cx: sx(state.probe[0]), cy: sy(state.probe[1]), r: 20,
         fill: "accent", "fill-opacity": 0, "pointer-events": "all",
@@ -187,16 +189,28 @@
       var label = WK.h("text", { x: sx(state.probe[0]) + 12, y: sy(state.probe[1]) - 12,
         "font-size": 13, "font-weight": 700, fill: "accent", "pointer-events": "none" }, "x");
       probeG.appendChild(hit);
+      probeG._hit = hit;
       probeG.appendChild(probeEl);
       probeG.appendChild(label);
       probeG._label = label;
       plot.appendChild(probeG);
 
+      var press = null;
       WK.drag(hit, plot, {
+        start: function (px, py) { press = { x: px, y: py, moved: false }; },
         move: function (px, py) {
+          if (!press.moved && Math.hypot(px - press.x, py - press.y) < 3) return;
+          press.moved = true;
           state.probe = [clamp(ix(px), bounds[0], bounds[1]),
             clamp(iy(py), bounds[2], bounds[3])];
           update();
+        },
+        end: function () {
+          if (press.moved) return;
+          var C = centroids();
+          for (var j = 0; j < C.length; j++) {
+            if (Math.hypot(sx(C[j][0]) - press.x, sy(C[j][1]) - press.y) <= 9) { select(j); return; }
+          }
         }
       });
 
@@ -289,8 +303,8 @@
       var px = sx(state.probe[0]), py = sy(state.probe[1]);
       probeEl.setAttribute("cx", px);
       probeEl.setAttribute("cy", py);
-      probeG.childNodes[0].setAttribute("cx", px);
-      probeG.childNodes[0].setAttribute("cy", py);
+      probeG._hit.setAttribute("cx", px);
+      probeG._hit.setAttribute("cy", py);
       probeG._label.setAttribute("x", px + 12);
       probeG._label.setAttribute("y", py - 12);
       circleEl.setAttribute("cx", px);
