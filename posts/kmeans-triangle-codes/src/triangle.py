@@ -153,7 +153,10 @@ class ColumnZ:
 
     fit stores mean and std per column with the std floored at 1e-12, so a
     column that is constant on the training split (an inactive centroid) maps
-    to 0 instead of dividing by zero.
+    its training rows to 0 instead of dividing by zero. A test row with a
+    nonzero value in such a column is divided by 1e-12 and becomes huge;
+    StandardScaler would use a scale of 1 there. The sweep ran with this
+    version, so it stays as it is.
     """
 
     def __init__(self):

@@ -22,7 +22,7 @@
    Letter at every K, and on Fashion-MNIST at K = 200.
 
 4. Does the C ceiling hold back the baseline? The linear model on Letter picks
-   C = 100 in most runs. Fit it at every half-decade C from 1 to 10^5 on `raw`
+   C = 100 in most runs. Fit it at every half-decade C from 1 to 10^7 on `raw`
    inputs and score the test split, for every Letter seed.
 
     .venv-replearn/bin/python posts/kmeans-triangle-codes/src/check_penalty.py [convergence] [penalty] [rowl2] [baseline]
@@ -152,8 +152,8 @@ def penalty_cell(args):
 
 
 ROWL2_C = {
-    "letter": 10.0 ** np.arange(0.0, 5.01, 0.5),
-    "fmnist": 10.0 ** np.arange(-2.0, 4.01, 0.5),
+    "letter": 10.0 ** np.arange(0.0, 7.01, 0.5),
+    "fmnist": 10.0 ** np.arange(-2.0, 5.01, 0.5),
 }
 
 

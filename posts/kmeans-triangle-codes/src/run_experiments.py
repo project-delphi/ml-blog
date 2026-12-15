@@ -677,7 +677,7 @@ def main(argv):
                     tasks.append(("cell", ds, prep, seed))
 
     print(
-        f"{len(tasks)} tasks, {workers} workers, {len(done)} rows already done",
+        f"{len(tasks)} tasks, {workers} workers, {len(done)} cells already done",
         flush=True,
     )
     total_unconv = [0]
@@ -734,7 +734,7 @@ def main(argv):
         # cover only part of the sweep. A meta.json written now would present
         # that part as the whole.
         print(
-            f"resumed run: {len(done)} rows were already done, so meta.json is "
+            f"resumed run: {len(done)} cells were already done, so meta.json is "
             "not written; rerun from an empty cache/results.csv for a complete "
             "meta.json and sweep.log",
             flush=True,
