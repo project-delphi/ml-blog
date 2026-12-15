@@ -20,11 +20,12 @@
 
   function sig(x, d) {
     var a = Math.abs(x);
-    if (a < 0.005 && d !== 0) x = 0;          // no "-0.00"
+    var digits = d === undefined ? 2 : d;
+    if (digits > 0 && a < 0.5 * Math.pow(10, -digits)) x = 0;   // no "-0.00"
     if (a >= 1000) return Math.round(x).toLocaleString("en-US");
     if (a >= 100) return x.toFixed(0);
     if (a >= 10) return x.toFixed(1);
-    return x.toFixed(d === undefined ? 2 : d);
+    return x.toFixed(digits);
   }
 
   WK.mount("widget-triangle", function (root) {

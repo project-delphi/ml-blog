@@ -34,6 +34,11 @@ test split.
 The log's running count of fits that stopped at lbfgs's iteration cap is the
 only per-cell record of them; meta.json keeps the total.
 
+The committed cache/results.csv, meta.json and sweep.log came from this script
+at commit 94f3ce2e. Later edits change only messages, comments and guards that
+the cached data never trips (sweep.log still says "rows" where it now says
+"cells"), so a rerun reproduces the numbers.
+
 Resumable: a cell whose rows are already in cache/results.csv is skipped. A
 resumed run does not write meta.json, whose unconverged count would cover only
 that run; start from an empty results.csv for a complete meta.json and log.

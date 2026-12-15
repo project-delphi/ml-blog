@@ -97,11 +97,12 @@ var TriangleModel = (function () {
     return z.map(function (v) { return Math.exp(-(v * v) / s2); });
   }
 
-  /** The code for the reader's encoding choice, as an array of length K. */
-  function code(z, encoding, sigma) {
+  /** The code for the reader's encoding choice, as an array of length K.
+   *  `which` picks the triangle code's threshold: "mean" (default) or "median". */
+  function code(z, encoding, sigma, which) {
     if (encoding === "onehot") return onehot(z);
     if (encoding === "rbf") return rbf(z, sigma);
-    return triangle(z);
+    return which === "median" ? triangleMedian(z) : triangle(z);
   }
 
   /** a(x) = #{k : z_k < t}, and the mask it comes from. */
