@@ -93,8 +93,9 @@ def main():
                 Z, dist_s = median_time(lambda: T.distances(Xte, C))
                 F = T.triangle(Z)
                 cz = T.ColumnZ().fit(T.triangle(Ztr))
-                # held-out rows, as in the sweep: at large K most training rows
-                # are their own centroid and their median distance is 0
+                # held-out rows, here the test split against this codebook (the
+                # sweep uses validation rows against its tuning codebook): at
+                # large K most training rows are their own centroid, median 0
                 sigma = T.sigma_for(Z)
                 assert sigma > 0, sigma
                 _, one_s = median_time(lambda: T.onehot(Z))

@@ -1,4 +1,4 @@
-"""Two checks on the sweep, for the post-code normalization section.
+"""Four checks on the sweep, for the post-code normalization section.
 
 1. Which fits hit lbfgs's iteration cap on Fashion-MNIST (standardize)?
    Re-run the sweep's own cells and record, for every fit, the encoding, C,
@@ -153,7 +153,7 @@ def penalty_cell(args):
 
 ROWL2_C = {
     "letter": 10.0 ** np.arange(0.0, 5.01, 0.5),
-    "fmnist": 10.0 ** np.arange(0.0, 4.01, 0.5),
+    "fmnist": 10.0 ** np.arange(-2.0, 4.01, 0.5),
 }
 
 

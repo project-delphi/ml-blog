@@ -354,8 +354,10 @@ def run_cell(dataset, prep, K, seed, out_rows=None):
         "rel_contrast": round(_rel_contrast(Zte), 6),
     }
 
-    # Each encoding's own cost to encode the test split, timed separately:
-    # distances() above is shared by all of them and is not charged twice.
+    # Each encoding's incremental step on the test split, timed separately:
+    # distances() above is shared by all of them and is not charged twice, and
+    # an encoding built on another (row L2 and column z on the triangle code,
+    # [x, h] and [x, f] on their code) is charged only for its own last step.
     def timed(fn):
         t = time.perf_counter()
         out = fn()
