@@ -286,7 +286,9 @@ def _rel_contrast(Z):
     hi = Z.max(axis=1)
     # A test row that coincides with a centroid has lo = 0; leave it out
     # rather than let one inf decide the mean.
-    keep = lo > 0
+    # float32 distances leave a small residue rather than an exact 0, so
+    # compare against the row's own scale.
+    keep = lo > 1e-3 * hi
     return float(np.mean((hi[keep] - lo[keep]) / lo[keep]))
 
 
@@ -338,6 +340,7 @@ def run_cell(dataset, prep, K, seed, out_rows=None):
     # distance is no use at large K: most of them are their own centroid, and
     # the median is 0. The same sigma serves tuning and the final refit.
     sig = T.sigma_for(Z_val)
+    assert sig > 0, (dataset, prep, K, seed)
 
     base = {
         "dataset": dataset,

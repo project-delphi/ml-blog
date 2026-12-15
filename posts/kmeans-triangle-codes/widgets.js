@@ -444,7 +444,7 @@
     // ------------------------------------------------------------ controls
     var f = WK.frame({
       title: "Nudge x: one-hot against triangle",
-      note: "The same two moons and K = 8 codebook as the widget further down. Slide x along " +
+      note: "The same two moons and K = 8 codebook as the threshold explorer. Slide x along " +
         "the dashed line. A one-hot feature is a step: 1 inside its cell, 0 outside, so a nudge " +
         "changes nothing until x crosses a boundary, then changes the whole code. A triangle " +
         "feature is a tent: it rises as x nears its centroid and falls away, so every nudge " +

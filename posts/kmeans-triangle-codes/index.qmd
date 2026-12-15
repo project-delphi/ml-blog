@@ -1,6 +1,6 @@
 ---
 title: "Triangle Codes"
-subtitle: "K-means features that keep the distances a cluster label throws away, and why rescaling them afterwards adds nothing"
+subtitle: "K-means features that keep the distances a cluster label throws away, and why rescaling them afterwards adds no information"
 description: "The triangle code turns each k-means centroid into a feature that fires when the point is nearer than average. The derivation, a median-threshold variant, why normalizing the code after encoding adds no information to a linear model, an interactive probe, and a sweep on digits, UCI Letter and Fashion-MNIST."
 author: "Ravi Kalia"
 date: "2026-12-15"
@@ -57,7 +57,7 @@ TLDR = {
 }
 ```
 
-A triangle code turns a k-means clustering into features that change a little when the input changes a little, which the cluster label does not. It takes one subtraction and one clamp, adds up to `{python} f"{100 * TLDR['gain800'].max():.0f}"` points of accuracy to a linear classifier, and gains nothing from being rescaled afterwards.
+A triangle code turns a k-means clustering into features that change a little when the input changes a little, which the cluster label does not. It takes one subtraction and one clamp, adds up to `{python} f"{100 * TLDR['gain800'].max():.0f}"` points of accuracy to a linear classifier on unscaled inputs, and gains almost nothing from being rescaled afterwards.
 
 The usual way to hand a clustering to a classifier is the cluster label, one-hot encoded, as in [Cluster Assignments as Features](../cluster-assignments-as-features/). The label has an odd habit. Move a point a long way inside its cluster and the code does not change at all. Move it a hair across the boundary into the next cluster and the code changes completely: one feature switches off, another switches on, and the two codes have nothing in common.
 
@@ -85,7 +85,7 @@ k-means measured the distance from every point to every centroid on the way to t
 - **How much it helps a linear classifier depends on the data.** Against a logistic regression on the inputs, a logistic regression on triangle codes ($K = 800$) gains `{python} f"{100 * TLDR['gain800']['letter']:.1f}"` points on UCI Letter, but only `{python} f"{100 * TLDR['gain800']['digits']:.1f}"` on Digits and `{python} f"{100 * TLDR['gain800']['fmnist']:.1f}"` on Fashion-MNIST, where it needs $K \ge 400$ to gain anything (@sec-gain).
 - **It beats the cluster label.** It beats one-hot labels in every run on Letter and Fashion-MNIST, by at least `{python} f"{100 * TLDR['lead']['letter']:.1f}"` and `{python} f"{100 * TLDR['lead']['fmnist']:.1f}"` points. The label catches up only when clusters get tiny: on Digits from $K = 400$, about three training images per cluster.
 - **With a small codebook, keep the inputs beside it.** Appending the code to the inputs, $[x, f]$, beats the linear model on average for every dataset, preprocessing and $K$. At $K = 25$ the triangle code alone loses `{python} f"{-100 * TLDR['beside25'].loc['letter', 'triangle']:.1f}"` points on Letter; beside the inputs it gains `{python} f"{100 * TLDR['beside25'].loc['letter', 'input+triangle']:.1f}"`. By $K = 800$ the inputs add nothing the code lacks (@sec-beside).
-- **Rescale the inputs, not the code.** Standardizing the code's columns afterwards moves mean accuracy by at most `{python} f"{100 * TLDR['cz_other']:.1f}"` points, `{python} f"{100 * TLDR['cz_letter']:.1f}"` in the one exception, and fills in every zero. Normalizing each code to unit length loses up to `{python} f"{100 * TLDR['l2_worst']:.1f}"` points. How the inputs are preprocessed before k-means moves accuracy by up to `{python} f"{100 * TLDR['prep_spread']:.1f}"` points.
+- **Choose the input scaling; leave the code's scale alone.** Standardizing the code's columns afterwards moves mean accuracy by at most `{python} f"{100 * TLDR['cz_other']:.1f}"` points, `{python} f"{100 * TLDR['cz_letter']:.1f}"` in the one exception, and fills in every zero. Normalizing each code to unit length loses up to `{python} f"{100 * TLDR['l2_worst']:.1f}"` points. How the inputs are preprocessed before k-means moves accuracy by up to `{python} f"{100 * TLDR['prep_spread']:.1f}"` points.
 - **"About half the features fire" is not guaranteed.** It holds on unscaled inputs, `{python} f"{TLDR['af_raw'][0]:.2f}"`–`{python} f"{TLDR['af_raw'][1]:.2f}"`, but standardized pixels push it to `{python} f"{TLDR['af_std']:.2f}"`. Thresholding at the median distance instead, our variant, pins it at half and stays within `{python} f"{100 * TLDR['med']:.1f}"` points of the mean version's accuracy.
 
 ## From hard Voronoi cells to triangle codes
@@ -262,11 +262,11 @@ $$
 | One-hot $h$ | $K - 1$ | none | is the hard code |
 | Triangle $f$ | $K - a(x)$, data-dependent | none | yes, $\arg\max_k f_k$ |
 | Median triangle $\tilde f$ | $\lceil K/2 \rceil$ | none | yes, $\arg\max_k \tilde f_k$ |
-| Gaussian $r$ | $0$ | bandwidth $\sigma$ | yes, $\arg\max_k r_k$ |
+| Gaussian $r$ | $0$, barring underflow | bandwidth $\sigma$ | yes, $\arg\max_k r_k$ |
 
 : The four encodings, all read off the same distances $z$. {#tbl-codes}
 
-The triangle code sets its own cutoff per point; the Gaussian code needs $\sigma$ chosen for the data, and never returns an exact zero. @liu2011defense report that localizing soft assignment makes it competitive with sparse and local coding schemes while keeping its low cost.
+The triangle code sets its own cutoff per point; the Gaussian code needs $\sigma$ chosen for the data, and never returns an exact zero, short of floating-point underflow. @liu2011defense report that localizing soft assignment makes it competitive with sparse and local coding schemes while keeping its low cost.
 
 ## Post-code normalization
 
@@ -281,7 +281,7 @@ Dividing each code by its length, $f(x) / \lVert f(x) \rVert_2$, keeps the zeros
 
 With $K = 2$ centroids at $-1$ and $+1$ on a line, the point $x = 0.5$ has $z = (1.5, 0.5)$, $\mu = 1$ and $f = (0, 0.5)$. The point $x = 0.9$ has $f = (0, 0.9)$. After row normalization both are $(0, 1)$, and every point on the right half-line maps to $(0, 1)$: row normalization has turned the triangle code back into the hard code. For larger $K$ the loss is smaller, one degree of freedom out of $K$, but it is the degree of freedom that says how decisively a point sits near its nearest centroids.
 
-### Column z-scoring
+### Column z-scoring {#sec-colz}
 
 Standardizing each column on training statistics, $f'_k = (f_k - \bar f_k)/s_k$, is an affine map per column. For a linear model with an intercept it changes the parameters and leaves the set of decision functions alone:
 
@@ -297,7 +297,7 @@ Every model on $f$ is a model on $f'$ and the reverse, so z-scoring adds no info
 
 ### What the original pipeline did
 
-The demo code released with @coates2011analysis does standardize its features after encoding [@coates2011kmeansdemo]. `kmeans_demo.m` sums the triangle codes over four image quadrants, then subtracts each column's training mean, divides by $\sqrt{\mathrm{var} + 0.01}$, and appends an intercept column before training an L2-SVM. That is the affine map from the previous subsection, and it is consistent with the argument there: it conditions the solver, reshapes the penalty and adds no information. Upstream, the same code normalizes every patch's brightness and contrast and ZCA-whitens with $\epsilon = 0.1$, and @coates2011analysis report that "whitening is a crucial pre-process since the clustering algorithms cannot handle the correlations in the data."
+The demo code released with @coates2011analysis does standardize its features after encoding [@coates2011kmeansdemo]. `kmeans_demo.m` sums the triangle codes over four image quadrants, then subtracts each column's training mean, divides by $\sqrt{\mathrm{var} + 0.01}$, and appends an intercept column before training an L2-SVM. That is the affine map of @sec-colz, and it is consistent with the argument there: it conditions the solver, reshapes the penalty and adds no information. Upstream, the same code normalizes every patch's brightness and contrast and ZCA-whitens with $\epsilon = 0.1$, and @coates2011analysis report that "whitening is a crucial pre-process since the clustering algorithms cannot handle the correlations in the data."
 
 @sec-norm-results measures both on three datasets.
 
@@ -473,6 +473,9 @@ rbf_tri = diff("rbf")
 rbf_mean = rbf_tri.groupby(level=["dataset", "prep"]).mean()
 assert rbf_mean.abs().max() < 0.02
 le25_rbf, le25_tri = acc("letter", "rbf", 25), acc("letter", "triangle", 25)
+rbf_lf = codes[(codes.encoding == "rbf") & codes.dataset.isin(["letter", "fmnist"])]
+assert (rbf_lf.C == max(rbf_lf.C)).all() and max(rbf_lf.C) == 100  # C at the grid's top in every run
+rbf_s_top = float((rbf_lf.rbf_scale.astype(float) == 2.0).mean())
 assert le25_rbf > le25_tri  # "it wins at small K on Letter"
 ```
 
@@ -480,7 +483,7 @@ assert le25_rbf > le25_tri  # "it wins at small K on Letter"
 - **Fashion-MNIST: a small gain, and only with a large codebook.** A linear model on the pixels is hard to beat. The triangle code passes it only from $K =$ `{python} tri_pass["fmnist"]` and adds `{python} pts(gain800["fmnist"])` points at $K = 800$. It still leads one-hot by at least `{python} pts(fm_lead)` points in every paired run.
 - **Digits: a small gain.** The triangle code passes the linear model from $K =$ `{python} tri_pass["digits"]` and adds `{python} pts(gain800["digits"])` points at $K = 800$. On `raw` inputs it leads one-hot up to $K = 200$, and from $K = 400$ one-hot pulls ahead, by at most `{python} pts(dg_oh_lead)` points (@tbl-acc). With `{python} f"{digits_train:,}"` training images, 400 cells hold about three images each and 800 cells fewer than two, so a one-hot code that fine works like a nearest-neighbour rule. On `standardize` and `zca` inputs the triangle code stays ahead at every $K$.
 - **Median threshold.** The dotted line sits on the solid one; @sec-sparsity gives the numbers.
-- **Gaussian code.** Its mean difference from the triangle code is under two points for every dataset and preprocessing. It wins at small $K$ on Letter, `{python} a3(le25_rbf)` against `{python} a3(le25_tri)` at $K = 25$, and pays for it with a bandwidth to tune (three times the fits) and a code with no zeros.
+- **Gaussian code.** Its mean difference from the triangle code is under two points for every dataset and preprocessing. It wins at small $K$ on Letter, `{python} a3(le25_rbf)` against `{python} a3(le25_tri)` at $K = 25$, and pays for it with a bandwidth to tune (three times the fits) and a code with almost no zeros. Its tuning grid binds on Letter and Fashion-MNIST (@sec-constraints), so these figures understate it.
 
 ### Codes beside the inputs {#sec-beside}
 
@@ -797,6 +800,7 @@ cz_fm_std = float(cz_mean.loc[("fmnist", "standardize")])
 - **ZCA's $\epsilon$ was fixed** at 0.1 times the mean eigenvalue, not tuned; @coates2012learning advise setting it by cross-validation.
 - **Timings come from one machine**, with one thread per process.
 - **Logistic regression with a five-value grid for $C$**, not the L2-SVM of the original pipeline. The grid's ceiling of 100 binds for the raw triangle code on Letter from $K = 200$: its best $C$ is higher for every seed at $K = 200$ and 400 and for two of three at $K = 800$. At $K = 200$, $C =$ `{python} f"{best_C_200.iloc[0]:,.0f}"` scores `{python} pts(ceiling_cost)` points higher (@sec-norm-results).
+- **The Gaussian code's grid binds too.** On Letter and Fashion-MNIST it picks $C = 100$, the grid's top, in every run, and its widest bandwidth, $s = 2$, in `{python} f"{100 * rbf_s_top:.0f}"`% of them. Its results are a lower bound on what it can do, so the comparison with the triangle code may understate it.
 - **Some fits stop at lbfgs's iteration cap.** Of the 11,682 fits, `{python} n_unconv` do, all on Fashion-MNIST, `{python} n_std` of them on `standardize` inputs, and they cost the triangle code little.
 
 ::: {.callout-note collapse="true" title="Which fits stopped"}
