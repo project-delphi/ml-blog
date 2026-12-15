@@ -1,6 +1,6 @@
-"""The sweep behind "Triangle codes": k-means codes under six encodings.
+"""The sweep behind "Triangle codes": k-means codes under eight encodings.
 
-For every (dataset, upstream preprocessing, K, seed) it fits one k-means
+For every (dataset, upstream preprocessing, K, seed) it fits a k-means
 codebook, reads every encoding off the same distance matrix
 
     z_k = ||x - c_k||_2,   mu(z) = (1/K) sum_k z_k,
@@ -12,14 +12,20 @@ and scores a multinomial logistic regression on the resulting codes:
     triangle_median   max(0, m(z) - z_k), m(z) the median of the row
     triangle+row_l2   f / ||f||_2 per row
     triangle+col_z    (f - mean_train) / std_train per column
+    input+onehot      [x, h]: the preprocessed inputs with the one-hot code beside them
+    input+triangle    [x, f]: the same with the triangle code
     rbf               exp(-z_k^2 / (2 sigma^2)), sigma = s * median nearest-centroid
+                      distance of the validation rows
 
 A `linear` row is the baseline: the same classifier on the preprocessed inputs
 with no codes at all.
 
 Nothing is chosen on the test split. Each cell carves a stratified 20%
-validation split out of its training split, picks C (and s for RBF) there,
-refits on the whole training split with that value, and scores the test split.
+validation split out of its training split and fits a tuning codebook on the
+other 80% alone, so the validation rows are as unseen as the test rows. It picks
+C (and s for RBF) on the validation codes, then fits a second codebook on the
+whole training split, refits the classifier with that value, and scores the
+test split.
 
     .venv-replearn/bin/python posts/kmeans-triangle-codes/src/run_experiments.py
     ... --workers 6 > posts/kmeans-triangle-codes/cache/sweep.log   # parallel cells
@@ -28,7 +34,9 @@ refits on the whole training split with that value, and scores the test split.
 The log's running count of fits that stopped at lbfgs's iteration cap is the
 only per-cell record of them; meta.json keeps the total.
 
-Resumable: a cell whose rows are already in cache/results.csv is skipped.
+Resumable: a cell whose rows are already in cache/results.csv is skipped. A
+resumed run does not write meta.json, whose unconverged count would cover only
+that run; start from an empty results.csv for a complete meta.json and log.
 """
 
 # ruff: noqa: E402  (the thread limits below must be set before numpy loads)
@@ -225,11 +233,19 @@ def _lr(C, seed):
 _UNCONV = [0]
 
 
+def stopped_at_cap(caught):
+    """True if a fit's recorded warnings include lbfgs's ConvergenceWarning.
+
+    Other warnings (a RuntimeWarning from a matmul, say) are not a stopped fit.
+    """
+    return any(issubclass(w.category, ConvergenceWarning) for w in caught)
+
+
 def _fit_lr(C, seed, F, y):
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always", ConvergenceWarning)
         clf = _lr(C, seed).fit(F, y)
-    if caught:
+    if stopped_at_cap(caught):
         _UNCONV[0] += 1
     return clf
 
@@ -271,35 +287,54 @@ def _rel_contrast(Z):
     return float(np.mean((hi - lo) / lo))
 
 
-def run_cell(dataset, prep, K, seed, out_rows=None):
-    """One (dataset, prep, K, seed) cell: k-means once, six encodings."""
-    Xtr, ytr, Xte, yte, _eps = prepped(dataset, prep, seed)
-    n_train, d = Xtr.shape
-    n_test = Xte.shape[0]
-
-    t0 = time.perf_counter()
-    km = KMeans(
+def _kmeans(X, K, seed):
+    return KMeans(
         n_clusters=K,
         init="k-means++",
         n_init=1,
         max_iter=KMEANS_MAX_ITER,
         random_state=seed,
-    ).fit(Xtr)
-    kmeans_s = time.perf_counter() - t0
-    C = km.cluster_centers_
+    ).fit(X)
 
-    Ztr = T.distances(Xtr, C)
-    Zte = T.distances(Xte, C)
+
+def run_cell(dataset, prep, K, seed, out_rows=None):
+    """One (dataset, prep, K, seed) cell: two codebooks, eight encodings.
+
+    Hyperparameters are chosen on a validation split, and the validation rows
+    must be as unseen by the codebook as the test rows are. So a tuning codebook
+    is fitted on the tuning rows alone and every validation code is read off it;
+    the chosen settings are then refitted with a codebook on the whole training
+    split, which also encodes the test split. Without the split, at large K a
+    validation row can sit in a cluster of its own, and its one-hot column has
+    no training rows to learn a weight from.
+    """
+    Xtr, ytr, Xte, yte, _eps = prepped(dataset, prep, seed)
+    n_train, d = Xtr.shape
+    n_test = Xte.shape[0]
 
     idx = np.arange(n_train)
     tr_idx, val_idx = train_test_split(
         idx, test_size=VAL_FRAC, stratify=ytr, random_state=seed
     )
+    y_tune, y_val = ytr[tr_idx], ytr[val_idx]
 
-    # Sigma for the RBF code: median nearest-centroid distance over the points
-    # the hyperparameter is being chosen on.
-    sig_tune = T.sigma_for(Ztr[tr_idx])
-    sig_full = T.sigma_for(Ztr)
+    C_tune = _kmeans(Xtr[tr_idx], K, seed).cluster_centers_
+    Z_tune = T.distances(Xtr[tr_idx], C_tune)
+    Z_val = T.distances(Xtr[val_idx], C_tune)
+
+    t0 = time.perf_counter()
+    km = _kmeans(Xtr, K, seed)
+    kmeans_s = time.perf_counter() - t0
+    C = km.cluster_centers_
+    Ztr = T.distances(Xtr, C)
+    Zte = T.distances(Xte, C)
+
+    # Sigma for the RBF code: median nearest-centroid distance of the validation
+    # rows, which the tuning codebook never saw, so it measures how far an unseen
+    # point sits from its centroid, as a test point does. A training point's own
+    # distance is no use at large K: most of them are their own centroid, and
+    # the median is 0. The same sigma serves tuning and the final refit.
+    sig = T.sigma_for(Z_val)
 
     base = {
         "dataset": dataset,
@@ -322,38 +357,63 @@ def run_cell(dataset, prep, K, seed, out_rows=None):
 
     Ftr = T.triangle(Ztr)
     Fte, enc_tri = timed(lambda: T.triangle(Zte))
-    H_train = T.onehot(Ztr)
+    F_tune, F_val = T.triangle(Z_tune), T.triangle(Z_val)
     H_test, enc_one = timed(lambda: T.onehot(Zte))
-    Rtr = T.row_l2(Ftr)
     Rte, enc_row = timed(lambda: T.row_l2(Fte))
-    Gtr = T.triangle_median(Ztr)
     Gte, enc_med = timed(lambda: T.triangle_median(Zte))
     act_mean = _active_stats(Zte, "mean")
     act_med = _active_stats(Zte, "median")
-    l1_mean = float(Fte.sum(axis=1).mean())
-    l1_med = float(Gte.sum(axis=1).mean())
 
+    # name, (tuning rows, validation rows, full training split, test split)
     variants = [
-        ("onehot", H_train, H_test, None, None, enc_one),
-        ("triangle", Ftr, Fte, act_mean, l1_mean, enc_tri),
-        ("triangle+row_l2", Rtr, Rte, act_mean, l1_mean, enc_row),
-        ("triangle_median", Gtr, Gte, act_med, l1_med, enc_med),
+        (
+            "onehot",
+            (T.onehot(Z_tune), T.onehot(Z_val), T.onehot(Ztr), H_test),
+            None,
+            enc_one,
+        ),
+        ("triangle", (F_tune, F_val, Ftr, Fte), act_mean, enc_tri),
+        (
+            "triangle+row_l2",
+            (T.row_l2(F_tune), T.row_l2(F_val), T.row_l2(Ftr), Rte),
+            act_mean,
+            enc_row,
+        ),
+        (
+            "triangle_median",
+            (
+                T.triangle_median(Z_tune),
+                T.triangle_median(Z_val),
+                T.triangle_median(Ztr),
+                Gte,
+            ),
+            act_med,
+            enc_med,
+        ),
     ]
 
-    rows = []
-    for name, A, B, active, l1, enc_s in variants:
-        best_c, val_acc, test_acc, clf_s = _tune(
-            A[tr_idx],
-            ytr[tr_idx],
-            A[val_idx],
-            ytr[val_idx],
-            A,
-            ytr,
-            B,
-            yte,
-            list(C_GRID),
-            seed,
-        )
+    # The code beside the inputs, not instead of them: [x, h] and [x, f], with one
+    # penalty over both blocks. Every row of each matrix is the same row of x.
+    def beside(codes):
+        inputs = (Xtr[tr_idx], Xtr[val_idx], Xtr, Xte)
+        return tuple(np.hstack([x, c]) for x, c in zip(inputs, codes))
+
+    variants += [
+        (
+            "input+onehot",
+            beside(variants[0][1]),
+            None,
+            enc_one,
+        ),
+        (
+            "input+triangle",
+            beside(variants[1][1]),
+            None,
+            enc_tri,
+        ),
+    ]
+
+    def code_row(name, best_c, val_acc, test_acc, clf_s, B, active, enc_s):
         row = dict(
             base,
             encoding=name,
@@ -372,56 +432,59 @@ def run_cell(dataset, prep, K, seed, out_rows=None):
                     for k, v in active.items()
                 }
             )
-            row["l1_mean"] = round(l1, 6)
-        rows.append(row)
+            # the mass of the code that was scored, after any normalization
+            row["l1_mean"] = round(float(np.abs(B).sum(axis=1).mean()), 6)
+        return row
 
-    # triangle + column z: the standardizer is fitted per split, so the
-    # validation codes never see the validation rows' statistics.
-    cz_tune = T.ColumnZ().fit(Ftr[tr_idx])
+    rows = []
+    for name, (A_tune, A_val, A, B), active, enc_s in variants:
+        best_c, val_acc, test_acc, clf_s = _tune(
+            A_tune, y_tune, A_val, y_val, A, ytr, B, yte, list(C_GRID), seed
+        )
+        rows.append(code_row(name, best_c, val_acc, test_acc, clf_s, B, active, enc_s))
+
+    # triangle + column z: each standardizer is fitted on the rows its model is
+    # fitted on, so the validation codes never see the validation rows' statistics.
+    cz_tune = T.ColumnZ().fit(F_tune)
     cz_full = T.ColumnZ().fit(Ftr)
+    Fte_cz, enc_colz = timed(lambda: cz_full.transform(Fte))
     best_c, val_acc, test_acc, clf_s = _tune(
-        cz_tune.transform(Ftr[tr_idx]),
-        ytr[tr_idx],
-        cz_tune.transform(Ftr[val_idx]),
-        ytr[val_idx],
+        cz_tune.transform(F_tune),
+        y_tune,
+        cz_tune.transform(F_val),
+        y_val,
         cz_full.transform(Ftr),
         ytr,
-        cz_full.transform(Fte),
+        Fte_cz,
         yte,
         list(C_GRID),
         seed,
     )
-    Zte_c, enc_colz = timed(lambda: cz_full.transform(Fte))
-    row = dict(
-        base,
-        encoding="triangle+col_z",
-        C=best_c,
-        rbf_scale="",
-        val_acc=round(val_acc, 6),
-        test_acc=round(test_acc, 6),
-        nnz_frac=round(float(np.count_nonzero(Zte_c) / Zte_c.size), 6),
-        encode_s=round(enc_colz, 4),
-        clf_s=round(clf_s, 4),
+    rows.append(
+        code_row(
+            "triangle+col_z",
+            best_c,
+            val_acc,
+            test_acc,
+            clf_s,
+            Fte_cz,
+            act_mean,
+            enc_colz,
+        )
     )
-    row.update(
-        {k: (round(v, 6) if isinstance(v, float) else v) for k, v in act_mean.items()}
-    )
-    row["l1_mean"] = round(l1_mean, 6)
-    rows.append(row)
 
     # RBF: sigma scale s and C chosen jointly on the validation split.
     best = None
     for s in RBF_SCALES:
-        A = T.rbf(Ztr, s * sig_tune)
+        A_tune = T.rbf(Z_tune, s * sig)
+        A_val = T.rbf(Z_val, s * sig)
         for c in C_GRID:
-            acc = float(
-                _fit_lr(c, seed, A[tr_idx], ytr[tr_idx]).score(A[val_idx], ytr[val_idx])
-            )
+            acc = float(_fit_lr(c, seed, A_tune, y_tune).score(A_val, y_val))
             if best is None or acc > best[1]:
                 best = ((s, c), acc)
     (s_best, c_best), val_acc = best
-    B_full, enc_rbf = timed(lambda: T.rbf(Zte, s_best * sig_full))
-    A_full = T.rbf(Ztr, s_best * sig_full)
+    B_full, enc_rbf = timed(lambda: T.rbf(Zte, s_best * sig))
+    A_full = T.rbf(Ztr, s_best * sig)
     t0 = time.perf_counter()
     clf = _fit_lr(c_best, seed, A_full, ytr)
     clf_s = time.perf_counter() - t0
@@ -658,6 +721,17 @@ def main(argv):
         w.writerows(rows)
 
     wall = time.perf_counter() - t_start
+    if done:
+        # This run skipped finished cells, so its unconverged count and the log
+        # cover only part of the sweep. A meta.json written now would present
+        # that part as the whole.
+        print(
+            f"resumed run: {len(done)} rows were already done, so meta.json is "
+            "not written; rerun from an empty cache/results.csv for a complete "
+            "meta.json and sweep.log",
+            flush=True,
+        )
+        return 0
     _write_meta(
         CACHE / "meta.json",
         {

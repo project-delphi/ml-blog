@@ -4,6 +4,7 @@
    Re-run the sweep's own cells and record, for every fit, the encoding, C,
    and whether it converged. `run_cell` fits its encodings in a fixed order,
    six calls each (five C values and one refit), then 16 for the RBF code.
+   The order is ORDER below.
 
 2. Is column z-scoring's gain on Letter (raw inputs) a matter of the penalty's
    strength? For a linear model with an intercept, z-scoring changes only the
@@ -46,14 +47,16 @@ sys.path.insert(0, str(HERE / "src"))
 import run_experiments as R  # noqa: E402
 import triangle as T  # noqa: E402
 
-ORDER = (
-    ["onehot"] * 6
-    + ["triangle"] * 6
-    + ["triangle+row_l2"] * 6
-    + ["triangle_median"] * 6
-    + ["triangle+col_z"] * 6
-    + ["rbf"] * 16
-)
+TUNED = [
+    "onehot",
+    "triangle",
+    "triangle+row_l2",
+    "triangle_median",
+    "input+onehot",
+    "input+triangle",
+    "triangle+col_z",
+]
+ORDER = [name for name in TUNED for _ in range(6)] + ["rbf"] * 16
 C_FINE = {
     "triangle": 10.0 ** np.arange(0.0, 5.01, 0.5),
     "triangle+col_z": 10.0 ** np.arange(-1.0, 3.01, 0.5),
@@ -71,7 +74,11 @@ def convergence_cell(args):
             warnings.simplefilter("always", ConvergenceWarning)
             clf = R._lr(C, seed_).fit(F, y)
         log.append(
-            {"C": C, "converged": not caught, "n_iter": int(np.max(clf.n_iter_))}
+            {
+                "C": C,
+                "converged": not R.stopped_at_cap(caught),
+                "n_iter": int(np.max(clf.n_iter_)),
+            }
         )
         return clf
 
@@ -90,7 +97,9 @@ def convergence_cell(args):
                 "K": K,
                 "seed": seed,
                 "encoding": ORDER[i],
-                "final_refit": (i % 6 == 5) if i < 30 else i == 45,
+                "final_refit": (i % 6 == 5)
+                if i < 6 * len(TUNED)
+                else i == len(ORDER) - 1,
                 "sweep_test_acc_rerun": acc[ORDER[i]],
             }
         )
@@ -126,7 +135,7 @@ def penalty_cell(args):
         "encoding": name,
         "C": C,
         "test_acc": float(clf.score(Fte, yte)),
-        "converged": not caught,
+        "converged": not R.stopped_at_cap(caught),
         "n_iter": int(np.max(clf.n_iter_)),
     }
 

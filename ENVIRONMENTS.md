@@ -301,10 +301,11 @@ rerun of the sweep needs an explicit re-render of that post.
 `kmeans-triangle-codes` fits three small k-means on digits in the render and reads
 everything else from `cache/`:
 
-- `results.csv`, `meta.json` and `sweep.log` from `src/run_experiments.py`: about 36
-  minutes on an M1 Pro with six workers, 198 codebooks and 9,306 logistic regressions on
+- `results.csv`, `meta.json` and `sweep.log` from `src/run_experiments.py`: about 80
+  minutes on an M1 Pro with six workers, 396 codebooks and 11,682 logistic regressions on
   digits, UCI Letter and Fashion-MNIST. The log is the only per-cell record of fits
-  that stopped at lbfgs's iteration cap, so redirect stdout to it.
+  that stopped at lbfgs's iteration cap, so redirect stdout to it, and start from an
+  empty `results.csv`: a resumed run does not write `meta.json`.
 - `timing.csv` from `src/time_encoders.py`.
 - `convergence_check.csv` and `penalty_check.csv` from
   `src/check_penalty.py`, which reruns parts of the sweep with every fit logged.

@@ -43,6 +43,9 @@ _lin = _res[(_res.encoding == "linear") & (_res.prep == "raw")].groupby("dataset
 _tri800 = _tri[(_tri.prep == "raw") & (_tri.K == 800)].groupby("dataset").test_acc.mean()
 TLDR = {
     "gain800": _tri800 - _lin,
+    # the triangle code beside the inputs, [x, f], against the code alone, raw inputs
+    "beside25": (_p[["triangle", "input+triangle"]].xs(("raw", 25), level=["prep", "K"])
+                 .groupby(level="dataset").mean().sub(_lin, axis=0)),
     "lead": (_p.triangle - _p.onehot).groupby(level="dataset").min(),
     "cz_other": _cz.mean().drop(("letter", "raw")).abs().max(),
     "cz_letter": _cz.mean().loc[("letter", "raw")],
@@ -80,7 +83,8 @@ k-means measured the distance from every point to every centroid on the way to t
 
 - **What it is.** One feature per centroid, $f_k = \max(0, \mu - z_k)$: how much nearer centroid $k$ is than the average centroid. No hyperparameters, and the largest feature still names the cluster.
 - **How much it helps a linear classifier depends on the data.** Against a logistic regression on the inputs, a logistic regression on triangle codes ($K = 800$) gains `{python} f"{100 * TLDR['gain800']['letter']:.1f}"` points on UCI Letter, but only `{python} f"{100 * TLDR['gain800']['digits']:.1f}"` on Digits and `{python} f"{100 * TLDR['gain800']['fmnist']:.1f}"` on Fashion-MNIST, where it needs $K \ge 400$ to gain anything (@sec-gain).
-- **It beats the cluster label.** It beats one-hot labels in every run on Letter and Fashion-MNIST, by at least `{python} f"{100 * TLDR['lead']['letter']:.1f}"` and `{python} f"{100 * TLDR['lead']['fmnist']:.1f}"` points. The label catches up only when clusters get tiny: on Digits from $K = 200$, about six training images per cluster.
+- **It beats the cluster label.** It beats one-hot labels in every run on Letter and Fashion-MNIST, by at least `{python} f"{100 * TLDR['lead']['letter']:.1f}"` and `{python} f"{100 * TLDR['lead']['fmnist']:.1f}"` points. The label catches up only when clusters get tiny: on Digits from $K = 400$, about three training images per cluster.
+- **With a small codebook, keep the inputs beside it.** Appending the code to the inputs, $[x, f]$, beats the linear model on average for every dataset, preprocessing and $K$. At $K = 25$ the triangle code alone loses `{python} f"{-100 * TLDR['beside25'].loc['letter', 'triangle']:.1f}"` points on Letter; beside the inputs it gains `{python} f"{100 * TLDR['beside25'].loc['letter', 'input+triangle']:.1f}"`. By $K = 800$ the inputs add nothing the code lacks (@sec-beside).
 - **Rescale the inputs, not the code.** Standardizing the code's columns afterwards moves mean accuracy by at most `{python} f"{100 * TLDR['cz_other']:.1f}"` points, `{python} f"{100 * TLDR['cz_letter']:.1f}"` in the one exception, and fills in every zero. Normalizing each code to unit length loses up to `{python} f"{100 * TLDR['l2_worst']:.1f}"` points. How the inputs are preprocessed before k-means moves accuracy by up to `{python} f"{100 * TLDR['prep_spread']:.1f}"` points.
 - **"About half the features fire" is not guaranteed.** It holds on unscaled inputs, `{python} f"{TLDR['af_raw'][0]:.2f}"`–`{python} f"{TLDR['af_raw'][1]:.2f}"`, but standardized pixels push it to `{python} f"{TLDR['af_std']:.2f}"`. Thresholding at the median distance instead, our variant, pins it at half and stays within `{python} f"{100 * TLDR['med']:.1f}"` points of the mean version's accuracy.
 
@@ -330,7 +334,7 @@ Three public classification sets, chosen so the input dimension spans 16, 64 and
 
 ### Protocol
 
-Each run splits a dataset, preprocesses the inputs one of three ways, fits k-means at six codebook sizes from $K = 25$ to 800, reads every code off the same distances, and tunes a logistic regression on a validation split. A linear classifier suits the question because it can only use what the code makes linearly available. The three input preprocessings name the results that follow:
+Each run splits a dataset, preprocesses the inputs one of three ways, fits k-means at six codebook sizes from $K = 25$ to 800, reads every code off the same distances, uses each code alone and beside the inputs, and tunes a logistic regression on a validation split that the codebook never saw. A linear classifier suits the question because it can only use what the code makes linearly available. The three input preprocessings name the results that follow:
 
 - `raw`: divided by one constant per dataset, so the pixels or attributes keep their relative scales.
 - `standardize`: every feature shifted and scaled to mean 0, variance 1.
@@ -342,12 +346,12 @@ Each run splits a dataset, preprocesses the inputs one of three ways, fits k-mea
    - `raw`: divide by the set's full-scale value (16, 15 or 255). One constant per set, so no feature is reweighted against another.
    - `standardize`: each feature to zero mean and unit variance.
    - `zca`: ZCA whitening, $x \mapsto V(\Lambda + \epsilon I)^{-1/2} V^\top (x - \bar x)$, with $\epsilon = 0.1 \times$ the mean eigenvalue.
-3. **Codebook.** k-means with $K \in \{25, 50, 100, 200, 400, 800\}$, k-means++ seeding, one start, at most 300 iterations.
-4. **Codes**, all read off the same distances: one-hot, triangle, median triangle, Gaussian with $\sigma = s \times$ (median distance from a training point to its nearest centroid) and $s \in \{0.5, 1, 2\}$, triangle with row L2 normalization, and triangle with column z-scoring on training statistics.
+3. **Codebooks.** k-means with $K \in \{25, 50, 100, 200, 400, 800\}$, k-means++ seeding, one start, at most 300 iterations. Two per run: a tuning codebook fitted on the 80% of the training split left after the validation split is drawn, which encodes the rows that tuning fits and scores on, and a final codebook fitted on the whole training split, which encodes the rows the chosen model is refitted and tested on. With one codebook for both, a validation row at large $K$ can sit in a cluster of its own, and its one-hot column has no training rows to learn a weight from.
+4. **Codes**, all read off the same distances: one-hot, triangle, median triangle, Gaussian with $\sigma = s \times$ (median distance from a validation point to its nearest tuning centroid) and $s \in \{0.5, 1, 2\}$, triangle with row L2 normalization, triangle with column z-scoring on training statistics, and two codes beside the inputs: $[x, h]$, the preprocessed inputs with the one-hot code appended, and $[x, f]$, the same with the triangle code. One penalty covers both blocks.
 5. **Classifier.** Multinomial logistic regression in scikit-learn [@pedregosa2011scikit] (lbfgs, up to 3,000 iterations). $C \in \{0.01, 0.1, 1, 10, 100\}$, and $s$ for the Gaussian code, chosen on a stratified 20% validation split of the training data. The chosen model is refitted on the full training split and scored once on the test split.
 6. **Baseline.** The same tuned classifier on the preprocessed inputs, with no codes.
 
-`src/run_experiments.py` fits 198 codebooks and 9,306 classifiers and writes `cache/results.csv`; the post reads that file and fits only three small k-means codebooks, all on Digits.
+`src/run_experiments.py` fits 396 codebooks and 11,682 classifiers and writes `cache/results.csv`; the post reads that file and fits only three small k-means codebooks, all on Digits.
 :::
 
 Tables quote the mean over seeds and the range from the worst seed to the best.
@@ -457,8 +461,9 @@ oh = diff("onehot")
 fm_lead = -float(oh.loc["fmnist"].max())  # smallest triangle lead over one-hot, any prep, K, seed
 le_lead = -float(oh.loc["letter"].max())
 assert fm_lead > 0 and le_lead > 0
-assert all(acc("digits", "triangle", K) > acc("digits", "onehot", K) for K in (25, 50, 100))
-assert all(acc("digits", "onehot", K) > acc("digits", "triangle", K) for K in (200, 400, 800))
+assert all(acc("digits", "triangle", K) > acc("digits", "onehot", K) for K in (25, 50, 100, 200))
+assert all(acc("digits", "onehot", K) > acc("digits", "triangle", K) for K in (400, 800))
+dg_oh_lead = max(acc("digits", "onehot", K) - acc("digits", "triangle", K) for K in (400, 800))
 assert all(
     acc("digits", "triangle", K, p) > acc("digits", "onehot", K, p) for K in KS for p in ("standardize", "zca")
 )
@@ -480,9 +485,79 @@ le25_rbf, le25_tri = acc("letter", "rbf", 25), acc("letter", "triangle", 25)
 
 - **Letter: a large gain.** A linear model on the 16 attributes scores `{python} a3(lin_acc("letter"))`. The triangle code passes it from $K =$ `{python} le_tri_pass` and adds `{python} pts(gain800["letter"])` points at $K = 800$. With the best preprocessing for each, the triangle code scores `{python} a3(best_tri["letter"])` and the linear model `{python} a3(best_lin["letter"])`. The cluster label is a poor feature at small $K$, `{python} a3(acc("letter", "onehot", 25))` against `{python} a3(acc("letter", "triangle", 25))` for the triangle code at $K = 25$, and passes the linear model only at $K =$ `{python} le_oh_pass`. Over every preprocessing, $K$ and seed, the triangle code leads one-hot by at least `{python} pts(le_lead)` points.
 - **Fashion-MNIST: a small gain, and only with a large codebook.** A linear model on the pixels is hard to beat. The triangle code passes it only from $K =$ `{python} tri_pass["fmnist"]` and adds `{python} pts(gain800["fmnist"])` points at $K = 800$. It still leads one-hot by at least `{python} pts(fm_lead)` points in every paired run.
-- **Digits: a small gain.** The triangle code passes the linear model from $K =$ `{python} tri_pass["digits"]` and adds `{python} pts(gain800["digits"])` points at $K = 800$. On `raw` inputs it leads one-hot up to $K = 100$, and from $K = 200$ one-hot pulls ahead (@tbl-acc). With `{python} f"{digits_train:,}"` training images, 400 cells hold about three images each and 800 cells fewer than two, so a one-hot code that fine works like a nearest-neighbour rule. On `standardize` and `zca` inputs the triangle code stays ahead at every $K$.
+- **Digits: a small gain.** The triangle code passes the linear model from $K =$ `{python} tri_pass["digits"]` and adds `{python} pts(gain800["digits"])` points at $K = 800$. On `raw` inputs it leads one-hot up to $K = 200$, and from $K = 400$ one-hot pulls ahead, by at most `{python} pts(dg_oh_lead)` points (@tbl-acc). With `{python} f"{digits_train:,}"` training images, 400 cells hold about three images each and 800 cells fewer than two, so a one-hot code that fine works like a nearest-neighbour rule. On `standardize` and `zca` inputs the triangle code stays ahead at every $K$.
 - **Median threshold.** The dotted line sits on the solid one; @sec-sparsity gives the numbers.
 - **Gaussian code.** Its mean difference from the triangle code is under two points for every dataset and preprocessing. It wins at small $K$ on Letter, `{python} a3(le25_rbf)` against `{python} a3(le25_tri)` at $K = 25$, and pays for it with a bandwidth to tune (three times the fits) and a code with no zeros.
+
+### Codes beside the inputs {#sec-beside}
+
+A code need not replace the inputs. Appending it, $[x, f]$ or $[x, h]$, gives the classifier the linear model it already had plus whatever the code adds, at the price of $d$ more columns.
+
+```{python}
+#| label: fig-beside
+#| fig-cap: "Each code alone (solid) and appended to the inputs (dashed), on `raw` inputs: test accuracy minus that of the linear model on the inputs, in percentage points, against codebook size $K$. Mean over seeds. Each panel has its own scale."
+BESIDE = {"triangle": ("triangle", "-"), "input+triangle": ("triangle", "--"),
+          "onehot": ("onehot", "-"), "input+onehot": ("onehot", "--")}
+BESIDE_LABEL = {"triangle": "Triangle $f$", "input+triangle": "Inputs + triangle $[x, f]$",
+                "onehot": "One-hot $h$", "input+onehot": "Inputs + one-hot $[x, h]$"}
+fig, axes = plt.subplots(1, 3, figsize=(10, 3.1))
+for ax, ds in zip(axes, DS):
+    ax.axhline(0, color=MUTED, ls=":", lw=1, label="Linear on inputs, no codes")
+    for enc, (colour, ls) in BESIDE.items():
+        g = 100 * gain.loc[(ds, "raw"), enc].groupby(level="K").mean()
+        ax.plot(g.index, g.values, marker="o", ms=3, color=SERIES[colour], ls=ls, label=BESIDE_LABEL[enc])
+    ax.set_xscale("log", base=2)
+    ax.set_xticks(KS, [str(k) for k in KS])
+    ax.set_xlabel("$K$")
+    ax.set_title(DS_LABEL[ds], color=INK)
+axes[0].set_ylabel("points over the linear model")
+handles, labels = axes[0].get_legend_handles_labels()
+fig.legend(handles, labels, frameon=False, ncol=5, loc="lower center", labelcolor=MUTED)
+fig.tight_layout(rect=(0, 0.1, 1, 1))
+```
+
+```{python}
+#| label: tbl-beside
+#| tbl-cap: "Gain over the linear model on the inputs, in percentage points, on `raw` inputs at the smallest and largest codebook: each code alone and beside the inputs. Mean over seeds."
+rows = []
+for ds in DS:
+    for K in (25, 800):
+        g = gain.loc[(ds, "raw", K)].mean()
+        rows.append(
+            {
+                "Data": DS_LABEL[ds],
+                "K": str(K),
+                "Triangle": minus(f"{100 * g['triangle']:+.1f}"),
+                "Inputs + triangle": minus(f"{100 * g['input+triangle']:+.1f}"),
+                "One-hot": minus(f"{100 * g['onehot']:+.1f}"),
+                "Inputs + one-hot": minus(f"{100 * g['input+onehot']:+.1f}"),
+            }
+        )
+Markdown(pd.DataFrame(rows).to_markdown(index=False, disable_numparse=True))
+```
+
+```{python}
+#| label: beside-claims
+gain_mean = gain.groupby(level=["dataset", "prep", "K"]).mean()
+assert (gain_mean["input+triangle"] > 0).all()  # beats the linear model on average everywhere
+xf_min = float(gain_mean["input+triangle"].min())
+xf_paired_min = {ds: float(gain.loc[ds, "input+triangle"].min()) for ds in DS}
+assert xf_paired_min["letter"] > 0 and xf_paired_min["fmnist"] > 0 and xf_paired_min["digits"] < 0
+rescue = diff("input+triangle").groupby(level=["dataset", "prep", "K"]).mean()  # [x, f] minus f
+rescue25 = rescue.xs(25, level="K")
+assert (rescue25 > 0).all()
+late = rescue.xs(800, level="K").abs().max()
+assert late < 0.01
+vs_h = (paired["input+triangle"] - paired["input+onehot"]).groupby(level=["dataset", "prep", "K"]).mean()
+assert vs_h.min() > -0.001
+xh_fm = float(gain_mean.loc["fmnist", "input+onehot"].max())
+xh_le = float(gain_mean.loc["letter", "input+onehot"].max())
+```
+
+- **The triangle code beside the inputs beats the linear model** on average for every dataset, preprocessing and $K$, by at least `{python} pts(xf_min)` points. On Letter and Fashion-MNIST it does so in every paired run; on Digits a single run can trail by up to `{python} pts(-xf_paired_min["digits"])` points, `{python} f"{-xf_paired_min['digits'] * 540:.0f}"` test images.
+- **With a small codebook the inputs carry it.** At $K = 25$, appending the inputs adds `{python} pts(rescue25.min())` to `{python} pts(rescue25.max())` points to the triangle code alone, most on Letter and Fashion-MNIST, where the code alone falls below the linear model (@tbl-beside).
+- **With a large codebook they add nothing.** At $K = 800$ the triangle code with and without the inputs differ by at most `{python} pts(late)` points on average. The code has absorbed what the inputs say linearly.
+- **Beside the inputs, the triangle code still beats the label.** On average $[x, f]$ is never a tenth of a point behind $[x, h]$, and leads by up to `{python} pts(vs_h.max())`. Appending the one-hot code is safe, since the linear model is still there, but on Fashion-MNIST it adds at most `{python} pts(xh_fm)` points; on Letter it adds up to `{python} pts(xh_le)`.
 
 ### Post-code normalization in practice {#sec-norm-results}
 
@@ -710,10 +785,10 @@ conv = pd.read_csv("cache/convergence_check.csv")  # src/check_penalty.py, fmnis
 rerun = conv.drop_duplicates(["K", "encoding"]).merge(
     codes[(codes.dataset == "fmnist") & (codes.prep == "standardize") & (codes.seed == 0)], on=["K", "encoding"]
 )
-assert len(rerun) == 36 and (rerun.sweep_test_acc_rerun == rerun.test_acc).all()
+assert len(rerun) == len(KS) * codes.encoding.nunique() == 48 and (rerun.sweep_test_acc_rerun == rerun.test_acc).all()
 stuck = conv[~conv.converged]
 stuck_enc = {k: int(v) for k, v in stuck.encoding.value_counts().items()}
-assert set(stuck_enc) == {"triangle", "triangle_median", "triangle+col_z"}
+assert set(stuck_enc) == {"triangle", "triangle_median", "input+triangle", "triangle+col_z"}
 assert stuck_enc["triangle+col_z"] == 1  # "one stopped fit" in the prose
 cz_fm_std = float(cz_mean.loc[("fmnist", "standardize")])
 ```
@@ -724,10 +799,10 @@ cz_fm_std = float(cz_mean.loc[("fmnist", "standardize")])
 - **ZCA's $\epsilon$ was fixed** at 0.1 times the mean eigenvalue, not tuned; @coates2012learning advise setting it by cross-validation.
 - **Timings come from one machine**, with one thread per process.
 - **Logistic regression with a five-value grid for $C$**, not the L2-SVM of the original pipeline. The grid's ceiling of 100 binds for the raw triangle code on Letter at $K = 200$, where $C =$ `{python} f"{best_C_200.iloc[0]:,.0f}"` scores `{python} pts(ceiling_cost)` points higher (@sec-norm-results).
-- **Some fits stop at lbfgs's iteration cap.** Of the 9,306 fits, `{python} n_unconv` do, all on Fashion-MNIST, `{python} n_std` of them on `standardize` inputs, and they cost the triangle code little.
+- **Some fits stop at lbfgs's iteration cap.** Of the 11,682 fits, `{python} n_unconv` do, all on Fashion-MNIST, `{python} n_std` of them on `standardize` inputs, and they cost the triangle code little.
 
 ::: {.callout-note collapse="true" title="Which fits stopped"}
-A rerun of the `standardize` cells for seed 0 that logs every fit reproduces the sweep's accuracies and finds `{python} len(stuck)` of `{python} len(conv)` fits stopped: `{python} stuck_enc["triangle"]` on the triangle code, `{python} stuck_enc["triangle_median"]` on the median code, `{python} stuck_enc["triangle+col_z"]` after column z-scoring, and none on the one-hot, row-L2 or Gaussian codes. Refits that were scored account for `{python} int(stuck.final_refit.sum())` of them. With one stopped fit against the raw code's `{python} stuck_enc["triangle"]`, column z-scoring changes mean accuracy on those inputs by `{python} minus(f"{100 * cz_fm_std:+.2f}")` points, so the unfinished solves cost the raw code little.
+A rerun of the `standardize` cells for seed 0 that logs every fit reproduces the sweep's accuracies and finds `{python} len(stuck)` of `{python} len(conv)` fits stopped: `{python} stuck_enc["triangle"]` on the triangle code, `{python} stuck_enc["triangle_median"]` on the median code, `{python} stuck_enc["input+triangle"]` on the triangle code beside the inputs, `{python} stuck_enc["triangle+col_z"]` after column z-scoring, and none on the one-hot codes, alone or beside the inputs, or on the row-L2 or Gaussian codes. Refits that were scored account for `{python} int(stuck.final_refit.sum())` of them. With one stopped fit against the raw code's `{python} stuck_enc["triangle"]`, column z-scoring changes mean accuracy on those inputs by `{python} minus(f"{100 * cz_fm_std:+.2f}")` points, so the unfinished solves cost the raw code little.
 :::
 
 ## Engineering notes
@@ -764,7 +839,7 @@ rc_std = {ds: float(rc.loc[(ds, "standardize")].max()) for ds in ("digits", "fmn
 4. **Unstable codebooks.** One k-means start at small $K$ can vary by seed enough to swing accuracy by `{python} f"{100 * zca25_span.min():.0f}"` to `{python} f"{100 * zca25_span.max():.0f}"` points (@sec-constraints); use several starts or a larger $K$.
 5. **Very fine codebooks.** When $K$ nears the number of training points, one-hot catches up, as on Digits.
 6. **Non-Euclidean data.** The code needs a distance whose mean is meaningful; for strings, graphs or mixed types, $z_k$ has to be redefined first.
-7. **Solver iteration caps.** A code with large, unevenly scaled columns can stop lbfgs at its cap, as the triangle code of standardized Fashion-MNIST did (@sec-constraints). Count unconverged fits before comparing encodings. Column z-scoring converges at the price of a dense code; here the stopped fits cost the raw code little accuracy.
+7. **Solver iteration caps.** A code with large, unevenly scaled columns can stop lbfgs at its cap, as the triangle code of standardized Fashion-MNIST did (@sec-constraints). Count unconverged fits before comparing encodings. Column z-scoring stops far less often, `{python} stuck_enc.get("triangle+col_z", 0)` fit against the raw code's `{python} stuck_enc["triangle"]` in the rerun, at the price of a dense code; here the stopped fits cost the raw code little accuracy.
 
 ```{python}
 #| label: summary-check
@@ -778,9 +853,11 @@ assert np.isclose(TLDR["prep_spread"], max_tri_spread)
 assert np.isclose(TLDR["af_raw"][0], af_raw.min()) and np.isclose(TLDR["af_raw"][1], af_raw.max())
 assert np.isclose(TLDR["af_std"], af.loc[("digits", "standardize")].max())
 assert np.isclose(TLDR["med"], med_mean.abs().max())
-assert round(digits_train / 200) == 6  # "about six training images per cell"
+assert round(digits_train / 400) == 3  # "about three training images per cluster"
 assert all(np.isclose(TLDR["gain800"][ds], gain800[ds]) for ds in DS)
 assert tri_pass["fmnist"] == 400  # "needs K >= 400 to gain anything"
+assert np.isclose(TLDR["beside25"].loc["letter", "input+triangle"], gain_mean.loc[("letter", "raw", 25), "input+triangle"])
+assert TLDR["beside25"].loc["letter", "triangle"] < 0 < TLDR["beside25"].loc["letter", "input+triangle"]
 ```
 
 Keep. Distances. Not. Labels. Tune. Inputs. Upstream. Leave. Codes. Alone.

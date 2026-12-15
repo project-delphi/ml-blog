@@ -142,9 +142,9 @@ def mad(Z):
     return np.abs(Z - mu(Z)).mean(axis=-1)
 
 
-def sigma_for(Z_train, scale=1.0):
-    """Sigma = scale * median over training points of the nearest-centroid distance."""
-    Z = np.asarray(Z_train)
+def sigma_for(Z, scale=1.0):
+    """Sigma = scale * median, over the rows of Z, of the nearest-centroid distance."""
+    Z = np.asarray(Z)
     return float(scale) * float(np.median(Z.min(axis=1)))
 
 
