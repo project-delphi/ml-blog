@@ -83,7 +83,7 @@ k-means measured the distance from every point to every centroid on the way to t
 
 - **What it is.** One feature per centroid, $f_k = \max(0, \mu - z_k)$: how much nearer centroid $k$ is than the average centroid. No hyperparameters, and the largest feature still names the cluster.
 - **How much it helps a linear classifier depends on the data.** Against a logistic regression on the inputs, a logistic regression on triangle codes ($K = 800$) gains `{python} f"{100 * TLDR['gain800']['letter']:.1f}"` points on UCI Letter, but only `{python} f"{100 * TLDR['gain800']['digits']:.1f}"` on Digits and `{python} f"{100 * TLDR['gain800']['fmnist']:.1f}"` on Fashion-MNIST, where it needs $K \ge 400$ to gain anything (@sec-gain).
-- **It beats the cluster label.** It beats one-hot labels in every run on Letter and Fashion-MNIST, by at least `{python} f"{100 * TLDR['lead']['letter']:.1f}"` and `{python} f"{100 * TLDR['lead']['fmnist']:.1f}"` points. The label catches up only when clusters get tiny: on Digits from $K = 400$, about three training images per cluster.
+- **It beats the cluster label.** It beats one-hot labels in every run on Letter and Fashion-MNIST, by at least `{python} f"{100 * TLDR['lead']['letter']:.1f}"` and `{python} f"{100 * TLDR['lead']['fmnist']:.1f}"` points. The label catches up only when clusters get tiny: on Digits with unscaled inputs, from $K = 400$, about three training images per cluster.
 - **With a small codebook, keep the inputs beside it.** Appending the code to the inputs, $[x, f]$, beats the linear model on average for every dataset, preprocessing and $K$. At $K = 25$ the triangle code alone loses `{python} f"{-100 * TLDR['beside25'].loc['letter', 'triangle']:.1f}"` points on Letter; beside the inputs it gains `{python} f"{100 * TLDR['beside25'].loc['letter', 'input+triangle']:.1f}"`. By $K = 800$ the inputs add nothing the code lacks (@sec-beside).
 - **Choose the input scaling; leave the code's scale alone.** Standardizing the code's columns afterwards moves mean accuracy by at most `{python} f"{100 * TLDR['cz_other']:.1f}"` points, `{python} f"{100 * TLDR['cz_letter']:.1f}"` in the one exception, and fills in every zero. Normalizing each code to unit length loses up to `{python} f"{100 * TLDR['l2_worst']:.1f}"` points on the sweep's grid of penalty strengths. Part of that is the grid, since the code needs a larger $C$ than the grid offers; tuned past it on unscaled inputs, the code still trails, by less. How the inputs are preprocessed before k-means moves accuracy by up to `{python} f"{100 * TLDR['prep_spread']:.1f}"` points.
 - **"About half the features fire" is not guaranteed.** It holds on unscaled inputs, `{python} f"{TLDR['af_raw'][0]:.2f}"`–`{python} f"{TLDR['af_raw'][1]:.2f}"`, but standardized pixels push it to `{python} f"{TLDR['af_std']:.2f}"`. Thresholding at the median distance instead, our variant, pins it at half and stays within `{python} f"{100 * TLDR['med']:.1f}"` points of the mean version's accuracy.
@@ -742,7 +742,7 @@ assert med_mean.abs().max() < 0.006
 
 ### Upstream preprocessing
 
-How the inputs are scaled before k-means moves the triangle code's accuracy far more than anything done to the code afterwards.
+With a small codebook, how the inputs are scaled before k-means moves the triangle code's accuracy more than anything done to the code afterwards. With a large one, normalizing the code's rows can move it more.
 
 ```{python}
 #| label: tbl-prep
@@ -777,11 +777,26 @@ assert tri_spread["fmnist"][25] == max_tri_spread
 assert worst25["fmnist"] == "zca" and best25["fmnist"] == "standardize"
 zca25 = stats.xs(("fmnist", "zca"), level=["dataset", "prep"]).xs(25, level="K")
 zca25_span = zca25["max"] - zca25["min"]
+# preprocessing spread against post-code changes, per dataset and K
+post = pd.concat(
+    [diff(e).groupby(level=["dataset", "prep", "K"]).mean().abs() for e in ("triangle+row_l2", "triangle+col_z")],
+    axis=1,
+).max(axis=1).groupby(level=["dataset", "K"]).max()
+l2_by = diff("triangle+row_l2").groupby(level=["dataset", "prep", "K"]).mean().abs().groupby(level=["dataset", "K"]).max()
+assert all(tri_spread[ds][25] > post.loc[(ds, 25)] for ds in DS)  # K = 25: upstream wins on every set
+assert all(l2_by.loc[(ds, 800)] > tri_spread[ds][800] for ds in ("letter", "fmnist"))
+spread25 = (min(tri_spread[ds][25] for ds in DS), max(tri_spread[ds][25] for ds in DS))
+spread800 = (min(tri_spread[ds][800] for ds in DS), max(tri_spread[ds][800] for ds in DS))
+l2_800 = float(max(l2_by.loc[(ds, 800)] for ds in ("letter", "fmnist")))
+# the linear model against the triangle code, per dataset, at the smallest and largest K
+assert all(tri_spread[ds][25] > lin_spread[ds] for ds in DS)
+assert all(tri_spread[ds][800] <= lin_spread[ds] for ds in ("digits", "fmnist"))
+assert tri_spread["letter"][800] > lin_spread["letter"]
 ```
 
 - **No preprocessing wins everywhere.** At $K = 25$ the best inputs for the triangle code are `{python} best25["digits"]` on Digits, `{python} best25["letter"]` on Letter and `{python} best25["fmnist"]` on Fashion-MNIST. ZCA, which @coates2011analysis found crucial for image patches, is the worst choice on whole Fashion-MNIST images, `{python} pts(tri_spread["fmnist"][25])` points behind `{python} best25["fmnist"]` at $K = 25$.
-- **Upstream choices move the code more than post-code ones.** Preprocessing moves the triangle code's accuracy by up to `{python} pts(max_tri_spread)` points; column z-scoring of the code moves it by at most `{python} pts(cz_other.abs().max())` points on average outside Letter's `raw` inputs.
-- **The linear model barely notices.** Standardizing and ZCA whitening are invertible affine maps of $x$, so, like column z-scoring of a code, they leave the set of linear models on $x$ unchanged and act only through the penalty. Across the three preprocessings, the linear model's accuracy moves by at most `{python} pts(max(lin_spread.values()))` points. The triangle code sits behind a nonlinear step, the distances, and the same maps change it.
+- **Upstream choices matter most when $K$ is small.** At $K = 25$ the preprocessing moves the triangle code's accuracy by `{python} pts(spread25[0])` to `{python} pts(spread25[1])` points across the three sets, more on each set than row L2 normalization or column z-scoring moves it on any inputs. At $K = 800$ it moves by `{python} pts(spread800[0])` to `{python} pts(spread800[1])` points, and on Letter and Fashion-MNIST row L2 normalization moves it more, by up to `{python} pts(l2_800)`.
+- **The linear model notices less, when $K$ is small.** Standardizing and ZCA whitening are invertible affine maps of $x$, so, like column z-scoring of a code, they leave the set of linear models on $x$ unchanged and act only through the penalty. Across the three preprocessings, the linear model's accuracy moves by at most `{python} pts(max(lin_spread.values()))` points, `{python} pts(lin_spread["letter"])` on Letter. The triangle code sits behind a nonlinear step, the distances, and the same maps change it: at $K = 25$ by more than the linear model on every set. By $K = 800$ it moves no more than the linear model on Digits and Fashion-MNIST.
 
 ### Runtime
 
