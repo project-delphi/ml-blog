@@ -442,6 +442,34 @@ uv pip install --python .venv-categorical/bin/python \
 
 Re-render all four posts when you bump this venv.
 
+## The Favorable Games posts share one venv, one R environment and one package
+
+`gamblers-fortune-three-ways` pins the kernel **`favorable-games-blog`** over
+`.venv-favorable-games`, the venv the Favorable Games series will share. Its helpers
+live in `series/favorable-games/python/`, in the `favgames` package, which the venv
+installs editable so that posts write `from favgames import ...` with no `sys.path`
+line. So far `main` carries only the modules that post imports: `favgames.plot` (figure
+style and cover), `favgames.report` (numbers and tables in prose) and `favgames.rbridge`
+(the R tab).
+
+```bash
+uv venv .venv-favorable-games --python 3.12
+uv pip install --python .venv-favorable-games/bin/python \
+  -r posts/gamblers-fortune-three-ways/requirements.txt
+uv pip install --python .venv-favorable-games/bin/python -e series/favorable-games/python
+.venv-favorable-games/bin/python -m ipykernel install --user --name favorable-games-blog
+CONDA_SUBDIR=osx-arm64 ~/miniconda3/bin/conda env create -y \
+  -p .renv-favorable-games -f series/favorable-games/R/environment.yml
+```
+
+- **Install `favgames` editable.** `favgames.paths` finds the repository from the
+  package's own location, and `favgames.rbridge` runs R from
+  `.renv-favorable-games/bin/Rscript` at the repository root. Under a non-editable
+  install neither is found.
+- **The R tab runs real R** (R 4.5, base R only) through `favgames.rbridge`.
+  `R/install.R` adds CRAN packages that later parts of the series need; this post does
+  not need them.
+
 ## The AlphaTensor posts run no Python and share one model
 
 `alphatensor-matmul-cube`, `alphatensor-seven-multiplications` and

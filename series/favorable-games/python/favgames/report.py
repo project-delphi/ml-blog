@@ -17,7 +17,12 @@ import pandas as pd
 def md_table(
     df: pd.DataFrame, floatfmt: str | Sequence[str] = ".3f", index: bool = False
 ) -> str:
-    """A pipe table. ``disable_numparse`` keeps pre-formatted strings exactly as given."""
+    """A pipe table of numbers, each formatted with ``floatfmt``.
+
+    Number parsing stays on, since ``floatfmt`` applies only to values tabulate parses
+    as numbers. It also re-parses strings that look like numbers ("1.20" prints as
+    "1.200"), so a table of pre-formatted strings goes through ``md_table_text``.
+    """
     return df.to_markdown(index=index, floatfmt=floatfmt, disable_numparse=False)
 
 
