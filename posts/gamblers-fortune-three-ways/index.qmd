@@ -1,0 +1,535 @@
+---
+title: "The Distribution of a Gambler's Fortune, Three Ways"
+subtitle: "Count the heads, simulate the gamblers, or use the normal approximation: what each costs and when to use it"
+description: "A gambler stakes a fraction of their fortune on every toss of a biased coin, at any odds. The Kelly fraction makes the fortune grow fastest. The fortune's distribution can be found by an exact count, by simulation, or by a normal approximation whose error Stein's method and the Berry–Esseen theorem bound, and each has its place: count when you can, simulate when you must, and approximate to plan."
+author: "Ravi Kalia"
+date: "2026-12-17"
+categories: [Mathematics, Statistics]
+image: "./cover.png"
+tags: [monte-carlo, central-limit-theorem, berry-esseen, steins-method, wasserstein-distance, dkw-inequality, binomial-distribution, lognormal-distribution, kelly-criterion]
+jupyter: favorable-games-blog
+bibliography: references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+    number-sections: true
+execute:
+  warning: false
+---
+
+![The Distribution of a Gambler's Fortune, Three Ways](./cover.png)
+
+A gambler's expected fortune is easy to compute and can be far from anything a gambler ends up holding, so questions such as the chance of ending behind need the fortune's whole distribution. Stake 20% of your fortune on each toss of a coin that lands heads 60% of the time, at even money: after 500 tosses the expected fortune is 330 million times the start, while the typical gambler holds about 24,000 times the start. That 20% is the stake that makes the fortune grow fastest, and @sec-best-stake finds the best stake for a bet at any odds. The distribution can then be found three ways:
+
+1. **Exact count.** Counting the ways the tosses can fall gives it exactly, and counting on a grid brackets it when the bets differ.
+2. **Simulation.** Playing the game for many simulated gamblers estimates it for any game a computer can play.
+3. **Normal approximation.** The normal curve approximates the log of the fortune, and Stein's method and the Berry–Esseen theorem bound its error.
+
+Simulation and the normal approximation are accurate where most gamblers end. Both fail at the expected fortune, which rests on runs too rare to sample or to approximate. @sec-practice says which way to use when.
+
+```{python}
+#| label: setup
+#| include: false
+import matplotlib.pyplot as plt
+import numpy as np
+
+from favgames import plot as fp
+from favgames import rbridge
+from favgames import report as R
+
+fp.setup()
+```
+
+## Setup {#sec-setup}
+
+Toss $k$ of a coin lands heads with chance $p_k$ and tails with chance $q_k = 1 - p_k$, independently of the other tosses. Before toss $k$ the gambler stakes a fraction $f_k$ of their current fortune on heads at **odds** $o_k$: a winning dollar comes back as $o_k$ dollars, the stake included, and a losing dollar is gone. So heads multiplies the fortune by $1 + (o_k - 1) f_k$ and tails by $1 - f_k$. Even money is $o_k = 2$, and two to one, a profit of 2 for every 1 staked, is $o_k = 3$.
+
+- $H_k$: toss $k$ as a number, 1 for heads and 0 for tails. It is a **Bernoulli** variable with mean $p_k$ and variance $p_k q_k$.
+- $V_k = (1 - f_k) + o_k f_k H_k$: the factor by which toss $k$ multiplies the fortune, $1 + (o_k - 1) f_k$ or $1 - f_k$.
+- $S_n = S_0 V_1 V_2 \cdots V_n$: the fortune after $n$ tosses, from a start of $S_0$.
+- $W_k = \log V_k = \log(1 - f_k) + \delta_k H_k$: the log factor, where $\delta_k = \log\frac{1 + (o_k - 1) f_k}{1 - f_k}$ is the gap between its two values. $\log$ is the natural log.
+- $L_n = H_1 + \cdots + H_n$: the number of heads in $n$ tosses.
+
+$V_k$ and $W_k$ each have the form $\alpha + \beta H_k$, whose mean is $\alpha + \beta p_k$ and whose variance is $\beta^2 p_k q_k$. So the factor has mean $\mathbb{E}V_k = 1 + f_k(p_k o_k - 1)$, and the log factor has mean and standard deviation
+
+$$
+\mu_k = p_k\log\bigl(1 + (o_k - 1) f_k\bigr) + q_k\log(1 - f_k), \qquad \sigma_k = \sqrt{p_k q_k}\,\delta_k .
+$$
+
+Over independent tosses the means of the log factors add, and so do their variances. The mean of a product of independent factors is the product of their means:
+
+$$
+\mathbb{E}\log\frac{S_n}{S_0} = \sum_{k=1}^{n} \mu_k, \qquad \operatorname{Var}\log\frac{S_n}{S_0} = \sum_{k=1}^{n} \sigma_k^2, \qquad \mathbb{E}S_n = S_0 \prod_{k=1}^{n} \mathbb{E}V_k .
+$$
+
+## The best stake {#sec-best-stake}
+
+The bet's **edge**, $p_k o_k - 1$, is its expected profit per dollar staked. With a positive edge, $\mathbb{E}V_k$ rises with the stake, so the expected fortune is largest when the gambler stakes everything, $f_k = 1$. That gambler is ruined by the first tail: after 500 tosses of a coin that lands heads 60% of the time, they still have money with chance $0.6^{500}$, about $10^{-111}$.
+
+The stake that makes the fortune grow fastest maximizes $\mu_k$ instead. The log of the fortune is the sum of the log factors, and by the law of large numbers (@sec-lln) its growth per toss settles at the average of the $\mu_k$ for almost every gambler. Each $\mu_k$ depends only on its own stake, so each stake can be chosen by itself.
+
+As a function of the stake $f$, toss $k$'s mean log factor $\mu_k(f) = p_k\log\bigl(1 + (o_k - 1) f\bigr) + q_k\log(1 - f)$ has slope
+
+$$
+\mu_k'(f) = \frac{p_k (o_k - 1)}{1 + (o_k - 1) f} - \frac{q_k}{1 - f} ,
+$$
+
+which falls as $f$ grows and equals the edge at $f = 0$. If the edge is positive, the slope reaches zero at
+
+$$
+f_k^* = \frac{p_k o_k - 1}{o_k - 1} ,
+$$
+
+the edge divided by $o_k - 1$, the profit on a winning dollar. $\mu_k$ rises up to that stake and falls after it. If the edge is zero or negative, $\mu_k$ only falls, and the best stake is nothing. $f_k^*$ is the **Kelly fraction** [@kelly1956].
+
+With a positive edge, at the Kelly fraction heads multiplies the fortune by $1 + (o_k - 1) f_k^* = p_k o_k$, and tails by $1 - f_k^* = q_k o_k/(o_k - 1)$. Write $m_k = 1/o_k$ for the **break-even chance**, the chance of heads at which the edge would be zero. The best growth rate is then
+
+$$
+\mu_k(f_k^*) = p_k\log\frac{p_k}{m_k} + q_k\log\frac{q_k}{1 - m_k} ,
+$$
+
+the Kullback–Leibler divergence between a coin with chance $p_k$ and a coin with chance $m_k$. It is zero when $p_k = m_k$ and grows as $p_k$ rises above $m_k$.
+
+The same edge can call for different stakes:
+
+- **The 60% coin at even money**, $p = 0.6$ and $o = 2$. The edge is 0.2, and so is the Kelly fraction. The best growth rate is 0.0201 per toss.
+- **A 40% bet at 2 to 1**, $p = 0.4$ and $o = 3$. The edge is also 0.2, but the Kelly fraction is 0.1: each dollar staked swings further, gaining 2 or losing 1 rather than gaining or losing 1. The best growth rate is 0.0097 per toss, under half the coin's.
+
+## The running example
+
+Until @sec-changing, every toss carries the same bet: $p_k = p$, $q_k = q$, $o_k = o$ and $f_k = f$. Write $\mu(f)$, $\sigma(f)$ and $\delta$ for one toss's $\mu_k$, $\sigma_k$ and $\delta_k$. The fortune then depends only on the number of heads:
+
+$$
+\log\frac{S_n}{S_0} = n\log(1 - f) + \delta L_n .
+$$
+
+For $o > 1$ and $f > 0$ more heads always means a larger fortune, so every question about $S_n$ is a question about $L_n$.
+
+The running example is the 60% coin at even money, staking its Kelly fraction: $p = 0.6$, $o = 2$, $f = 0.2$ and $n = 500$.
+
+| Quantity | Formula | Running example |
+|-----|-----|-----|
+| mean of one log factor | $\mu(f)$ | 0.0201 |
+| standard deviation of one log factor | $\sigma(f)$ | 0.199 |
+| mean of $\log(S_n/S_0)$ | $n\mu(f)$ | 10.07 |
+| standard deviation of $\log(S_n/S_0)$ | $\sigma(f)\sqrt{n}$ | 4.44 |
+| expected fortune, $\mathbb{E}S_n$ | $S_0\bigl(1 + f(po - 1)\bigr)^n$ | $3.3 \times 10^8\,S_0$ |
+
+: The fortune's moments when every toss stakes $f$ on heads at odds $o$. The running example is $p = 0.6$, $o = 2$, $f = 0.2$ and $n = 500$. {#tbl-moments}
+
+## Exact count
+
+The number of heads is binomial:
+
+$$
+\mathbb{P}(L_n = \ell) = \binom{n}{\ell}\, p^{\ell} q^{n - \ell}, \qquad \ell = 0, 1, \dots, n .
+$$
+
+$L_n = \ell$ leaves the fortune at $S_0\bigl(1 + (o - 1)f\bigr)^{\ell}(1 - f)^{n - \ell}$, so the fortune has $n + 1$ possible values, with these chances. At the running example:
+
+- **Ending behind.** $\ell \log 1.2 + (500 - \ell)\log 0.8 < 0$ exactly when $\ell < 275.2$. 275 heads leave the gambler 7% down and 276 leave them 40% up, so $\mathbb{P}(S_{500} < S_0) = \mathbb{P}(L_{500} \le 275) = 0.0130$.
+- **The median.** The median number of heads is 300, which leaves $1.2^{300} \times 0.8^{200} = e^{500\,\mu(0.2)} = 23{,}571$ times the start.
+- **The jumps.** Each extra head adds $\delta = \log 1.5 = 0.41$ to the log of the fortune. The largest single chance, of exactly 300 heads, is 0.036.
+- **The mean.** The expected fortune, $3.3 \times 10^8$ times the start, is above the fortune of 98.5% of gamblers.
+
+Counting needs the fortune to depend on a count whose distribution is known. A stake that depends on the tosses so far breaks this: the fortune then depends on the order of the tosses, not only on how many were heads. @sec-changing counts bets that change from toss to toss.
+
+## Simulation {#sec-simulation}
+
+Monte Carlo simulation plays the game many times on a computer and counts the outcomes.
+
+1. Draw $n$ tosses for each of $g$ simulated gamblers.
+2. Add up each gambler's log factors to get $\log(S_n/S_0)$.
+3. Estimate the chance of an event by the share of gamblers for whom it happens.
+
+The code simulates $g = 100{,}000$ gamblers at the running example and sets the share who end behind, and their average fortune, beside the exact count's answers.
+
+::: {.panel-tabset}
+### Python
+
+```{python}
+#| code-fold: false
+import numpy as np
+from scipy.stats import binom
+
+p, o, n = 0.6, 2.0, 500  # the 60% coin at even money, 500 tosses
+f = (p * o - 1) / (o - 1)  # the Kelly fraction, 0.2
+g = 100_000  # simulated gamblers
+rng = np.random.default_rng(1961)
+
+# Monte Carlo: toss every gambler's coin n times, adding up the log factors
+log_growth = np.zeros(g)  # log(S_k / S_0) for each gambler, after k tosses
+for k in range(n):
+    heads = rng.random(g) < p
+    log_growth += np.where(heads, np.log(1 + (o - 1) * f), np.log(1 - f))
+behind = np.mean(log_growth < 0)
+se = np.sqrt(behind * (1 - behind) / g)
+mc_mean = np.mean(np.exp(log_growth))
+
+# Exact: every possible number of heads, the log fortune it leaves, and its chance
+n_heads = np.arange(n + 1)
+log_end = n_heads * np.log(1 + (o - 1) * f) + (n - n_heads) * np.log(1 - f)
+chance = binom.pmf(n_heads, n, p)
+exact_behind = chance[log_end < 0].sum()
+exact_mean = (1 + f * (p * o - 1)) ** n  # E V_k = 1 + f(po - 1), to the nth power
+
+print(f"chance of ending behind:  simulated {behind:.4f} ± {se:.4f}, exact {exact_behind:.4f}")
+print(f"average fortune / start:  simulated {mc_mean:.3g}, exact {exact_mean:.3g}")
+```
+
+### R
+
+```{python}
+#| echo: false
+#| output: asis
+r_spread = rbridge.show("""
+p <- 0.6; o <- 2; n <- 500       # the 60% coin at even money, 500 tosses
+f <- (p * o - 1) / (o - 1)       # the Kelly fraction, 0.2
+g <- 100000                      # simulated gamblers
+set.seed(1961)
+
+# Monte Carlo: toss every gambler's coin n times, adding up the log factors
+log_growth <- numeric(g)         # log(S_k / S_0) for each gambler, after k tosses
+for (k in 1:n) {
+  heads <- runif(g) < p
+  log_growth <- log_growth + ifelse(heads, log(1 + (o - 1) * f), log(1 - f))
+}
+behind <- mean(log_growth < 0)
+se <- sqrt(behind * (1 - behind) / g)
+mc_mean <- mean(exp(log_growth))
+
+# Exact: every possible number of heads, the log fortune it leaves, and its chance
+n_heads <- 0:n
+log_end <- n_heads * log(1 + (o - 1) * f) + (n - n_heads) * log(1 - f)
+chance <- dbinom(n_heads, n, p)
+exact_behind <- sum(chance[log_end < 0])
+exact_mean <- (1 + f * (p * o - 1))^n
+
+cat(sprintf("chance of ending behind:  simulated %.4f ± %.4f, exact %.4f\\n", behind, se, exact_behind))
+cat(sprintf("average fortune / start:  simulated %.3g, exact %.3g\\n", mc_mean, exact_mean))
+""")
+```
+:::
+
+The two tabs draw different tosses.
+
+- **Chance of ending behind:** `{python} R.f(behind, 4)` ± `{python} R.f(se, 4)` in Python and 0.0126 ± 0.0004 in R, against the exact 0.0130.
+- **Average fortune:** $1.87 \times 10^8$ and $1.74 \times 10^8$ times the start, against the exact $3.29 \times 10^8$.
+
+### Error in a simulated chance
+
+- **One chance.** The number of simulated gamblers for whom an event $E$ happens is binomial, so their share estimates $\mathbb{P}(E)$ with standard error $\sqrt{\mathbb{P}(E)\bigl(1 - \mathbb{P}(E)\bigr)/g}$, here 0.0004 for ending behind. The Python estimate is `{python} R.f((exact_behind - behind) / se, 1)` standard errors below the exact chance.
+- **The whole distribution.** The share of gamblers who end at or below a level estimates the chance of ending at or below it, at every level at once. The Dvoretzky–Kiefer–Wolfowitz inequality bounds the error at all levels together: the chance that any of them is off by more than $t$ is at most $2e^{-2gt^2}$ [@massart1990]. With $g = 100{,}000$ and 95% confidence, $t = \sqrt{\log 40/(2g)} = 0.0043$. @fig-three-ways measures the simulation's actual errors.
+
+### Error in the simulated mean
+
+The simulated averages fall short of the expected fortune because it rests on rare runs.
+
+- Half of $\mathbb{E}S_{500}$ comes from runs of 346 heads or more, 4.2 standard deviations above the typical 300. Their chance is $1.2 \times 10^{-5}$, about one gambler in 81,000, so 100,000 simulated gamblers include one or two.
+- The usual error formula fails. The fortune's standard deviation is 6,100 times its mean, $\sqrt{\mathbb{E}S_{500}^2/(\mathbb{E}S_{500})^2 - 1}$, which would put the error of a 100,000-gambler average at 19 times the mean. That standard deviation is itself carried by rarer runs still: half of $\mathbb{E}S_{500}^2$ comes from 386 heads or more, a chance of $3 \times 10^{-16}$ that no simulation draws.
+- @tbl-mean-error repeats the simulation 4,000 times at each size $g$.
+
+```{python}
+#| label: tbl-mean-error
+#| tbl-cap: "The average fortune of $g$ simulated gamblers after 500 tosses at the Kelly fraction, over 4,000 repeats of the simulation at each $g$. A gambler's fortune depends only on their number of heads, so each repeat draws how many of the $g$ gamblers land on each count."
+#| output: asis
+import pandas as pd
+
+repeats = np.random.default_rng(2026)
+fortune = np.exp(log_end)  # S_500 / S_0 for each possible number of heads
+typical, low, close = {}, {}, {}
+for size in (10**5, 10**6, 10**7, 10**8, 10**9):
+    counts = repeats.multinomial(size, chance, size=4000)
+    ratio = counts @ fortune / size / exact_mean  # each repeat's average, over the truth
+    typical[size], low[size], close[size] = np.median(ratio), np.mean(ratio < 1), np.mean(abs(ratio - 1) < 0.1)
+typical_small, low_small, close_big = typical[10**5], low[10**5], close[10**9]
+table = pd.DataFrame(
+    {
+        "simulated gamblers, $g$": [f"$10^{{{int(np.log10(s))}}}$" for s in typical],
+        "typical average, over the true mean": [R.f(typical[s], 2) for s in typical],
+        "repeats that come in low": [R.pct(low[s], 0) for s in typical],
+        "repeats within 10%": [R.pct(close[s], 0) for s in typical],
+    }
+)
+print(R.md_table_text(table))
+```
+
+A typical 100,000-gambler average is `{python} R.f(typical_small, 2)` of the true mean, and `{python} R.pct(low_small, 0)` of such averages come in low. It takes about $10^9$ gamblers to land within 10% of the truth reliably: `{python} R.pct(close_big, 0)` of repeats at that size do.
+
+## Normal approximation
+
+### Law of large numbers {#sec-lln}
+
+The strong law of large numbers says $\frac{1}{n}\log(S_n/S_0) \to \mu(f)$ with probability 1. So $\log(S_n/S_0)$ is centred near $n\mu(f)$, and the fortune near $S_0 e^{n\mu(f)}$. The law says nothing about the spread around that centre, or its shape.
+
+### Central limit theorem
+
+**Standardizing** a random quantity means subtracting its mean and dividing by its standard deviation. The central limit theorem says that a standardized sum of $n$ independent, identically distributed terms has a distribution that approaches the standard normal, the bell curve with mean 0 and standard deviation 1. Write $\Phi(x)$ for the chance that a standard normal quantity is at most $x$. Then for every $x$,
+
+$$
+\mathbb{P}\biggl(\frac{\log(S_n/S_0) - n\mu(f)}{\sigma(f)\sqrt{n}} \le x\biggr) \to \Phi(x) \quad\text{as } n \to \infty .
+$$
+
+For large $n$:
+
+- $\log S_n$ is close to normal, with mean $\log S_0 + n\mu(f)$ and standard deviation $\sigma(f)\sqrt{n}$, so $S_n$ is close to **lognormal**: a quantity whose log is normal.
+- The median fortune is about $S_0 e^{n\mu(f)}$, which is 23,571 times the start at the running example. A normal curve's median is its mean, and a larger log means a larger fortune, so the median of $S_n$ is $e$ raised to the median of $\log S_n$.
+- The chance of ending behind is about $\Phi\bigl(-n\mu(f)/(\sigma(f)\sqrt{n})\bigr) = \Phi(-10.07/4.44) = 0.0117$, against the exact 0.0130.
+
+With the same bet on every toss, the standardized log factor is the standardized toss, whatever the odds and the stake:
+
+$$
+\frac{W_k - \mu(f)}{\sigma(f)} = \frac{H_k - p}{\sqrt{pq}} .
+$$
+
+So the standardized log of the fortune is the standardized number of heads, and this central limit theorem is de Moivre and Laplace's normal approximation to the binomial. The odds and the stake move and stretch the distribution of $\log S_n$ without changing its shape, so the normal approximation's error depends only on the coin: it is the same for every $o > 1$ and $f > 0$.
+
+## Error bounds
+
+The central limit theorem is a limit: it says the error vanishes as $n$ grows, not how large it is at $n = 500$. Two theorems give a number. Both use the mean absolute cube of one standardized term, $\rho = \mathbb{E}\lvert X_k \rvert^3$. For the coin, $X_k = (H_k - p)/\sqrt{pq}$ is $q/\sqrt{pq}$ with chance $p$ and $-p/\sqrt{pq}$ with chance $q$, so
+
+$$
+\rho = \frac{pq^3 + qp^3}{(pq)^{3/2}} = \frac{p^2 + q^2}{\sqrt{pq}} ,
+$$
+
+which is 1.061 at $p = 0.6$.
+
+### Stein's method
+
+Stein's method starts from an identity that only the normal satisfies: a random quantity $Z$ is standard normal exactly when $\mathbb{E}[Z\,h(Z)] = \mathbb{E}[h'(Z)]$ for every bounded smooth function $h$ with a bounded derivative. Charles Stein showed how to measure how far a sum misses that identity, and how to turn the miss into a bound on its distance from the normal [@stein1972]. [Part 2 of the blog's Stein's method series](../steins-method-normal-approximation/) works through the argument.
+
+For a sum of independent standardized terms, the method bounds the **Wasserstein distance**: the area between the sum's distribution function and $\Phi$. Goldstein used it to prove that, for identically distributed terms,
+
+$$
+\int_{-\infty}^{\infty} \biggl|\,\mathbb{P}\Bigl(\frac{X_1 + \cdots + X_n}{\sqrt{n}} \le x\Bigr) - \Phi(x)\biggr|\,dx \;\le\; \frac{\rho}{\sqrt{n}}
+$$
+
+[@goldstein2010]. For the coin that is $1.061/\sqrt{n}$, or 0.047 after 500 tosses. The exact area is 0.023.
+
+### Berry–Esseen theorem
+
+The Wasserstein distance averages the error over every level. The chance of ending at or below one level needs the largest vertical gap between the two distribution functions, which the Berry–Esseen theorem bounds:
+
+$$
+\sup_x\, \biggl|\,\mathbb{P}\Bigl(\frac{X_1 + \cdots + X_n}{\sqrt{n}} \le x\Bigr) - \Phi(x)\biggr| \;\le\; \frac{C\rho}{\sqrt{n}}, \qquad C \le 0.4748
+$$
+
+[@shevtsova2011]. Stein's method proves this theorem too, with a larger constant [@chen2011]; the smallest constant known comes from Fourier methods. For the coin the bound is $0.504/\sqrt{n}$: 0.050 after 100 tosses and 0.023 after 500. It covers the chance of ending at or below a level. The chance of ending between two levels is a difference of two such chances, so its error can be twice as large.
+
+@fig-three-ways sets the three answers side by side.
+
+```{python}
+#| label: fig-three-ways
+#| fig-cap: "The fortune after 500 tosses of the 60% coin at even money, staking the Kelly fraction 0.2, found three ways. Top: the exact count's chance of each possible fortune (bars), the share of the 100,000 simulated gamblers who end there (dots), and the normal approximation's chance for each bar (line). Dotted lines mark the start, the median gambler and the expected fortune. Bottom: how far the simulation and the normal approximation are from the exact chance of ending at or below each fortune. The shaded band is the Berry–Esseen bound, ±0.023. The normal approximation's gap swings at every bar, because the exact chance jumps there and the smooth curve does not."
+from scipy.stats import norm
+
+mu = p * np.log(1 + (o - 1) * f) + (1 - p) * np.log(1 - f)
+sigma = np.sqrt(p * (1 - p)) * np.log((1 + (o - 1) * f) / (1 - f))
+centre, spread = n * mu, sigma * np.sqrt(n)  # mean and sd of log(S_n / S_0)
+step = np.log((1 + (o - 1) * f) / (1 - f))  # delta: one more head adds this to log(S_n / S_0)
+dec = log_end / np.log(10)  # each possible fortune, in powers of ten
+sim_chance = np.bincount(np.rint((log_growth - n * np.log(1 - f)) / step).astype(int), minlength=n + 1) / g
+be = 0.4748 * (p**2 + (1 - p) ** 2) / np.sqrt(p * (1 - p)) / np.sqrt(n)
+
+# the largest gaps: the normal curve against both sides of every jump, and the two step functions
+F = np.cumsum(chance)
+Phi = norm.cdf(log_end, centre, spread)
+gap_normal = max(np.abs(F - Phi).max(), np.abs(F - chance - Phi).max())
+gap_sim = np.abs(np.cumsum(sim_chance) - F).max()
+
+fig, (top, bottom) = plt.subplots(2, 1, figsize=(7, 5.6), sharex=True, gridspec_kw={"height_ratios": [3, 2]})
+seen = chance > 1e-5
+top.vlines(dec[seen], 0, chance[seen], color=fp.PURPLE, lw=1.2, label="exact count")
+top.plot(dec[sim_chance > 0], sim_chance[sim_chance > 0], "o", ms=2.6, color=fp.BLUE, label="simulation, 100,000 gamblers")
+xs = np.linspace(-3, 12, 1500)
+# the normal density for log(S_n / S_0), times the spacing of the bars: the curve's chance per bar
+top.plot(xs, norm.pdf(xs * np.log(10), centre, spread) * step, color=fp.AMBER, lw=1.6, label="normal approximation")
+marks = [(0, "start"), (centre / np.log(10), "median\n23,571"), (np.log10(exact_mean), "expected\n3.3 × 10⁸")]
+for xd, text in marks:
+    top.axvline(xd, color=fp.MUTED, lw=0.8, ls=":")
+    top.text(xd + 0.15, 0.0415, text, color=fp.MUTED, va="top")
+top.set_ylim(0, 0.042)
+top.set_ylabel("chance")
+top.legend(loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=3)
+
+grid = np.linspace(-3, 12, 6000)
+idx = np.searchsorted(dec, grid, side="right")  # how many possible fortunes lie at or below each point
+F_exact = np.concatenate([[0.0], F])[idx]
+F_sim = np.concatenate([[0.0], np.cumsum(sim_chance)])[idx]
+bottom.axhspan(-be, be, color=fp.AMBER, alpha=0.12, lw=0)
+bottom.axhline(0, color=fp.RULE, lw=1)
+bottom.plot(grid, norm.cdf(grid * np.log(10), centre, spread) - F_exact, color=fp.AMBER, lw=0.9, label="normal approximation minus exact count")
+bottom.plot(grid, F_sim - F_exact, color=fp.BLUE, lw=1.1, label="simulation minus exact count")
+bottom.text(11.9, be - 0.002, f"Berry–Esseen bound ±{be:.3f}", ha="right", va="top", color=fp.AMBER)
+bottom.set_ylim(-0.03, 0.03)
+bottom.set_ylabel("gap in the chance of\nending at or below")
+bottom.legend(loc="lower left")
+ticks = range(-2, 13, 2)
+bottom.set_xticks(list(ticks), ["1" if t == 0 else f"$10^{{{t}}}$" for t in ticks])
+bottom.set_xlim(-3, 12)
+bottom.set_xlabel("fortune after 500 tosses, as a multiple of the start (log scale)")
+fig.tight_layout()
+plt.show()
+```
+
+The largest gap between the normal approximation and the exact chances is `{python} R.f(gap_normal, 3)`, just inside the bound. Most of it comes from the jumps. The exact chance of ending at or below a level jumps at each possible fortune, by 0.036 at the median, and a smooth curve misses one side of each jump by at least half of it. The jumps account for most of the Wasserstein distance too: on the standardized scale the possible fortunes are $1/\sqrt{npq}$ apart, and a smooth curve sits about a quarter of that spacing, 0.023, from a staircase.
+
+The simulation's largest error is `{python} R.f(gap_sim, 4)`, inside the 0.0043 that the Dvoretzky–Kiefer–Wolfowitz inequality allows.
+
+### What the bounds do not cover
+
+- **Small chances.** The bounds are absolute errors. A bound of 0.023 is larger than the 1.3% chance of ending behind, so it cannot vouch for that chance: the normal approximation's 0.0117 is 10% short of the exact 0.0130.
+- **The expected fortune.** Half of it comes from runs of 346 heads or more, whose chance is less than a thousandth of the bound. The lognormal's own mean, $S_0 e^{n\mu(f) + n\sigma(f)^2/2} = 4.5 \times 10^8\,S_0$, is 38% above the true $3.3 \times 10^8\,S_0$.
+
+## Bets that change from toss to toss {#sec-changing}
+
+Now let toss $k$ carry its own bet, with chance $p_k$ and odds $o_k$, and let the gambler stake its Kelly fraction $f_k^*$. The example takes the two bets of @sec-best-stake in turn, 250 tosses of each: the 60% coin at even money, staking 0.2, and the 40% bet at 2 to 1, staking 0.1. A head multiplies the fortune by 1.2 on either bet, but a tail multiplies it by 0.8 on the coin and by 0.9 on the other bet, so the fortune depends on which tosses land heads, not only on how many.
+
+```{python}
+#| label: changing-bets
+# The two bets in turn, each staking its Kelly fraction: 250 tosses of each
+kinds = []  # (chance of heads, log factor on heads, log factor on tails)
+for p_k, o_k in [(0.6, 2.0), (0.4, 3.0)]:
+    f_k = (p_k * o_k - 1) / (o_k - 1)
+    kinds.append((p_k, np.log(1 + (o_k - 1) * f_k), np.log(1 - f_k)))
+m = 250
+toss_kinds = [kinds[k % 2] for k in range(2 * m)]  # the bets alternate
+
+# Exact: the heads on each bet are binomial, and the pair of counts fixes the fortune
+c = np.arange(m + 1)
+(p1, h1, t1), (p2, h2, t2) = kinds
+log_pair = (c * h1 + (m - c) * t1)[:, None] + (c * h2 + (m - c) * t2)[None, :]
+chance_pair = np.outer(binom.pmf(c, m, p1), binom.pmf(c, m, p2))
+mix_behind = chance_pair[log_pair < 0].sum()
+
+# Counting on a grid: round every log factor up, then down, to whole steps of 0.0001 and
+# build the distribution one toss at a time. Rounding up can only raise a fortune and
+# rounding down can only lower it, so the two chances of ending behind bracket the exact one.
+bracket = []
+for rounding in (np.ceil, np.floor):
+    dist, lowest = np.array([1.0]), 0  # dist[i]: chance the rounded log fortune is lowest + i steps
+    for p_k, h, t in toss_kinds:
+        up, down = int(rounding(h / 1e-4)), int(rounding(t / 1e-4))
+        new = np.zeros(len(dist) + up - down)
+        new[: len(dist)] += (1 - p_k) * dist  # a tail adds `down` steps
+        new[up - down :] += p_k * dist  # a head adds `up` steps
+        dist, lowest = new, lowest + down
+    bracket.append(dist[lowest + np.arange(len(dist)) < 0].sum())
+grid_low, grid_high = bracket
+
+# Monte Carlo: the same loop as before, with each toss's own chance and log factors
+mix_rng = np.random.default_rng(1961)
+log_mix = np.zeros(g)
+for p_k, h, t in toss_kinds:
+    log_mix += np.where(mix_rng.random(g) < p_k, h, t)
+mix_sim = np.mean(log_mix < 0)
+mix_se = np.sqrt(mix_sim * (1 - mix_sim) / g)
+
+# Normal curve: the means add and the variances add; Berry–Esseen for terms that differ
+centre_mix = sum(p_k * h + (1 - p_k) * t for p_k, h, t in toss_kinds)
+spread_mix = np.sqrt(sum(p_k * (1 - p_k) * (h - t) ** 2 for p_k, h, t in toss_kinds))
+mix_normal = norm.cdf(-centre_mix / spread_mix)
+cubes = sum(p_k * (1 - p_k) * (p_k**2 + (1 - p_k) ** 2) * (h - t) ** 3 for p_k, h, t in toss_kinds)
+mix_be = 0.5600 * cubes / spread_mix**3
+
+# the largest actual gap: the normal curve against both sides of every jump of the exact distribution
+order = np.argsort(log_pair, axis=None)
+atoms = chance_pair.ravel()[order]
+F_mix, Phi_mix = np.cumsum(atoms), norm.cdf(log_pair.ravel()[order], centre_mix, spread_mix)
+mix_gap = max(np.abs(F_mix - Phi_mix).max(), np.abs(F_mix - atoms - Phi_mix).max())
+```
+
+- **Exact count.** Count the heads on each bet. The two counts are independent binomials and the pair fixes the fortune, so the $251 \times 251$ pairs give the exact chance of ending behind, `{python} R.f(mix_behind, 4)`. With 500 different bets the fortune could take $2^{500}$ values, too many to list.
+- **Grid.** Round every log factor to a grid of spacing 0.0001, first up and then down, and count on the grid one toss at a time. Rounding up can only raise a fortune and rounding down can only lower it, so the two counts bracket the exact chance, here from `{python} R.f(grid_low, 4)` to `{python} R.f(grid_high, 4)`. By the last toss the grid holds about `{python} R.f(len(dist) / 1e6, 1)` million points, and a finer grid narrows the bracket at a higher cost.
+- **Simulation.** Draw toss $k$ with chance $p_k$ and apply its own factors. Nothing else changes: 100,000 gamblers put the chance at `{python} R.f(mix_sim, 4)` ± `{python} R.f(mix_se, 4)`.
+- **Normal approximation.** $\log(S_n/S_0)$ has mean $\mu_1 + \cdots + \mu_n$ and variance $\sigma_1^2 + \cdots + \sigma_n^2$, which put the chance at `{python} R.f(mix_normal, 4)`. For terms that are not identically distributed, the Berry–Esseen bound becomes
+  $$
+  \frac{C\,\sum_k \mathbb{E}\lvert W_k - \mu_k \rvert^3}{\bigl(\sigma_1^2 + \cdots + \sigma_n^2\bigr)^{3/2}}, \qquad C \le 0.5600
+  $$
+  [@shevtsova2010]. Toss $k$'s term is $\delta_k^3\, p_k q_k (p_k^2 + q_k^2)$, and $p_k^2 + q_k^2 \le 1$, so the bound is at most $0.5600 \max_k \delta_k \big/ \sqrt{\sigma_1^2 + \cdots + \sigma_n^2}$. The normal approximation takes over as long as the spread of the log fortune grows without limit while the largest gap $\delta_k$ does not.
+
+After 500 tosses the bound is `{python} R.f(mix_be, 3)`, against 0.023 for one bet, but the largest actual gap is `{python} R.f(mix_gap, 4)`, against `{python} R.f(gap_normal, 3)`. The jumps explain the difference. With two different gaps $\delta_k$ the possible fortunes lie much closer together, and the largest single chance is `{python} R.f(atoms.max(), 4)`, against 0.036 for one bet. The bound uses only the moments, so it must also cover distributions with large jumps.
+
+Stakes fixed in advance keep the log factors independent, which the normal approximation needs. A stake that reacts to the tosses so far makes them depend on one another, and simulation is then the easiest of the three ways.
+
+## In practice {#sec-practice}
+
+Which way to use depends on how the bets vary, and on how small the chance in question is. @tbl-practice puts all three ways to the running example's chance of ending behind, for games of three lengths.
+
+```{python}
+#| label: tbl-practice
+#| tbl-cap: "The chance of ending behind with the 60% coin at even money, staking the Kelly fraction 0.2, after $n$ tosses, found three ways. The simulation plays 100,000 gamblers with the seed of the code in @sec-simulation, and ± marks its standard error."
+#| output: asis
+win, lose = np.log(1 + (o - 1) * f), np.log(1 - f)
+practice = {}
+for length in (100, 500, 1000):
+    heads_n = np.arange(length + 1)
+    exact_n = binom.pmf(heads_n, length, p)[heads_n * win + (length - heads_n) * lose < 0].sum()
+    sim_rng = np.random.default_rng(1961)
+    log_n = np.zeros(g)
+    for k in range(length):
+        log_n += np.where(sim_rng.random(g) < p, win, lose)
+    sim_n = np.mean(log_n < 0)
+    practice[length] = {
+        "exact": exact_n,
+        "sim": sim_n,
+        "se": np.sqrt(sim_n * (1 - sim_n) / g),
+        "normal": norm.cdf(-np.sqrt(length) * mu / sigma),
+        "bound": 0.4748 * (p**2 + (1 - p) ** 2) / np.sqrt(p * (1 - p) * length),
+        "gamblers": (1 - exact_n) / (0.1**2 * exact_n),  # for a standard error of 10% of the chance
+    }
+
+
+def three_figures(x, like):
+    """x to the decimal places that give `like` three significant figures."""
+    return f"{x:.{2 - int(np.floor(np.log10(like)))}f}"
+
+
+rows = practice.values()
+table = pd.DataFrame(
+    {
+        "tosses, $n$": [f"{length:,}" for length in practice],
+        "exact count": [three_figures(r["exact"], r["exact"]) for r in rows],
+        "simulation": [f"{three_figures(r['sim'], r['exact'])} ± {three_figures(r['se'], r['exact'])}" for r in rows],
+        "normal approximation": [three_figures(r["normal"], r["exact"]) for r in rows],
+        "Berry–Esseen bound": [f"{r['bound']:.3f}" for r in rows],
+    }
+)
+print(R.md_table_text(table))
+```
+
+- **Count whenever the fortune depends on a few counts.** One bet needs $n + 1$ binomial chances, and two kinds of bet need $(n/2 + 1)^2$ pairs. At a thousand tosses either count is exact and takes a fraction of a second, so nothing approximate beats it.
+- **Use the grid for many different bets fixed in advance.** It brackets the exact chance, at a cost that grows with the number of tosses and with the fineness of the grid (@sec-changing).
+- **Simulate when the stakes react to the tosses, or when the question is about the path,** such as the lowest point the fortune reaches. The smaller the chance, the more gamblers it takes. For a standard error of 10% of the chance, a simulation needs about `{python} f"{practice[100]['gamblers']:,.0f}"` gamblers at 100 tosses, `{python} f"{practice[500]['gamblers']:,.0f}"` at 500 and `{python} f"{practice[1000]['gamblers']:,.0f}"` at 1,000.
+- **Use the normal approximation to plan.** It ran between 9% and 13% low at all three lengths, and it shows how the answer moves with $n$, $\mu(f)$ and $\sigma(f)$. For a 95% chance of ending ahead it asks for $\sqrt{n}\,\mu(f)/\sigma(f) \ge 1.645$, or $n \ge 264$ tosses. The exact chance of ending behind first drops to 5% at 254 tosses, but it climbs back above 5% at some lengths up to 280, because the number of heads needed to stay ahead can only rise in whole steps.
+- **Do not use the bound as an error bar.** The Berry–Esseen bound guarantees that the normal approximation's error shrinks like $1/\sqrt{n}$, but it has to hold for every distribution with the same moments, so it is loose for any one of them. It is `{python} R.f(practice[100]["bound"] / practice[100]["exact"], 2)` of the chance at 100 tosses, `{python} R.f(practice[500]["bound"] / practice[500]["exact"], 1)` times it at 500 and `{python} R.f(practice[1000]["bound"] / practice[1000]["exact"], 0)` times it at 1,000.
+- **Take the mean from the formula.** $\mathbb{E}S_n = S_0\,\mathbb{E}V_1 \cdots \mathbb{E}V_n$ (@sec-setup) is exact, and a simulated average misses it.
+
+Count. When. You. Can. Simulate. When. You. Must. Approximate. To. Plan.
+
+## References {.unnumbered}
+
+::: {#refs}
+:::
+
+```{python}
+#| include: false
+# Cover: the post's main claim, three answers that agree where most gamblers end.
+fig, ax = plt.subplots(figsize=(1200 / 140, 630 / 140))
+ax.vlines(dec[seen], 0, chance[seen], color=fp.PURPLE, lw=2, label="exact count")
+ax.plot(dec[sim_chance > 0], sim_chance[sim_chance > 0], "o", ms=4, color=fp.BLUE, label="simulation, 100,000 gamblers")
+ax.plot(xs, norm.pdf(xs * np.log(10), centre, spread) * step, color=fp.AMBER, lw=2.5, label="normal approximation")
+ax.set_xlim(0.8, 7.8)
+ax.set_ylim(0, 0.04)
+ax.set_xticks(range(1, 8), [f"$10^{{{t}}}$" for t in range(1, 8)])
+ax.set_xlabel("fortune after 500 tosses, as a multiple of the start", fontsize=11)
+ax.set_ylabel("chance", fontsize=11)
+ax.legend(loc="upper right", fontsize=11)
+fig.suptitle("A gambler's fortune after 500 tosses, found three ways", fontsize=14, fontweight="bold")
+fig.tight_layout()
+fp.save_cover(fig, ".")
+```
