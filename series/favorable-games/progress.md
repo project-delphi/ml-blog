@@ -540,6 +540,23 @@ Branch: `post/favorable-games`. Nothing is merged; nothing is committed yet unle
       What was cut, and why: `notes/part6-design.md`.
     - Review (7/7/8 before the fixes): All numbers were right, but about 20 statements around them were wrong or misleading: the guess was called wrong before the coin had been tested, the goal must be known only from half of it on, and the bold rule held only for exact landings. All are fixed.
     - "Stake" is the fraction and "bet" is the dollars in every part now, as Part 1 defines them.
+    - **Part 7 (done 2026-12-18), title kept, "The Sawtooth Triangle Mystery".** One question
+      carries it: you hold $500, you need $1,000, and there is time for three more tosses. Money is a
+      number of lottery tickets on sequences of tosses, and the best strategy owns the likeliest ones.
+      The bet is the money on the tickets that begin with a head minus the money on the others. The
+      *stepping stones* say the same in fewer words, and drawn for every amount they are Breiman's
+      triangles. The mystery (why the picture is the same for every coin) is solved by two facts:
+      the odds fix the price of a ticket, and the number of tails fixes their order. The last third
+      plays the same $500 with 100 and 1,000 tosses, where Kelly allows nearly as many tails as the
+      best strategy. Theorem 4 comes first in words, then in a table, and its proof is in a box.
+    - Review (7/7/8 before the fixes; 8 to 9 for the first two thirds, 5 for the long game): the last
+      third had a new example, a new goal and a new way to count in every paragraph, and its closing
+      advice failed on the post's own 51% coin. It was written again around the $500 game, with a
+      section that says how far away "far away" is.
+    - `dp.sup_gap` is computed in logarithms now. The old one returned a wrong gap for 100,000
+      tosses, and for the 90% coin with 3,000.
+    - **Landing page and `parts.yml`** are in plain words, with no name or symbol that the reader of
+      Part 1 has not met.
 
 ## Scope moves (my calls while drafting Part 3; Ravi can overrule at B)
 

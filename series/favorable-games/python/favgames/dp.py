@@ -198,28 +198,31 @@ def sup_gap(p, n):
     phi*_n jumps at x_h = (2p)^-h (2q)^-(n-h), where h heads become enough; between jumps it
     is flat while phi_n keeps rising (its steps are path probabilities, at most p^n). So the
     sup is the max over h of phi_n(x_h) - P{H >= h + 1}, to within p^n.
+
+    Everything that can be smaller than a float stays a logarithm (x_h is, for n = 100,000).
     """
     q = 1.0 - p
     a, b = log(2 * p), log(2 * q)
-    tails = np.arange(n + 1)
-    fair_cdf = stats.binom.cdf(tails, n, 0.5)  # P{tails <= j} under a fair coin
-    p_cdf = stats.binom.cdf(tails, n, q)  # P{tails <= j} under p
+    counts = np.arange(n + 1)
+    log_fair = np.logaddexp.accumulate(
+        stats.binom.logpmf(counts, n, 0.5)
+    )  # P{tails <= j}, fair coin
+    p_cdf = stats.binom.cdf(counts, n, q)  # P{tails <= j} under p
+    more = stats.binom.sf(counts, n, p)  # P{H >= h + 1}
+    logx = -(counts * a + (n - counts) * b)
     gap = 0.0
-    for h in range(n + 1):
-        logx = -(h * a + (n - h) * b)
-        if logx >= 0:
-            continue
-        x = np.exp(logx)
-        J = int(np.searchsorted(fair_cdf, x, side="right"))  # x in [F(J-1), F(J))
-        below = fair_cdf[J - 1] if J > 0 else 0.0
-        done = p_cdf[J - 1] if J > 0 else 0.0
-        part = (x - below) * np.exp((n - J) * a + J * b) if J <= n else 0.0
-        phi_n = min(1.0, done + part)
-        tail_after = stats.binom.sf(h, n, p)  # P{H >= h + 1}
-        gap = max(gap, phi_n - tail_after)
+    for h in np.flatnonzero(logx < 0):
+        J = int(np.searchsorted(log_fair, logx[h], side="right"))  # x in [F(J-1), F(J))
+        phi_n = p_cdf[J - 1] if J > 0 else 0.0
+        if J <= n:  # the tickets with J tails that the rest of the money pays for
+            each = (n - J) * a + J * b
+            phi_n += np.exp(logx[h] + each) - (
+                np.exp(log_fair[J - 1] + each) if J > 0 else 0.0
+            )
+        gap = max(gap, min(1.0, phi_n) - more[h])
     # the last flat stretch [x_h, 1): phi_n climbs to 1 - q^n just below the goal
     h_end = next(h for h in range(n + 1) if h * a + (n - h) * b > 0)
-    return max(gap, 1.0 - q**n - stats.binom.sf(h_end - 1, n, p))
+    return float(max(gap, 1.0 - q**n - stats.binom.sf(h_end - 1, n, p)))
 
 
 def heads_needed(p, n, x):

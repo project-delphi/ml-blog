@@ -783,3 +783,61 @@ export function supGap(p, n) {
   }
   return gap;
 }
+
+// --- Part 7's lab: a goal of $1,000 and a few tosses left ------------------------------------
+
+export const DEADLINE = { goal: 1000, moneyStep: 25, betStep: 0.5, maxTosses: 5 };
+
+// The best chance with n tosses left and this many dollars.
+export function bestChance(p, n, money, goal = DEADLINE.goal) {
+  if (money >= goal) return 1;
+  return staircase(p, n)[Math.floor((money * 2 ** n) / goal)];
+}
+
+// The chance if you bet this much now, and play as well as possible afterwards.
+export function chanceAfterBet(p, n, money, bet, goal = DEADLINE.goal) {
+  return p * bestChance(p, n - 1, money + bet, goal) + (1 - p) * bestChance(p, n - 1, money - bet, goal);
+}
+
+// The most that it makes sense to bet: all you have, or all you need.
+export function mostToBet(money, goal = DEADLINE.goal) {
+  return Math.max(0, Math.min(money, goal - money));
+}
+
+// Breiman's bet: the distance to the nearest stepping stone of the next row.
+export function stoneBet(n, money, goal = DEADLINE.goal) {
+  return goal * tent(n - 1, money / goal);
+}
+
+// All the best bets, in steps of 50 cents, as ranges [from, to].
+export function bestBets(p, n, money, goal = DEADLINE.goal) {
+  const top = bestChance(p, n, money, goal);
+  const out = [];
+  for (let i = 0; i * DEADLINE.betStep <= mostToBet(money, goal); i++) {
+    const bet = i * DEADLINE.betStep;
+    if (chanceAfterBet(p, n, money, bet, goal) < top - 1e-9) continue;
+    const last = out[out.length - 1];
+    if (last && last[1] === bet - DEADLINE.betStep) last[1] = bet;
+    else out.push([bet, bet]);
+  }
+  return out;
+}
+
+// Dollars, with cents only where they are needed.
+export function fmtDollars(x) {
+  const whole = Math.abs(x - Math.round(x)) < 1e-9;
+  const digits = { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: whole ? 0 : 2 };
+  return `$${x.toLocaleString("en-US", digits)}`;
+}
+
+// What the lab's tiles show.
+export function deadlineTiles(p, n, money, bet, goal = DEADLINE.goal) {
+  const percent = (c) => `${(100 * c).toFixed(1)}%`;
+  const tickets = Math.min(2 ** n, Math.floor((money * 2 ** n) / goal));
+  return {
+    tickets: `${tickets} of ${2 ** n}`,
+    best: percent(bestChance(p, n, money, goal)),
+    rule: fmtDollars(stoneBet(n, money, goal)),
+    mine: percent(money >= goal ? 1 : chanceAfterBet(p, n, money, bet, goal)),
+  };
+}

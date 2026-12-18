@@ -17,13 +17,14 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
       last fixes
 - [x] Part 5 `favorable-games-magnitude`, two review rounds, 7/6/7 before the last rewrite
 - [x] Part 6 `favorable-games-race`, one review round, 7/7/8 before the fixes
-- [ ] **Part 7 `favorable-games-sawtooth`**: the draft, its checks (`try7.py`), lab functions
-      (`deadline_new.js`) and `install7.py` are in the scratchpad; install, render, review, commit
-- [ ] Landing page and `parts.yml` in plain words (`install_landing.py`); re-render all parts, so
-      that their navigation shows the new titles
-- [ ] One fresh reviewer reads Parts 1–7 in order (`review/mk_series.py`), then Checkpoint B
-- [ ] Part 8: it opens with the horse race, and Part 7's last idea leads into it ("Kelly buys a
-      little of every ticket, in proportion to its chance"). Trial scripts: `notes/part8-trials/`
+- [x] Part 7 `favorable-games-sawtooth`, one review round, 7/7/8 before the fixes; its last third
+      was written again afterwards
+- [x] Landing page and `parts.yml` in plain words
+- [ ] One fresh reviewer reads Parts 1–7 in order (`review/mk_series.py`); fix; render all seven
+      parts and the landing page, so that their navigation shows the new titles; Checkpoint B
+- [ ] **Part 8 `favorable-games-boosted-trees`**: the draft (`part8-a/b/c.qmd`), its checks
+      (`try8.py`, `check_part8.mjs`), lab functions (`elec_new.js`) and `install8.py` are in the
+      scratchpad. The pipeline `favgames.runs.elec_bets` has run, and its results are in `cache/`
 
 **Waiting on Ravi:** the rights to publish the 1961 transcription (don't push without
 flagging it); the Checkpoint B read. Defaults in use until Ravi says otherwise: the horse
@@ -104,8 +105,14 @@ side material in closed boxes. A visible "Try it yourself" box on a *new* case, 
   a portfolio for n = 1..8; the triangles do not move with p. A shorter proof of Theorem 4
   goes through an "allowance of tails" (gap ~ log n/√n). Largest gap at p = 0.6: 0.648
   (n = 3), ~0.60 (10), 0.366 (100), 0.187 (1,000), 0.082 (10,000). `dp.sup_gap` is off for
-  small n (use `sup_gap_exact`) and overflows from n = 30,000. $1 → $1M in 690 tosses: best
+  small n (use `sup_gap_exact`). $1 → $1M in 690 tosses: best
   0.699, Kelly at the bell 0.517, Kelly reaching it by then 0.575.
+
+- **Part 8:** odds are 1 divided by the Market's chance, so your factor is your chance for the winner
+  divided by the Market's, and *your average step is the Market's log-loss minus your log-loss*. Horses
+  Ada, Byte, Cobol. 27,263 bets on ELEC2: Market 86.4% right, log-loss 0.3348; 100 trees 87.5%, 0.3038,
+  +0.0310; 1,000 trees 86.7%, 0.3695, −0.0347, and +0.0252 with half of the bet. A share κ of the full
+  bet is the average of the two forecasts with the weights κ and 1 − κ.
 
 ## Lessons, so that no one learns them twice
 
@@ -129,4 +136,8 @@ side material in closed boxes. A visible "Try it yourself" box on a *new* case, 
 - Let each character play one short game toss by toss before any table of averages.
 - Compare lengths with prose words only. The parts have 4,200 to 5,600 words in the open.
 - Check exit codes, not the last line of a log.
+- Keep one example through a whole part. A new example, a new goal and a new way to count in each
+  paragraph lost the reviewer of Part 7.
+- A loop variable in a printed program can hide a name that a later figure needs. Run all cells with
+  `run_cells.py` before a render.
 - A wide pipe table wraps a formula unless its column gets wider dashes.

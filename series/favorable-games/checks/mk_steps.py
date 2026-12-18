@@ -65,6 +65,9 @@ N, G, RIVAL = "Tosses so far, n", "Gambler number", "Rival number"
 COIN, READ = "The coin's chance of heads", "Read the numbers after toss"
 # Part 6's sliders too: goal 0 is $10, 50 is $1,000,000, 110 is $1 trillion; stake 9 is 19%.
 GOAL, STAKE = "The goal, starting from $1", "Your gambler always stakes"
+# Part 7's sliders. Set the money before the bet: it decides how far the bet can go.
+LEFT, HEADS = "Tosses left", "The coin lands heads"
+HOLD, BET = "You hold", "Your own bet"
 PARTS = {
     3: [
         *[
@@ -154,6 +157,34 @@ PARTS = {
         shot(".widget-container", "part6-lab-ten"),
         lab("$1,000,000, a stake of 19%", {GOAL: 50, STAKE: 9}),
         shot(".widget-container", "part6-lab-19"),
+    ],
+    7: [
+        *[
+            shot(f"#{i}", f"part7-{i}")
+            for i in (
+                "tbl-tickets",
+                "fig-staircase",
+                "tbl-play",
+                "tbl-stones",
+                "fig-stones",
+                "fig-sawtooth",
+                "tbl-coins",
+                "tbl-kelly",
+                "tbl-hard",
+            )
+        ],
+        shot(".callout-tip", "part7-try"),
+        lab("as it opens, $300 and a bet of $100"),
+        shot(".widget-container", "part7-lab-start"),
+        lab("the 90% coin", {HEADS: 90}),
+        shot(".widget-container", "part7-lab-90"),
+        lab("60% again, a bet of $50", {HEADS: 60, BET: 50}),
+        lab("a bet of $50.50", {BET: 50.5}),
+        lab("a bet of $200", {BET: 200}),
+        shot(".widget-container", "part7-lab-200"),
+        lab("$500, five tosses, a bet of $187.50", {LEFT: 5, HOLD: 500, BET: 187.5}),
+        shot(".widget-container", "part7-lab-five"),
+        lab("$500, four tosses", {LEFT: 4}),
     ],
 }
 
