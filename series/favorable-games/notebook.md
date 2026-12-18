@@ -16,13 +16,14 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
 - [x] Part 4 `favorable-games-martingales`, commit `4923eed9`, two review rounds, 7/6/7 before the
       last fixes
 - [x] Part 5 `favorable-games-magnitude`, two review rounds, 7/6/7 before the last rewrite
-- [ ] **Part 6 `favorable-games-race`**: the new version is written and its checks pass, but it is
-      still in the scratchpad (`part6-a/b/c.qmd`, `install6.py`, `steps6_add.py`); install it, render,
-      one review, commit
-- [ ] Landing page and `parts.yml` in plain words; re-render all parts, so that their
-      navigation shows the new titles
-- [ ] One fresh reviewer reads Parts 1–6 in order
-- [ ] Part 7 `favorable-games-sawtooth`, in the same slower manner, then Checkpoint B
+- [x] Part 6 `favorable-games-race`, one review round, 7/7/8 before the fixes
+- [ ] **Part 7 `favorable-games-sawtooth`**: the draft, its checks (`try7.py`), lab functions
+      (`deadline_new.js`) and `install7.py` are in the scratchpad; install, render, review, commit
+- [ ] Landing page and `parts.yml` in plain words (`install_landing.py`); re-render all parts, so
+      that their navigation shows the new titles
+- [ ] One fresh reviewer reads Parts 1–7 in order (`review/mk_series.py`), then Checkpoint B
+- [ ] Part 8: it opens with the horse race, and Part 7's last idea leads into it ("Kelly buys a
+      little of every ticket, in proportion to its chance"). Trial scripts: `notes/part8-trials/`
 
 **Waiting on Ravi:** the rights to publish the 1961 transcription (don't push without
 flagging it); the Checkpoint B read. Defaults in use until Ravi says otherwise: the horse

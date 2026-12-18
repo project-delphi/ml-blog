@@ -63,6 +63,8 @@ def lab(label, sliders=None, press=None):
 N, G, RIVAL = "Tosses so far, n", "Gambler number", "Rival number"
 # Part 5's sliders count steps: coin 0 is 51%, and toss 12 of the list is 100,000.
 COIN, READ = "The coin's chance of heads", "Read the numbers after toss"
+# Part 6's sliders too: goal 0 is $10, 50 is $1,000,000, 110 is $1 trillion; stake 9 is 19%.
+GOAL, STAKE = "The goal, starting from $1", "Your gambler always stakes"
 PARTS = {
     3: [
         *[
@@ -130,6 +132,28 @@ PARTS = {
         shot(".widget-container", "part5-lab-52"),
         lab("90% coin, toss 100,000", {COIN: 39}),
         shot(".widget-container", "part5-lab-90"),
+    ],
+    6: [
+        *[
+            shot(f"#{i}", f"part6-{i}")
+            for i in (
+                "fig-race",
+                "tbl-bill",
+                "fig-delays",
+                "tbl-times",
+                "fig-best",
+                "tbl-all",
+            )
+        ],
+        shot(".callout-tip", "part6-try"),
+        lab("as it opens, $1,000,000, your gambler stakes 30%"),
+        shot(".widget-container", "part6-lab-start"),
+        lab("a goal of $1 trillion", {GOAL: 110}),
+        shot(".widget-container", "part6-lab-trillion"),
+        lab("a goal of $10", {GOAL: 0}),
+        shot(".widget-container", "part6-lab-ten"),
+        lab("$1,000,000, a stake of 19%", {GOAL: 50, STAKE: 9}),
+        shot(".widget-container", "part6-lab-19"),
     ],
 }
 

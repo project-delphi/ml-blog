@@ -1,6 +1,6 @@
-// Checks Part 6's widget, "Where Kelly lands": the numbers the prose quotes from it, and every
-// setting of the two sliders for bars or curves that would leave their panels. The panel tops
-// are read from the post, so the two cannot drift apart.
+// Checks Part 6's lab, "The bill of a race": the gamblers' money and shortfalls against betting
+// toss by toss, the bill against the count of the tosses, the numbers that the post quotes from
+// the lab, and every setting of the two sliders for bars that would leave the picture.
 //   node series/favorable-games/widgets/check_part6.mjs
 import { readFileSync } from "node:fs";
 import * as K from "./favkit.js";
@@ -17,115 +17,126 @@ function ok(cond, what) {
 const near = (a, b, tol) => Math.abs(a - b) <= tol;
 
 const post = readFileSync(new URL("../../../posts/favorable-games-race/index.qmd", import.meta.url), "utf8");
-const array = (name) => JSON.parse(post.match(new RegExp(`const ${name} = (\\[[^\\]]*\\])`))[1]);
-const BAR_TOP = array("BAR_TOP");
-const COST_TOP = array("COST_TOP");
+const X_HI = Number(post.match(/const X_HI = (\d+);/)[1]); // the right end of the lab's axis
+
+const bills = new Map();
+function bill(who, stake, goal) {
+  const key = `${who} ${stake} ${goal}`;
+  if (!bills.has(key)) bills.set(key, K.raceBill(K.raceBettor(who, stake), Math.log(goal)));
+  return bills.get(key);
+}
+const later = (who, stake, goal) => bill(who, stake, goal).tosses - bill("kelly", 0, goal).tosses;
+const FOUR = [["kelly", 0], ["fixed", 0.3], ["twocoin", 0], ["plugin", 0]];
 
 // --- the controls ---------------------------------------------------------------------------
-ok(K.RACE_PS.length === 8 && BAR_TOP.length === 8 && COST_TOP.length === 8, "eight coins, each with its panel tops");
-ok(K.RACE_PS[0] === 0.6 && K.RACE_PS.includes(K.RACE_GOLDEN), "the 60% coin comes first and the golden coin is there");
 ok(K.RACE_GOALS.length === 111 && K.RACE_GOALS[0] === 10 && K.RACE_GOALS[110] === 1e12, "goals run from $10 to $1 trillion");
 ok(K.RACE_GOALS.every((g, i) => i === 0 || g > K.RACE_GOALS[i - 1]), "goals rise along the slider");
 ok(new Set(K.RACE_GOALS.map(K.fmtGoal)).size === 111, "every goal has its own label");
-for (const g of [1e3, 8e5, 1e6, 1e9, 1e12]) ok(K.RACE_GOALS.includes(g), `goal ${g} is on the slider`);
 ok(K.fmtGoal(1e6) === "$1,000,000" && K.fmtGoal(2.5e9) === "$2.5 billion", "goal labels read as money");
+for (const g of [10, 300, 1e6, 1e12]) ok(K.RACE_GOALS.includes(g), `goal ${g} is on the slider`);
+ok(K.RACE_STAKES.length === 21 && K.RACE_STAKES[0] === 0.1 && K.RACE_STAKES[20] === 0.3, "stakes run from 10% to 30%");
+for (const f of [0.19, 0.2, 0.25, 0.3]) ok(K.RACE_STAKES.includes(f), `stake ${f} is on the slider`);
 
-// --- the numbers the prose quotes ----------------------------------------------------------
-const million = Math.log(1e6);
+// --- money and shortfalls against betting toss by toss -------------------------------------
 {
-  const t = K.raceTiles(0.6, million);
-  ok(t.plays === "690.3" && t.floor === "686.1" && t.cost === "4.14" && t.landing === "+8.8%", `60% coin, $1 million: ${JSON.stringify(t)}`);
-  const costs = K.RACE_GOALS.filter((g) => g >= 1000).map((g) => Number(K.raceTiles(0.6, Math.log(g)).cost));
-  ok(Math.min(...costs) === 4.09 && Math.max(...costs) === 4.16, `60% coin: extra tosses from $1,000 up stay between 4.09 and 4.16 (${Math.min(...costs)} to ${Math.max(...costs)})`);
-  // "the bars stay close to the dashed outline" from $1,000 up
-  let worst = 0;
-  for (const g of K.RACE_GOALS.filter((v) => v >= 1000)) {
-    const b = K.overshootBins(0.6, Math.log(g));
-    b.now.forEach((c, k) => { worst = Math.max(worst, Math.abs(c - b.limit[k])); });
-  }
-  ok(worst < 0.012, `60% coin: no bar is more than 1.2 points off the outline (${worst.toFixed(4)})`);
-}
-{
-  const g = K.RACE_GOLDEN;
-  const span = Math.log(2 * g);
-  const rung = span / K.growthStar(g);
-  ok(near(rung, 2.34, 0.005), `golden coin: a rung takes 2.34 tosses (${rung})`);
-  for (const [goal, where] of [[8e5, "+43.7%"], [1e6, "+15.0%"], [1.2e6, "+55.0%"]]) {
-    ok(K.raceTiles(g, Math.log(goal)).landing === where, `golden coin, ${goal}: every race ends ${where} past the goal`);
-  }
-  ok(K.RACE_GOALS[K.RACE_GOALS.indexOf(1e6) + 1] === 1.2e6, "$1.2 million is one step past $1 million");
-  ok(near(K.kellyRace(g, million).plays, 67.9, 0.05) && near(K.kellyRace(g, Math.log(8e5)).plays, 67.9, 0.05), "golden coin: $800,000 and $1 million both take 67.9 tosses");
-  // one bar, which moves left as the goal rises toward a rung and jumps back right past it
-  let last = null;
-  let jumps = 0;
-  for (const goal of K.RACE_GOALS) {
-    const y = Math.log(goal);
-    const b = K.overshootBins(g, y);
-    const full = [...b.now.keys()].filter((k) => b.now[k] > 1e-9);
-    ok(full.length === 1 && near(b.now[full[0]], 1, 1e-9), `golden coin, ${goal}: one bar holds every race`);
-    ok(b.limit === null, "golden coin: no outline to settle on");
-    const rungAt = Math.ceil(y / span - 1e-9);
-    if (last && rungAt === last.rungAt) ok(full[0] <= last.bin, `golden coin, ${goal}: the bar moves left within a rung`);
-    if (last && rungAt === last.rungAt + 1 && full[0] > last.bin) jumps++;
-    last = { rungAt, bin: full[0] };
-  }
-  ok(jumps >= 30, `golden coin: the bar jumps back right at most rungs (${jumps})`);
-  const costs = K.raceCosts(g, K.raceClimbs(g));
-  ok(near(Math.min(...costs), 0, 1e-6) && near(Math.max(...costs), rung, 1e-4), `golden coin: the cost saws between 0 and 2.34 (${Math.min(...costs)} to ${Math.max(...costs)})`);
-  const far = K.raceClimbs(g).map((y, i) => [y, costs[i]]).filter(([y]) => y > Math.log(1e11)).map(([, c]) => c);
-  ok(Math.min(...far) < 0.15 && Math.max(...far) > 2.2, "golden coin: the saw is as tall at $1 trillion as at the start");
-}
-{
-  // at 0.90 the curve settles, but slowly
-  const heads = Math.log(1e12) / Math.log(1.8);
-  ok(heads > 40 && heads < 50, `90% coin: $1 trillion is a few dozen heads away (${heads.toFixed(1)})`);
-  const lim = K.overshootLimit(0.9).mean / K.growthStar(0.9);
-  const swing = (lo, hi) => {
-    const c = [];
-    for (let y = Math.log(lo); y <= Math.log(hi); y += 0.02) c.push(Math.abs(K.kellyRace(0.9, y).plays - K.raceFloor(0.9, y) - lim));
-    return Math.max(...c);
+  const stakeOf = {
+    kelly: () => 0.2,
+    fixed: () => 0.3,
+    twocoin: (k, h) => 2 * K.twoCoinBelief(k, h, 0.6) - 1,
+    plugin: (k, h) => 2 * K.plugInBelief(k, h) - 1,
   };
-  const s = [swing(1e1, 1e3), swing(1e5, 1e7), swing(1e10, 1e12)];
-  ok(s[0] > s[1] && s[1] > s[2], `90% coin: the swings around ${lim.toFixed(2)} shrink as the goal moves away (${s.map((v) => v.toFixed(2))})`);
+  const growth = (f) => 0.6 * Math.log1p(f) + 0.4 * Math.log1p(-f);
+  for (const [who, f] of FOUR) {
+    const gambler = K.raceBettor(who, f);
+    for (const seed of [1, 2, 3]) {
+      const rand = K.mulberry32(seed);
+      let h = 0;
+      let money = 0;
+      for (let k = 0; k < 600; k++) {
+        const stake = stakeOf[who](k, h);
+        ok(near(gambler.short(h, k - h), growth(0.2) - growth(stake), 1e-9), `${who}: shortfall after ${h} heads in ${k}`);
+        const head = rand() < 0.6;
+        money += Math.log1p(head ? stake : -stake);
+        h += head;
+        ok(near(gambler.climb(h, k + 1 - h), money, 1e-8), `${who}: money after ${h} heads in ${k + 1}`);
+      }
+    }
+  }
 }
+
+// --- the bill is the count -------------------------------------------------------------------
+for (const goal of [10, 300, 1e3, 1e6, 1e9, 1e12])
+  for (const [who, f] of [...FOUR, ["fixed", 0.1], ["fixed", 0.19], ["fixed", 0.25]]) {
+    const b = bill(who, f, goal);
+    ok(near(K.raceFloor(goal) + b.past + b.short, b.tosses, 1e-6 * b.tosses), `${who} ${f}, ${goal}: the bill adds up to the count`);
+    ok(b.past > 0 && b.short >= 0, `${who} ${f}, ${goal}: no item is below 0`);
+  }
+{
+  // a stake of 20% is Kelly's
+  const a = bill("fixed", 0.2, 1e6);
+  const b = bill("kelly", 0, 1e6);
+  ok(near(a.tosses, b.tosses, 1e-6) && near(a.short, 0, 1e-9), "always 20% is the Kelly gambler");
+  // 4,000 simulated races to $1,000 land within 4 standard errors
+  const rand = K.mulberry32(1961);
+  const N = 4000;
+  let sum = 0;
+  let squares = 0;
+  for (let i = 0; i < N; i++) {
+    let money = 0;
+    let n = 0;
+    while (money < Math.log(1000)) {
+      money += Math.log(rand() < 0.6 ? 1.2 : 0.8);
+      n += 1;
+    }
+    sum += n;
+    squares += n * n;
+  }
+  const mean = sum / N;
+  const se = Math.sqrt((squares / N - mean * mean) / N);
+  ok(near(mean, bill("kelly", 0, 1000).tosses, 4 * se), `simulated races to $1,000: ${mean.toFixed(1)} +- ${se.toFixed(1)}`);
+}
+
+// --- the numbers that the post quotes ------------------------------------------------------
+const one = (v) => v.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+ok(one(K.raceFloor(1e6)) === "686.1" && one(K.raceFloor(1e12)) === "1,372.3", `floors ${one(K.raceFloor(1e6))} and ${one(K.raceFloor(1e12))}`);
+for (const goal of [1e6, 1e12]) {
+  ok(bill("kelly", 0, goal).past.toFixed(1) === "4.1", `Kelly pays 4.1 at ${goal}`);
+  const s = bill("twocoin", 0, goal);
+  ok(s.past.toFixed(1) === "4.1" && s.short.toFixed(1) === "34.4", `the splitter pays 4.1 + 34.4 at ${goal}`);
+}
+{
+  const bar = (who, f, goal) => bill(who, f, goal).past + bill(who, f, goal).short;
+  const grows = bar("plugin", 0, 1e12) / bar("plugin", 0, 1e6);
+  ok(grows > 1.05 && grows < 1.2, `the learner's bar grows a little (x ${grows.toFixed(2)})`);
+  const doubles = bar("fixed", 0.3, 1e12) / bar("fixed", 0.3, 1e6);
+  ok(doubles > 1.9 && doubles < 2, `the 30% bar nearly doubles (x ${doubles.toFixed(2)})`);
+}
+ok(later("plugin", 0, 10).toFixed(1) === "81.5", "$10: the learner arrives 81.5 tosses after Kelly");
+ok(FOUR.every(([who, f]) => bill(who, f, 10).tosses <= bill("plugin", 0, 10).tosses), "$10: the learner comes last");
+for (const goal of K.RACE_GOALS) {
+  const first = bill("plugin", 0, goal).tosses < bill("fixed", 0.3, goal).tosses;
+  ok(first === goal >= 300, `goal ${goal}: the learner arrives before "always 30%" from $300 on`);
+}
+ok(later("fixed", 0.25, 1e6).toFixed(1) === "49.4", "25%: 49.4 tosses later");
+ok(later("fixed", 0.3, 1e6).toFixed(1) === "254.5", "30%: 254.5 tosses later");
+ok(later("fixed", 0.19, 1e6).toFixed(1) === "1.6", "19%: 1.6 tosses later");
 
 // --- every setting of the sliders ----------------------------------------------------------
-let offCurve = 0;
-K.RACE_PS.forEach((p, i) => {
-  const ys = K.raceClimbs(p);
-  const costs = K.raceCosts(p, ys);
-  ok(costs.every((c) => Number.isFinite(c) && c >= -1e-6 && c <= COST_TOP[i]), `p=${p.toFixed(3)}: cost curve inside the lower panel (max ${Math.max(...costs).toFixed(3)})`);
-  ok(near(ys[ys.length - 1], K.RACE_TOP, 1e-9), `p=${p.toFixed(3)}: the curve reaches $1 trillion`);
-  ok(ys.every((y, k) => k === 0 || y > ys[k - 1]), `p=${p.toFixed(3)}: climbs rise, none twice`);
-  if (p !== K.RACE_GOLDEN) {
-    const lim = K.overshootLimit(p);
-    const L = lim.mean / K.growthStar(p);
-    ok(L > 0 && L < COST_TOP[i], `p=${p.toFixed(3)}: the dashed line is inside the lower panel`);
+let widest = 0;
+for (const goal of [...K.RACE_GOALS.filter((g, i) => i % 10 === 0), 2e11, 5e11]) {
+  for (const f of K.RACE_STAKES) {
+    const b = bill("fixed", f, goal);
+    widest = Math.max(widest, b.past + b.short);
+    ok([b.tosses, b.past, b.short].every(Number.isFinite), `always ${f}, ${goal}: finite`);
   }
-  for (const goal of K.RACE_GOALS) {
-    const y = Math.log(goal);
-    const b = K.overshootBins(p, y);
-    const sum = b.now.reduce((s, c) => s + c, 0);
-    ok(near(sum, 1, 1e-9), `p=${p.toFixed(3)}, ${goal}: the bars add up to 1`);
-    ok(Math.max(...b.now) <= BAR_TOP[i] + 1e-9, `p=${p.toFixed(3)}, ${goal}: bars inside the upper panel (${Math.max(...b.now).toFixed(3)})`);
-    if (b.limit) {
-      ok(Math.max(...b.limit) <= BAR_TOP[i], `p=${p.toFixed(3)}: outline inside the upper panel`);
-      ok(near(b.limit.reduce((s, c) => s + c, 0), 1, 0.02), `p=${p.toFixed(3)}: the outline adds up to 1`);
-    }
-    const t = K.raceTiles(p, y);
-    ok(Object.values(t).every((s) => typeof s === "string" && !/NaN|Infinity/.test(s)), `p=${p.toFixed(3)}, ${goal}: tiles are numbers`);
-    ok(Number(t.cost) >= 0 && Number(t.cost) <= COST_TOP[i], `p=${p.toFixed(3)}, ${goal}: marker inside the lower panel`);
-    // the marker sits on the curve as drawn
-    const k = ys.findIndex((v) => v >= y);
-    if (k > 0) {
-      const w = (y - ys[k - 1]) / (ys[k] - ys[k - 1]);
-      const drawn = costs[k - 1] * (1 - w) + costs[k] * w;
-      const off = Math.abs(drawn - (K.kellyRace(p, y).plays - K.raceFloor(p, y))) / COST_TOP[i];
-      offCurve = Math.max(offCurve, off);
-      ok(off < 1e-6, `p=${p.toFixed(3)}, ${goal}: marker on the curve (off by ${(100 * off).toFixed(1)}% of the panel)`);
-    }
+}
+for (const goal of K.RACE_GOALS)
+  for (const [who] of [["kelly"], ["twocoin"], ["plugin"]]) {
+    const b = bill(who, 0, goal);
+    widest = Math.max(widest, b.past + b.short);
+    ok([b.tosses, b.past, b.short].every(Number.isFinite), `${who}, ${goal}: finite`);
   }
-});
-console.log(`furthest a marker sits from its curve: ${(100 * offCurve).toFixed(1)}% of the panel's height`);
+ok(widest < X_HI, `the longest bar is ${widest.toFixed(1)}, the axis ends at ${X_HI}`);
+console.log(`longest bar: ${widest.toFixed(1)} of ${X_HI} tosses`);
 console.log(`${checks - fails}/${checks} checks passed`);
 process.exit(fails ? 1 : 0);

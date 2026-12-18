@@ -92,19 +92,29 @@ def reference():
                 }
             )
     race = []
-    for p in (0.6, 0.65, 0.7, 0.75, 0.8, R.GOLDEN_P, 0.85, 0.9):
-        for goal in (10, 2e3, 1e6, 1e12) if p > 0.65 else (10, 2e3, 1e6):
-            y = float(np.log(goal))
-            r = R.race(R.kelly(p), p, y)
-            race.append(
-                {
-                    "p": p,
-                    "y": y,
-                    "plays": r.plays,
-                    "overshoot": r.overshoot,
-                    "limit": None if p == R.GOLDEN_P else R.overshoot_limit(p),
-                }
-            )
+    for p in (0.6, 0.75):
+        speed = float(K.coin_growth_star(p))
+        bettors = {
+            ("kelly", 0.0): R.kelly(p),
+            ("fixed", 0.3): R.fixed(p, 0.3),
+            ("plugin", 0.0): R.learner("plugin", p),
+            ("twocoin", 0.0): R.learner("twocoin", p),
+        }
+        for (who, stake), bettor in bettors.items():
+            for goal in (10, 2e3, 1e6):
+                y = float(np.log(goal))
+                r = R.race(bettor, p, y)
+                race.append(
+                    {
+                        "who": who,
+                        "stake": stake,
+                        "p": p,
+                        "y": y,
+                        "plays": r.plays,
+                        "past": r.overshoot / speed,
+                        "short": r.shortfall / speed,
+                    }
+                )
     return {
         "coin": coin,
         "odds": odds,

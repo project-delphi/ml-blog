@@ -1,8 +1,11 @@
-"""Recompute every number Part 6's prose and captions write by hand, next to the text that quotes it.
+"""Recompute the numbers that Part 6 writes by hand.
 
-The lab's tiles and the widget's panels are checked by widgets/check_part6.mjs. The numbers
-about the fastest strategy come from cache/race-best.json, which favgames.runs.race_best
-writes and tests/test_race.py checks against a fresh grid.
+.venv-favorable-games/bin/python series/favorable-games/checks/part6_prose.py [-v]
+
+The races are counted exactly: favgames.race.race spreads the chance of every number of heads
+toss by toss. The doubling game is worked out in fractions. The numbers about the fastest
+strategy come from cache/race-best.json, which favgames.runs.race_best writes and
+tests/test_race.py checks against a fresh grid. The lab is checked by widgets/check_part6.mjs.
 """
 
 import json
@@ -15,481 +18,780 @@ import numpy as np
 from favgames import kelly as K
 from favgames import race as Rc
 from favgames.paths import CACHE
+from prosecheck import Checker, num
 
-POST = Path(__file__).resolve().parents[3] / "posts/favorable-games-race/index.qmd"
-TEXT = re.sub(r"\s+", " ", POST.read_text())
+c = Checker("favorable-games-race")
 EDITION = (Path(__file__).resolve().parents[1] / "edition/index.qmd").read_text()
-ln = math.log
-rows = []
-
-
-def say(text, value, quoted, tol):
-    ok = abs(value - quoted) <= tol
-    rows.append(ok)
-    print(f"{'ok  ' if ok else 'FAIL'} {text:<66} {value:.7g}  (prose {quoted})")
-
-
-def holds(text, ok):
-    rows.append(bool(ok))
-    print(f"{'ok  ' if ok else 'FAIL'} {text}")
-
-
-def appears(snippet, count=1):
-    n = TEXT.count(re.sub(r"\s+", " ", snippet))
-    rows.append(n >= count)
-    print(f"{'ok  ' if n >= count else 'FAIL'} in the post: {snippet[:74]}")
-
-
-p, q = 0.6, 0.4
-mu = float(K.coin_growth_star(p))
-y = ln(1e6)
-kelly = Rc.race(Rc.kelly(p), p, y)
+log = math.log
+mu = float(K.coin_growth_star(0.6))
+GOAL = 1_000_000
+Y = log(GOAL)
 best = json.loads((CACHE / "race-best.json").read_text())
-fine, coarse = best["fine"], best["coarse"]
 
-# --- the opening -----------------------------------------------------------------------------
-say("Kelly's average race time, $1 to $1,000,000", kelly.plays, 690.3, 0.05)
-say("the floor", y / mu, 686.1, 0.05)
-say("the fastest strategy", fine["plays_from_1e_6"], 686.2, 0.05)
-say("Kelly's growth rate", mu, 0.0201, 5e-5)
-say("... to three figures more", mu, 0.0201355, 5e-8)
-say("log 1,000,000", y, 13.8155, 5e-5)
-say("13.8155/0.0201355", 13.8155 / 0.0201355, 686.1, 0.05)
-appears(
-    "takes 690.3 tosses on average. Breiman's race formula shows that no strategy can take fewer than 686.1"
+BETTORS = {
+    "Kelly": Rc.kelly(0.6),
+    "splitter": Rc.learner("twocoin", 0.6),
+    "learner": Rc.learner("plugin", 0.6),
+    "30%": Rc.fixed(0.6, 0.3),
+    "25%": Rc.fixed(0.6, 0.25),
+    "19%": Rc.fixed(0.6, 0.19),
+}
+seen = {}
+
+
+def race(name, goal=GOAL):
+    if (name, goal) not in seen:
+        seen[name, goal] = Rc.race(BETTORS[name], 0.6, log(goal))
+    return seen[name, goal]
+
+
+def later(name, goal=GOAL):
+    """How many tosses later than Kelly, on average."""
+    return race(name, goal).plays - race("Kelly", goal).plays
+
+
+# --- the top of the post -------------------------------------------------------------------
+front = c.raw.split("---")[1]
+floor = Y / mu
+c.holds(
+    "the front matter's race times",
+    "690 tosses" in front
+    and "there is no strategy whose mean is below 686" in front
+    and "no strategy has a mean below 686" in front,
 )
-appears("$13.8155/0.0201355 = 686.1$ tosses")
+c.holds(
+    "690 and 686 are the rounded race times",
+    round(race("Kelly").plays) == 690 and math.floor(floor) == 686,
+)
+c.holds(
+    "the learners arrive 34 and 128 tosses later", "34 and 128 tosses later" in front
+)
+c.holds(
+    "34 and 128 are rounded",
+    (round(later("splitter")), round(later("learner"))) == (34, 128),
+)
+c.prose(
+    "the Kelly gambler needs only <> tosses on average. And there is no strategy at all whose mean is below <>.",
+    race("Kelly").plays,
+    686,
+    about=True,
+)
 
-# --- the climb and the overshoot ---------------------------------------------------------------
-say("log 1.2", ln(1.2), 0.182, 5e-4)
-say("-log 0.8", -ln(0.8), 0.223, 5e-4)
+# --- the doubling game ---------------------------------------------------------------------
+p, odds = F(2, 3), 3
+c.holds(
+    "Kelly's stake in the doubling game is 1/2", (p * odds - 1) / (odds - 1) == F(1, 2)
+)
+c.holds(
+    "a win doubles the money, a loss halves it",
+    1 + 2 * F(1, 2) == 2 and 1 - F(1, 2) == F(1, 2),
+)
+m = F(3)
+c.holds("m = 1 + 1/3 x 2m has the solution 3", m == 1 + F(1, 3) * 2 * m)
+c.prose("so $m = <>$.", 3)
+c.prose(
+    "To get from \\$1 to \\$1,024 you need ten doublings, and that race takes <> plays on average.",
+    10 * m,
+)
+speed = F(2, 3) - F(1, 3)
+c.holds("the speed is 1/3 of a doubling", speed == F(1, 3))
+c.prose(r"= \frac{10}{1/3} = <> .", F(10) / speed)
+c.holds("ten doublings make 1,024", 2**10 == 1024)
+
+# --- past the goal -------------------------------------------------------------------------
+c.prose(r"$\log 1{,}000{,}000 = <>$", Y)
+c.prose(r"it would be $\log 1{,}000{,}000 - \log 100 = <>$.", Y - log(100))
+c.prose(r"the growth rate $\mu^* = <>$. This is the <> of Part 1", mu, mu)
+c.prose(r"\frac{13.8155}{0.0201355} = <> \text{ tosses.}", floor)
+c.prose(
+    "and it is <> tosses. So <> tosses are missing.",
+    race("Kelly").plays,
+    race("Kelly").plays - floor,
+)
+c.holds(
+    "1.2^h 0.8^t is never 1,000,000: there is a 3 in it", all(GOAL % 3 for _ in [0])
+)
 rng = np.random.default_rng(1961)
-ends = []
-for _ in range(3):
-    climb = np.where(rng.random(4_000) < p, ln(1.2), ln(0.8)).cumsum()
-    last = int(np.argmax(climb >= y))
-    ends.append(
-        (last + 1, round(math.exp(climb[last - 1])), round(math.exp(climb[last])))
-    )
-holds(
-    f"the three races end at tosses 483, 637 and 1,006: {sorted(ends)}",
-    sorted(e[0] for e in ends) == [483, 637, 1006],
+lasts, zoom = [], None
+for i in range(3):
+    climb = np.where(rng.random(4_000) < 0.6, log(1.2), log(0.8)).cumsum()
+    last = int(np.argmax(climb >= Y))
+    lasts.append(last + 1)
+    if i == 1:
+        zoom = (math.exp(climb[last - 1]), math.exp(climb[last]))
+c.prose("The three races in the figure take <>, <> and <> tosses.", *sorted(lasts))
+c.holds("the close-up is the race of 637 tosses", lasts[1] == 637)
+c.prose(
+    "After toss <> this gambler holds \\$964,440. Toss <> is a head, and now they hold \\$1,157,328.",
+    lasts[1] - 1,
+    lasts[1],
 )
-holds(
-    "the second goes from $964,440 to $1,157,328", ends[1] == (637, 964_440, 1_157_328)
+c.holds(
+    "964,440 and 1,157,328", (round(zoom[0]), round(zoom[1])) == (964_440, 1_157_328)
 )
-going, n, at = np.array([1.0]), 0, []
-while going.sum() > 1e-13:
-    n += 1
-    going = q * np.append(going, 0) + p * np.append(0, going)
-    h = np.arange(n + 1)
-    done = ln(1.2) * h + ln(0.8) * (n - h) >= y
-    at.append(going[done].sum())
-    going[done] = 0
-cdf = np.cumsum(at)
-by = lambda t: cdf[t - 1]  # noqa: E731  the chance that the race is over by toss t
-holds(
-    f"half the races are over by toss 643 ({by(642):.4f}, {by(643):.4f})",
-    by(642) < 0.5 <= by(643),
+c.holds("and a head is times 1.2", abs(zoom[1] / zoom[0] - 1.2) < 1e-9)
+c.prose(r"$\log 1{,}157{,}328 - \log 1{,}000{,}000 = <>$", log(1.157328))
+over = race("Kelly").overshoot
+c.prose("and for Kelly it is <> on average.", over)
+c.holds(
+    "a smaller bet would have been enough, and after a tail they would have more left",
+    2 * round(zoom[0]) - GOAL > 0.8 * round(zoom[0])
+    and GOAL - round(zoom[0]) < 0.2 * round(zoom[0]),
 )
-holds(
-    f"nine in ten end between tosses 356 and 1,179 ({by(1179) - by(355):.4f})",
-    by(355) < 0.05 <= by(356) and by(1178) < 0.95 <= by(1179),
-)
-say(
-    "the race time spreads by hundreds of tosses (its standard deviation)",
-    kelly.sd,
-    259,
-    0.5,
-)
-land = np.exp(kelly.over)
-say(
-    "Kelly finishes with $1,088,467 on average",
-    1e6 * float(kelly.chance @ land),
-    1_088_467,
-    0.5,
-)
-holds("... and between $1,000,000 and $1,200,000", land.min() >= 1 and land.max() < 1.2)
-
-# --- fixed stakes --------------------------------------------------------------------------------
-t = {f: Rc.race(Rc.fixed(p, f), p, y) for f in (0.1, 0.2, 0.3)}
-for f, r in t.items():
-    speed = p * ln(1 + f) + q * ln(1 - f)
-    holds(
-        f"stake {f:.0%}: race time {r.plays:.4f} = (y + overshoot)/speed",
-        abs((y + r.overshoot) / speed - r.plays) < 1e-6,
-    )
-holds(
-    "the 10% stake lands closest to the goal",
-    t[0.1].overshoot < t[0.2].overshoot < t[0.3].overshoot,
-)
-say(
-    "Kelly is about 230 tosses sooner than the 10% stake",
-    t[0.1].plays - t[0.2].plays,
-    230,
-    5,
-)
-holds(
-    "Kelly's stake has the highest speed of the three",
-    mu > K.coin_growth(0.1, p) and mu > K.coin_growth(0.3, p),
-)
-
-# --- the bill ------------------------------------------------------------------------------------
-rivals = {
-    "two": Rc.learner("twocoin", p),
-    "plug": Rc.learner("plugin", p),
-    "30": Rc.fixed(p, 0.3),
-}
-bill = {"kelly": kelly} | {k: Rc.race(b, p, y) for k, b in rivals.items()}
-for name, r in bill.items():
-    cells = [round(v, 2) for v in (y / mu, r.overshoot / mu, r.shortfall / mu, r.plays)]
-    holds(
-        f"table row {name}: {cells[0]} + {cells[1]} + {cells[2]} = {cells[3]} to within 0.01",
-        abs(sum(cells[:3]) - cells[3]) < 0.0101,
-    )
-    holds(
-        f"... and (3.7) holds exactly for {name}",
-        abs((y + r.overshoot + r.shortfall) / mu - r.plays) < 1e-6,
-    )
-say("the floor, two decimals", y / mu, 686.13, 0.005)
-say("Kelly's overshoot at $1,000,000", kelly.overshoot / mu, 4.14, 0.005)
-say("log 1.2/mu*", ln(1.2) / mu, 9.05, 0.005)
-holds(
-    "so it saves less than 9.05 tosses: no, less than log 1.2/mu* = 9.0547 (rounded)",
-    ln(1.2) / mu < 9.055,
-)
-worst = max(
-    Rc.race(Rc.kelly(p), p, v).overshoot / mu for v in np.arange(0.005, 8, 0.005)
-)
-holds(
-    f"Kelly's average overshoot costs less than 9.05 tosses at every goal (most: {worst:.2f})",
-    worst < 9.05,
-)
-appears("it saves less than 9.05 tosses on Kelly")
-
-# --- delays --------------------------------------------------------------------------------------
-say("log 2/mu*", ln(2) / mu, 34.4, 0.05)
-delay = {
-    (name, goal): Rc.race(b, p, ln(goal)).plays
-    - Rc.race(Rc.kelly(p), p, ln(goal)).plays
-    for name, b in rivals.items()
-    for goal in (10, 1e6, 1e11, 1e12)
-}
-for goal in (10, 1e12):
-    say(f"two-coin learner's delay at ${goal:,.0f}", delay["two", goal], 34.4, 0.05)
-say("plug-in learner's delay at $10", delay["plug", 10], 82, 0.5)
-say("... at $1,000,000", delay["plug", 1e6], 128, 0.5)
-say("... at $1 trillion", delay["plug", 1e12], 145, 0.5)
-say("30% stake: tosses per extra zero", delay["30", 1e12] - delay["30", 1e11], 42, 0.5)
-say(
-    "... the long-run rate, log 10 (1/mu(0.3) - 1/mu*)",
-    ln(10) * (1 / K.coin_growth(0.3, p) - 1 / mu),
-    42,
-    0.5,
-)
-
-# --- records ---------------------------------------------------------------------------------------
-first = Rc.race(Rc.kelly(p), p, 1e-12)
-J, c = first.over + 1e-12, first.chance
-say(
-    "a record step is log 1.2 with chance 0.6",
-    float(c[np.isclose(J, ln(1.2))].sum()),
-    0.6,
-    1e-12,
-)
-holds("... and less otherwise", bool((J[~np.isclose(J, ln(1.2))] < ln(1.2)).all()))
-limit = float(c @ J**2 / (2 * c @ J))
-say("E J^2/(2 E J)", limit, 0.0830, 5e-5)
-say("... in tosses", limit / mu, 4.12, 0.005)
-say(
-    "the overshoot at $1 trillion agrees",
-    Rc.race(Rc.kelly(p), p, ln(1e12)).overshoot,
-    limit,
-    3e-4,
-)
-
-# --- the golden coin ---------------------------------------------------------------------------------
-g = Rc.GOLDEN_P
-gold = 2 * g
-mu_g = float(K.coin_growth_star(g))
-say("golden p", g, 0.809, 5e-4)
-say("golden factor on a head", gold, 1.618, 5e-4)
-say("golden factor on a tail", 2 * (1 - g), 0.382, 5e-4)
-say("... is 1/1.618^2", gold**-2, 2 * (1 - g), 1e-12)
-say("28 rungs up", gold**28, 710_647, 0.5)
-say("29 rungs up", gold**29, 1_149_851, 0.5)
-for goal in (8e5, 1e6):
-    r = Rc.race(Rc.kelly(g), g, ln(goal))
-    say(f"race to ${goal:,.0f} on the golden coin", r.plays, 67.9, 0.05)
-    holds(
-        "... always ends with $1,149,851",
-        np.allclose(goal * np.exp(r.over), 1_149_851, atol=0.01),
-    )
-for goal, quoted in ((8e5, 43.7), (1e6, 15.0), (1.2e6, 55.0)):
-    r = Rc.race(Rc.kelly(g), g, ln(goal))
-    say(
-        f"the golden bar at ${goal:,.0f}, % past the goal",
-        100 * float(r.chance @ np.expm1(r.over)),
-        quoted,
-        0.05,
-    )
-    appears(f"{quoted:.1f}%")
-span = ln(gold)
-say("a factor of 2 is 1.44 rungs", ln(2) / span, 1.44, 0.005)
-say("tosses a rung", span / mu_g, 2.34, 0.005)
-say("two rungs", 2 * span / mu_g, 4.68, 0.005)
-say("the formula's value", ln(2) / mu_g, 3.37, 0.005)
-two_g = Rc.learner("twocoin", g)
-late = [
-    Rc.race(two_g, g, v).plays - Rc.race(Rc.kelly(g), g, v).plays
-    for v in np.linspace(ln(1e3), ln(1e12), 120)
-]
-rungs = np.array(late) / (span / mu_g)
-holds(
-    "the learner's delay past $1,000 is one rung or two, never between",
-    np.allclose(rungs, np.round(rungs), atol=2e-3)
-    and set(np.round(rungs)) == {1.0, 2.0},
+c.prose("$13.8155 + 0.0835 = <>$", round(Y, 4) + round(over, 4))
+c.prose(r"\frac{13.8990}{0.0201355} = <> .", 13.8990 / 0.0201355)
+c.holds(
+    "which is the mean race time",
+    round(13.8990 / 0.0201355, 2) == round(race("Kelly").plays, 2),
 )
 
 
-def kelly_from(start, goal):
-    """Kelly's average race on the golden coin, from `start` to `goal` dollars."""
-    return math.ceil(ln(goal / start) / span - 1e-9) * span / mu_g
+def still_racing():
+    """The share of Kelly's crowd that makes toss 1, 2, 3, ..., counted here once more."""
+    racing, n, out = np.array([1.0]), 0, []
+    while racing.sum() > 1e-12:
+        out.append(racing.sum())
+        racing = 0.4 * np.append(racing, 0) + 0.6 * np.append(0, racing)
+        n += 1
+        h = np.arange(n + 1)
+        racing[h * log(1.2) + (n - h) * log(0.8) >= Y] = 0
+    return np.array(out)
 
 
-for above in (0.05, 0.25, 0.5):  # how far up the gap between two rungs the goal lies
-    goal = gold ** (40 + above)
-    odd = 1 + g * kelly_from(1.5, goal) + (1 - g) * kelly_from(0.5, goal)
-    say(
-        "half the fortune once, then Kelly: sooner by",
-        kelly_from(1, goal) - odd,
-        0.45,
-        0.005,
-    )
-say("Kelly's stake on the golden coin, %", 100 * (2 * g - 1), 61.8, 0.05)
-long_race = Rc.race(Rc.kelly(0.9), 0.9, ln(1e12))
-tails = 0.1 * long_race.plays  # Wald's identity: tails = chance of a tail x tosses
-holds(
-    f"at p = 0.90 a race to $1 trillion has seven or eight tails ({tails:.2f})",
-    7 <= tails <= 8,
+share = still_racing()
+c.holds(
+    "the shares add up to the mean race time",
+    abs(share.sum() - race("Kelly").plays) < 1e-6,
 )
-holds(
-    "p = 3/5, 11/20, 7/10, 9/10 are not lattice",
-    all(Rc.lattice_witness(*f) is None for f in ((3, 5), (11, 20), (7, 10), (9, 10))),
+median = int(np.argmax(1 - share[1:] >= 0.5)) + 1
+c.prose(
+    "Half of all Kelly races are over after <> tosses, and about <> in 100 take more than 1,000.",
+    median,
+    100 * share[1000],
+    about=True,
 )
+c.holds("12 in 100", round(100 * share[1000]) == 12)
 
-# --- near the goal: Hayes ------------------------------------------------------------------------------
-T = lambda v, xi0=F(1, 2): Rc.hayes_threshold_T(F(v), xi0)  # noqa: E731
-for v, want in (
-    ("1/2", 3),
-    ("1/4", 6),
-    ("2/3", 2),
-    ("7/9", F(5, 3)),
-    ("1/12", 11),
-    ("7/36", F(23, 3)),
-    ("7/18", F(14, 3)),
+
+# --- the bill ------------------------------------------------------------------------------
+def heads_in_finished_races():
+    """The mean share of heads in a race, and the share of heads among all tosses of the crowd."""
+    racing, n = np.array([1.0]), 0
+    share = heads = tosses = 0.0
+    while racing.sum() > 1e-12:
+        racing = 0.4 * np.append(racing, 0) + 0.6 * np.append(0, racing)
+        n += 1
+        h = np.arange(n + 1)
+        done = h * log(1.2) + (n - h) * log(0.8) >= Y
+        share += (racing[done] * h[done]).sum() / n
+        heads += (racing[done] * h[done]).sum()
+        tosses += racing[done].sum() * n
+        racing[done] = 0
+    return share, heads / tosses
+
+
+per_race, per_toss = heads_in_finished_races()
+c.prose(
+    "<> of the tosses in a race are heads on average, and not 60%", round(per_race, 3)
+)
+c.holds(
+    "and 60% of all the tosses of the crowd are heads",
+    abs(per_toss - 0.6) < 1e-9
+    and "If you count *all* the tosses of the whole crowd, 60% of them are heads on average"
+    in c.raw,
+)
+c.prose(
+    "say toss 500. By then some of them have reached the goal and gone home. About <> are still racing.",
+    round(1000 * share[499], -1),
+)
+short30 = mu - float(K.coin_growth(0.3, 0.6))
+c.prose(
+    "and for 30% that is <>. So a toss is worth only $<> - <> = <>$ on average",
+    short30,
+    mu,
+    short30,
+    mu - short30,
+)
+c.prose(
+    "the way to the goal takes them $13.8155/0.0147486 = <>$ tosses",
+    13.8155 / 0.0147486,
+)
+c.holds(
+    "0.0147486 is their speed",
+    round(mu - short30, 7) in (0.0147486, 0.0147485)
+    and abs(Y / (mu - short30) - 936.7) < 0.05,
+)
+c.holds(
+    "with the overshoot it is the mean race time of the table",
+    abs((Y + race("30%").overshoot) / (mu - short30) - race("30%").plays) < 1e-6,
+)
+for row, name in zip(
+    c.table("tbl-bill"), ("Kelly", "splitter", "learner", "30%"), strict=True
 ):
-    holds(f"T({v}) = {want}", T(v) == want)
-start = F(7, 18)
-holds(
-    "to the goal from 7/18: stake 11/36, a loss leaves 1/12",
-    (1 - start) / 2 == F(11, 36) and start - F(11, 36) == F(1, 12),
-)
-holds(
-    "Kelly's half from 7/18: a win leaves 7/9, a loss 7/36",
-    2 * start == F(7, 9) and start / 2 == F(7, 36),
-)
-holds(
-    "5/36 from 7/18: a win leaves 2/3, a loss 1/4",
-    start + 2 * F(5, 36) == F(2, 3) and start - F(5, 36) == F(1, 4),
-)
-holds("row 1: 1 + 11/3 = 14/3", 1 + F(1, 3) * 11 == F(14, 3))
-holds(
-    "row 2: T = 1 + (2/3)(5/3) + (1/3)(3 + T) at T = 14/3",
-    1 + F(2, 3) * F(5, 3) + F(1, 3) * (3 + F(14, 3)) == F(14, 3),
-)
-holds(
-    "row 3: 1 + 4/3 + 2 = 13/3",
-    1 + F(2, 3) * 2 + F(1, 3) * 6 == F(13, 3)
-    and Rc.hayes_first_bet_T(start, F(5, 36)) == F(13, 3),
-)
-grid = [F(1, 3) + F(2, 3) * F(k, 600) for k in range(1, 600)]
-holds(
-    "thresholds in (1/3, 2/3] give 14/3",
-    all(T(start, v) == F(14, 3) for v in grid if v <= F(2, 3)),
-)
-holds("higher ones give 5 or 6", {T(start, v) for v in grid if v > F(2, 3)} == {5, 6})
-appears(
-    "Any $\\xi_0$ between 1/3 and 2/3 gives 14/3. A higher one leaves more of the race to Kelly and takes 5 or 6 plays."
-)
-
-# --- near the goal: the golden coin ------------------------------------------------------------------------
-r, q_g, start = Rc.golden_rung(), 1 - g, Rc.GOLDEN_START
-for k, quoted in ((1, 0.618), (2, 0.382), (3, 0.236)):
-    say(f"the rung {k} below the goal", gold**-k, quoted, 5e-4)
-say("the start", start, 0.5225, 5e-5)
-say("the first stake", (g - gold**-3) / 2, 0.2865, 5e-5)
-say("a win lands on", start + (g - gold**-3) / 2, 0.809, 5e-4)
-say("a loss lands on", start - (g - gold**-3) / 2, 0.236, 5e-4)
-say("a lost bet to the goal from there lands on", 2 * g - 1, 0.618, 5e-4)
-say("tosses to climb a rung", r, 2.34, 0.005)
-say("... exactly 1 + 3/sqrt 5", r, 1 + 3 / 5**0.5, 1e-12)
-say("the trick's race", 1 + g * (1 + q_g * r) + q_g * 3 * r, 3.51, 0.005)
-say(
-    "... agrees with the chain",
-    Rc.golden_first_bet_T(start, (g - gold**-3) / 2, 0.8),
-    3.51,
-    0.005,
-)
-say("the next stops on the way up", start * gold, 0.845, 5.1e-4)
-say("...", start * gold**2, 1.368, 5e-4)
-say("a lost bet from 0.5225 leaves", 2 * start - 1, 0.045, 5e-4)
-say("... six rungs below 0.809", (2 * start - 1) * gold**6, g, 1e-12)
-say("a lost bet from 0.845 leaves", 2 * start * gold - 1, 0.691, 5e-4)
-say("a lost bet from 0.691 leaves", 4 * start * gold - 3, gold**-2, 1e-12)
-for top, formula, quoted in (
-    (0.5225, 1 + q_g * (6 * r + 1 + q_g * r), 3.96),
-    (0.6909, r + 1 + q_g * (1 + q_g * 2 * r), 3.70),
-    (0.8454, r + 1 + q_g * r, 3.79),
-    (1.0, 2 * r, 4.68),
-):
-    say(f"thresholds up to {top}", formula, quoted, 0.005)
-    say("... agrees with the chain", Rc.golden_threshold_T(start, top), formula, 1e-9)
-least = min(Rc.golden_threshold_T(start, v) for v in np.linspace(0.5001, 1, 4001))
-say("no threshold rule takes fewer than", least, 3.70, 0.005)
-
-# --- near the goal: the 60% coin ---------------------------------------------------------------------------
-holds(
-    "Kelly stakes $180,000 of $900,000; $100,000 reaches the goal",
-    round(0.2 * 900_000) == 180_000,
-)
-holds("grids of 8,000 and 4,000 steps", fine["G"] == 8000 and coarse["G"] == 4000)
-say("the two grids' times differ by at most", best["grids_differ"], 0.0015, 5e-5)
-say(
-    "from here up the fastest strategy bets to the goal",
-    fine["bets_to_goal_from"],
-    0.778,
-    5e-4,
-)
-xi, stake = np.array(best["xi"]), np.array(best["stake"])
-short = (xi > 0.5) & (xi < fine["bets_to_goal_from"])
-say("the stake saws between", stake[short].min(), 0.16, 0.005)
-say("... and", stake[short].max(), 0.23, 0.005)
-bend = lambda lo, hi: np.abs(stake[(xi >= lo) & (xi < hi)] - 0.2).max()  # noqa: E731
-holds(
-    f"... less and less the further away the goal is ({bend(0.64, 0.778):.3f}, {bend(0.53, 0.64):.3f}, {bend(0.44, 0.53):.3f}, {bend(0.36, 0.44):.3f}, {bend(0.2, 0.36):.3f})",
-    bend(0.64, 0.778)
-    > bend(0.53, 0.64)
-    > bend(0.44, 0.53)
-    > bend(0.36, 0.44)
-    > bend(0.2, 0.36),
-)
-for k, quoted in ((1, 0.833), (2, 0.694), (3, 0.579)):
-    say(f"stepping stone 1/1.2^{k}", 1.2**-k, quoted, 5e-4)
-stones = np.array([1.2**-k for k in range(14)])
-near = lambda v: np.abs(np.log(v)[:, None] - np.log(stones)).min(1)  # noqa: E731
-bent = short & (np.abs(stake - 0.2) > 0.002)
-better = near(xi[bent] * (1 + stake[bent])) <= near(xi[bent] * 1.2) + 1e-9
-holds(
-    f"bent stakes mostly land a win nearer a stone than Kelly's ({better.sum()} of {bent.sum()})",
-    better.mean() > 0.9,
-)
-losses = near(xi[bent] * (1 - stake[bent])) <= near(xi[bent] * 0.8) + 1e-9
-holds(
-    f"... and their losses less often ({losses.sum()} of {bent.sum()})",
-    losses.mean() < 0.5,
-)
-# the jumps: a win under the new stake lands nearer the next stone up than under the old one
-up = [
-    i
-    for i in range(len(xi) - 1)
-    if 0.5 < xi[i] < 0.75 and stake[i + 1] - stake[i] > 0.012
-]
-holds(
-    f"at each big jump the win moves up the ladder ({[float(xi[i]) for i in up]})",
-    all((1 + stake[i + 1]) * xi[i + 1] > (1 + stake[i]) * xi[i] + 0.008 for i in up)
-    and len(up) >= 2,
-)
-say("fastest strategy from 0.644 of the goal", fine["quoted"]["0.644"], 21.97, 0.005)
-say("every threshold loses about 0.13 or more", fine["per_start_worst"], 0.13, 0.002)
-say("... at", fine["per_start_worst_at"], 0.644, 5e-4)
-say("the closest rule's threshold", fine["xi0"], 0.773, 5e-4)
-holds(
-    f"... never loses more than 0.13 ({fine['single_worst']:.5f}, {coarse['single_worst']:.5f})",
-    fine["single_worst"] <= 0.13 and coarse["single_worst"] <= 0.13,
-)
-sim = best["simulated"]
-holds(
-    "30 million simulated pairs from 0.644",
-    (sim["runs"], sim["start"]) == (30_000_000, 0.644),
-)
-say("... the rule's delay", sim["gap"], 0.125, 5e-4)
-say("... on the grid", fine["single_worst"], 0.129, 5e-4)
-say("... give or take", sim["se"], 0.003, 5e-4)
-holds(
-    "... agrees with the grid to within 3 standard errors",
-    abs(sim["gap"] - fine["single_worst"]) < 3 * sim["se"],
-)
-for at, bet, win, kelly_win, stone in (
-    (0.635, 17.8, 0.748, 0.762, 0.694),
-    (0.640, 23.2, 0.789, None, 0.833),
-):
-    i = int(np.argmin(np.abs(xi - at)))
-    say(f"from {at} the fastest stakes, %", 100 * stake[i], bet, 0.05)
-    say("... a win lands at", xi[i] * (1 + stake[i]), win, 5.1e-4)
-    if kelly_win:
-        say("... Kelly's win lands at", 1.2 * xi[i], kelly_win, 5e-4)
-    holds(
-        f"... nearer the stone at {stone} than Kelly's win is",
-        abs(ln(xi[i] * (1 + stake[i]) / stone)) < abs(ln(1.2 * xi[i] / stone)),
+    r = race(name)
+    c.cell(f"tbl-bill {name}: the way to the goal", floor, row[1])
+    c.cell(f"tbl-bill {name}: the way past it", r.overshoot / mu, row[2])
+    c.cell(f"tbl-bill {name}: the shortfalls", r.shortfall / mu, row[3])
+    c.cell(f"tbl-bill {name}: mean number of tosses", r.plays, row[4])
+    total = sum(num(v) for v in row[1:4])
+    off = abs(total - num(row[4]))
+    c.holds(
+        f"tbl-bill {name}: the row adds up ({total:.2f})",
+        off < (0.0101 if name == "30%" else 0.0001),
     )
-say("the closest rule from $1", fine["threshold_from_1e_6"], 686.28, 0.005)
-say("the fastest strategy from $1", fine["plays_from_1e_6"], 686.19, 0.005)
-single = np.array(best["single_loss"])
-mid = lambda a, b: single[(xi > a) & (xi < b)]  # noqa: E731
-holds(
-    "the rule loses most in the middle of the gaps and least by the stones",
+    c.holds(
+        f"tbl-bill {name}: the bill is the count",
+        abs(floor + (r.overshoot + r.shortfall) / mu - r.plays) < 1e-6,
+    )
+c.prose(
+    r"a shortfall of <> on every toss. In <> tosses that adds up to $944.80 \times 0.005387 = <>$.",
+    short30,
+    race("30%").plays,
+    944.80 * 0.005387,
+)
+c.prose("and you get the <> tosses of the table.", 5.09 / 0.0201355)
+c.prose("For our goal that is <>.", (Y + log(1.2)) / mu)
+c.holds(
+    '"a result very close to Wald\'s identity" is on p. 69 of the paper',
+    "we use a result very close to Wald's identity" in EDITION,
+)
+
+# --- nobody beats Kelly --------------------------------------------------------------------
+c.prose("the race to \\$1,000,000 takes at least <> tosses", floor)
+c.prose(r"$\log 1.2 = <>$", log(1.2))
+c.prose(r"\frac{0.1823}{0.0201355} = <> \text{ tosses.}", log(1.2) / mu)
+c.holds(
+    "never more than about 9",
+    9 < log(1.2) / mu < 9.06
+    and "never more than about 9 tosses above the floor" in c.text,
+)
+goals = np.exp(np.linspace(0.001, log(1e12), 900))
+worst = max(Rc.race(BETTORS["Kelly"], 0.6, log(g)).overshoot for g in goals[::3]) / mu
+c.holds(
+    f"Kelly stays less than 9.06 tosses above the floor at 300 goals (most {worst:.2f})",
+    worst < 9.06,
+)
+c.prose("There Kelly is only <> tosses above the floor.", race("Kelly").plays - floor)
+
+# --- how late ------------------------------------------------------------------------------
+c.prose(r"$\log 2 = <>$ on average", log(2))
+c.prose(
+    "$0.693/0.0201355 = <>$ tosses. So the splitter arrives about <> tosses after Kelly",
+    0.693 / 0.0201355,
+    later("splitter"),
+    about=True,
+)
+for g in (10, 1_000, GOAL, 10**9, 10**12):
+    c.holds(
+        f"the splitter at {g:,}: about 34 ({later('splitter', g):.2f})",
+        round(later("splitter", g)) == 34,
+    )
+c.holds(
+    "the splitter's shortfalls never add up to more than log 2",
     all(
-        mid(0.94 * b, 1.03 * b).min() < 0.75 * mid(a * 1.03, b * 0.97).max()
-        for a, b in ((1.2**-3, 1.2**-2), (1.2**-2, 1.2**-1), (1.2**-4, 1.2**-3))
+        race("splitter", g).shortfall <= log(2) + 1e-9
+        for g in (10, 1_000, GOAL, 10**12)
     ),
 )
+c.prose(
+    "It is <> tosses for a goal of \\$10, <> for \\$1,000,000 and <> for \\$1 trillion.",
+    *(round(later("learner", g)) for g in (10, GOAL, 10**12)),
+)
+zeros = [later("30%", 10 ** (e + 1)) - later("30%", 10**e) for e in range(1, 12)]
+c.holds(
+    f"every extra zero costs about 42 tosses ({min(zeros):.1f} to {max(zeros):.1f})",
+    all(round(z) in (41, 42) for z in zeros) and "another 42 tosses" in c.text,
+)
+c.prose(
+    "At \\$1 trillion they arrive <> tosses after Kelly.", round(later("30%", 10**12))
+)
+c.holds(
+    "the overshoots differ by less than two tosses",
+    "less than two tosses" in c.text
+    and all(
+        abs(race(b, g).overshoot - race("Kelly", g).overshoot) / mu < 2
+        for b in ("splitter", "learner", "30%")
+        for g in np.logspace(1, 12, 23)
+    ),
+)
+c.holds(
+    "so the delay is the shortfalls, up to a toss or two",
+    all(
+        abs(later(b, g) - race(b, g).shortfall / mu) < 2
+        for b in ("splitter", "learner", "30%")
+        for g in np.logspace(1, 12, 23)
+    ),
+)
+longer = [
+    [race(b, 10 ** (e + 1)).plays - race(b, 10**e).plays for e in range(1, 12)]
+    for b in ("30%", "Kelly")
+]
+c.prose(
+    "their race takes <> tosses more, and Kelly's only <>.",
+    round(log(10) / (mu - short30)),
+    round(log(10) / mu),
+)
+c.holds(
+    f"per zero: {min(longer[0]):.1f} to {max(longer[0]):.1f} and {min(longer[1]):.1f} to {max(longer[1]):.1f}",
+    all(abs(v - 156) < 1.6 for v in longer[0])
+    and all(abs(v - 114) < 1.6 for v in longer[1]),
+)
+delays = [later("learner", 10**e) for e in range(1, 13)]
+c.holds(
+    "the learner's delay grows with every zero, and by less and less",
+    all(b > a for a, b in zip(delays, delays[1:]))
+    and all(x > y for x, y in zip(np.diff(delays), np.diff(delays)[1:])),
+)
 
-# --- the close ---------------------------------------------------------------------------------------------
-say(
-    "planning the landing saves about 4 tosses",
-    kelly.plays - fine["plays_from_1e_6"],
-    4,
-    0.15,
+# --- Theorem 1 and its box -----------------------------------------------------------------
+c.holds(
+    "Theorem 1 as printed",
+    "are nonlattice, then for any strategy*" in EDITION
+    and "there is a constant $\\alpha$, independent of $\\Lambda$ and $x$ such that*"
+    in EDITION,
 )
-holds(
-    f"the fastest strategy's shortfalls cost under 0.1 toss ({fine['plays_from_1e_6'] - y / mu:.3f})",
-    0 < fine["plays_from_1e_6"] - y / mu < 0.1,
+c.holds(
+    "the post quotes it",
+    "are nonlattice, then for any strategy" in c.text
+    and "there is a constant $\\alpha$, independent of $\\Lambda$ and $x$ such that"
+    in c.text,
 )
-holds(
-    f"an unlucky race runs past 1,000 tosses ({1 - by(1000):.3f} do)",
-    0.05 < 1 - by(1000) < 0.2,
+c.holds(
+    "(3.2) in both",
+    all(
+        "\\lim_{x \\to \\infty} [ET(x) - ET^*(x)] = \\frac{1}{W} \\sum_1^\\infty (W - EW_n)"
+        in t
+        for t in (EDITION, c.raw)
+    ),
+)
+c.holds(
+    "(3.3) in both",
+    all("ET^*(x) - ET(x) \\leqq \\alpha" in t for t in (EDITION, c.raw)),
+)
+c.holds(
+    "10 is such a number",
+    log(1.2) / mu < 10 and "For the 60% coin, 10 is such a number." in c.text,
+)
+c.prose("On the 60% coin the mean overshoot settles at <>.", Rc.overshoot_limit(0.6))
+c.holds(
+    "and it has settled for far goals",
+    all(
+        abs(race("Kelly", g).overshoot - Rc.overshoot_limit(0.6)) < 0.0005
+        for g in (10**9, 10**12)
+    ),
+)
+c.holds("a goal of 1,025 lands on 2,048", 1024 < 1025 < 2048 and 2048 / 1025 > 1.99)
+c.holds(
+    "on the coin of the last box one tail takes back two heads",
+    abs(2 * Rc.GOLDEN_P * 2 * Rc.GOLDEN_P * 2 * (1 - Rc.GOLDEN_P) - 1) < 1e-12,
+)
+c.holds("and 60% is no lattice coin", Rc.lattice_witness(3, 5) is None)
+c.holds(
+    '"becomes less than that under any other strategy"',
+    "becomes less than that under any other strategy" in EDITION
+    and '"becomes less than that under any other strategy"' in c.text,
 )
 
-# --- quotations, against the edition ---------------------------------------------------------------------------
-flat = re.sub(r"\s+", " ", re.sub(r"\[\\\[p\. \d+\\\]\]\{[^}]*\}", "", EDITION))
-for quote in (
-    "a result very close to Wald's identity",
-    "a little number-theoretic juggling",
-    "a device due to Blackwell",
-    "the expected time under $\\Lambda^*$ to amass $x$ becomes less than that under any other strategy",
-    "We have not been able to solve this problem, but we hopefully conjecture that an optimal strategy is: there is a number $\\xi_0$, with $0 < \\xi_0 < 1$, such that if our fortune is less than $\\xi_0$, we use $\\Lambda^*$, and if our fortune is greater than or equal to $\\xi_0$, we bet to 1, that is, we bet an amount such that, upon winning, our fortune would be unity.",
+# --- the three things to try ---------------------------------------------------------------
+c.prose(
+    "the floor goes up from <> to <> tosses. But Kelly's extra tosses stay where they are, at <>",
+    floor,
+    log(1e12) / mu,
+    race("Kelly").overshoot / mu,
+)
+c.holds("4.1 at a trillion too", round(race("Kelly", 10**12).overshoot / mu, 1) == 4.1)
+extra = [
+    (race(b, 10**12).overshoot + race(b, 10**12).shortfall)
+    / (race(b).overshoot + race(b).shortfall)
+    for b in ("splitter", "learner", "30%")
+]
+c.holds(
+    f"the splitter's bar stays, the learner's grows a little, the last one nearly doubles {[round(v, 2) for v in extra]}",
+    abs(extra[0] - 1) < 0.001 and 1.05 < extra[1] < 1.2 and 1.9 < extra[2] < 2,
+)
+c.prose(
+    "In a short race the learner comes last, <> tosses after Kelly",
+    later("learner", 10),
+)
+c.holds(
+    "the learner is last at $10",
+    race("learner", 10).plays > max(race("30%", 10).plays, race("splitter", 10).plays),
+)
+first = next(
+    g
+    for g in (10, 12, 15, 20, 25, 30, 40, 50, 60, 80, 100, 120, 150, 200, 250, 300, 400)
+    if race("learner", g).plays < race("30%", g).plays
+)
+c.prose("From \\$<> on, the learner arrives before your gambler.", first)
+c.holds(
+    "and stays before them",
+    all(
+        race("learner", g).plays < race("30%", g).plays
+        for g in (300, 400, 500, 800, 1_000, 10_000, GOAL, 10**9, 10**12)
+    ),
+)
+c.prose(
+    "With 30% your gambler arrives <> tosses after Kelly, and with 25% only <> tosses.",
+    later("30%"),
+    later("25%"),
+)
+c.prose("With 19% it is <> tosses.", later("19%"))
+c.holds(
+    "half the mistake costs about a quarter per toss",
+    0.24 < (mu - float(K.coin_growth(0.25, 0.6))) / short30 < 0.26,
+)
+c.holds("and the race is shorter", race("25%").plays < race("30%").plays)
+c.holds("about a fifth", 0.18 < later("25%") / later("30%") < 0.22)
+
+# --- near the goal -------------------------------------------------------------------------
+c.prose(
+    "Kelly needs <> tosses, and the floor is at <>. The <> tosses in between",
+    race("Kelly").plays,
+    floor,
+    race("Kelly").plays - floor,
+)
+c.prose(
+    "The Kelly gambler stakes 20% as always, which is \\$<>. If it is a head, they land on \\$<>. That is \\$<> more than they need",
+    180_000,
+    1_080_000,
+    80_000,
+)
+c.prose(
+    "Then you still hold \\$<>, and the Kelly gambler is down to \\$<>.",
+    800_000,
+    720_000,
+)
+guess = "We have not been able to solve this problem, but we hopefully conjecture that an optimal strategy is: there is a number $\\xi_0$, with $0 < \\xi_0 < 1$, such that if our fortune is less than $\\xi_0$, we use $\\Lambda^*$, and if our fortune is greater than or equal to $\\xi_0$, we bet to 1, that is, we bet an amount such that, upon winning, our fortune would be unity."
+c.holds("the guess is quoted word for word", guess in EDITION and guess in c.raw)
+
+# --- $14 to $36 ----------------------------------------------------------------------------
+HALF = F(1, 2)
+
+
+def plays(dollars_held, threshold=HALF):
+    return Rc.hayes_threshold_T(F(dollars_held, 36), threshold)
+
+
+rows = c.table("tbl-times")
+for row, held, value in zip(
+    rows, (18, 9, 24, 28, 3), (3, 6, 2, F(5, 3), 11), strict=True
 ):
-    holds(f"in the edition: {quote[:60]}", quote in flat)
-appears("very close to Wald's identity")
-appears("a little number-theoretic juggling")
-appears("a device due to Blackwell")
-appears(
-    "the expected time under $\\Lambda^*$ to amass $x$ becomes less than that under any other strategy"
+    c.holds(f"tbl-times \\${held}: {row[0]}", row[0] == f"\\${held}")
+    c.holds(f"tbl-times \\${held}: {value} plays", plays(held) == value)
+    shown = row[2].strip("$").split("=")[-1].strip()
+    shown = re.sub(r"\\frac(\d)(\d)", r"\1/\2", shown)
+    c.holds(f"tbl-times \\${held}: prints {shown}", F(shown) == value)
+c.holds(
+    "the bets to the goal: 6 from 24, 4 from 28, 11 from 14",
+    all(h + 2 * z == 36 for h, z in ((24, 6), (28, 4), (14, 11))),
 )
-appears(
-    "we hopefully conjecture that an optimal strategy is: there is a number $\\xi_0$, with $0 < \\xi_0 < 1$"
+c.holds("their losses: 18, 24, 3", (24 - 6, 28 - 4, 14 - 11) == (18, 24, 3))
+c.holds("from 3 it is three doublings to 24", 3 * 2**3 == 24)
+c.holds("to the goal from 14: 14/3", 1 + F(1, 3) * plays(3) == F(14, 3))
+half = F(14, 3)
+c.holds(
+    "half from 14: 14/3 solves the equation",
+    half == 1 + F(2, 3) * F(5, 3) + F(1, 3) * (3 + half),
+)
+c.holds("with a threshold of $20 it is this race", plays(14, F(20, 36)) == half)
+from14 = lambda dollars_threshold: plays(14, F(dollars_threshold) / 36)  # noqa: E731
+rules = c.table("tbl-rules")
+c.holds("tbl-rules has five rows", len(rules) == 5)
+for row, lo, hi, value in zip(
+    rules[1:],
+    (12, 14, 24, 28),
+    (14, 24, 28, 36),
+    (F(14, 3), F(14, 3), 5, 6),
+    strict=True,
+):
+    inside = [F(lo) + F(k, 8) * (hi - lo) for k in range(1, 9)]
+    c.holds(
+        f"tbl-rules above {lo} up to {hi}: {float(value):.2f}",
+        all(from14(v) == value for v in inside if v < 36)
+        and row[1].startswith("4.67 plays" if value == half else f"{value} plays"),
+    )
+    c.holds(
+        f"tbl-rules names the threshold {lo}",
+        f"above \\${lo}" in row[0] and (hi == 36 or f"up to \\${hi}" in row[0]),
+    )
+c.holds(
+    "at $12 the bet to the goal is everything, and the way up from $3 leads there",
+    12 + 2 * 12 == 36 and 3 * 2 * 2 == 12 and rules[0][1].startswith("No end"),
+)
+c.holds("two doublings from 14 land on 56", 14 * 4 == 56)
+c.holds("1 + 10/9 + 1 = 28/9", 1 + F(2, 3) * F(5, 3) + 1 == F(28, 9))
+c.prose(r"1 + \frac13 \times 11 = \frac{14}{3} = <> \text{ plays.}", F(14, 3))
+c.prose(
+    "So with a threshold rule the race from \\$14 takes at least <> plays.", F(14, 3)
+)
+least = min(Rc.hayes_threshold_T(F(14, 36), F(k, 720)) for k in range(241, 720))
+c.holds("no threshold above 1/3 does better than 14/3", least == F(14, 3))
+c.holds(
+    "thresholds between $12 and $24 give exactly 14/3",
+    all(
+        Rc.hayes_threshold_T(F(14, 36), F(k, 360)) == F(14, 3) for k in range(121, 241)
+    ),
+)
+c.holds(
+    "higher ones give 5 or 6",
+    {Rc.hayes_threshold_T(F(14, 36), F(k, 360)) for k in range(241, 360)} == {5, 6},
+)
+c.holds("at $12 a bet to the goal is everything", 12 + 2 * 12 == 36)
+five = Rc.hayes_first_bet_T(F(14, 36), F(5, 36))
+c.holds("5 from 14: 13/3", five == F(13, 3) == 1 + F(2, 3) * 2 + F(1, 3) * 6)
+c.prose(
+    r"1 + \frac23 \times 2 + \frac13 \times 6 = \frac{13}{3} = <> \text{ plays.}", five
+)
+c.holds("a third of a play less", half - five == F(1, 3))
+
+
+def doubling_game_at_its_best(per=2):
+    """The fastest strategy to $36 on a grid, improved from Kelly's own time, an upper bound."""
+    G = 36 * per
+    v = np.zeros(3 * G + 1)
+    v[0] = np.inf
+    v[1:G] = [3 * math.ceil(math.log2(G / i) - 1e-12) for i in range(1, G)]
+    while True:
+        new = v.copy()
+        for i in range(2, G):
+            b = np.arange(1, min(i, (G - i + 1) // 2 + 1))
+            if len(b):
+                new[i] = min(v[i], (1 + 2 / 3 * v[i + 2 * b] + 1 / 3 * v[i - b]).min())
+        if np.abs(new[1:G] - v[1:G]).max() < 1e-12:
+            return v
+        v = new
+
+
+D = doubling_game_at_its_best()
+
+
+def take(held, bet):
+    """Plays to the goal from `held` if you bet this now and play on as well as possible."""
+    win, lose = D[2 * (held + 2 * bet)], D[2 * (held - bet)]
+    return 1 + 2 / 3 * win + 1 / 3 * lose
+
+
+c.holds(
+    "from 14 nothing beats the bet of 5",
+    abs(D[2 * 14] - 13 / 3) < 1e-9 and abs(take(14, 5) - 13 / 3) < 1e-9,
+)
+c.holds(
+    f"from 22 the bet to the goal ({take(22, 7):.2f}) is faster than the bets to the stepping stones 18 and 9 ({take(22, 4):.2f}, {take(22, 13):.2f})",
+    take(22, 7) < min(take(22, 4), take(22, 13))
+    and "From \\$22, for instance, the bet to the goal is faster." in c.raw,
 )
 
-print(f"\n{sum(rows)}/{len(rows)} checks passed")
-raise SystemExit(0 if all(rows) else 1)
+# --- the 60% coin --------------------------------------------------------------------------
+fine, coarse = best["fine"], best["coarse"]
+c.holds(
+    "8,000 and 4,000 amounts",
+    fine["G"] == 8000
+    and coarse["G"] == 4000
+    and "It works with 8,000 amounts of money" in c.text
+    and "with 4,000 amounts in place of 8,000" in c.text,
+)
+c.prose("The threshold rule stakes 20% up to <> of the goal", round(fine["xi0"], 2))
+c.prose(
+    "From about <> of the goal on, the fastest strategy bets to the goal",
+    round(fine["bets_to_goal_from"], 2),
+)
+xi, stake = np.array(best["xi"]), np.array(best["stake"])
+below = (xi >= 0.4) & (xi < fine["bets_to_goal_from"] - 1e-9)
+c.prose(
+    "its stake goes up to <> and down to <>.",
+    round(stake[below].max(), 2),
+    round(stake[below].min(), 2),
+)
+c.prose(
+    "At 78% this bet is a stake of <>, so it is even larger than Kelly's.",
+    round(1 / 0.78 - 1, 2),
+)
+c.holds("from 78%, 20% needs two heads", 0.78 * 1.2 < 1 < 0.78 * 1.2**2)
+c.prose("One is at <> of the goal.", round(1 / 1.2, 3))
+c.prose("Another one is at <>, two heads away from the goal.", round(1 / 1.44, 3))
+c.prose(
+    "and the bet to the goal is a stake of <>, which is a lot.", round(1 / 0.77 - 1, 2)
+)
+c.holds("from 77%, 20% does not reach the goal", 0.77 * 1.2 < 1)
+c.prose(r"a head takes you to $64\% \times 1.2 = <>$", round(0.64 * 1.2, 2))
+s64 = float(np.interp(0.64, xi, stake))
+c.prose(
+    "The fastest strategy stakes <>, and then a head takes you to <>.",
+    round(s64, 2),
+    round(0.64 * (1 + s64), 2),
+)
+above_floor = lambda z: float(np.interp(z, xi, best["best_plays"])) - log(1 / z) / mu  # noqa: E731
+quick = Rc.BestRace(0.6, 2000, 100)
+T, quickest = quick.best()
+at = lambda z: T[round(z * 2000)] - log(1 / (round(z * 2000) / 2000)) / mu  # noqa: E731
+c.holds(
+    f"above the floor: 69.4% {at(0.6945):.3f} and 83.3% {at(0.8335):.3f} are below 0.05",
+    at(0.6945) < 0.05
+    and at(0.8335) < 0.05
+    and "that is less than 0.05 of a toss" in c.text,
+)
+c.prose("At 77% it is <>, and at 79% it is <>.", round(at(0.77), 2), round(at(0.79), 2))
+late = quickest.copy()
+row_of = np.arange(quick.C, quick.G)
+late[row_of < 0.5 * quick.G] = quick.kelly_stakes()[row_of < 0.5 * quick.G]
+cost = quick.value(late) - T
+c.holds(
+    f"hearing the goal at half of it costs less than 0.01 of a toss (at most {np.nanmax(cost[quick.C : quick.G]):.4f}; from far away {quick.plays_from(1e-6, quick.value(late)) - quick.plays_from(1e-6, T):.4f})",
+    np.nanmax(cost[quick.C : quick.G]) < 0.01
+    and "costs you less than a hundredth of a toss" in c.text,
+)
+c.holds(
+    f"over the whole record too ({stake[xi < fine['bets_to_goal_from']].min():.3f} to {stake[xi < fine['bets_to_goal_from']].max():.3f})",
+    round(stake[xi < fine["bets_to_goal_from"] - 1e-9].min(), 2) == 0.16,
+)
+above = xi >= fine["bets_to_goal_from"]
+c.holds(
+    "above it, both bet to the goal",
+    np.allclose(stake[above], 1 / xi[above] - 1, atol=2e-4),
+)
+c.prose("the best threshold rule is never more than <> of a toss slower", 0.13)
+c.holds(
+    f"which is safe ({fine['single_worst']:.4f})", 0.12 < fine["single_worst"] < 0.13
+)
+c.holds(
+    "starting points from 5% of the goal up",
+    min(xi) == 0.05 and "from 5% of the goal up" in c.text,
+)
+c.prose("the race times change by less than <> of a toss", 0.002)
+c.holds(f"which is safe ({best['grids_differ']:.5f})", best["grids_differ"] < 0.002)
+sim = best["simulated"]
+c.holds(
+    "a simulation agrees: 0.125 from 64.4%",
+    sim["start"] == 0.644 == fine["single_worst_at"]
+    and abs(sim["gap"] - fine["single_worst"]) < 3 * sim["se"],
+)
+
+# --- the coin with a ladder ----------------------------------------------------------------
+g = Rc.GOLDEN_P
+q = 1 - g
+rung = Rc.golden_rung()
+c.prose(
+    r"$p = (1 + \sqrt5)/4 = <>$. Kelly stakes $2p - 1 = <>$ of their money. A head multiplies the money by <>, and a tail multiplies it by <>.",
+    g,
+    2 * g - 1,
+    2 * g,
+    2 * q,
+)
+c.holds("0.382 = 1/1.618^2", abs(2 * q - (2 * g) ** -2) < 1e-12)
+c.prose(r"So $m = 1 + <> \times 3m$, and this gives $m = <>$.", q, rung)
+c.holds(
+    "that is the rung",
+    abs(rung - (1 + q * 3 * rung)) < 1e-12
+    and abs(rung - (1 + 3 / math.sqrt(5))) < 1e-12,
+)
+c.prose(
+    "They are at <> (one step), <> (two steps), <> (three steps), and so on.",
+    *((2 * g) ** -k for k in (1, 2, 3)),
+)
+c.prose("Start with <>.", Rc.GOLDEN_START)
+c.holds("the exact start", abs(Rc.GOLDEN_START - (5 * math.sqrt(5) - 7) / 8) < 1e-12)
+start = Rc.GOLDEN_START
+tbl = [
+    r
+    for r in c.raw.split("**A threshold rule** can do five things")[1].splitlines()
+    if r.startswith("- **Threshold")
+]
+tests = ((0.51, 3.96), (0.6, 3.70), (0.8, 3.79), (0.9, 4.68))
+c.holds("five kinds of thresholds", len(tbl) == 5)
+for line, (threshold, shown) in zip(tbl, tests, strict=False):
+    value = Rc.golden_threshold_T(start, threshold)
+    c.holds(
+        f"golden threshold {threshold}: {value:.4f}",
+        round(value, 2) == shown and f"= {shown:.2f}$" in line,
+    )
+c.holds(
+    "from 0.045 the way up leads to exactly 0.5",
+    abs((2 * start - 1) * (2 * g) ** 5 - 0.5) < 1e-12,
+)
+limits = (0.5, start, 2 * start - 1, 2 * g * start)
+c.holds(
+    "where the four kinds change: 0.5225, 0.691, 0.845",
+    (round(start, 4), round(2 * (2 * g * start) - 1, 3), round(2 * g * start, 3))
+    == (0.5225, 0.691, 0.845),
+)
+c.holds(
+    "0.045 is six rungs below 0.809",
+    round(2 * start - 1, 3) == 0.045 and abs((2 * start - 1) * (2 * g) ** 6 - g) < 1e-9,
+)
+c.holds(
+    "no threshold does better than 3.70",
+    min(Rc.golden_threshold_T(start, k / 1000) for k in range(501, 1000)) > 3.70,
+)
+first_stake = g - start
+c.prose(
+    "**A better way.** Bet <> of the goal. (This is an amount, and not a share of your money.) A head takes you to <>",
+    first_stake,
+    g,
+)
+c.prose("and no threshold rule does it in fewer than <>.", 3.70)
+c.holds("a tail leaves the third rung", abs(start - first_stake - (2 * g) ** -3) < 1e-9)
+c.prose(
+    r"+ 0.191 \times 3m = <> \text{ tosses,}", 1 + g * (1 + q * rung) + q * 3 * rung
+)
+
+# --- the list of everybody -----------------------------------------------------------------
+values = (
+    floor,
+    fine["plays_from_1e_6"],
+    fine["threshold_from_1e_6"],
+    race("Kelly").plays,
+    race("splitter").plays,
+    race("learner").plays,
+    race("30%").plays,
+)
+for row, value in zip(c.table("tbl-all"), values, strict=True):
+    c.cell(f"tbl-all {row[0]}", value, row[1])
+c.holds(
+    "looking at the goal saves four tosses in 690",
+    round(race("Kelly").plays - fine["plays_from_1e_6"]) == 4,
+)
+c.holds("the best threshold rule never overshoots", fine["xi0"] * 1.2 < 1)
+
+# --- try it yourself -----------------------------------------------------------------------
+mu75 = 0.75 * log(1.5) + 0.25 * log(0.5)
+c.prose(r"the growth rate is $\mu^* = <>$.", mu75)
+c.prose(
+    r"$\log 1{,}000 = <>$, and the speed is <>. So the floor is $6.908/0.1308 = <>$ tosses.",
+    log(1000),
+    mu75,
+    log(1000) / mu75,
+)
+c.prose(
+    r"$\log 1.5 = <>$. That is worth $0.405/0.1308 = <>$ tosses.",
+    log(1.5),
+    log(1.5) / mu75,
+)
+c.prose(r"That is worth $0.693/0.1308 = <>$ tosses.", log(2) / mu75)
+c.prose(
+    r"The distance to \$50 is $\log_2 50 = <>$ doublings, and at a speed of 1/3 of a doubling per play the floor is $3 \times 5.64 = <>$ plays.",
+    math.log2(50),
+    3 * 5.64,
+)
+c.holds("64 is six doublings, 18 plays", 2**6 == 64 and 6 * m == 18 and 32 < 50 < 64)
+c.holds(
+    "from 20: the bet to the goal takes 8/3",
+    20 + 2 * 8 == 36 and 1 + F(1, 3) * (3 + plays(24)) == F(8, 3),
+)
+c.holds("from 20: half takes 3", F(3) == 1 + F(1, 3) * (3 + 3) and 20 + 2 * 10 > 36)
+c.prose(
+    "just as you would be with Kelly's bet of \\$<>. If it is a tail, you still hold \\$<>, and not \\$<>.",
+    190_000,
+    900_000,
+    760_000,
+)
+c.holds(
+    "both stakes reach the goal", 950_000 + 50_000 == GOAL and 950_000 * 1.2 >= GOAL
+)
+
+# --- the closer ----------------------------------------------------------------------------
+closer = re.search(r"\n((?:\w+\. ){7,11}\w+\.)\n", c.raw)
+c.holds(
+    "the closer has 8 to 12 one-word sentences",
+    closer is not None and 8 <= len(closer.group(1).split()) <= 12,
+)
+c.finish()

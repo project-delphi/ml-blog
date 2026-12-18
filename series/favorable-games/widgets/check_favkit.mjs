@@ -41,13 +41,13 @@ for (const s of ref.phi_star) {
 }
 for (const g of ref.sup_gap) close(K.supGap(g.p, g.n), g.value, 1e-12, `supGap(${g.p}, ${g.n})`);
 
-// Part 6's race: the exact sums in both languages.
+// Part 6's bills: the exact sums in both languages, for every gambler of the lab.
 for (const c of ref.race ?? []) {
-  const r = K.kellyRace(c.p, c.y);
-  const at = `(${c.p}, ${c.y})`;
-  close(r.plays, c.plays, 1e-9 * c.plays, `kellyRace plays${at}`);
-  close(r.overshoot, c.overshoot, 1e-10, `kellyRace overshoot${at}`);
-  if (c.limit !== null) close(K.overshootLimit(c.p).mean, c.limit, 1e-10, `overshootLimit(${c.p})`);
+  const b = K.raceBill(K.raceBettor(c.who, c.stake, c.p), c.y, { p: c.p });
+  const at = `(${c.who}, ${c.p}, ${c.y})`;
+  close(b.tosses, c.plays, 1e-8 * c.plays, `raceBill tosses${at}`);
+  close(b.past, c.past, 1e-8, `raceBill past${at}`);
+  close(b.short, c.short, 1e-7 * Math.max(1, c.short), `raceBill short${at}`);
 }
 
 // Part 5's learners. favkit sums over the mean +- 12 standard deviations of the head count
@@ -75,21 +75,6 @@ for (const [p, lam] of [[0.6, 0.2], [0.55, 0.3], [0.7, 0.9]]) {
   const mean = finals.reduce((a, b) => a + b, 0) / finals.length;
   const sd = (Math.log1p(lam) - Math.log1p(-lam)) * Math.sqrt(p * (1 - p) / (nSteps * finals.length));
   close(mean, K.coinGrowth(lam, p), 5 * sd, `mean growth of logWealthPaths(${p}, ${lam})`);
-}
-
-// First passage: on the golden lattice the overshoot is fixed by y; off it, it varies.
-{
-  const p = (1 + Math.sqrt(5)) / 4;
-  const h = Math.log(2 * p);
-  for (const y of [1.0, 1.3, 2.0]) {
-    const { over } = K.firstPassage(p, y, 300, 7);
-    const want = Math.ceil(y / h) * h - y;
-    over.forEach((o, i) => close(o, want, 1e-9, `lattice overshoot y=${y} path ${i}`));
-  }
-  const { over } = K.firstPassage(0.6, 5.0, 500, 7);
-  const distinct = new Set(Array.from(over, (o) => o.toFixed(9))).size;
-  close(distinct > 50 ? 1 : 0, 1, 0, "nonlattice overshoot takes many values");
-  over.forEach((o, i) => close(o >= 0 && o < Math.log(1.2) ? 1 : 0, 1, 0, `overshoot in [0, log 2p) path ${i}`));
 }
 
 console.log(`${checks - fails}/${checks} checks passed`);

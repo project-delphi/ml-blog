@@ -60,7 +60,7 @@ do not depend on the coin. Why?
   allowance of tails. $1 to $1,000,000 in 690 tosses (Part 6's race with a bell): the best strategy allows
   282 tails (and some sequences with 283), Kelly 276 ($1,081,116 after 276 tails, $720,744 after 277). The
   coin typically gives 276, give or take 13. Best .699, Kelly .517. With 1,000 tosses 424 and 415, .946
-  and .842. With 1,500 tosses 657 and 640, .999 and .983.
+  and .841. With 1,500 tosses 657 and 640, .999 and .983.
 - *Theorem 4.* The hardest starts, where the best strategy allows exactly 40% tails:
 
   | tosses | best allows | Kelly allows | luck moves the tails by | best chance | Kelly's | Kelly needs |

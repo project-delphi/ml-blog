@@ -530,6 +530,16 @@ Branch: `post/favorable-games`. Nothing is merged; nothing is committed yet unle
       stays with Kelly's lead and never turns it upside down, let the learner play one game toss
       by toss, and cut everything else back: 5,600 words in the open, still the longest part.
       The slip in Breiman's (4.9) is now only in `notes/pdf-fidelity.md` (erratum 13).
+    - **Part 6 (done 2026-12-18), title kept, "The Race to $1,000,000".** The thread: the time is the
+      distance divided by the speed. A race by hand (the *doubling game*), the *overshoot*, then
+      the *bill of a race*: the way to the goal, the way past it, the shortfalls. The argument
+      follows a crowd through one toss, not one gambler through all tosses. So nobody beats
+      Kelly by more than a few tosses, and a rival's delay is the sum of their shortfalls. The last
+      third tests Breiman's guess with whole dollars (Hayes) and then by computer on the 60% coin,
+      where 1/1.2 and 1/1.44 of the goal are the stepping stones that explain the bends.
+      What was cut, and why: `notes/part6-design.md`.
+    - Review (7/7/8 before the fixes): All numbers were right, but about 20 statements around them were wrong or misleading: the guess was called wrong before the coin had been tested, the goal must be known only from half of it on, and the bold rule held only for exact landings. All are fixed.
+    - "Stake" is the fraction and "bet" is the dollars in every part now, as Part 1 defines them.
 
 ## Scope moves (my calls while drafting Part 3; Ravi can overrule at B)
 
