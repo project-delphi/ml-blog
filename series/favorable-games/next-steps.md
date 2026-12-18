@@ -28,7 +28,7 @@ This comes before Part 7. Rewrite Parts 1 to 6 and the landing page in reading o
   solves new cases. Recall quizzes passed every draft that Ravi found unclear.
 - Keep the notation (decisions 9 and 15), re-run each part's checkers, and commit per part.
 - **Progress:** Part 1 is done, reviewed, and approved in style by Ravi ("looks decent, keep
-  going in this style", 2026-12-18). Parts 2, 3 and 4 are done and reviewed too.
+  going in this style", 2026-12-18). Parts 2 to 5 are done and reviewed too.
   `notebook.md` has the live checklist, the commands and the facts for the next parts.
 
 ## 1. Where things stand

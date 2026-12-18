@@ -109,12 +109,15 @@ PARTS = {
             shot(f"#{i}", f"part5-{i}")
             for i in (
                 "tbl-sitting",
-                "tbl-missed",
                 "fig-shortfall",
                 "tbl-shortfall",
+                "tbl-two",
                 "tbl-sums",
+                "tbl-blocks",
                 "tbl-splitter",
+                "tbl-learner-game",
                 "tbl-learner",
+                "tbl-interest",
                 "tbl-all",
             )
         ],

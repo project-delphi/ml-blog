@@ -516,6 +516,20 @@ Branch: `post/favorable-games`. Nothing is merged; nothing is committed yet unle
       and smaller" (that does not make them settle), and a proof that stopped for 150 lines
       before its last link, which sat in a closed box. Now each trick has its program right
       behind it, and the table, the lab and the exercises come after the theorem.
+    - **Part 5 (done 2026-12-18), title kept, "When Shortfalls Add Up".** The thread: a toss
+      costs you a *shortfall* (best growth rate minus yours); half the error costs a quarter;
+      add the shortfalls up; a finite sum means that Kelly's lead settles, an infinite one that it
+      has no limit. The *splitter* (one of two coins) pays a fixed price, the *learner* (Laplace's
+      rule) pays about 1/(2n) on toss n for ever. The proof of the infinite half is now one small
+      table: a helper who stakes halfway between you and Kelly shows that every toss adds 0.27%
+      *interest* to Kelly's lead, the same after a head and after a tail. The finite half is in a
+      closed box with numbers.
+    - Two review rounds (7/6/7 both times, before the fixes). No wrong number. Round 2 found
+      half of the proof compressed into "from this it follows", numbers that fell from the sky, and
+      two ways to turn the sum into a lead that did not agree. I rewrote the proof so that it
+      stays with Kelly's lead and never turns it upside down, let the learner play one game toss
+      by toss, and cut everything else back: 5,600 words in the open, still the longest part.
+      The slip in Breiman's (4.9) is now only in `notes/pdf-fidelity.md` (erratum 13).
 
 ## Scope moves (my calls while drafting Part 3; Ravi can overrule at B)
 

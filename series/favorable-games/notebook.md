@@ -13,9 +13,12 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
 - [x] Part 1 `favorable-games-wealthy-friend`, commit `5eb12892`
 - [x] Part 2 `favorable-games-fractions`, commit `c43bbfdc`
 - [x] Part 3 `favorable-games-fatou`, two review rounds, ratings 8/7/7
-- [x] Part 4 `favorable-games-martingales`, two review rounds, ratings 7/6/7 before the last fixes
-- [ ] **Part 5 `favorable-games-magnitude`**: design in `notes/part5-design.md`, writing the post
-- [ ] Part 6 `favorable-games-race`
+- [x] Part 4 `favorable-games-martingales`, commit `4923eed9`, two review rounds, 7/6/7 before the
+      last fixes
+- [x] Part 5 `favorable-games-magnitude`, two review rounds, 7/6/7 before the last rewrite
+- [ ] **Part 6 `favorable-games-race`**: the new version is written and its checks pass, but it is
+      still in the scratchpad (`part6-a/b/c.qmd`, `install6.py`, `steps6_add.py`); install it, render,
+      one review, commit
 - [ ] Landing page and `parts.yml` in plain words; re-render all parts, so that their
       navigation shows the new titles
 - [ ] One fresh reviewer reads Parts 1–6 in order
@@ -85,14 +88,15 @@ side material in closed boxes. A visible "Try it yourself" box on a *new* case, 
   any number of tosses); *freeze* a lead (the chance of *ever* being r times as rich as Kelly
   is at most 1/r, Ville); *buy low, sell high* (m climbs from a to b have chance at most
   (a/b)^m, Dubins). So the ratio settles. "Twice as rich" means twice as rich or more.
-- **Part 5, the new design:** `notes/part5-design.md`. Part 6 must use its names: *Kelly's
-  lead*, *shortfall*, *the splitter* (was "two-coin learner"), *the learner* (was "plug-in
-  learner").
-- **Part 6** gets harder from the golden coin on, mostly because of decimals. Lighten it, box
-  the general game and the golden-coin detail, drop "Part 3's monotone convergence theorem".
-  Key numbers: floor 686.13; fastest 686.19; best threshold rule 686.28; Kelly 690.27;
+- **Part 5's names:** *Kelly's lead*, the *typical* lead (the middle game), *shortfall*, *the
+  slow / the fast gambler*, *candidates*, *the splitter* (was "two-coin learner"), *the learner*
+  (was "plug-in learner"), *the helper* (stakes halfway) and *the interest* (0.27% per toss
+  for a 30% stake), *the cautious version* (box). Design: `notes/part5-design.md`; the proof in the
+  post is simpler than in that note.
+- **Part 6:** design and what was cut in `notes/part6-design.md`. Key numbers: floor 686.13; fastest 686.19; best threshold rule 686.28; Kelly 690.27;
   two-coin 724.69; plug-in 818.76; 30% stake 944.80.
-- **Part 7:** $300 → $1,000 in three tosses: best chance 0.36, the same as from $250, and
+- **Part 7:** design in `notes/part7-design.md` (lottery tickets, stepping stones, Kelly buys a
+  little of every ticket). $300 → $1,000 in three tosses: best chance 0.36, the same as from $250, and
   Kelly tops out at $518; $375 gives 0.504; $500 gives 0.648. φ₂ = .36/.6/.84;
   φ₃ = .216/.36/.504/.648/.744/.84/.936/1. Ticket idea: a ticket on one sequence of n tosses
   costs 2⁻ⁿ of the goal, so ξ buys ⌊2ⁿξ⌋ tickets; hold the likeliest. The tent stake is such
@@ -112,5 +116,16 @@ side material in closed boxes. A visible "Try it yourself" box on a *new* case, 
 - Keep a proof in one piece, and never put its last link in a closed box. Say the plan
   before the characters come on. Define the verb of a method (*fold*) before using it.
 - A lab task may only name what the picture shows.
+- Say "on average", never "in the mean". The noun is "the mean" (Part 1 defines both).
+- Start a hard proof from its result (1.0833 = 1.04222² × 0.99733), say what each part
+  means, and put the way to find it in the box.
+- A printed sum must work out from its printed inputs. Use fractions or one more digit.
+- A statement about the mean over all games says nothing about single games: say which.
+- Never compress half of a proof into "from this it follows". Give its idea in two sentences and
+  the whole of it in a box, or give all of it.
+- Say what you are looking for before you show the numbers that do it. Show them in a small table.
+- Don't turn a quantity upside down in the middle of a part.
+- Let each character play one short game toss by toss before any table of averages.
+- Compare lengths with prose words only. The parts have 4,200 to 5,600 words in the open.
 - Check exit codes, not the last line of a log.
 - A wide pipe table wraps a formula unless its column gets wider dashes.

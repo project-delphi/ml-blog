@@ -435,9 +435,9 @@ c.holds(
 c.holds("quit when ahead: mean 0", sum(k * v for k, v in ends.items()) == 0)
 c.prose(r"So you win with a chance of $1/2 + 1/8 = 5/8$.")
 c.prose(r"$5/8 \times 1 - 1/8 \times 1 - 1/8 \times 1 - 1/8 \times 3 = 0$")
-c.prose(r"and a loss costs \$5/3 in the mean")
+c.prose(r"and a loss costs \$5/3 on average")
 c.holds(
-    "a loss costs 5/3 in the mean, and a win always brings 1",
+    "a loss costs 5/3 on average, and a win always brings 1",
     -sum(k * v for k, v in ends.items() if k < 0)
     / sum(v for k, v in ends.items() if k < 0)
     == Fraction(5, 3)
