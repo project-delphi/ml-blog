@@ -38,7 +38,7 @@ def median(values, chances):
 h = np.arange(1001)
 near = float(np.sum(binom.pmf(h, 1000, P)[np.abs(2 * (h + 1) / 1002 - 1.2) <= 0.04]))
 c.prose(
-    "After 1,000 tosses the learner usually stakes between 16% and 24%, while the Kelly gambler stakes 20%."
+    "After 1,000 tosses you usually stake between 16% and 24%, and that is close to Kelly's 20%."
 )
 c.holds(f"usually: in {near:.0%} of all games", near > 0.75)
 c.holds(
@@ -68,7 +68,7 @@ for toss, side, does, money, theirs, lead in c.table("tbl-sitting"):
         abs(math.prod(missed) - kelly / mine) < 1e-12,
     )
 c.prose(
-    r"the lead at the end is $1.2 \times 0.8 \times 1.2 \times 1.2 = <>$",
+    r"the gap at the end is $1.2 \times 0.8 \times 1.2 \times 1.2 = <>$",
     1.2 * 0.8 * 1.2 * 1.2,
 )
 c.holds(
@@ -84,27 +84,27 @@ def typical_kelly(n):
 
 
 c.prose(
-    r"For 10 tosses that is $10 \times 0.0201 = <>$, and the money is $e^{0.201} = <>$ dollars. So after 10 missed tosses, Kelly's lead in the middle game is <>.",
+    r"For 10 tosses that is $10 \times 0.0201 = <>$, and the money is $e^{0.201} = <>$ dollars. So after 10 missed tosses, the gap in the middle game is <>.",
     10 * BEST,
     math.exp(10 * BEST),
     typical_kelly(10),
 )
 c.prose(
-    "After 100 missed tosses the typical lead is <>,",
+    "After 100 missed tosses the typical gap is <>,",
     typical_kelly(100),
 )
 c.prose("and after 200 it is <>.", typical_kelly(200), about=True)
 doubles = [2**e for e in range(40) if 2**e <= 10**6]
 c.prose("Among the first million tosses they miss only <>.", len(doubles))
-c.prose("After a million tosses the typical lead is only <>", typical_kelly(20))
+c.prose("After a million tosses the typical gap is only <>", typical_kelly(20))
 c.prose("a number with <> digits", len(str(2**99)))
 c.holds("the hundredth miss is toss 2^99", [2**e for e in range(100)][99] == 2**99)
 
 # --- the shortfall -------------------------------------------------------------------------------
-c.prose("is multiplied by $1.2/1.3 = <>$, and it goes down", 1.2 / 1.3)
-c.prose("is multiplied by $0.8/0.7 = <>$, and it goes up", 0.8 / 0.7)
+c.prose("is multiplied by $1.2/1.3 = <>$, and it gets smaller", 1.2 / 1.3)
+c.prose("is multiplied by $0.8/0.7 = <>$, and it gets larger", 0.8 / 0.7)
 c.prose(
-    r"A head adds $\log(1.2/1.3) = <>$ to the log of the lead, and a tail adds $\log(0.8/0.7) = <>$",
+    r"A head adds $\log(1.2/1.3) = <>$ to the log of the gap, and a tail adds $\log(0.8/0.7) = <>$",
     math.log(1.2 / 1.3),
     math.log(0.8 / 0.7),
 )
@@ -151,36 +151,29 @@ c.prose(
     shortfall(0.1),
 )
 
-# --- two tosses ----------------------------------------------------------------------------------
-mean = printed_mean = 0.0
-for tosses, chance, lead, its_log in c.table("tbl-two"):
-    first, second = tosses.split(", ")
-    prob = (P if first == "head" else Q) * (P if second == "head" else Q)
-    value = (1.2 / 1.3 if first == "head" else 0.8 / 0.7) * (
-        1.2 / 1.1 if second == "head" else 0.8 / 0.9
-    )
-    c.cell(f"tbl-two {tosses}: chance", prob, chance)
-    c.cell(f"tbl-two {tosses}: lead", value, lead)
-    c.cell(f"tbl-two {tosses}: log", math.log(value), its_log)
-    mean += prob * math.log(value)
-    printed_mean += num(chance) * num(its_log)
+# --- adding up -----------------------------------------------------------------------------------
 c.prose(
-    "By @tbl-shortfall the first stake costs <> on average, and the second one <>.",
+    "the two together cost $<> + <> = <>$ on average.",
     shortfall(0.3),
     shortfall(0.1),
+    shortfall(0.3) + shortfall(0.1),
 )
-c.prose(r"+ 0.16 \times 0.0157 = <> .", mean)
-c.holds("the printed sum of the four rows", abs(printed_mean - 0.0105) < 5.1e-5)
-c.prose(
-    "And <> is just what the two shortfalls add up to: $<> + <>$.",
-    mean,
-    shortfall(0.3),
-    shortfall(0.1),
+two_tosses = sum(
+    (P if a else Q)
+    * (P if b else Q)
+    * (
+        math.log(1.2 / 1.3 if a else 0.8 / 0.7)
+        + math.log(1.2 / 1.1 if b else 0.8 / 0.9)
+    )
+    for a in (True, False)
+    for b in (True, False)
 )
 c.holds(
-    "the mean log is the sum of the shortfalls",
-    abs(mean - shortfall(0.3) - shortfall(0.1)) < 1e-12,
+    "the mean log of the gap after the two tosses is the sum of the shortfalls",
+    abs(two_tosses - shortfall(0.3) - shortfall(0.1)) < 1e-12,
 )
+c.prose("Turn the log back into a factor: $e^{0.0054} = <>$.", math.exp(0.0054))
+c.holds("about half a percent per toss", abs(math.exp(shortfall(0.3)) - 1.005) < 0.0005)
 c.prose(r"it is $1{,}000 \times 0.0054 = <>$", 1000 * shortfall(0.3))
 middle = 600 * math.log(1.2 / 1.3) + 400 * math.log(0.8 / 0.7)
 c.prose(r"is $600 \times (-0.0800) + 400 \times 0.1335 = <>$", middle)
@@ -279,7 +272,7 @@ c.holds(
     0 < np.sum(1 / k) - math.log(10**6) < 1,
 )
 c.prose("Every missed toss has a shortfall of <>", shortfall(0))
-c.prose(r"so Kelly's lead stays at $1.2/2 = <>$ for ever", 1.2 / 2)
+c.prose(r"and the gap stays at $1.2/2 = <>$ for ever", 1.2 / 2)
 c.prose(
     r"this is $\mu(0.3) = <>$. If they have chosen 10%, it is $\mu(0.1) = <>$.",
     growth(0.3),
@@ -445,12 +438,12 @@ c.holds(
     all(2.9 < typical[b] / typical[a] < 3.3 for a, b in zip(rows, rows[1:])),
 )
 c.prose(
-    "typically <> times as rich as the learner. After 100,000",
+    "After 1,000 tosses Kelly is typically <> times as rich as you,",
     typical[1000],
     about=True,
 )
 c.prose(
-    "After 100,000 tosses it is <> times, and it never stops",
+    "and after 100,000 tosses <> times. There is no sign",
     typical[100_000],
     about=True,
 )
@@ -468,13 +461,15 @@ c.holds(
     < 1e-10,
 )
 c.prose(r"$\sqrt{n \times 0.6 \times 0.4} = <>\sqrt{n}$", math.sqrt(0.24))
-c.prose("the share of heads is typically $<>/\\sqrt{n}$ away from 60%", math.sqrt(0.24))
+c.prose(
+    "the share of heads is usually about $<>/\\sqrt{n}$ away from 60%", math.sqrt(0.24)
+)
 c.prose(
     "That is <> points after 100 tosses, and half a point after 10,000.",
     100 * 0.49 / 10,
 )
 c.prose("by about $<>/\\sqrt{n}$.", 2 * math.sqrt(0.24))
-c.prose("the square of $0.98/\\sqrt{n}$ is $<>/n$", 0.98**2)
+c.prose("The square of $0.98/\\sqrt{n}$ is $<>/n$", 0.98**2)
 c.holds("0.96/1.92 is one half", abs(0.96 / 1.92 - 0.5) < 1e-12)
 c.prose(
     r"toss 100 costs you about $\frac1{200}$, and toss 1,000 about $\frac1{2{,}000}$"
@@ -511,7 +506,7 @@ c.prose(
     total[1000],
 )
 c.prose(
-    r"the typical lead is about $<>\sqrt{n}$. Ten times",
+    r"the typical gap is about $<>\sqrt{n}$. Ten times",
     typical[100_000] / math.sqrt(100_000),
 )
 c.prose(r"about $\sqrt{10} = <>$ times as large", math.sqrt(10))
@@ -524,7 +519,7 @@ def chance_below(limit, n):
 
 below = [chance_below(10, 10**e) for e in (3, 4, 5, 6)]
 c.prose(
-    "the chance that the lead is below 10. It is <> after 1,000 tosses, <> after 10,000, <> after 100,000 and <> after a million",
+    "the chance that the gap is below 10. It is <> after 1,000 tosses, <> after 10,000, <> after 100,000 and <> after a million",
     *below,
 )
 c.holds("it shrinks", all(a > 3 * b for a, b in zip(below, below[1:])))
@@ -575,13 +570,13 @@ c.holds(
 c.holds("head, head, tail: $2/3", abs(money(laplace, "HHT") - 2 / 3) < 1e-12)
 c.holds("head, tail, head: the same", abs(money(laplace, "HTH") - 2 / 3) < 1e-12)
 c.prose("with a chance of <>. So after six heads", binom.pmf(6, 10, P))
-c.prose(r"Kelly's lead is $11 \times 0.2508 = <>$", 11 * binom.pmf(6, 10, P))
+c.prose(r"the gap is $11 \times 0.2508 = <>$", 11 * binom.pmf(6, 10, P))
 c.holds(
     "six heads are the likeliest", int(np.argmax(binom.pmf(np.arange(11), 10, P))) == 6
 )
 c.prose("Its highest point is <> divided by the standard deviation.", norm.pdf(0))
 c.prose(
-    r"a chance of about $0.399/(0.49\sqrt{n}) = <>/\sqrt{n}$, and Kelly's lead is never more than about $n$ times that, $<>\sqrt{n}$.",
+    r"a chance of about $0.399/(0.49\sqrt{n}) = <>/\sqrt{n}$, and the gap is never more than about $n$ times that, $<>\sqrt{n}$.",
     norm.pdf(0) / math.sqrt(0.24),
     norm.pdf(0) / math.sqrt(0.24),
 )
@@ -684,9 +679,20 @@ z = P * math.sqrt(u) + Q * math.sqrt(v)
 half = 1.2 * math.sqrt(u) / z - 1
 extra = 1 / z**2
 c.prose(
-    "A head multiplies Kelly's lead by $1.2/1.3 = <>$, and a tail multiplies it by $0.8/0.7 = <>$. For this",
+    "A head multiplies the gap by <>, and a tail multiplies it by <>. Both",
     1 / u,
     1 / v,
+)
+c.prose(r"\quad <> = <> \times <> , \qquad", 1 / u, 1 / u / extra, extra)
+c.prose(r"\quad <> = <> \times <> .", 1 / v, 1 / v / extra, extra)
+c.prose(
+    "**The helper.** Where do the two numbers <> and <> come from?",
+    1 / u / extra,
+    1 / v / extra,
+)
+c.holds(
+    "the printed products are right to four decimals",
+    f"{0.9206 * 1.0027:.4f}" == "0.9231" and f"{1.1398 * 1.0027:.4f}" == "1.1429",
 )
 c.prose("and always stakes <>. That is almost exactly halfway", half)
 c.holds("almost exactly halfway between 30% and 20%", abs(half - 0.25) < 0.001)
@@ -729,9 +735,9 @@ c.holds(
     abs((1.2 / 1.3) / (1.2 / (1 + half)) ** 2 - (0.8 / 0.7) / (0.8 / (1 - half)) ** 2)
     < 1e-12,
 )
-c.prose("it makes Kelly's lead larger by <>.", extra - 1)
+c.prose("it makes the gap <> larger.", extra - 1)
 c.prose(
-    "After 1,000 tosses it has multiplied the lead by about <>,",
+    "After 1,000 tosses the interest has multiplied the gap by about <>,",
     extra**1000,
     about=True,
 )
@@ -851,7 +857,7 @@ c.prose(
     r"wait until the log is above 700 in place of 70, and $0.01 \times 700$ is 7 again"
 )
 c.prose(
-    "Then Kelly's lead is $1/3$, and its log is $<>$. So this game pulls with <>.",
+    "Then the gap is $1/3$, and its log is $<>$. So this game pulls with <>.",
     math.log(1 / 3),
     math.log(3),
 )
@@ -905,7 +911,7 @@ c.prose(r"the best growth rate is $\mu^* = <>$", best70)
 c.prose(r"$0.7 \log 1.2 + 0.3 \log 0.8 = <>$", growth(0.2, 0.7))
 c.prose("So the shortfall is $0.0823 - 0.0607 = <>$.", best70 - growth(0.2, 0.7))
 c.prose(
-    "the shortfalls add up to <>, and in the middle game Kelly's lead is about $e^{2.16} = <>$",
+    "the shortfalls add up to <>, and in the middle game the gap is about $e^{2.16} = <>$",
     100 * (best70 - growth(0.2, 0.7)),
     math.exp(100 * (best70 - growth(0.2, 0.7))),
 )
@@ -934,7 +940,7 @@ c.holds(
     abs(sum(1 / (2 * j) for j in range(10**6, 2 * 10**6)) - 0.5 * math.log(2)) < 1e-6,
 )
 c.prose(
-    r"= \frac12 \log 2 = <>$. That multiplies Kelly's lead by about $e^{0.35} = <>$.",
+    r"= \frac12 \log 2 = <>$. That multiplies the gap by about $e^{0.35} = <>$.",
     0.5 * math.log(2),
     math.sqrt(2),
 )
@@ -956,6 +962,26 @@ c.cell(
     row_of("You sit out")[2].split("infinity: ")[1].split()[0],
 )
 c.cell("tbl-all: the splitter", math.log(2), row_of("You split")[2].split()[0])
+
+
+def typical_in(start):
+    """The factor that the last column gives for the gap after 1,000 tosses."""
+    return row_of(start)[3].split("typically ")[1].split()[0]
+
+
+middle = median(
+    np.arange(1001) * math.log(1.2 / 1.3)
+    + (1000 - np.arange(1001)) * math.log(0.8 / 0.7),
+    binom.pmf(np.arange(1001), 1000, P),
+)
+missed = sum(1 for i in range(1, 1001) if i & (i - 1) == 0)
+c.cell(
+    "tbl-all: 30%, the gap after 1,000 tosses",
+    round(math.exp(middle) / 10) * 10,
+    typical_in("You always"),
+)
+c.cell("tbl-all: the learner's gap", round(typical[1000]), typical_in("You learn"))
+c.cell("tbl-all: ten missed tosses", typical_kelly(missed), typical_in("You sit out"))
 closer = next(line for line in c.raw.splitlines() if line.startswith("Guess. Better."))
 c.holds("the closer has 8 to 12 words", 8 <= len(closer.split()) <= 12)
 c.holds("nothing happens 'in the mean'", "in the mean" not in c.text)

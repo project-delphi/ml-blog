@@ -361,6 +361,19 @@ c.prose(
     about=True,
 )
 c.prose("That was $0.6 \\times <> + 0.4 \\times <> = <>$.", 1.25, 0.625, 1)
+c.prose("still the ratio moves, from <> to <> or <>.", 0.625, 0.625 / 1.2, 0.625 / 0.8)
+c.holds(
+    "the tree folded in two steps is the last column of the table added up",
+    0.6 * (0.6 * 2.083 + 0)
+    + 0.4 * (0.6 * 0.521 + 0.4 * 0.781)
+    - (0.36 * 2.083 + 0.24 * 0.521 + 0.16 * 0.781)
+    < 1e-12,
+)
+c.holds(
+    "you are the challenger: the limit sign stays inside the box on Fatou's lemma",
+    c.raw.count("\\lim") == 1
+    and c.raw.index("\\lim") > c.raw.index("## Fatou's lemma, in letters"),
+)
 c.holds(
     "... and it fades from 10 to 50, 100, 200 and 400 tosses",
     chase_ahead(10)

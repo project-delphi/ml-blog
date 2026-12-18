@@ -401,7 +401,7 @@ c.prose(
     about=True,
 )
 c.prose(
-    "On these five coins they stake <>, <>, <>, <> and <>.",
+    "On these five coins that makes <>, <>, <>, <> and <>.",
     *(2 * x - 1 for x in (0.51, 0.6, 0.75, 0.9, 0.99)),
 )
 c.prose(
@@ -443,15 +443,15 @@ for row, tails in zip(c.table("tbl-kelly"), range(4), strict=True):
         sorted(row[0].split(", "))
         == sorted(x for x in sequences(3) if x.count("T") == tails),
     )
-    c.cell(f"tbl-kelly row {tails}: at the end", float(kelly[s]), row[1].split()[0])
-    c.cell(
-        f"tbl-kelly row {tails}: in the ticket", float(kelly[s] / 8), row[2].split()[0]
-    )
-    c.cell(f"tbl-kelly row {tails}: the chance", float(chance_of(s)), row[3].split()[0])
+    c.cell(f"tbl-kelly row {tails}: at the end", float(kelly[s]), row[1])
+    c.cell(f"tbl-kelly row {tails}: in the ticket", float(kelly[s] / 8), row[2])
+    c.cell(f"tbl-kelly row {tails}: the chance", float(chance_of(s)), row[3])
     c.holds(
         f"tbl-kelly row {tails}: the share is the chance",
         kelly[s] / 8 / 500 == chance_of(s),
     )
+c.prose("even three heads give them only \\$<>.", kelly["HHH"])
+c.prose("You get the same \\$864 if you put $864/8 = <>$ dollars", kelly["HHH"] / 8)
 c.prose("$108 + 3 \\times 72 + 3 \\times 48 + 32 = <>$", sum(kelly.values()) / 8)
 c.prose(
     "\\$108 is <> of \\$500, and <> is the chance of HHH. \\$72 is <> of \\$500, and so on.",
@@ -460,6 +460,13 @@ c.prose(
     F(72, 500),
 )
 c.holds("none of the pieces is a full ticket", max(kelly.values()) / 8 < 125)
+c.holds(
+    "the footnote's factors, on both coins",
+    [1 + s for s in (F(1, 5), F(1, 2))] == [2 * F(3, 5), 2 * F(3, 4)]
+    and [1 - s for s in (F(1, 5), F(1, 2))] == [2 * F(2, 5), 2 * F(1, 4)]
+    and "$1.2 = 2 \\times 0.6$, and a tail by $0.8 = 2 \\times 0.4$" in c.text
+    and "$1.5 = 2 \\times 0.75$ and $0.5 = 2 \\times 0.25$" in c.text,
+)
 
 
 def allowance(n, tickets):
@@ -474,18 +481,15 @@ def allowance(n, tickets):
     )
 
 
-def kelly_holds(start, n, tails):
-    return start * math.exp((n - tails) * math.log(1.2) + tails * math.log(0.8))
+def kelly_holds(start, n, tails, up=1.2, down=0.8):
+    return start * math.exp((n - tails) * math.log(up) + tails * math.log(down))
 
 
-def kelly_allowance(log_need, n):
+def kelly_allowance(log_need, n, p=0.6):
     """The largest number of tails with which Kelly's log money has grown by log_need."""
+    up, down = math.log(2 * p), math.log(2 * (1 - p))
     return max(
-        (
-            j
-            for j in range(n + 1)
-            if (n - j) * math.log(1.2) + j * math.log(0.8) >= log_need - 1e-9
-        ),
+        (j for j in range(n + 1) if (n - j) * up + j * down >= log_need - 1e-9),
         default=-1,
     )
 
@@ -502,9 +506,44 @@ def touched(goal, n):
     return done
 
 
+def race(p, n):
+    """From half of the goal: usual tails, give or take, both allowances and both chances."""
+    q, tails = 1 - p, np.arange(n + 1)
+    k = kelly_allowance(math.log(2), n, p)
+    best = binom.cdf(n // 2 - 1, n, q) + binom.pmf(n // 2, n, q) / 2
+    assert n % 2 == 0 and tails[-1] == n
+    return n * q, math.sqrt(n * p * q), k, n // 2 - 1, binom.cdf(k, n, q), best
+
+
+# four tosses: the first full ticket
+four = kelly_allowance(math.log(2), 4)
+c.prose(
+    "Now there are $2^4 = <>$ sequences, so a full ticket costs only $1{,}000/16 = <>$ dollars.",
+    16,
+    62.5,
+)
+c.prose(
+    "HHHH has a chance of $0.6^4 = <>$, so Kelly puts $0.1296 \\times 500 = <>$ dollars into this ticket. That is a full ticket and a little more. After four heads Kelly holds \\$<>.",
+    0.6**4,
+    64.8,
+    500 * 1.2**4,
+)
+c.holds("with one tail the piece is too small", four == 0 and 0.6**3 * 0.4 * 500 < 62.5)
+c.prose(
+    "That gives them a chance of <>. The best strategy has <>.",
+    0.6**4,
+    by_tickets(500, 4),
+)
+
 # from $500 to $1,000 in 100 and in 1,000 tosses
 half = {n: allowance(n, 2 ** (n - 1)) for n in (100, 1000)}
-kellys = {n: kelly_allowance(math.log(2), n) for n in (100, 1000)}
+c.prose(
+    "With 43 tails there are <> heads, and when the bell rings Kelly holds $500 \\times 1.2^{57} \\times 0.8^{43} \\approx <>$ dollars. With 44 tails it is only \\$<>. So Kelly's allowance is <> tails.",
+    57,
+    round(kelly_holds(500, 100, 43), -1),
+    round(kelly_holds(500, 100, 44), -1),
+    race(0.6, 100)[2],
+)
 c.prose(
     "So the likelier half are all the tickets with at most <> tails, and half of those with exactly <>. The allowance is <> tails, and sometimes <>.",
     half[100][0],
@@ -517,45 +556,166 @@ c.holds(
     2**99 - sum(comb(100, i) for i in range(50)) == comb(100, 50) // 2,
 )
 c.prose(
-    "With 43 tails they hold \\$<> at the end. With one tail more they hold only \\$<>. So Kelly's allowance is <> tails.",
-    round(kelly_holds(500, 100, 43), -1),
-    round(kelly_holds(500, 100, 44), -1),
-    kellys[100],
+    "so usually about <> times in 100 tosses.",
+    40,
 )
 c.prose(
-    "**The coin** lands tails about <> times in 100 tosses, give or take <>.",
+    "Here it is $\\sqrt{100 \\times 0.6 \\times 0.4} \\approx <>$ tails. So the coin brings <> tails, *give or take* <>.",
+    math.sqrt(100 * 0.24),
     40,
     math.sqrt(100 * 0.24),
     about=True,
 )
+inside = binom.cdf(45, 100, 0.4) - binom.cdf(34, 100, 0.4)
 c.prose(
-    "The best strategy makes it with a chance of <>, and Kelly with a chance of <>.",
-    half[100][1],
-    binom.cdf(kellys[100], 100, 0.4),
+    "In about three games out of four the number of tails is between <> and <>.", 35, 45
 )
-c.prose("If they stopped there, their chance would be <>.", touched(2, 100))
+c.holds(f"about three games out of four: {inside:.3f}", abs(inside - 0.75) < 0.02)
 c.prose(
-    "In this game these are the numbers from <> to <>, and sometimes <>.",
-    kellys[100] + 1,
-    half[100][0],
+    "and you get Kelly's chance, <>. For the best strategy you add up all the bars up to <> tails, and half of the bar at <>. That gives <>.",
+    race(0.6, 100)[4],
+    49,
     50,
+    half[100][1],
 )
+c.prose("their chance would be <>.", touched(2, 100))
+c.holds(
+    "the two ways to the best chance agree",
+    all(abs(race(0.6, n)[5] - half[n][1]) < 1e-12 for n in half),
+)
+for label, coin, rows in (
+    ("tbl-time", 0.6, (100, 1000)),
+    ("tbl-far", 0.51, (1000, 10_000)),
+):
+    for row, n in zip(c.table(label), rows, strict=True):
+        usual, spread, k, b, kelly_chance, best = race(coin, n)
+        c.holds(f"{label} {n}: tosses", num(row[0]) == n)
+        tails_, give = re.fullmatch(
+            r"([\d,]+) tails,<br>give or take (\d+)", row[1]
+        ).groups()
+        c.cell(f"{label} {n}: the usual number", usual, tails_)
+        c.cell(f"{label} {n}: give or take", spread, give, about=True)
+        c.holds(
+            f"{label} {n}: allowances",
+            (num(row[2].split()[0]), num(row[3].split()[0])) == (k, b),
+        )
+        c.cell(f"{label} {n}: Kelly's chance", kelly_chance, row[4])
+        if row[5] == "nearly 100%":
+            c.holds(f"{label} {n}: nearly 100%", best > 0.9995)
+        else:
+            c.cell(f"{label} {n}: the best chance", best, row[5])
 c.prose(
-    "The coin brings about <> tails, give or take <>. The best strategy allows <>, and Kelly allows <>.",
-    400,
-    math.sqrt(1000 * 0.24),
-    half[1000][0],
-    kellys[1000],
+    "With 100 tosses it is $43 - 40 = <>$ tails. The give-or-take is <>,",
+    race(0.6, 100)[2] - 40,
+    race(0.6, 100)[1],
     about=True,
 )
 c.prose(
-    "So now both of them win nearly always, Kelly with a chance of <>.",
-    binom.cdf(kellys[1000], 1000, 0.4),
+    "With 1,000 tosses the cushion is $447 - 400 = <>$ tails, and the give-or-take is only <>.",
+    race(0.6, 1000)[2] - 400,
+    race(0.6, 1000)[1],
+    about=True,
 )
-c.holds("both win nearly always", half[1000][1] > 0.999)
+c.holds(
+    "three times its typical bad luck, one game out of a thousand",
+    abs(47 / race(0.6, 1000)[1] - 3) < 0.1
+    and abs(1 - race(0.6, 1000)[4] - 0.001) < 0.0003
+    and "about three times its usual bad luck. That happens in only about one game out of a thousand."
+    in c.text,
+)
+cushion = {n: race(0.6, n)[2] - 0.4 * n for n in (1000, 10_000, 100_000)}
+c.holds(
+    "the cushion grows roughly in step with the tosses",
+    all(abs(cushion[10 * n] / cushion[n] / 10 - 1) < 0.07 for n in (1000, 10_000)),
+)
+c.holds(
+    "ten times as many tosses, three times the give-or-take",
+    abs(math.sqrt(10) - 3) < 0.2,
+)
+
+# how far away is far away?
+c.prose("so Kelly stakes only <> on it", 2 * 0.51 - 1)
+c.prose(
+    "The coin usually brings <> tails, and Kelly allows only <>.",
+    race(0.51, 1000)[0],
+    race(0.51, 1000)[2],
+)
+c.holds(
+    "about one game out of five",
+    abs(race(0.51, 1000)[4] - 0.2) < 0.02
+    and "makes it in only about one game out of five" in c.text,
+)
+c.prose(
+    "there is a cushion of <> tails, but the give-or-take is <>.",
+    race(0.51, 10_000)[2] - 4900,
+    race(0.51, 10_000)[1],
+    about=True,
+)
+c.holds(
+    "about as good as 100 tosses of the 60% coin",
+    abs(race(0.51, 10_000)[4] - race(0.6, 100)[4]) < 0.025,
+)
+
+
+def far(p, most):
+    """The number of tosses from which on the cushion is always twice the give-or-take."""
+    n = np.arange(1, most)
+    k = np.floor((n * math.log(2 * p) - math.log(2)) / math.log(p / (1 - p)) + 1e-9)
+    near = k - n * (1 - p) < 2 * np.sqrt(n * p * (1 - p))
+    last = int(n[near][-1])
+    return last + 1, binom.cdf(k[last], n[last], 1 - p)
+
+
+(n60, c60), (n51, c51) = far(0.6, 5000), far(0.51, 200_000)
+c.prose(
+    "Then Kelly makes it in about <> games out of 100",
+    100 * (c60 + c51) / 2,
+    about=True,
+)
+c.holds("98 on each of the two coins", round(100 * c60) == round(100 * c51) == 98)
+c.prose(
+    "this takes about <> tosses of the 60% coin, but about <> tosses of the 51% coin.",
+    round(n60, -1),
+    round(n51, -3),
+)
+c.holds(f"nearly a hundred times as many: {n51 / n60:.1f}", 90 < n51 / n60 < 100)
+c.prose("Kelly's stake on the 51% coin is ten times smaller, <> and not <>.", 0.02, 0.2)
+
+# the worst start with three tosses, by going through every amount
+
+
+def both_chances(money, n=3):
+    fortunes = {
+        s: money * F(6, 5) ** s.count("H") * F(4, 5) ** s.count("T") for s in kelly
+    }
+    return by_tickets(money, n), sum(
+        chance_of(s) for s, m in fortunes.items() if m >= 1000
+    )
+
+
+c.prose(
+    "From \\$300 the best chance is <>, and Kelly has none. That is a difference of <> percentage points.",
+    both_chances(300)[0],
+    100 * both_chances(300)[0],
+)
+c.prose(
+    "From \\$900 the best chance is <>, and Kelly has <>. That is a difference of only <> points.",
+    *both_chances(900),
+    100 * (both_chances(900)[0] - both_chances(900)[1]),
+)
+gap3 = {m: both_chances(m)[0] - both_chances(m)[1] for m in range(0, 1001, 5)}
+c.prose(
+    "The largest difference of all is the one from our \\$500. It is <> points.",
+    100 * max(gap3.values()),
+)
+c.holds(
+    "Kelly has none from $300, and $500 is a worst start",
+    both_chances(300)[1] == 0
+    and gap3[500] == max(gap3.values()) == dp.sup_gap_exact(P, 3),
+)
 
 # the hard starts: an allowance of exactly 40% tails, and not one ticket more
-hard, pmf, need = {}, {}, {}
+hard, pmf, need, gap = {}, {}, {}, {}
 for row, n in zip(c.table("tbl-hard"), (100, 1000, 10_000), strict=True):
     j = 2 * n // 5
     tickets = sum(comb(n, i) for i in range(j + 1))
@@ -563,25 +723,20 @@ for row, n in zip(c.table("tbl-hard"), (100, 1000, 10_000), strict=True):
     k = kelly_allowance(log_need, n)
     hard[n], pmf[n] = j - k, binom.pmf(j, n, 0.4)
     best, kelly_chance = binom.cdf(j, n, 0.4), binom.cdf(k, n, 0.4)
+    gap[n] = best - kelly_chance
     c.holds(f"tbl-hard {n}: tosses", num(row[0]) == n)
     c.holds(
         f"tbl-hard {n}: allowances",
         (num(row[1].split()[0]), num(row[2].split()[0])) == (j, k),
     )
-    c.cell(f"tbl-hard {n}: numbers of tails", j - k, row[3].split()[0])
-    c.cell(f"tbl-hard {n}: the likeliest", pmf[n], row[4])
-    times, chance, product_ = re.fullmatch(
-        r"\$(\d+) \\times ([\d.]+)\\% \\approx (\d+)\\%\$", row[5]
-    ).groups()
     c.holds(
-        f"tbl-hard {n}: the product",
-        int(times) == j - k
-        and chance + "%" == row[4]
-        and round((j - k) * pmf[n] * 100) == int(product_),
+        f"tbl-hard {n}: between the two",
+        row[3] == f"{k + 1:,} to {j:,}:<br>{j - k} numbers",
     )
+    c.cell(f"tbl-hard {n}: the likeliest", pmf[n], row[4])
+    c.cell(f"tbl-hard {n}: all together", (j - k) * pmf[n], row[5], about=True)
     c.holds(
-        f"tbl-hard {n}: the difference is smaller than that ({best - kelly_chance:.4f})",
-        0 < best - kelly_chance < (j - k) * pmf[n],
+        f"tbl-hard {n}: the gap is smaller than that", 0 < gap[n] < (j - k) * pmf[n]
     )
     c.holds(
         f"tbl-hard {n}: 40% is the likeliest number",
@@ -594,76 +749,139 @@ for row, n in zip(c.table("tbl-hard"), (100, 1000, 10_000), strict=True):
     start = GOAL * math.exp(-log_need)
     if n == 100:
         c.prose(
-            "In a game of 100 tosses that is \\$<>, if you need \\$1,000.",
+            "The hard start is \\$<>, the price of all the tickets with at most 40 tails. With the same money Kelly is allowed only <> tails.",
             start,
+            k,
             about=True,
         )
+        c.prose(
+            "the four numbers have a chance of <>. The best strategy wins with <>, and Kelly with <>.",
+            gap[n],
+            best,
+            kelly_chance,
+        )
     else:
-        c.holds(f"{n}: much less than a cent", start < 1e-5)
+        c.holds(f"{n}: far less than a cent", start < 1e-5)
     need[n] = math.exp(log_need - (n - j) * math.log(1.2) - j * math.log(0.8))
     c.holds(
-        f"{n}: Kelly needs at most 1.25 sqrt(n) times as much",
-        need[n] <= 1 / pmf[n] <= 1.25 * math.sqrt(n),
+        f"{n}: Kelly needs at most 1.23 sqrt(n) times as much",
+        need[n] <= 1 / pmf[n] and abs(1 / pmf[n] / math.sqrt(n) - 1.23) < 0.01,
     )
-c.prose("first <> tails, then <>, then <>.", *hard.values())
-c.prose("first <>, then <>, then <>.", *pmf.values())
+    c.holds(
+        f"{n}: 0.81/sqrt(n) is the chance in the table",
+        abs(0.81 / math.sqrt(n) - pmf[n])
+        < 0.6 * 10 ** -(len(row[4].split(".")[1]) + 1),
+    )
 c.prose(
-    "So the product in the last column shrinks, from <> to <> to <>.",
+    "So all four together have a chance of at most $4 \\times 8.1\\% \\approx <>$.",
+    4 * pmf[100],
+    about=True,
+)
+c.prose("The likeliest of them is <>, and it has a chance of <>.", 40, pmf[100])
+grown = math.exp(1000 * (0.6 * math.log(1.2) + 0.4 * math.log(0.8)))
+c.holds(
+    f"Kelly's money typically grows more than 500 million times: {grown:.3g}",
+    5e8 < grown < 6e8 and "more than 500 million times" in c.text,
+)
+c.prose("between the two allowances: <>, then <>, then <>.", *hard.values())
+c.prose("gets much less likely: <>, then <>, then <>.", *pmf.values())
+c.prose(
+    "So the last column shrinks, from <> to <> to <>.",
     *(hard[n] * pmf[n] for n in hard),
     about=True,
 )
-c.prose(
-    "Even the likeliest one, 4,000, has a chance of only <>. So all ten together have a chance of at most <>.",
-    pmf[10_000],
-    10 * pmf[10_000],
+c.prose("a game that is ten times as long adds only <>.", hard[1000] - hard[100])
+c.holds(
+    "adds 3 each time, and divides the chance by about 3",
+    hard[10_000] - hard[1000] == 3
+    and all(3 < pmf[n] / pmf[10 * n] < 3.3 for n in (100, 1000))
+    and "divides it by about 3." in c.text,
 )
-c.prose("$1.2/0.8 = <>$", 1.5)
+shared = binom.cdf(4049, 10_000, 0.4) - binom.cdf(3950, 10_000, 0.4)
+c.prose("it brings 4,000 tails, give or take <>.", math.sqrt(2400), about=True)
+c.holds(
+    "ten and a hundred numbers share most of the chance", min(inside, shared) > 0.66
+)
 c.prose(
-    "$1/0.0081 \\approx <>$ times as much as the best strategy. (A computer says that it is <> times.)",
-    1 / 0.0081,
+    "To be allowed 4,000 tails as well, Kelly would need <> times as much money.",
     need[10_000],
     about=True,
 )
-c.holds("which is right without rounding too", abs(1 / pmf[10_000] - 123) < 0.5)
-c.prose("$1.5^{12} \\approx <>$ is more than <>.", 1.5**12, 1 / pmf[10_000], about=True)
-c.holds(
-    "eleven tails would not do",
-    1.5**11 < 1 / pmf[10_000] < 1.5**12 and hard[10_000] == 10,
+c.prose("$1.2/0.8 = <>$", 1.5)
+c.prose(
+    "ten tails less make them $1.5^{10} \\approx <>$ times as rich.",
+    1.5**10,
+    about=True,
 )
+c.holds("nine would not do", 1.5**9 < need[10_000] < 1.5**10)
+c.prose("<> and <> with 1,000 tosses.", race(0.6, 1000)[2], half[1000][0])
 
 
-def race(p, n):
-    """From half of the goal: the best chance and Kelly's, for any coin."""
-    tails = np.arange(n + 1)
-    log_money = (
-        math.log(0.5) + (n - tails) * math.log(2 * p) + tails * math.log(2 * (1 - p))
-    )
-    return binom.cdf(n // 2 - 1, n, 1 - p) + binom.pmf(n // 2, n, 1 - p) / 2, binom.pmf(
-        tails[log_money >= -1e-9], n, 1 - p
-    ).sum()
+def best_from(money, n):
+    """The best allowance and chance from this much money, with n tosses."""
+    return allowance(n, int(F(money) / 1000 * 2**n))
 
 
-c.holds(
-    "the two ways to the best chance agree",
-    abs(race(0.6, 100)[0] - half[100][1]) < 1e-12,
+def kelly_from(money, n):
+    return binom.cdf(kelly_allowance(math.log(1000 / float(money)), n), n, 0.4)
+
+
+worst = max(
+    (best_from(F(m, 10), 100)[1] - kelly_from(F(m, 10), 100), m / 10)
+    for m in range(50, 5000)
 )
 c.prose(
-    "With 1,000 tosses of this coin the best strategy has a chance of <>, and Kelly has only <>. With 10,000 tosses it is <> against <>.",
-    *race(0.51, 1000),
-    *race(0.51, 10_000),
+    "With 100 tosses the worst start is about \\$<>. There the best strategy is allowed <> tails, and sometimes 42. The best chance is <>, and Kelly has <>.",
+    worst[1],
+    best_from(F(round(10 * worst[1]), 10), 100)[0],
+    best_from(F(round(10 * worst[1]), 10), 100)[1],
+    kelly_from(worst[1], 100),
+    about=True,
 )
-c.prose("so Kelly stakes only <> on it", 2 * 0.51 - 1)
 gaps = [
     float(dp.sup_gap_exact(P, 3)),
     *(dp.sup_gap(0.6, n) for n in (100, 1000, 10_000, 100_000)),
 ]
 c.prose(
-    "this largest difference is <> points with 3 tosses, <> with 100, <> with 1,000, <> with 10,000 and <> with 100,000.",
+    "the largest difference is <> percentage points with 3 tosses, <> with 100, <> with 1,000, <> with 10,000 and <> with 100,000.",
     *(100 * g for g in gaps),
     about=True,
 )
+c.holds(
+    "a little more than in the table",
+    all(0 < g - hard[n] * pmf[n] < 0.05 for g, n in zip(gaps[1:3], (100, 1000))),
+)
 c.prose(
     "For example, $\\phi_3(0.5) = <>$ and $\\phi_3^*(0.5) = <>$.", by_trying(500, 3), 0
+)
+
+# the second box
+c.prose(
+    "get <> of Kelly's money, because that is the chance of 4,000 tails", pmf[10_000]
+)
+c.prose(
+    "So Kelly needs at most $1/0.0081 \\approx <>$ times as much money as the best strategy. (The true number is <>,",
+    1 / 0.0081,
+    need[10_000],
+    about=True,
+)
+c.holds("which is right without rounding too", abs(1 / pmf[10_000] - 123) < 0.5)
+c.prose(
+    "<> tails less make them $1.5^{12} \\approx <>$ times as rich. That is more than <>. So Kelly's allowance is at most <> tails smaller than 4,000. (The true number is <>.)",
+    12,
+    1.5**12,
+    1 / pmf[10_000],
+    12,
+    hard[10_000],
+    about=True,
+)
+c.holds("eleven tails would not do", 1.5**11 < 1 / pmf[10_000] < 1.5**12)
+c.prose("for 10,000 tosses it gives $0.81/100 = <>$", 0.0081)
+c.prose("$\\sqrt n$ gets about <> times as large", math.sqrt(10))
+c.prose("because $1.5^3 \\approx <>$", 1.5**3)
+c.holds(
+    "0.81 is the constant of the 60% coin",
+    abs(1 / math.sqrt(2 * math.pi * 0.24) - 0.8143) < 1e-3,
 )
 c.holds(
     "'not without gratification' is his",
@@ -673,11 +891,6 @@ c.holds(
 c.holds(
     "'somewhat tedious' is his",
     "The proof is somewhat tedious" in EDITION and "somewhat tedious" in c.text,
-)
-c.holds(
-    "0.8/sqrt(n)",
-    abs(1 / math.sqrt(2 * math.pi * 0.24) - 0.8) < 0.02
-    and all(abs(pmf[n] * math.sqrt(n) - 0.8) < 0.02 for n in pmf),
 )
 
 # --- try it yourself -----------------------------------------------------------------------
@@ -729,16 +942,61 @@ c.prose(
 )
 c.prose("It is \\$250 away, so Breiman's rule bets \\$<>.", rule(450, 4, G4))
 c.prose(
-    "The chance of HHHH is <>, so $0.1296 \\times 500 = <>$ dollars are on that ticket. A full ticket costs $1{,}000/16 = <>$ dollars.",
-    0.1296,
-    64.8,
-    62.5,
+    "With 6 tails there are <> heads, and they end with $500 \\times 1.5^{14} \\times 0.5^6 \\approx <>$ dollars. With 7 tails it is only \\$<>. So they are allowed <> tails.",
+    14,
+    round(kelly_holds(500, 20, 6, 1.5, 0.5)),
+    round(kelly_holds(500, 20, 7, 1.5, 0.5)),
+    kelly_allowance(math.log(2), 20, 0.75),
 )
 c.prose(
-    "After four heads they hold \\$<>, and their chance is <>. The best strategy has <>.",
-    500 * 1.2**4,
-    dp.phi_star(P, 4, F(1, 2)),
-    by_tickets(500, 4),
+    "The coin usually brings <> tails, give or take $\\sqrt{20 \\times 0.75 \\times 0.25} \\approx <>$. So the cushion is <> tail.",
+    20 * 0.25,
+    math.sqrt(20 * 0.1875),
+    6 - 5,
+    about=True,
+)
+c.prose("so they stake <> on every toss", 2 * 0.75 - 1)
+
+
+def kelly_who_stops(tosses, start=500, goal=1000):
+    """The chance of a Kelly gambler on the 60% coin who stops as soon as they hold the goal."""
+    playing, there = {0: 1.0}, 0.0  # heads so far: chance of still playing
+    for n in range(1, tosses + 1):
+        after = {}
+        for heads, chance in playing.items():
+            for new, p in ((heads + 1, 0.6), (heads, 0.4)):
+                if start * 1.2**new * 0.8 ** (n - new) >= goal:
+                    there += chance * p
+                else:
+                    after[new] = after.get(new, 0.0) + chance * p
+        playing = after
+    return there
+
+
+stops = kelly_who_stops(100)
+c.prose("If they stopped at \\$1,000 as well, their chance would be <>.", stops)
+c.holds(
+    "most of the difference between Kelly and the best strategy comes from that rule",
+    stops - race(0.6, 100)[4] > 0.5 * (race(0.6, 100)[5] - race(0.6, 100)[4]),
+)
+c.holds(
+    "exercise 7: four numbers with 100 tosses, ten with 10,000",
+    (hard[100], hard[10_000]) == (4, 10)
+    and "four numbers of tails make a difference in a game of 100 tosses, and ten in a game of 10,000"
+    in c.text,
+)
+c.prose(
+    "each one is much less likely, at most <> and not <>. So all together their chance goes down, from at most <> to at most <>.",
+    pmf[10_000],
+    pmf[100],
+    hard[100] * pmf[100],
+    hard[10_000] * pmf[10_000],
+    about=True,
+)
+c.prose(
+    r"have a chance of at most $10 \times 0.81\% \approx <>$.",
+    hard[10_000] * pmf[10_000],
+    about=True,
 )
 c.prose(
     "You can buy four tickets, and they win with a chance of <>. Bet \\$<> now. After a head you hold \\$<>, and then you may still have one tail. After a tail you hold \\$<>,",

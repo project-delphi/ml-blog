@@ -557,6 +557,28 @@ Branch: `post/favorable-games`. Nothing is merged; nothing is committed yet unle
       tosses, and for the 90% coin with 3,000.
     - **Landing page and `parts.yml`** are in plain words, with no name or symbol that the reader of
       Part 1 has not met.
+    - **The series round (2026-12-18).** One fresh reviewer read Parts 1–7 in order. Every number was
+      right. Clarity 9, 9, 8, 7, 6, 7, 8 and ease 8, 8, 7, 6, 4, 6, 7 for the seven parts. What changed:
+      - *One claim, one sentence.* "No way of betting has more than a small chance of ending up far
+        ahead of the Kelly gambler" stands on the landing page, in Part 1 and in Part 7. The old "no
+        way of betting beats it" was too strong: a small lead is for sale.
+      - *Told once.* The gambler who looks back, with the tree picture, is now in Part 3 only, and
+        Breiman's theorem about the ratio is quoted in Part 4 only.
+      - *Part 5 has a new middle.* It opens with the gambler who sits out tosses 1, 2, 4, 8 and still falls
+        behind without end. "Kelly's lead" became *the gap*, because a lead below 1 made no sense. A new
+        open section says why good luck can't save you (a fixed interest on every toss), and the two
+        halves of the proof are in closed boxes. From the learner on, everybody may bet on tails.
+      - *Part 6* says why a mean may judge a race, its program is plain Python, and the computer's search
+        for the fastest strategy is in a box. "Doubling game" became *two-thirds game*, and "climb"
+        became *distance covered*.
+      - *Part 7* says openly that Kelly never stops at the goal, and that 91.2% is the fair comparison. The
+        table behind the last theorem is in a box.
+      - *Part 2*: the second half of the growth rate is the *drag* (it was "cost", a word that Part 5 needs).
+      - In exercises a *classmate* bets, and a *friend* only takes the bets.
+    - **Part 8 (done 2026-12-18), `favorable-games-boosted-trees`.** Design in `notes/part8-design.md`. One
+      review (7/6/7), then large parts were written again. It opens with the horse race, as announced
+      to Ravi. Its one rule: *your average step is the Market's log-loss minus your log-loss*. The Market
+      of the electricity bets is our own small program, and the post says so.
 
 ## Scope moves (my calls while drafting Part 3; Ravi can overrule at B)
 

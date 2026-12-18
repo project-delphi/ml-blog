@@ -20,11 +20,20 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
 - [x] Part 7 `favorable-games-sawtooth`, one review round, 7/7/8 before the fixes; its last third
       was written again afterwards
 - [x] Landing page and `parts.yml` in plain words
-- [ ] One fresh reviewer reads Parts 1–7 in order (`review/mk_series.py`); fix; render all seven
-      parts and the landing page, so that their navigation shows the new titles; Checkpoint B
-- [ ] **Part 8 `favorable-games-boosted-trees`**: the draft (`part8-a/b/c.qmd`), its checks
-      (`try8.py`, `check_part8.mjs`), lab functions (`elec_new.js`) and `install8.py` are in the
-      scratchpad. The pipeline `favgames.runs.elec_bets` has run, and its results are in `cache/`
+- [x] One fresh reviewer has read Parts 1–7 in order (`review/series-r1.report.md`): every number
+      right; clarity 9 9 8 7 6 7 8, ease 8 8 7 6 4 6 7
+- [x] The series round (decision 18): all points of that report worked into Parts 1–7, and all seven
+      parts and the landing page rendered again. **The posts are the source of truth now**: edit
+      `posts/<slug>/index.qmd`, not a draft in a scratchpad
+- [x] Part 8 `favorable-games-boosted-trees`: one review round (7/6/7), then rewritten in large parts
+- [ ] **Checkpoint B:** Ravi reads Parts 1–7, the landing page and the edition
+- [ ] Part 9 `favorable-games-sp500`: data, module, tests and `notes/part9-design.md` done; write it.
+      It gets the sentence on the rough ride: on the 60% coin the chance is 46% that Kelly's money is
+      at some time down to half of the start (23%: a quarter)
+- [ ] Part 10 `favorable-games-options`: design, pipeline, draft
+
+The main claim, the same sentence on the landing page, in Part 1 and in Part 7: *no way of betting has
+more than a small chance of ending up far ahead of the Kelly gambler* (a small lead is for sale).
 
 **Waiting on Ravi:** the rights to publish the 1961 transcription (don't push without
 flagging it); the Checkpoint B read. Defaults in use until Ravi says otherwise: the horse
@@ -69,32 +78,31 @@ side material in closed boxes. A visible "Try it yourself" box on a *new* case, 
 
 ## Words the series has fixed, in the order the reader meets them
 
-- **Part 1:** *stake* = the fraction f, *bet* = the dollars; *average* = of results that
-  happened, *mean* = of results that could happen; factor V_k, log factor W_k = ln V_k,
-  average step W̄_n, growth rate μ(f), best stake or Kelly fraction f*, μ*, the brink f_c,
-  heads H_k, spread σ(f), "with probability 1", favourable. "Broke" means holding 0.
-- **Part 2:** odds o count the stake; break-even chance 1/o; edge po − 1; profit on a winning
-  dollar o − 1; gain and cost; a *strategy*; p_k, q_k, o_k, f_k, μ_k; W̄_n (what happened to
-  you) against μ̄_n (what your strategy was worth); *independent*; *Kelly gambler*.
-- **Part 3:** ratio to Kelly S_n/S_n^*; 𝔼[X]; lim ("settles"); the mean *escapes*; Fatou's
-  lemma for X_n ≥ 0 that settles; *fair* bet; Markov's inequality; stakes that "look back";
-  Λ; "a.s.".
-- **Not introduced yet:** conditional mean, martingale, the splits λ, iid, Jensen, KL
-  divergence, concavity. φ and θ(a) are kept for Part 7; ε is the estimation error of Part 8;
-  entropy must not be written H(·).
+- **Part 1:** *stake* = the fraction f, *bet* = the dollars; factor V_k, log factor W_k = ln V_k,
+  *average step* W̄_n = what happened, *growth rate* μ(f) = its mean; *on average* (adverb), *the
+  mean* (noun); best stake or Kelly stake f*, μ*; *the brink* f_c (39% on the 60% coin); heads H_k;
+  *the usual distance* = the standard deviation; *typical* only for the middle gambler or game;
+  "with probability 1". *Favorable* is the defined word; elsewhere British *favour*.
+- **Part 2:** odds o count the stake; break-even chance 1/o; edge po − 1; gain and *drag*; a
+  *strategy*; p_k, q_k, o_k, f_k, μ_k; W̄_n (what happened to you) against μ̄_n (what your strategy
+  was worth); *the Kelly gambler*.
+- **Part 3:** ratio to Kelly S_n/S_n*; 𝔼[X]; *fold*; Fatou's lemma (letters only in the box); *fair*
+  bet; Markov's inequality; stakes that look back. "From now on you are the challenger."
+- **Part 4:** *freeze* a lead, the *frozen version*; buy low, sell high; the ratio *settles*; the word
+  martingale only in a box. `ratio_path` is the program's helper.
+- **Part 5:** *the gap* = Kelly's money divided by the gambler's; *shortfall*; the slow and the fast
+  gambler; the *splitter* and the *learner*; *interest* and *helper* (proof box). From "What it costs
+  to learn the coin" on, everybody may bet on tails, Kelly too. Before that: heads only.
+- **Part 6:** the *two-thirds game* (Hayes), *distance covered*, *floor*, *wasted* distance.
+- **Part 7:** *lottery ticket*, *stepping stones*, *the bell*.
+- **Part 8:** *the Market*, *log-loss*, *a share of the full bet*.
+- **Exercises:** a *classmate* bets or makes a claim; a *friend* only takes the bets.
+- ε is the estimation error; entropy must not be written H(·).
 
 ## Facts for the parts still to come
 
-- **Part 4, "Buy Low, Sell High":** a strategy is a function, so a trick is a function that
-  takes a strategy and returns a strategy. *Fold* the tree (the mean ratio is at most 1 after
-  any number of tosses); *freeze* a lead (the chance of *ever* being r times as rich as Kelly
-  is at most 1/r, Ville); *buy low, sell high* (m climbs from a to b have chance at most
-  (a/b)^m, Dubins). So the ratio settles. "Twice as rich" means twice as rich or more.
-- **Part 5's names:** *Kelly's lead*, the *typical* lead (the middle game), *shortfall*, *the
-  slow / the fast gambler*, *candidates*, *the splitter* (was "two-coin learner"), *the learner*
-  (was "plug-in learner"), *the helper* (stakes halfway) and *the interest* (0.27% per toss
-  for a 30% stake), *the cautious version* (box). Design: `notes/part5-design.md`; the proof in the
-  post is simpler than in that note.
+- **Parts 4 and 5:** designs in `notes/part4-design.md` and `notes/part5-design.md`; the proofs in the
+  posts are simpler than in those notes.
 - **Part 6:** design and what was cut in `notes/part6-design.md`. Key numbers: floor 686.13; fastest 686.19; best threshold rule 686.28; Kelly 690.27;
   two-coin 724.69; plug-in 818.76; 30% stake 944.80.
 - **Part 7:** design in `notes/part7-design.md` (lottery tickets, stepping stones, Kelly buys a

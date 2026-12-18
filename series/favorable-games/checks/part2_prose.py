@@ -474,7 +474,7 @@ holds(
 )
 for sentence in (
     "At the best stake, a win grows your money by exactly your edge.",
-    "Doubling the stake doubles the gain and quadruples the cost.",
+    "Doubling the stake doubles the gain and quadruples the drag.",
     "A strategy's growth rate is the average of the growth rates of its bets.",
 ):
     appears(sentence)

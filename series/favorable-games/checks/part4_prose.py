@@ -44,57 +44,10 @@ def look_back(past):
 
 
 box = {w: path_of(look_back, w)[-1] for n in range(3) for w, _ in ways(n)}
-c.prose(
-    "A head leads to <>, and a tail leads to <>.", float(box["HH"]), float(box["HT"])
-)
-c.prose(
-    r"0.6 \times <> + 0.4 \times <> = <> ,",
-    float(box["HH"]),
-    float(box["HT"]),
-    float(box["H"]),
-)
-c.prose(
-    r"Their mean is $0.6 \times <> + 0.4 \times <> = <>$",
-    float(box["TH"]),
-    float(box["TT"]),
-    float(box["T"]),
-)
-c.prose(
-    r"Fold the two boxes that are left: $0.6 \times <> + 0.4 \times <> = <>$.",
-    float(box["H"]),
-    float(box["T"]),
-    1,
-)
-c.prose(r"Two heads, for example, have a chance of $0.6 \times 0.6 = <>$", P * P)
-c.prose(
-    r"0.6 \times (0.6 \times <> + 0.4 \times <>) + 0.4 \times (0.6 \times <> + 0.4 \times <>) = <> .",
-    float(box["HH"]),
-    float(box["HT"]),
-    float(box["TH"]),
-    float(box["TT"]),
-    1,
-)
-c.prose(
-    r"<> \times <> + <> \times <> + <> \times <> + <> \times <> = <> .",
-    P * P,
-    float(box["HH"]),
-    P * Q,
-    float(box["HT"]),
-    Q * P,
-    float(box["TH"]),
-    Q * Q,
-    float(box["TT"]),
-    1,
-)
+c.prose("it was 1.\n\nThat was one gambler and a game of two tosses.")
 c.holds(
     "the four boxes add up to 1 exactly",
     sum(chance * box[w] for w, chance in ways(2)) == 1,
-)
-c.holds(
-    "the sums that the post prints give 1, 1.25 and 0.625 to three decimals",
-    abs(0.36 * 2.083 + 0.24 * 0.521 + 0.16 * 0.781 - 1) < 5e-4
-    and abs(0.6 * 2.083 - 1.25) < 5e-4
-    and abs(0.6 * 0.521 + 0.4 * 0.781 - 0.625) < 5e-4,
 )
 c.holds(
     "each fold gives back the number in the box, whatever the stake",
@@ -418,6 +371,26 @@ c.holds(
     not pairs_with_sum(4),
 )
 c.holds("1/2 and 1/1 are among the first pairs", (1, 2, 1, 1) in pairs_with_sum(5))
+
+
+# --- who may bet on what -------------------------------------------------------------------------
+def after_one_toss(p, rival, kelly):
+    """Mean ratio after one toss. A stake above 0 is on heads, and one below 0 is on tails."""
+    return p * (1 + rival) / (1 + kelly) + (1 - p) * (1 - rival) / (1 - kelly)
+
+
+c.holds(
+    "bets on tails allowed, and Kelly makes them too: the mean of the ratio stays at 1",
+    all(
+        abs(after_one_toss(p, f, 2 * p - 1) - 1) < 1e-12
+        for p in (0.3, 0.45, 0.5, 0.6)
+        for f in (-0.9, -0.1, 0, 0.5, 0.9)
+    ),
+)
+c.holds(
+    "... but with Kelly sitting still on the 45% coin, 10% on tails lifts it to 1.01",
+    abs(after_one_toss(0.45, -0.1, 0) - 1.01) < 1e-12,
+)
 
 # --- try it yourself -----------------------------------------------------------------------------
 ends = {}

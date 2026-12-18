@@ -3,7 +3,7 @@
 .venv-favorable-games/bin/python series/favorable-games/checks/part6_prose.py [-v]
 
 The races are counted exactly: favgames.race.race spreads the chance of every number of heads
-toss by toss. The doubling game is worked out in fractions. The numbers about the fastest
+toss by toss. The two-thirds game is worked out in fractions. The numbers about the fastest
 strategy come from cache/race-best.json, which favgames.runs.race_best writes and
 tests/test_race.py checks against a fresh grid. The lab is checked by widgets/check_part6.mjs.
 """
@@ -77,10 +77,11 @@ c.prose(
     about=True,
 )
 
-# --- the doubling game ---------------------------------------------------------------------
+# --- the two-thirds game -------------------------------------------------------------------
 p, odds = F(2, 3), 3
 c.holds(
-    "Kelly's stake in the doubling game is 1/2", (p * odds - 1) / (odds - 1) == F(1, 2)
+    "Kelly's stake in the two-thirds game is 1/2",
+    (p * odds - 1) / (odds - 1) == F(1, 2),
 )
 c.holds(
     "a win doubles the money, a loss halves it",
@@ -173,6 +174,19 @@ c.prose(
 c.holds("12 in 100", round(100 * share[1000]) == 12)
 
 
+# --- the mean as the judge -----------------------------------------------------------------
+c.holds(
+    "at most one race in ten takes ten times as long as the mean",
+    share[int(10 * race("Kelly").plays) :].max(initial=0.0) <= 0.1
+    and "at most one race in ten takes ten times as long as the mean" in c.text,
+)
+c.holds(
+    "the mean would hide this: always 28% wins the middle race to $10 and loses on the mean",
+    Rc.race(Rc.fixed(0.6, 0.28), 0.6, log(10)).plays
+    > Rc.race(BETTORS["Kelly"], 0.6, log(10)).plays,
+)
+
+
 # --- the bill ------------------------------------------------------------------------------
 def heads_in_finished_races():
     """The mean share of heads in a race, and the share of heads among all tosses of the crowd."""
@@ -211,15 +225,6 @@ c.prose(
     mu,
     short30,
     mu - short30,
-)
-c.prose(
-    "the way to the goal takes them $13.8155/0.0147486 = <>$ tosses",
-    13.8155 / 0.0147486,
-)
-c.holds(
-    "0.0147486 is their speed",
-    round(mu - short30, 7) in (0.0147486, 0.0147485)
-    and abs(Y / (mu - short30) - 936.7) < 0.05,
 )
 c.holds(
     "with the overshoot it is the mean race time of the table",
@@ -607,8 +612,9 @@ c.prose(
     round(1 / 0.78 - 1, 2),
 )
 c.holds("from 78%, 20% needs two heads", 0.78 * 1.2 < 1 < 0.78 * 1.2**2)
-c.prose("One is at <> of the goal.", round(1 / 1.2, 3))
-c.prose("Another one is at <>, two heads away from the goal.", round(1 / 1.44, 3))
+c.prose("One of them is at <> of the goal,", round(1 / 1.2, 3))
+c.prose("One stepping stone is at <> of the goal, one head away", round(1 / 1.2, 3))
+c.prose("Another one is at <>, two heads away.", round(1 / 1.44, 3))
 c.prose(
     "and the bet to the goal is a stake of <>, which is a lot.", round(1 / 0.77 - 1, 2)
 )
