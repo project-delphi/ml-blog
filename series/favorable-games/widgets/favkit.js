@@ -841,3 +841,54 @@ export function deadlineTiles(p, n, money, bet, goal = DEADLINE.goal) {
     mine: percent(money >= goal ? 1 : chanceAfterBet(p, n, money, bet, goal)),
   };
 }
+
+// --- boosted trees bet on electricity (Part 8's lab) -----------------------------------------
+// The numbers come from elec-lab.json, written by python/favgames/runs/elec_bets.py. For every
+// number of trees and every share of the full bet it has the growth rate per bet, how often the
+// averaged forecast was right, and what every week adds to the log of your money.
+export function elecBet(data, treesAt, shareAt) {
+  const growth = data.growth[treesAt][shareAt];
+  const path = [0]; // the log of your money after 0, 1, 2, ... weeks, from $1
+  for (const step of data.weeks[treesAt][shareAt]) path.push(path[path.length - 1] + step);
+  return {
+    growth,
+    path,
+    right: data.right[treesAt][shareAt],
+    logLoss: data.market.log_loss - growth,
+    end: growth * data.bets, // after the last bet, a little later than the last whole week
+  };
+}
+
+// A fortune that began with $1, from its log: "$1", "$22", "$3.9 × 10³⁶⁷".
+export function fmtFortune(logValue) {
+  return "$" + fmtMultiple(logValue).slice(1);
+}
+
+export function elecTiles(data, treesAt, shareAt) {
+  const bet = elecBet(data, treesAt, shareAt);
+  const sign = bet.growth > 5e-5 ? "+" : bet.growth < -5e-5 ? "−" : "";
+  return {
+    right: `${(100 * bet.right).toFixed(1)}%`,
+    loss: bet.logLoss.toFixed(4),
+    growth: sign + Math.abs(bet.growth).toFixed(4),
+    end: fmtFortune(bet.end),
+  };
+}
+
+// The part of a broken line that lies between two heights, up to the place where it first leaves them.
+export function untilItLeaves(points, low, high) {
+  const inside = [];
+  for (let i = 0; i < points.length; i++) {
+    const [x, y] = points[i];
+    if (y >= low && y <= high) {
+      inside.push([x, y]);
+      continue;
+    }
+    if (i > 0) {
+      const [x0, y0] = points[i - 1], edge = y < low ? low : high;
+      inside.push([x0 + ((x - x0) * (edge - y0)) / (y - y0), edge]);
+    }
+    break;
+  }
+  return inside;
+}

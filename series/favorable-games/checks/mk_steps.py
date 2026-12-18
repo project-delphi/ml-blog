@@ -68,11 +68,20 @@ GOAL, STAKE = "The goal, starting from $1", "Your gambler always stakes"
 # Part 7's sliders. Set the money before the bet: it decides how far the bet can go.
 LEFT, HEADS = "Tosses left", "The coin lands heads"
 HOLD, BET = "You hold", "Your own bet"
+# Part 8's sliders. The first one counts the steps: 0 is 10 trees, 5 is 100, 11 is 1,000, 13 is 3,000.
+TREES, SHARE = "Number of trees", "Your share of the full bet"
 PARTS = {
     3: [
         *[
             shot(f"#{i}", f"part3-{i}")
-            for i in ("tbl-allin", "fig-line", "tbl-doubling", "tbl-onetoss", "tbl-two")
+            for i in (
+                "tbl-allin",
+                "fig-line",
+                "tbl-doubling",
+                "tbl-onetoss",
+                "tbl-two",
+                "fig-tree",
+            )
         ],
         shot(".callout-tip", "part3-try"),
         lab("as it opens"),
@@ -90,7 +99,6 @@ PARTS = {
         *[
             shot(f"#{i}", f"part4-{i}")
             for i in (
-                "fig-tree",
                 "tbl-ever",
                 "tbl-freeze",
                 "tbl-trader",
@@ -116,13 +124,11 @@ PARTS = {
                 "tbl-sitting",
                 "fig-shortfall",
                 "tbl-shortfall",
-                "tbl-two",
                 "tbl-sums",
                 "tbl-blocks",
                 "tbl-splitter",
                 "tbl-learner-game",
                 "tbl-learner",
-                "tbl-interest",
                 "tbl-all",
             )
         ],
@@ -144,7 +150,6 @@ PARTS = {
                 "tbl-bill",
                 "fig-delays",
                 "tbl-times",
-                "fig-best",
                 "tbl-all",
             )
         ],
@@ -170,7 +175,9 @@ PARTS = {
                 "fig-sawtooth",
                 "tbl-coins",
                 "tbl-kelly",
-                "tbl-hard",
+                "fig-cushion",
+                "tbl-time",
+                "tbl-far",
             )
         ],
         shot(".callout-tip", "part7-try"),
@@ -186,6 +193,47 @@ PARTS = {
         shot(".widget-container", "part7-lab-five"),
         lab("$500, four tosses", {LEFT: 4}),
     ],
+    8: [
+        *[
+            shot(f"#{i}", f"part8-{i}")
+            for i in (
+                "tbl-splits",
+                "tbl-five",
+                "tbl-penalties",
+                "tbl-closer",
+                "fig-days",
+                "tbl-score",
+                "fig-money",
+                "tbl-long",
+                "fig-trees",
+                "tbl-ten",
+                "tbl-confidence",
+                "tbl-sure",
+                "tbl-half",
+                "tbl-repair",
+                "fig-shares",
+            )
+        ],
+        shot(".callout-tip", "part8-try"),
+        lab("as it opens, 100 trees and the full bet"),
+        shot(".widget-container", "part8-lab-start"),
+        lab("1,000 trees", {TREES: 11}),
+        shot(".widget-container", "part8-lab-1000"),
+        lab("1,000 trees, half of the bet", {SHARE: 50}),
+        shot(".widget-container", "part8-lab-1000-half"),
+        lab("3,000 trees, the full bet", {TREES: 13, SHARE: 100}),
+        shot(".widget-container", "part8-lab-3000"),
+        lab("10 trees, a tenth of the bet", {TREES: 0, SHARE: 10}),
+        shot(".widget-container", "part8-lab-10"),
+        lab("a share of 0", {SHARE: 0}),
+    ],
+}
+
+# What stands inside a closed box gets its picture after the boxes have been opened.
+IN_BOXES = {
+    5: [shot(f"#{i}", f"part5-{i}") for i in ("tbl-interest", "tbl-leak")],
+    6: [shot("#fig-best", "part6-fig-best")],
+    7: [shot("#tbl-hard", "part7-tbl-hard")],
 }
 
 
@@ -197,6 +245,7 @@ def steps(part):
         *PARTS[part],
         {"label": "boxes", "eval": OPEN_BOXES},
         {"wait": 400},
+        *IN_BOXES.get(part, []),
         {"label": "page with the boxes open", "eval": PROBLEMS},
     ]
 
