@@ -33,20 +33,21 @@ function show(p, f) {
 // Heads thrown by the gambler whose final log-fortune is v, after 500 tosses at fraction f.
 const heads = (v, f) => (v - 500 * Math.log1p(-f)) / (Math.log1p(f) - Math.log1p(-f));
 
-// "Start at the Kelly fraction ... The median gambler ends with about 23,600 times the
-// starting fortune. This gambler happened to throw 300 heads in 500 tosses ... so their
-// fortune is exactly 1.2^300 x 0.8^200 = e^{500 mu*}. Two of the hundred end below where
-// they started."
+// "Stake 20%. ... The gambler in the middle threw 300 heads in 500 tosses, so they hold
+// 1.2^300 x 0.8^200, about 23,600 times what they started with. Two of the hundred finish
+// below where they started."
 let s = show(0.6, 0.2);
 ok(near(Math.exp(s.medianLog), 23600, 50), "p=.60 f=.20: median about 23,600");
 ok(near(heads(s.medianLog, 0.2), 300, 1e-9), "p=.60 f=.20: median gambler threw 300 heads");
 ok(near(s.medianLog, 500 * s.growth, 1e-9), "p=.60 f=.20: median is exactly e^{500 mu*}");
 ok(s.belowStart === 2, "p=.60 f=.20: 2 of 100 below start");
+// "At 20% one lucky gambler of the hundred does finish above the mean."
+const finalsOf = (t) => t.paths.map((path) => path[500]);
+ok(finalsOf(s).filter((v) => v > s.meanLog).length === 1, "p=.60 f=.20: one gambler beats the mean");
 
-// "drag f up to 0.39, just past the critical fraction. The expected fortune ... has grown
-// to about 2 x 10^16 ... More heads always means a bigger fortune, so the median is still
-// the 300-heads gambler, now holding e^{500 mu(0.39)} = 0.93 times the starting fortune, and
-// half of the hundred have lost money."
+// "Stake 39%, just past the brink. The bold line climbs to thousands of times the starting
+// money, gives it all back, and finishes at 0.93 times the starting money. Half of the
+// hundred finish below where they started."
 s = show(0.6, 0.39);
 ok(0.39 > K.criticalFraction(0.6), "0.39 is past the critical fraction");
 ok(K.fmtMultiple(s.meanLog) === "×2.0 × 10¹⁶", "p=.60 f=.39: mean about 2 x 10^16");
@@ -54,24 +55,30 @@ ok(near(heads(s.medianLog, 0.39), 300, 1e-9), "p=.60 f=.39: median is still the 
 ok(near(s.medianLog, 500 * s.growth, 1e-9), "p=.60 f=.39: median is e^{500 mu(0.39)}");
 ok(K.fmtMultiple(s.medianLog) === "×0.93", "p=.60 f=.39: median 0.93");
 ok(s.belowStart === 50, "p=.60 f=.39: half below start");
+// the widget draws every fifth toss, so test the points it draws
+const drawn = s.paths[s.medianPath].filter((v, t) => t % 5 === 0);
+ok(Math.exp(Math.max(...drawn)) > 2000, "p=.60 f=.39: the bold line climbs to thousands");
+// "At 39% the luckiest of them all holds ten million times less than the mean."
+ok(near(log10(s.meanLog - Math.max(...finalsOf(s))), 7, 0.1), "p=.60 f=.39: the luckiest is 10^7 short of the mean");
 
-// "At f = 0.60 all hundred have lost money, and the median gambler holds about
-// 4 x 10^-19 of the starting fortune, while the expected fortune reads 4 x 10^24."
+// "Stake 60%. All hundred gamblers finish below where they started. The gambler in the
+// middle is left with 4 x 10^-19 of the starting money."
 s = show(0.6, 0.6);
 ok(s.belowStart === 100, "p=.60 f=.60: all below start");
 ok(K.fmtMultiple(s.medianLog) === "×4.4 × 10⁻¹⁹", "p=.60 f=.60: median about 4 x 10^-19");
 ok(K.fmtMultiple(s.meanLog) === "×4.1 × 10²⁴", "p=.60 f=.60: mean about 4 x 10^24");
 ok(near(heads(s.medianLog, 0.6), 300, 1e-9), "p=.60 f=.60: median is still the 300-heads gambler");
+// "At 60% even the luckiest has lost 99.8% of their money."
+ok((100 * (1 - Math.exp(Math.max(...finalsOf(s))))).toFixed(1) === "99.8", "p=.60 f=.60: the luckiest lost 99.8%");
 
-// "at p = 0.51 the Kelly fraction is only 0.02, and even at that best fraction 44 of the
-// 100 gamblers are behind after 500 tosses."
+// "set p = 0.51 and f = 0.02, and after 500 tosses 44 of the 100 gamblers are behind,
+// although they are all making the best bet there is."
 s = show(0.51, 0.02);
 ok(near(s.kelly, 0.02, 1e-12), "p=.51: Kelly fraction 0.02");
 ok(s.belowStart === 44, "p=.51 f=.02: 44 of 100 behind");
 
-// "The lower panel rescales to fit, so the curve looks much as before, but read its axes:
-// it peaks at 0.0002 per toss, a hundredth of the 60% coin's 0.0201, and crosses zero at
-// 0.04."
+// The lower panel rescales to fit, so the 51% coin's curve looks much as the 60% coin's
+// does. It peaks at 0.0002 per toss, a hundredth of 0.0201, and crosses zero at 0.04.
 ok(K.growthStar(0.51).toFixed(4) === "0.0002", "p=.51: peak 0.0002 per toss");
 ok(K.growthStar(0.6).toFixed(4) === "0.0201", "p=.60: peak 0.0201 per toss");
 ok(near(K.growthStar(0.51) / K.growthStar(0.6), 0.01, 0.0005), "p=.51 peak is a hundredth of p=.60's");
@@ -134,8 +141,8 @@ for (let i = 0; i <= 25; i++) {
   }
 }
 
-// "It is the same median gambler at every f": the bold line follows one gambler at
-// every f > 0, whatever p is. Gamblers with equal heads tie, so this needs the ranking
+// "When you move the stake slider the coins land as they did before": the bold line follows
+// one gambler at every f > 0, whatever p is. Gamblers with equal heads tie, so this needs the ranking
 // by heads; ranking by summed logs let rounding swap tied gamblers as f moved.
 for (let i = 0; i <= 25; i++) {
   const p = Number((0.5 + i / 100).toFixed(2));

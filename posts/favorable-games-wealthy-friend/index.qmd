@@ -1,14 +1,14 @@
 ---
 title: "Favorable Games, Part 1: My Infinitely Wealthy Friend, the Market"
-subtitle: "How much to bet when the odds favour you: aim at the growth rate, not the average, and on a 60% coin that means betting 20% of your money"
-description: "Betting everything on a coin in your favour wins on average and goes broke almost surely. Breiman (1961) aims at the growth rate instead, the expected log of the fortune, and the bet that maximises it stakes fixed fractions: p − q on a coin, the probabilities on a race. Bet past a critical fraction and a coin in your favour shrinks your money."
+subtitle: "A coin lands heads 60% of the time, and a friend will match any bet you make. How much of your money should you stake on each toss?"
+description: "A coin lands heads 60% of the time and pays even money. Bet everything on every toss and the average gambler grows rich while nearly every gambler goes broke. Stake 20% and the gambler in the middle does best. Stake more than 39% and a coin in your favour ruins you. The first step into Breiman's 1961 paper, built up from counting heads."
 author: "Ravi Kalia"
 date: "2026-12-16"
 order: 1
 draft: true
 categories: [Favorable Games, Mathematics, Statistics]
 image: "./cover.png"
-tags: [kelly-criterion, breiman, growth-rate, log-utility, jensen-inequality, gibbs-inequality, kl-divergence, gambling]
+tags: [kelly-criterion, breiman, growth-rate, median, law-of-large-numbers, logarithms, gambling]
 jupyter: favorable-games-blog
 series-dir: ../../series/favorable-games
 bibliography: ../../series/favorable-games/references.bib
@@ -30,225 +30,431 @@ execute:
 ```{python}
 #| label: setup
 #| include: false
+import random
+
 import matplotlib.pyplot as plt
 import numpy as np
+from scipy.stats import binom
 
 from favgames import kelly as K
 from favgames import plot as fp
 from favgames import rbridge
-from favgames import report as R
 
 fp.setup()
+random.seed(1961)
 
 # the 60% coin
-p = 0.6
+p, q = 0.6, 0.4
 f_star = K.coin_kelly(p)
 mu_star = K.coin_growth_star(p)
 f_c = K.coin_critical(p)
-
 ```
 
-When the odds favour you and you get to bet again and again, the share of your money you put on each bet decides whether you grow rich or go broke. Leo Breiman's 1961 paper *Optimal Gambling Systems for Favorable Games* [@breiman1961] finds the best share, and proves it is the best in a sense strong enough to settle the question.
+When the odds favour you and you get to bet again and again, the share of your money you put on each bet decides whether you grow rich or go broke. In 1961 the statistician Leo Breiman proved which share is best in the long run, in a paper called *Optimal Gambling Systems for Favorable Games* [@breiman1961]. This series goes through that paper one idea at a time. Breiman opens with a scene:
 
-He opens with a scene:
+> Assume that we are hardened and unscrupulous types with an infinitely wealthy friend. We induce him to match any bet we wish to make on the event that a coin biased in our favor will turn up heads. That is, at every toss we have probability $p > 1/2$ of doubling the amount of our bet. If we are clever, as well as unscrupulous, we soon begin to worry about how much of our available fortune to bet at every toss.
 
-> Assume that we are hardened and unscrupulous types with an infinitely wealthy friend. We induce him to match any bet we wish to make on the event that a coin biased in our favor will turn up heads. That is, at every toss we have probability $p > 1/2$ of doubling the amount of our bet. If we are clever, as well as unscrupulous, we soon begin to worry about how much of our available fortune to bet at every toss. Betting everything we have on heads on every toss will lead to almost certain bankruptcy. On the other hand, if we bet a small, but fixed, fraction (we assume throughout that money is infinitely divisible) of our available fortune at every toss, then the law of large numbers informs us that our fortune converges almost surely to plus infinity. What to do?
+Let's put numbers on it. The coin lands heads 60% of the time. Your friend pays *even money*: if you stake a dollar on heads, you win a dollar when the coin lands heads and lose your dollar when it lands tails. You can play as often as you like. How much do you stake on each toss?
 
-Make it concrete: say the coin lands heads 60% of the time, so Breiman's $p$ is 0.6, and the friend pays *even money*: stake a dollar and you win a dollar 60% of the time and lose it 40% of the time. Every bet is worth 20 cents per dollar on average, so you want to bet a lot. Yet bet everything and the first tails ruins you, and the first tails is never far away. A small fixed fraction is safe and, as Breiman says, makes you rich in the end ("almost surely" is probabilists' shorthand for "with probability 1"). So the real question is which fraction makes you rich fastest, and what "fastest" should even mean when the fortune is random.
+Heads comes up more often than tails, so every bet is a good bet, and the tempting answer is "as much as I can". But if you stake all your money, the first tail leaves you with nothing to bet. If you stake only a tiny share, you risk little, but your money hardly grows. The best answer lies somewhere in between.
 
-In this series the friend is the Market. It quotes odds on anything, takes any bet at those odds, and never runs out of money. Anyone who thinks the Market's odds are wrong, a trader with a model or a data scientist with a better classifier, sits in Breiman's chair. Parts 1 to 7 work through his paper; Parts 8 to 10 take his answer to electricity prices, the S&P 500 and stock options.
+Written as a program, the game is a short loop. You start with \$1, and on every toss you stake the same fraction `f` of whatever you hold at that moment:
 
-## Betting everything wins on average and goes broke almost surely
+```{python}
+#| label: play
+#| code-fold: false
+import random
 
-Start with the plan that looks best on paper: bet the whole fortune on every toss. Each toss either doubles the fortune, with probability 0.6, or wipes it out, with probability 0.4. So one toss multiplies the *expected* fortune by $2 \times 0.6 = 1.2$, and ten tosses multiply it by $1.2^{10} \approx 6.2$. Judged by the expected value, nothing beats this plan: a dollar held back stays a dollar, while a dollar bet becomes 1.2 dollars on average.
 
-Now look at what actually happens. To hold any money after ten tosses you need ten heads in a row, which happens with probability $0.6^{10} \approx 0.00605$, about once in 165 tries. The average of 6.2 is real, but it comes from that one lucky run, which ends holding $2^{10} = 1024$ times the starting fortune, averaged in with the 164 runs that end holding nothing. (Check: $1024 \times 0.6^{10} = 2^{10} \times 0.6^{10} = 1.2^{10}$.)
+def play(f, tosses):
+    """Start with $1. On every toss, bet the fraction f of what you hold. Return the money at the end."""
+    money = 1.0
+    for _ in range(tosses):
+        bet = f * money
+        if random.random() < 0.6:  # heads: win the bet
+            money = money + bet
+        else:  # tails: lose the bet
+            money = money - bet
+    return money
+```
 
-@fig-allin shows the two numbers pulling apart as the tosses go on.
+The bet is a share of what you hold *now*, so the dollars change as you go. With `f = 0.1` you bet 10 cents of your first dollar. If you win, you hold \$1.10 and bet 11 cents next. If you lose, you hold \$0.90 and bet 9 cents next. With `f = 1` you bet everything, every time. The fraction `f` itself stays the same, because the coin is the same at every toss. In Part 2 both will change.
+
+From here on, your **stake** means the fraction `f`. So "how much do I bet?" becomes "which stake is best?", and this part answers that question.
+
+The series has ten parts. The first seven follow Breiman's paper, mostly with coins. The last three use the same ideas on real prices, where the wealthy friend is a market that will take any bet you offer.
+
+## Betting everything makes the average rich and nearly everyone broke
+
+Start with the boldest choice, `f = 1`. A head doubles your money, and a tail takes all of it.
+
+To see what this does, picture a crowd of 1,000 gamblers. Each starts with \$1 and a coin of their own, and each bets everything on every toss. At the first toss 60% of them throw heads, so 600 gamblers now hold \$2 and 400 are broke. At the second toss 60% of those 600 throw heads again, so 360 gamblers hold \$4. @tbl-crowd follows the crowd for three tosses.^[These are the numbers to expect. In a real crowd the counts would be a little off, with 590 or 615 heads at the first toss, say.]
+
+| After toss | Gamblers still holding money | Each of them holds | Money in the room | Average per gambler |
+|:-:|:-:|:-:|:-:|:-:|
+| 0 | 1,000 | \$1 | \$1,000 | \$1.00 |
+| 1 | 600 | \$2 | \$1,200 | \$1.20 |
+| 2 | 360 | \$4 | \$1,440 | \$1.44 |
+| 3 | 216 | \$8 | \$1,728 | \$1.73 |
+
+: A crowd of 1,000 gamblers who bet everything on every toss of the 60% coin. {#tbl-crowd}
+
+The last column divides the money in the room by all 1,000 gamblers, the broke ones included. It grows by 20% at every toss, so after ten tosses it is $1.2^{10} = 6.19$ dollars. If you look only at the average, no stake does better than betting everything. Every dollar you bet earns 20 cents on average, so the more you bet, the faster the average grows.
+
+Now read the second column. It shrinks by 40% at every toss. After ten tosses about 6 of the 1,000 gamblers are still in the game. Each of them holds $2^{10} = 1{,}024$ dollars, and the other 994 hold nothing. @fig-allin draws both columns.
 
 ```{python}
 #| label: fig-allin
-#| fig-cap: "Betting everything, every toss, on a coin that lands heads 60% of the time. The expected fortune grows by 20% a toss while the chance of still holding any money shrinks by 40% a toss. After ten tosses the average of 6.2 times the starting fortune rests on a 0.6% chance."
-n = np.arange(0, 31)
-fig, ax = plt.subplots(figsize=(7, 3.2))
-ax.semilogy(n, 1.2**n, color=fp.PURPLE, lw=2, label="expected fortune, $1.2^n$")
-ax.semilogy(n, 0.6**n, color=fp.AMBER, lw=2, label="chance of holding any money, $0.6^n$")
-ax.axhline(1, color=fp.RULE, lw=1)
-ax.set_ylabel("multiple, or chance (log scale)")
-ax.plot([10, 10], [0.6**10, 1.2**10], color=fp.MUTED, lw=1, ls=":")
-ax.annotate("6.2", (10, 1.2**10), xytext=(-6, 6), textcoords="offset points", ha="right", color=fp.PURPLE)
-ax.annotate("0.006", (10, 0.6**10), xytext=(-6, -14), textcoords="offset points", ha="right", color=fp.AMBER)
-ax.set_xlabel("tosses")
-ax.legend(loc="lower left")
+#| fig-cap: "The same crowd over ten tosses. Left: how many of the 1,000 gamblers still hold money. Right: the average money per gambler, counting the broke ones."
+n = np.arange(0, 11)
+fig, (left, right) = plt.subplots(1, 2, figsize=(7.4, 2.9))
+left.bar(n, 1000 * 0.6**n, color=fp.AMBER, width=0.7)
+for k in (0, 1, 2, 3, 10):
+    left.text(k, 1000 * 0.6**k + 18, f"{1000 * 0.6**k:,.0f}", ha="center", color=fp.AMBER)
+left.set_title("Gamblers still holding money", fontsize=10)
+right.bar(n, 1.2**n, color=fp.PURPLE, width=0.7)
+for k in (0, 3, 10):
+    right.text(k, 1.2**k + 0.1, f"\\${1.2**k:.2f}", ha="center", color=fp.PURPLE)
+right.set_title("Average per gambler, in dollars", fontsize=10)
+for ax in (left, right):
+    ax.set_xticks(n)
+    ax.set_xlabel("tosses so far")
+left.set_ylim(0, 1120)
+left.set_yticks([0, 200, 400, 600, 800, 1000], ["0", "200", "400", "600", "800", "1,000"])
+right.set_ylim(0, 6.9)
 fig.tight_layout()
 plt.show()
 ```
 
-After 100 tosses the expected fortune is $1.2^{100}$, about 83 million times the starting fortune, and the chance of seeing any of it is $0.6^{100} \approx 6.5 \times 10^{-23}$. The expected value is propped up by a path you will never walk. A rule for betting again and again has to look at the fortune you will typically hold, the one a middle-of-the-pack gambler ends with, not at the average over every path you might have walked.
-
-## The fortune grows at the average log of what each play multiplies it by
-
-The all-in plan failed because the fortune *multiplies*: one zero in the product wipes out everything after it. Products are awkward to reason about, but their logarithms are sums, and a sum of independent random terms behaves predictably.
-
-A few symbols make this precise, and the whole series uses them. Call each round of the game a **play**: on the coin, a play is one toss. Write $S_0$ for the fortune you start with and $S_n$ for your fortune after $n$ plays. Write $V_k$ for the factor by which play $k$ multiplies the fortune, $V_k = S_k/S_{k-1}$. Stake 10% of your fortune on a toss of the 60% coin, and that play's factor is 1.1 if the coin lands heads and 0.9 if it lands tails, so $V_k$ is random. Each play multiplies what the one before it left, so
+We can work out the same number for one gambler, before any coin is tossed. After three tosses the gambler holds \$8 if all three landed heads, which has chance $0.6^3 = 0.216$, and nothing otherwise. Multiply each possible result by its chance, and add:
 
 $$
-S_n = S_0\,V_1 V_2 \cdots V_n .
+8 \times 0.216 + 0 \times 0.784 = 1.728 .
 $$
 
-The ratio $S_n/S_0 = V_1 V_2 \cdots V_n$ is your fortune as a multiple of where it started, its **compound growth** over $n$ plays. Compound interest works the same way: an account that pays 5% a year multiplies its balance by 1.05 every year, so after $n$ years it holds $1.05^n$ times the deposit. A bettor's factors change from one play to the next, so their product is hard to read at a glance, but its logarithm is a sum. Write $W_k = \log V_k$ for play $k$'s **log factor**; then
+That is the \$1.73 in the table. A number worked out this way is called the **mean**, or the **expected value**. In this series an *average* comes from results that have happened, and a *mean* comes from results that could happen and the chance of each.
+
+Can the last six gamblers hold on? To still have money after $n$ tosses you must throw $n$ heads in a row, which has chance $0.6^n$. After 100 tosses that is about $6.5 \times 10^{-23}$: a decimal point, then 22 zeros, then 65. Keep tossing, and it falls below any number you care to name. So the chance that you *never* throw a tail is 0, and the chance that you go broke sooner or later is 1.
+
+When something has chance 1, we say that it happens **with probability 1**. The phrase comes back often in this series.^[Mathematicians also say *almost surely*. They avoid "certainly", because nothing forbids an endless run of heads. It only has chance 0.]
+
+So the average says you get rich, while nearly every gambler in the crowd goes broke. You have seen an average do this before. When a billionaire walks into a café, the average wealth in the room jumps to millions, and nobody else there is a cent richer. One person carries the average.
+
+To find out what is likely to happen to *you*, look at the gambler in the middle instead. Line up the crowd from poorest to richest, and pick the one halfway along. That gambler's money is the **median**: half of the crowd has that much or less, and half has that much or more. After two tosses of betting everything, 640 of the 1,000 gamblers are broke, so the one in the middle of the line is broke.
+
+**A few lucky gamblers can carry the average. The gambler in the middle shows what a typical gambler gets, so that is the one we will follow.**
+
+## The gambler in the middle throws 60% heads, and does best by staking 20%
+
+Now bet less. Take `f = 0.1`, so that you stake 10% of what you hold. A head adds 10% to your money, which multiplies it by 1.1. A tail takes away 10%, which multiplies it by 0.9. @tbl-five shows one gambler's first five tosses.
+
+| Toss | Result | Money is multiplied by | Money after the toss |
+|:-:|:-:|:-:|:-:|
+| start | | | \$1.000 |
+| 1 | heads | 1.1 | \$1.100 |
+| 2 | tails | 0.9 | \$0.990 |
+| 3 | tails | 0.9 | \$0.891 |
+| 4 | heads | 1.1 | \$0.980 |
+| 5 | tails | 0.9 | \$0.882 |
+
+: Five tosses, staking 10% each time. {#tbl-five}
+
+The final \$0.882 is the product of the five numbers in the third column, $1.1 \times 0.9 \times 0.9 \times 1.1 \times 0.9$. A product does not care about the order of its factors. So any gambler with two heads and three tails ends with
+
+$$
+1.1^2 \times 0.9^3 = 0.882
+$$
+
+dollars, whichever tosses the heads came on. **Only the number of heads matters, and more heads means more money.**
+
+This tells us who stands in the middle. Let 1,000 gamblers throw 100 tosses each. Lining them up from poorest to richest is the same as lining them up from fewest heads to most heads. The binomial distribution gives the chance of each number of heads, and so the number of gamblers to expect at each. About 457 of them throw fewer than 60 heads, about 81 throw exactly 60, and about 462 throw more than 60 (@fig-heads). So numbers 458 to 538 in the line all have 60 heads, and the gambler in the middle, number 500, is one of them.
+
+```{python}
+#| label: fig-heads
+#| fig-cap: "How many heads 1,000 gamblers throw in 100 tosses of the 60% coin. Under each count stands what it is worth to a gambler who stakes 10% on every toss, starting from $1. The gambler in the middle of the crowd has 60 heads."
+h = np.arange(42, 79)
+fig, ax = plt.subplots(figsize=(7.4, 3.1))
+ax.bar(h, 1000 * binom.pmf(h, 100, p), width=0.8, color=[fp.AMBER if x == 60 else fp.PURPLE for x in h],
+       alpha=0.9)
+ticks = [45, 50, 55, 60, 65, 70, 75]
+ax.set_xticks(ticks)
+ax.set_xticklabels([f"{t} heads\n\\${1.1**t * 0.9 ** (100 - t):.2f}" for t in ticks])
+ax.annotate("the middle\nof the crowd", (60.5, 80), xytext=(66, 76), color=fp.AMBER, va="center",
+            arrowprops=dict(arrowstyle="-", color=fp.AMBER, lw=1))
+ax.set_ylabel("gamblers, out of 1,000")
+ax.set_ylim(0, 92)
+fig.tight_layout()
+plt.show()
+```
+
+**On this coin, the gambler in the middle throws 60% heads.** We will use that rule from here on. After 100 tosses it gives 60 heads and 40 tails, so the gambler in the middle ends with
+
+$$
+1.1^{60} \times 0.9^{40} = 4.50
+$$
+
+dollars.
+
+What would other stakes do for the gambler in the middle? We could put each stake into the same product. Let's play the game instead, which also tests the rule. For each stake, the code lets 10,001 gamblers play 100 tosses, sorts their money, and prints the amount in the middle of the list:
+
+::: {.panel-tabset}
+### Python
+
+```{python}
+#| code-fold: false
+for f in (0.0, 0.1, 0.2, 0.3, 0.4, 0.5):
+    crowd = sorted(play(f, tosses=100) for _ in range(10_001))
+    middle = crowd[5_000]  # 5,000 gamblers stand before this one and 5,000 after
+    print(f"stake {f:4.0%}: the gambler in the middle ends with ${middle:.2f}")
+```
+
+### R
+
+```{python}
+#| echo: false
+#| output: asis
+r_middle = rbridge.show("""
+play <- function(f, tosses) {
+  money <- 1
+  for (u in runif(tosses)) {
+    bet <- f * money
+    if (u < 0.6) money <- money + bet else money <- money - bet
+  }
+  money
+}
+
+set.seed(1961)
+for (f in c(0, 0.1, 0.2, 0.3, 0.4, 0.5)) {
+  crowd <- sort(replicate(10001, play(f, tosses = 100)))
+  middle <- crowd[5001]   # 5,000 gamblers stand before this one and 5,000 after
+  cat(sprintf("stake %3.0f%%: the gambler in the middle ends with $%.2f\\n", 100 * f, middle))
+}
+""")
+```
+:::
+
+The 10% line agrees with our $1.1^{60} \times 0.9^{40} = 4.50$. Two other lines stand out. Of these six stakes, 20% is the best one for the gambler in the middle. And at 40% the gambler in the middle *loses* money, on a coin that favours them at every toss.
+
+So there is a best stake, and there is a brink: a stake past which a winning game becomes a losing one. To find both for any coin, we need a way to measure how good a stake is.
+
+## One number describes a stake: its growth rate
+
+The simulation answered the question for 100 tosses. For 1,000 tosses every dollar amount in it would change. We would like a number that describes the stake itself, however long you play: how fast the money grows *per toss*.
+
+Go back to the 10% stake. The gambler in the middle throws 60% heads, which is 6 heads and 4 tails for every ten tosses. Together those ten tosses multiply the money by
+
+$$
+1.1^6 \times 0.9^4 = 1.1623 .
+$$
+
+Ten tosses add about 16%. What does one toss add? We need the number that gives 1.1623 when it is multiplied by itself ten times. That is the tenth root of 1.1623, which is 1.0152. So the money grows by about 1.5% per toss.
+
+That is the gambler in the middle. What about everyone else? There is a famous law that covers every gambler, the law of large numbers, and we will get to it soon. But it is a law about *averages*. To take an average you add things up, and our money comes from multiplying. Logarithms fix that.
+
+### Logs turn multiplying into adding
+
+You have probably met $\log_2$ in a course on algorithms, where it counts doublings: $\log_2 8 = 3$, because $8 = 2 \times 2 \times 2$. In this series $\log$ always means the *natural* logarithm, which uses the number $e = 2.718\ldots$ in place of 2, because that makes the calculus easier. In Python it is `math.log`, and on a calculator it is the "ln" key. We need three facts about it:
+
+- $\log(a \times b) = \log a + \log b$. Multiplying numbers adds their logs.
+- $\log 1 = 0$. A number above 1 has a positive log, and a number below 1 has a negative log.
+- $e^{\log x} = x$. Raising $e$ to the log brings the number back.
+
+So where a head *multiplies* your money by 1.1, it *adds* $\log 1.1 = 0.09531$ to the log of your money. A tail adds $\log 0.9 = -0.10536$. @tbl-logs shows the same five tosses with a column for the logs and a running total.
+
+| Toss | Result | Factor | Money | Log of the factor | Total of the logs |
+|:-:|:-:|:-:|:-:|:-:|:-:|
+| 1 | heads | 1.1 | 1.100 | +0.09531 | +0.09531 |
+| 2 | tails | 0.9 | 0.990 | −0.10536 | −0.01005 |
+| 3 | tails | 0.9 | 0.891 | −0.10536 | −0.11541 |
+| 4 | heads | 1.1 | 0.980 | +0.09531 | −0.02010 |
+| 5 | tails | 0.9 | 0.882 | −0.10536 | −0.12546 |
+
+: The five tosses again. The factors multiply to the money, and the logs of the factors add up to the log of the money. {#tbl-logs}
+
+Check the last row: $e^{-0.12546} = 0.882$, the money after five tosses. The total is below 0 because the money is below the \$1 it started from.
+
+Let's name the columns. The whole series uses these letters.
+
+- $S_0$ is the money you start with, and $S_n$ is the money you hold after $n$ tosses. We call it your **fortune**.
+- $V_k$ is the **factor** of toss $k$, the number by which toss $k$ multiplies your fortune.
+- $W_k = \log V_k$ is the **log factor** of toss $k$.
+
+The small number under a letter counts tosses: $V_3$ is the factor of toss 3, which is 0.9 in the table. Multiplying the factors gives the fortune:
+
+$$
+S_n = S_0 \times V_1 \times V_2 \times \cdots \times V_n .
+$$
+
+Divide by $S_0$, and $S_n/S_0$ is the number of times you have multiplied your starting money. Its log is the last column of the table, the sum of the log factors:^[This is equation (2.3) in Breiman's paper, and $W_k$ is his letter.]
 
 $$
 \log\frac{S_n}{S_0} = W_1 + W_2 + \cdots + W_n .
 $$
 
-This is Breiman's equation (2.3), and $W_k$ is his own letter for the log factor.^[Breiman starts every fortune at $S_0 = 1$.] Here and throughout the series, $\log$ is the natural logarithm, $\ln$. Dividing by $n$ gives the average of the log factors,
+### In a long run, the average step settles down
+
+Think of the last column of @tbl-logs as a staircase. Each head is a step up of 0.09531, and each tail is a step down of 0.10536. After $n$ tosses the average step is
 
 $$
-\bar W_n = \frac{W_1 + W_2 + \cdots + W_n}{n} = \frac{1}{n}\log\frac{S_n}{S_0},
+\bar W_n = \frac{W_1 + W_2 + \cdots + W_n}{n} .
 $$
 
-the **growth per play so far**. A fortune multiplied by the same factor $e^{\bar W_n}$ at every play would end in the same place, since $S_n = S_0\, e^{n \bar W_n}$. It is random, and it changes with $n$.
+A bar over a letter means an average. After the five tosses in the table the average step is $-0.12546/5 = -0.02509$. That is a step down, because this gambler has thrown only two heads in five tosses. What happens in a longer run? The program follows one gambler for 100,000 tosses:
 
-Write $\mathbb{E}$ for an expected value, the average over every way the plays could go. Each play's log factor has an expected value, its **mean**,
+```{python}
+#| label: settle
+#| code-fold: false
+import math
 
-$$
-\mu_k = \mathbb{E}W_k .
-$$
+random.seed(14)
+heads, total = 0, 0.0
+for n in range(1, 100_001):
+    if random.random() < 0.6:
+        heads, total = heads + 1, total + math.log(1.1)
+    else:
+        total = total + math.log(0.9)
+    if n in (10, 100, 1_000, 10_000, 100_000):
+        print(f"{n:>7,} tosses: {heads / n:6.2%} heads, average step {total / n:+.4f}")
+```
 
-The mean is a fixed number, not a random one, and the letters say so. Throughout the series a capital Latin letter ($S$, $V$, $W$) is random, apart from the starting fortune $S_0$. A Greek letter ($\mu$) is a fixed number, and so is a small letter that describes the game or the bet, such as $p$ or $f$. A bar marks an average over plays, and a star marks the best.
-
-The simplest strategy repeats one bet: the same fraction of the fortune on the same coin at every toss. The tosses are independent, so the log factors are too, and they all have the same distribution, so every play has the same mean. Random quantities like these are called *independent and identically distributed*, or *iid*, and for them the strong law of large numbers says that, with probability 1, their average settles at their common mean [@williams1991, chap. 12]. That mean is the **growth rate**: the growth per play so far settles at it, so the fortune grows exponentially, at that rate per play. Part 2 lets the bet change from play to play, so that the log factors stop sharing a distribution, and Parts 4 and 5 let it react to the tosses so far, so that they stop being independent.
-
-Two bettors who start with the same fortune $S_0$ show why this number matters. Call them A and B, and let a superscript name the bettor: $S^A_n$ is A's fortune after $n$ plays, and $S^B_n$ is B's. Here and in later parts, a subscript on $S$, $V$ or $W$ counts plays, and a superscript names a bettor. Dividing the log of the ratio of their fortunes by $n$ gives the difference of their growths per play so far,
-
-$$
-\frac{1}{n}\log\frac{S^A_n}{S^B_n} = \bar W^A_n - \bar W^B_n .
-$$
-
-If each repeats one bet, the difference settles at the difference of their growth rates. If A's growth rate is the larger, the log of the ratio of their fortunes grows in proportion to $n$, without limit, and so does the ratio. Over many plays, the growth rate is the number that decides who ends up richer.
-
-Take the coin, and record toss $k$ as a number: $H_k = 1$ if it lands heads and $H_k = 0$ if it lands tails. Write $p_k$ for the chance that it lands heads and $q_k = 1 - p_k$ for the chance of tails. A random quantity that is 1 with chance $p_k$ and 0 otherwise is called a **Bernoulli** variable, and its mean is that chance: $\mathbb{E}H_k = 1 \cdot p_k + 0 \cdot q_k = p_k$. The subscript lets the coin change from toss to toss, as it does in Part 2. Our coin is the same at every toss, so $p_k = p$ and $q_k = q = 1 - p$ for every $k$, with $p = 0.6$ and $q = 0.4$.
-
-Stake a fraction $f$ of your fortune on heads at even money on every toss. A head multiplies the fortune by $1 + f$ and a tail by $1 - f$, so the toss decides both the play's factor and its log factor:
+The share of heads jumps about at first, and then it closes in on 60%. The **law of large numbers** says that this always happens: with probability 1, the share of heads closes in on the chance of heads. So in the long run 60% of your steps are $+0.09531$ and 40% are $-0.10536$, and your average step closes in on
 
 $$
-\begin{aligned}
-V_k &= H_k\,(1 + f) + (1 - H_k)(1 - f), \\
-W_k &= H_k \log(1 + f) + (1 - H_k)\log(1 - f).
-\end{aligned}
+0.6 \times 0.09531 + 0.4 \times (-0.10536) = 0.01504 .
 $$
 
-When $H_k = 1$ only the first term of each survives, and when $H_k = 0$ only the second, so each is a **binary** variable: it takes one value on heads and another on tails. An expected value passes through sums and fixed multiples, so with $\mathbb{E}H_k = p_k$ and $\mathbb{E}(1 - H_k) = q_k$,
+This number is the **growth rate** of the 10% stake. We have met it before in another form. A step of 0.01504 in the log multiplies the money by $e^{0.01504} = 1.0152$, and that is the 1.5% per toss of the gambler in the middle.
+
+### One toss is enough to work out the growth rate
+
+You do not need 100,000 tosses to find the growth rate. Look at a single toss before it lands. @tbl-toss lists each possible result, its chance, and what it does to your money.
+
+| | Heads, chance 0.6 | Tails, chance 0.4 | Mean |
+|---|:-:|:-:|:-:|
+| The factor, $V_k$ | 1.1 | 0.9 | 1.02 |
+| The log factor, $W_k$ | +0.09531 | −0.10536 | 0.01504 |
+
+: One toss before it lands, staking 10%. Each mean is the value on heads times 0.6 plus the value on tails times 0.4. {#tbl-toss}
+
+The mean in the last row is the sum we have just worked out, each step times its chance. So **the growth rate of a stake is the mean of one toss's log factor.**
+
+The row above it shows why the average and the gambler in the middle part ways. The mean factor is 1.02. In a big crowd, 60% of the money in the room grows by 10% at each toss and 40% of it shrinks by 10%, so the average fortune grows by 2% a toss. The gambler in the middle grows by only 1.5% a toss. The missing half a percent is the cost of swinging up and down. Win 10% and then lose 10%, and you hold $1.1 \times 0.9 = 0.99$ of what you had. The two changes cancel when you add them, but a fortune multiplies. Every pair like this costs you 1%, which is half a percent per toss.
+
+### The formula, for any coin and any stake
+
+Write $p$ for the chance of heads and $q = 1 - p$ for the chance of tails. On our coin $p = 0.6$ and $q = 0.4$. Stake a fraction $f$, and a head multiplies your fortune by $1 + f$ and a tail by $1 - f$. So the log factor is $\log(1 + f)$ with chance $p$ and $\log(1 - f)$ with chance $q$, and its mean is
 
 $$
-\begin{aligned}
-\mathbb{E}V_k &= p_k(1 + f) + q_k(1 - f) = 1 + f(p_k - q_k), \\
-\mu_k = \mathbb{E}W_k &= p_k\log(1 + f) + q_k\log(1 - f).
-\end{aligned}
+\mu(f) = p \log(1 + f) + q \log(1 - f) .
 $$
 
-On our coin every toss has the same mean, the growth rate. It depends on the coin's chance of heads, on the even-money payout and on your stake $f$; the game fixes the first two and you choose $f$, so write it as a function of $f$:
+The letter $\mu$ is the Greek m, pronounced "mew", and it is the usual letter for a mean. We write $\mu(f)$ because the growth rate depends on the stake $f$. It depends on the coin as well, through $p$.
+
+What does it say about the gambler in the middle? A share $p$ of that gambler's tosses are heads and a share $q$ are tails, so their average step is exactly $\mu(f)$. After $n$ tosses the steps add up to $n\,\mu(f)$. That total is the log of how many times they have multiplied their money, so raise $e$ to it:^[This holds when $pn$ is a whole number of heads. For other $n$ the gambler in the middle is within one head of it.]
 
 $$
-\mu(f) = p \log(1 + f) + q \log(1 - f).
+\text{the middle fortune after } n \text{ tosses} = S_0\, e^{n \mu(f)} .
 $$
 
-Since $\mu_k = \mu(f)$ for every $k$, with probability 1,
+For the 10% stake, 100 tosses turn the middle gambler's \$1 into $e^{100 \times 0.01504} = e^{1.504} = 4.50$ dollars, as we found before. A thousand tosses turn it into $e^{15.04}$, about 3.4 million dollars.
 
-$$
-\bar W_n \to \mu(f) \quad\text{as } n \to \infty .
-$$
+What does it say about you? With probability 1 your own average step closes in on $\mu(f)$ as well, whatever luck you start with. Your money need not match the middle gambler's, because luck can keep you ahead or behind for a long time. But the total of your log factors is $n$ times your average step, and that settles the long run:
 
-At $p = 0.6$ and $f = 0.1$: $\mu(0.1) = 0.6 \log 1.1 + 0.4 \log 0.9 = 0.057 - 0.042 = 0.015$ per toss, so after 100 tosses a typical fortune is about $e^{100 \times 0.015} = e^{1.5} \approx 4.5$ times where it started. The all-in plan is $f = 1$, where a single tail makes $\log(1 - f) = \log 0 = -\infty$. Its growth rate is $-\infty$: the log scale's verdict on a plan that goes broke.
+- if $\mu(f)$ is above 0, the total climbs without limit, and so does your fortune;
+- if $\mu(f)$ is below 0, the total falls without limit, and your fortune shrinks toward 0;
+- if two gamblers see the same tosses, the one whose stake has the larger growth rate ends up far ahead, because the gap between their totals keeps widening.
 
-The same example shows why the expected value misleads. One toss multiplies the expected fortune by $\mathbb{E}V_k = 1 + f(p - q) = 1.02$, but the typical fortune grows by $e^{\mu(0.1)} = e^{0.015} \approx 1.015$ a toss. The typical growth is the smaller of the two, and it always is. Gaining 10% and then losing 10% leaves you at $1.1 \times 0.9 = 0.99$ of where you started, although the two moves average to zero: ups and downs cost you more than their average suggests. In symbols, $\mu_k = \mathbb{E}\log V_k \le \log \mathbb{E}V_k$, with equality only when $V_k$ never varies. This is Jensen's inequality, and it says the spread of the outcomes drags the growth you live through below the growth of the expected fortune.
+**The best stake is the one with the largest growth rate.**
 
-::: {.callout-note collapse="true"}
-## Why the average of the log is at most the log of the average
+## The best stake is your edge: 20% on a 60% coin
 
-The slope of $\log x$ is $1/x$, which falls as $x$ grows, so the curve bends downward and lies below each of its tangent lines. The tangent at a point $x_0 > 0$ says that for every $x > 0$,
-
-$$
-\log x \le \log x_0 + \frac{x - x_0}{x_0}.
-$$
-
-To check it, the gap $d(x) = \log x_0 + (x - x_0)/x_0 - \log x$ has slope $1/x_0 - 1/x$, negative for $x < x_0$ and positive for $x > x_0$, so $d$ is smallest at $x = x_0$, where it is 0.
-
-Put $x = V_k$ and $x_0 = \mathbb{E}V_k$ and take expected values:
-
-$$
-\mathbb{E}\log V_k \le \log \mathbb{E}V_k + \frac{\mathbb{E}V_k - \mathbb{E}V_k}{\mathbb{E}V_k} = \log \mathbb{E}V_k .
-$$
-
-Equality needs $\log V_k$ to sit on the tangent line with probability 1, which happens only when $V_k = \mathbb{E}V_k$ every time.
-:::
-
-## On a 60% coin the best fraction is 20%
-
-The growth rate turns "how much should I bet?" into a calculus problem: pick $f$ to make $\mu(f)$ as large as possible. Its slope is
-
-$$
-\mu'(f) = \frac{p}{1 + f} - \frac{q}{1 - f},
-$$
-
-which is zero when $p(1 - f) = q(1 + f)$, that is, at
-
-$$
-f^* = p - q .
-$$
-
-The slope falls as $f$ grows ($\mu(f)$ curves downward), so this is the peak. Breiman states it directly: in the coin-tossing game, "bet a fraction $p - q$ of our fortune on heads at every game". The bet equals the *edge*, the expected profit per dollar bet, which at even money is $p - q$: a coin with a 20-cent edge deserves 20% of the fortune, and one with a 2-cent edge deserves 2%. This is the **Kelly fraction**, after John Kelly, the Bell Labs scientist who found it in 1956 [@kelly1956].
-
-Since $1 + f^* = 1 + p - q = 2p$ and $1 - f^* = 2q$, the best growth rate, written $\mu^*$ with the star that marks the best, is
-
-$$
-\mu^* = \mu(f^*) = p\log 2p + q \log 2q = \log 2 + p \log p + q \log q .
-$$
-
-At $p = 0.6$: $\mu^* = 0.6 \log 1.2 + 0.4 \log 0.8 = 0.1094 - 0.0893 = 0.0201$ per toss, so a typical fortune doubles about every $\log 2 / 0.0201 \approx 34$ tosses. Bet half the Kelly fraction ($f = 0.1$) and the growth rate drops to 0.0150; bet one and a half times it ($f = 0.3$) and it drops to 0.0147. Missing the peak by half costs about a quarter of the growth either way, and overbetting costs a little more than underbetting. @fig-growth draws the curve.
+@fig-growth draws $\mu(f)$ for our coin. The purple dots are the stakes that the simulation tried. The curve starts at 0, because staking nothing changes nothing. It rises to a peak, comes back down to 0, and keeps falling.
 
 ```{python}
 #| label: fig-growth
-#| fig-cap: "Growth per toss on the 60% coin, for fractions bet up to 0.6. The peak is the Kelly fraction 0.2. The curve crosses zero at the critical fraction, the subject of the next section; bet more than that and the fortune shrinks to zero."
+#| fig-cap: "The growth rate of every stake up to 60%, on the 60% coin. The purple dots are the six stakes of the simulation, and the peak is at 20%. The brown dot marks the brink: past 38.9% the growth rate is below 0."
 fs = np.linspace(0, 0.6, 601)
-mu_f = K.coin_growth(fs, p)
-fig, ax = plt.subplots(figsize=(7, 3.2))
-ax.set_xlim(0, 0.6)
+tried = np.array([0.0, 0.1, 0.2, 0.3, 0.4, 0.5])
+fig, ax = plt.subplots(figsize=(7.4, 3.3))
+ax.set_xlim(-0.01, 0.6)
 ax.axvspan(f_c, 0.6, color=fp.AMBER, alpha=0.12, lw=0)
-ax.text(0.495, 0.012, "here the fortune\nshrinks to zero", ha="center", va="bottom", color=fp.AMBER)
+ax.text(0.5, 0.011, "here your fortune\nshrinks toward 0", ha="center", va="bottom", color=fp.AMBER)
 ax.axhline(0, color=fp.RULE, lw=1)
-ax.plot(fs, mu_f, color=fp.PURPLE, lw=2)
-ax.plot([f_star], [mu_star], "o", color=fp.PURPLE)
-ax.annotate(f"Kelly fraction $f^* = {f_star:.1f}$", (f_star, mu_star), xytext=(8, 4), textcoords="offset points", color=fp.PURPLE)
-ax.plot([f_c], [0], "o", color=fp.AMBER)
-ax.annotate(f"critical fraction $f_c = {f_c:.3f}$", (f_c, 0), xytext=(8, 6), textcoords="offset points", color=fp.AMBER)
-ax.set_xlabel("fraction of the fortune bet each toss, $f$")
-ax.set_ylabel("growth per toss, $\\mu(f)$")
-ax.set_ylim(-0.09, 0.03)
+ax.plot(fs, K.coin_growth(fs, p), color=fp.PURPLE, lw=2)
+ax.plot(tried, K.coin_growth(tried, p), "o", color=fp.PURPLE, ms=5)
+ax.annotate(f"the best stake, 20%: growth rate {mu_star:.4f}", (f_star, mu_star), xytext=(0, 8),
+            textcoords="offset points", ha="center", color=fp.PURPLE)
+ax.plot([f_c], [0], "o", color=fp.AMBER, ms=5)
+ax.annotate(f"the brink, {f_c:.1%}", (f_c, 0), xytext=(8, 5), textcoords="offset points", color=fp.AMBER)
+ax.set_xticks(np.arange(0, 0.61, 0.1))
+ax.set_xticklabels([f"{t:.0%}" for t in np.arange(0, 0.61, 0.1)])
+ax.set_xlabel("stake, as a share of your fortune, $f$")
+ax.set_ylabel("growth rate, $\\mu(f)$")
+ax.set_ylim(-0.09, 0.034)
 fig.tight_layout()
 plt.show()
 ```
 
-## Past a critical fraction, a coin in your favour shrinks your money
+Calculus finds the peak for any coin. At the top of a hill the ground is level, so we look for the $f$ at which the slope of $\mu(f)$ is 0.
 
-The curve falls on the far side of its peak, and it falls through zero. On the 60% coin it crosses at $f_c \approx$ `{python} R.f(f_c, 3)`, found numerically. Bet any fixed fraction above that and the growth rate is negative, so by the law of large numbers the fortune shrinks to zero with probability 1, even though every single toss still pays 20 cents per dollar on average. Bet any fixed fraction between 0 and $f_c$ and the fortune grows without limit.^[Dubins and Savage noticed this critical fraction first. Breiman read their work in manuscript and credits them; it appeared in 1965 as the book *How to Gamble If You Must* [@dubins1965].]
-
-For a small edge the critical fraction is about twice the Kelly fraction. Near $f = 0$ the growth rate is close to the parabola $\mu(f) \approx (p - q)f - f^2/2$, which peaks at $f = p - q$ and returns to zero at $f = 2(p - q)$. On the 60% coin the parabola puts the crossing at 0.4, against the exact `{python} R.f(f_c, 3)`. So betting twice the Kelly fraction leaves you growing at about zero (on the 60% coin, 0.4 is already a little past $f_c$), and betting more makes a coin in your favour shrink your money. Part 8 returns to this, because a model's estimate of the edge is exactly the kind of number that can be off by a factor of two.
-
-::: {.callout-note collapse="true"}
-## Where the parabola comes from
-
-For small $x$, $\log(1 + x) = x - x^2/2 + x^3/3 - \cdots$. Apply it with $x = f$ and $x = -f$:
+The slope of $\log x$ is $1/x$. So the slope of $\log(1 + f)$ is $\dfrac{1}{1 + f}$, and the slope of $\log(1 - f)$ is $-\dfrac{1}{1 - f}$, with a minus sign because $1 - f$ falls as $f$ rises. The slope of the growth rate is therefore
 
 $$
-\mu(f) = p\left(f - \tfrac{f^2}{2} + \cdots\right) + q\left(-f - \tfrac{f^2}{2} - \cdots\right) = (p - q) f - \tfrac{f^2}{2} + (\text{terms in } f^3 \text{ and higher}),
+\mu'(f) = \frac{p}{1 + f} - \frac{q}{1 - f} .
 $$
 
-using $p + q = 1$. For small $f$ the higher terms are negligible. The parabola $(p - q)f - f^2/2$ peaks at $f = p - q$, which is the Kelly fraction again, and is zero at $f = 0$ and $f = 2(p - q)$.
-:::
+Set it to 0 and solve for $f$, one step at a time:
 
-Now watch a hundred gamblers play 500 tosses apiece. Each has their own run of tosses and keeps it when you move the $f$ slider, so a path changes only because the bet changed. Rank the hundred by final fortune: the *median gambler* is the 50th from the bottom, and stands for what a typical gambler gets.
+$$
+\begin{aligned}
+\frac{p}{1 + f} &= \frac{q}{1 - f} && \text{the two parts of the slope cancel} \\
+p\,(1 - f) &= q\,(1 + f) && \text{multiply both sides by } (1 + f)(1 - f) \\
+p - q &= (p + q)\,f && \text{multiply out, and collect the } f \text{ terms on the right} \\
+p - q &= f && \text{because } p + q = 1 .
+\end{aligned}
+$$
+
+The best stake is therefore
+
+$$
+f^* = p - q ,
+$$
+
+where the star marks the best. On our coin it is $0.6 - 0.4 = 0.2$, so 20% beats every other stake, and not only the six that we tried.^[It is a peak and not a valley, because the slope only falls as $f$ grows. At $f = 0$ it is $p - q = 0.2$, uphill. At $f = 0.5$ it is $0.6/1.5 - 0.4/0.5 = -0.4$, downhill.]
+
+This is easy to remember. Bet \$1, and you win \$1 with chance $p$ and lose \$1 with chance $q$, so on average you make $p - q$ dollars. That average profit per dollar is your **edge**, and the rule is: *stake your edge*. A coin with an edge of 20 cents per dollar deserves 20% of your money. A coin with an edge of 2 cents deserves 2%. A fair coin gives you no edge and deserves nothing.
+
+The best stake is known as the **Kelly fraction**, after John Kelly, a scientist at Bell Labs who found it in 1956 [@kelly1956]. Breiman's paper goes further. It proves that in the long run no other way of betting does better, even one that changes its stake from toss to toss. Parts 3 to 6 are about that proof.
+
+How fast does your money grow at the best stake? Put $f = 0.2$ into the formula:
+
+$$
+\mu(0.2) = 0.6 \log 1.2 + 0.4 \log 0.8 = 0.1094 - 0.0893 = 0.0201 .
+$$
+
+That is about 2% a toss. We write $\mu^*$ for this best growth rate. To double your money you need its log to rise by $\log 2 = 0.693$, and $0.693/0.0201$ is about 34. So the gambler in the middle doubles their money about every 34 tosses.
+
+A stake on either side of the best grows more slowly. At 10% the growth rate is 0.0150, and at 30% it is 0.0147. In both cases you give up about a quarter of the best growth rate. But the two sides are not alike. A stake that is too small only slows you down. A stake that is too large can do worse.
+
+## Stake more than 39% and this coin ruins you, though every toss favours you
+
+Follow the curve past its peak. At $f = 0.389$ it crosses 0. This is the brink that the simulation hinted at. Its proper name is the **critical fraction**, and we write it $f_c$. Past it the growth rate is below 0, so with probability 1 your fortune shrinks toward nothing. The coin has not changed, and every toss still favours you.
+
+How can a string of good bets ruin you? Stake 50%, and follow one head and one tail. The head turns \$1 into \$1.50. The tail takes half of that and leaves \$0.75. You won one bet and lost one, and a quarter of your money is gone.
+
+A head does come more often than a tail, but not often enough. In ten tosses, six heads and four tails leave you with
+
+$$
+1.5^6 \times 0.5^4 = 0.71
+$$
+
+of your money. To undo the loss of half your money you need to double what is left, and a head at this stake adds only 50%.
+
+**The bigger the stake, the more a loss costs compared with what a win repays. Past the critical fraction the losses win, even on a coin that favours you.**
+
+Notice that 38.9% is a little less than twice the best stake. That is no accident. On a coin at even money, twice the best stake is always past the brink. Part 2 shows why, and how a computer finds the brink itself.^[Dubins and Savage noticed the critical fraction first. Breiman read their work in manuscript and credits them. It appeared in 1965 as the book *How to Gamble If You Must* [@dubins1965].]
+
+The lab lets you watch this happen. It follows 100 gamblers through 500 tosses, with one thin line for each. The bold line is the gambler who finishes in the middle of the hundred, and the dashed line is where everyone started. Money is drawn on a *log scale*: each step up the axis multiplies the money by the same amount. When you move the stake slider the coins land as they did before, so a line changes only because the stake changed.
 
 ```{ojs}
 //| echo: false
@@ -262,17 +468,17 @@ lab = {
   const N = 500, G = 100, W = 720, L = 54, R = 16, T = 14, B = 36;
   const frame = WK.frame({
     title: "One coin, a hundred gamblers",
-    note: "Each gambler stakes the fraction f of their current fortune on heads at every toss, at even money, for 500 tosses. Fortunes are on a log scale: the dashed line is where everyone started, and the bold line is the median gambler, the 50th of 100 by final fortune. The expected fortune is the average over every possible run, (1 + f(p − q))^500 with q = 1 − p, not over the hundred shown. The lower panel is the growth rate μ(f) for the current p. Its axes change with p to fit the fractions where μ(f) is positive. A dot marks the current f, or an arrow on the bottom edge when μ(f) is lower than the panel shows; the arrow points right when f is past the panel's right edge."
+    note: "Top: the fortunes of 100 gamblers who stake the fraction f on heads at every toss, at even money. The dashed line is where everyone started, and the bold line is the gambler who finishes in the middle of the hundred. Bottom: the growth rate μ(f) of every stake on this coin. The dot is your stake. When its growth rate is too low to fit in the panel, an arrow on the edge shows where it went. The expected fortune counts every way the 500 tosses could land, and not only the hundred runs drawn here."
   });
   const pS = WK.slider({label: "Chance of heads, p", min: 0.5, max: 0.75, step: 0.01, value: 0.6, fmt: (v) => v.toFixed(2), oninput: draw});
-  const fS = WK.slider({label: "Fraction bet each toss, f", min: 0, max: 0.95, step: 0.01, value: 0.2, fmt: (v) => v.toFixed(2), oninput: draw});
+  const fS = WK.slider({label: "Stake, f", min: 0, max: 0.95, step: 0.01, value: 0.2, fmt: (v) => v.toFixed(2), oninput: draw});
   frame.controls.append(pS.root, fS.root);
   const top = WK.svg(W, 270), bottom = WK.svg(W, 210);
   frame.body.append(top, bottom);
   const tile = (label) => WK.stat({label, value: "–"});
   const tiles = {
     mean: tile("Expected fortune after 500 tosses"),
-    median: tile("Median gambler's fortune"),
+    median: tile("Fortune of the gambler in the middle"),
     below: tile("Gamblers below where they started"),
     growth: tile("Growth per toss, μ(f)")
   };
@@ -321,7 +527,8 @@ lab = {
       text(top, L - 6, y(k) + 4, k === 0 ? "1" : "10" + sup(k), "end");
     }
     for (const t of [0, 100, 200, 300, 400, 500]) text(top, x(t), H - B + 16, String(t));
-    text(top, (L + W - R) / 2, H - 4, "toss");
+    text(top, (L + W - R) / 2, H - 4, "tosses");
+    text(top, 4, 10, "fortune, as a multiple of the starting money", "start");
     const line = (d, attrs) => {
       for (const points of runs(ts, d, lo, x, y)) top.appendChild(WK.h("polyline", {points, fill: "none", ...attrs}));
     };
@@ -348,7 +555,8 @@ lab = {
     }
     // "0", not "0.0", at the origin: the wider label touches the lowest y label
     for (const v of xTicks) text(bottom, x(v), H - B + 16, v === 0 ? "0" : v.toFixed(xDigits));
-    text(bottom, (L + W - R) / 2, H - 4, "fraction bet each toss, f");
+    text(bottom, (L + W - R) / 2, H - 4, "stake, f");
+    text(bottom, 4, 10, "growth rate, μ(f)", "start");
     bottom.appendChild(WK.h("line", {x1: L, x2: W - R, y1: y(0), y2: y(0), stroke: "ink", "stroke-width": 1}));
     const gs = [], ws = [];
     for (let i = 0; i <= 380; i++) {
@@ -396,253 +604,164 @@ lab = {
 }
 ```
 
-Start at the Kelly fraction, $p = 0.60$ and $f = 0.20$. The median gambler ends with about 23,600 times the starting fortune. This gambler happened to throw 300 heads in 500 tosses, the expected number, so their compound growth is exactly $S_{500}/S_0 = 1.2^{300} \times 0.8^{200} = e^{300 \log 1.2 + 200 \log 0.8} = e^{500\,\mu^*}$. Two of the hundred end below where they started. The expected fortune tile reads far higher, about $3 \times 10^{8}$. Independent tosses multiply expected values, so the expected fortune is the expected multiplier per toss raised to the 500th power, $(1 + f(p - q))^{500} = 1.04^{500}$, and, as with the all-in plan, it is carried by runs far too rare to turn up among a hundred gamblers.
+Try three settings, all at $p = 0.60$.
 
-Now drag $f$ up to 0.39, just past the critical fraction. The expected fortune has grown to about $2 \times 10^{16}$, while the median gambler has gone nowhere: 0.93 times the starting fortune, with half of the hundred below where they started.
+1. **Stake 20%.** Nearly every line climbs. The gambler in the middle threw 300 heads in 500 tosses, so they hold $1.2^{300} \times 0.8^{200}$, about 23,600 times what they started with. Two of the hundred finish below where they started.
+2. **Stake 39%**, just past the brink. The bold line climbs to thousands of times the starting money, gives it all back, and finishes at 0.93 times the starting money. Half of the hundred finish below where they started.
+3. **Stake 60%.** All hundred gamblers finish below where they started. The gambler in the middle is left with $4 \times 10^{-19}$ of the starting money.
 
-It is the same median gambler at every $f$. A fortune depends only on how many heads came up, and more heads always means more money, so the ranking never changes: the median is still the same 300-heads gambler, now holding $S_{500}/S_0 = e^{500\,\mu(0.39)} = 0.93$ times the starting fortune. At $f = 0.60$ that gambler holds about $4 \times 10^{-19}$ of the starting fortune and all hundred have lost money, while the expected fortune reads $4 \times 10^{24}$.
+Now go through the three settings again and watch the tile for the expected fortune. It reads $3 \times 10^8$, then $2 \times 10^{16}$, then $4 \times 10^{24}$. The more you stake, the larger the mean, while the gambler in the middle goes from rich to ruined. At 20% one lucky gambler of the hundred does finish above the mean. At 39% the luckiest of them all holds ten million times less than the mean. At 60% even the luckiest has lost 99.8% of their money. A mean like that comes from runs of luck far too rare to turn up among a hundred people.
 
-One more setting is worth a look. At $p = 0.51$ the Kelly fraction is only 0.02, and even at that best fraction 44 of the 100 gamblers are behind after 500 tosses. The lower panel rescales to fit, so the curve looks much as before, but read its axes: it peaks at 0.0002 per toss, a hundredth of the 60% coin's 0.0201, and crosses zero at 0.04. In 500 tosses the growth rate adds only $500 \times 0.0002 = 0.1$ to $\log(S_{500}/S_0)$, while luck moves it by about 0.45 either way, so the growth rate needs about 10,000 tosses just to catch up with luck's typical size.
+::: {.callout-tip}
+## Try it yourself: a coin that lands heads 70% of the time, at even money
 
-## Luck spreads the log of the fortune like the square root of the plays
-
-Luck's typical size has a standard measure, and writing each toss as 0 or 1 makes it easy to compute for any coin and any stake. A random quantity's **variance** is its mean squared distance from its mean. Multiplying out the square shows that it equals the **second moment**, the mean of the square, minus the square of the mean:^[The square is $V_k^2 - 2V_k\,\mathbb{E}V_k + (\mathbb{E}V_k)^2$, and its mean is $\mathbb{E}V_k^2 - 2(\mathbb{E}V_k)^2 + (\mathbb{E}V_k)^2$.]
-
-$$
-\operatorname{Var} V_k = \mathbb{E}\bigl(V_k - \mathbb{E}V_k\bigr)^2 = \mathbb{E}V_k^2 - \bigl(\mathbb{E}V_k\bigr)^2 .
-$$
-
-Its square root, back in the quantity's own units, is the **standard deviation**, roughly how far the quantity lands from its mean. Write $\sigma_k$ for the standard deviation of play $k$'s log factor. Like $\mu_k$ it is a fixed number, so it gets a Greek letter.
-
-The toss is the easy case. Since $0^2 = 0$ and $1^2 = 1$, $H_k^2 = H_k$, so the toss's second moment is $p_k$ and its variance is $p_k - p_k^2 = p_k q_k$. Regrouped, the factor and the log factor are straight lines in the toss: each is its value on tails plus the gap between its two values times $H_k$:
-
-$$
-V_k = (1 - f) + 2f\,H_k, \qquad W_k = \log(1 - f) + \log\frac{1 + f}{1 - f}\,H_k .
-$$
-
-Adding a fixed number moves a random quantity without spreading it, and multiplying by a fixed number multiplies its variance by that number squared. So each variance is its gap squared times $p_k q_k$, as @tbl-moments shows.
-
-| | mean | second moment | variance |
-|------|--------|-----------|-----------|
-| the toss, $H_k$ | $p_k$ | $p_k$ | $p_k q_k$ |
-| the factor, $V_k$ | $1 + f(p_k - q_k)$ | $p_k(1 + f)^2 + q_k(1 - f)^2$ | $4f^2 p_k q_k$ |
-| the log factor, $W_k$ | $\mu_k$ | $p_k\bigl(\log(1 + f)\bigr)^2 + q_k\bigl(\log(1 - f)\bigr)^2$ | $\sigma_k^2 = p_k q_k \bigl(\log\tfrac{1 + f}{1 - f}\bigr)^2$ |
-
-: One play's moments, staking $f$ on heads at even money when heads has chance $p_k$. A second moment is the chance of heads times the square of the value on heads, plus the chance of tails times the square of the value on tails. {#tbl-moments}
-
-On our coin every toss has the same chance, so every play has the same standard deviation, a function of the stake:
-
-$$
-\sigma(f) = \sqrt{pq}\,\log\frac{1 + f}{1 - f} .
-$$
-
-At the Kelly fraction on the 60% coin, one toss's factor has mean 1.04, second moment 1.12 and variance 0.0384, a standard deviation of 0.196. Its log factor has mean $\mu(0.2) = 0.0201$, second moment 0.0399 and standard deviation $\sigma(0.2) = 0.199$, ten times its mean: any one toss is mostly luck.
-
-The fortune is a product of its factors, so its moments are products too. Independent factors multiply expected values, and their squares are independent as well, so
-
-$$
-\mathbb{E}S_n = S_0\,\mathbb{E}V_1 \cdots \mathbb{E}V_n, \qquad \mathbb{E}S_n^2 = S_0^2\,\mathbb{E}V_1^2 \cdots \mathbb{E}V_n^2 .
-$$
-
-At the Kelly fraction these are $S_0 \times 1.04^n$ and $S_0^2 \times 1.12^n$, and the second outruns the square of the first, $S_0^2 \times 1.0816^n$. The fortune's variance is the difference, $S_0^2(1.12^n - 1.0816^n)$. Divide its square root by the mean, $S_0 \times 1.04^n = S_0\sqrt{1.0816^n}$, and the fortune's standard deviation comes out at $\sqrt{(1.12/1.0816)^n - 1}$ times its mean: 5.6 times after 100 tosses and 6,100 times after 500. A spread thousands of times the mean comes from a few enormous fortunes. Like the mean itself, it describes runs too rare to see, not what a gambler ends with.
-
-The log of the fortune is better behaved. It adds the log factors, so its mean is the sum of their means, and because the plays are independent, its variance is the sum of their variances:^[The variance of the sum is the mean of $\bigl(\sum_k (W_k - \mu_k)\bigr)^2$. Multiplying out the square gives the terms $(W_k - \mu_k)^2$, whose means are the $\sigma_k^2$, and cross terms $(W_k - \mu_k)(W_{k'} - \mu_{k'})$ for two different plays $k$ and $k'$. Independent quantities multiply expected values, so each cross term has mean $\mathbb{E}(W_k - \mu_k)\,\mathbb{E}(W_{k'} - \mu_{k'}) = 0$.]
-
-$$
-\mathbb{E}\log\frac{S_n}{S_0} = \mu_1 + \cdots + \mu_n, \qquad \operatorname{Var}\log\frac{S_n}{S_0} = \sigma_1^2 + \cdots + \sigma_n^2 .
-$$
-
-On our coin these are $n\mu(f)$ and $n\sigma(f)^2$, so the log of the fortune has standard deviation $\sigma(f)\sqrt{n}$. The growth rate moves it in step with $n$ and luck spreads it in step with $\sqrt{n}$, which grows more slowly, so the growth rate wins in the end. The two are level when $n\mu(f) = \sigma(f)\sqrt{n}$, after $(\sigma(f)/\mu(f))^2$ tosses: 97 at the Kelly fraction on the 60% coin, and the 10,000 of the 51% coin. After 500 tosses on the 60% coin the growth rate has moved the log of the fortune by 10.1, and luck spreads it by 4.4 either way.
-
-A mean and a standard deviation do not make a whole distribution, and some questions need one, such as the chance of ending behind, which the widget's hundred gamblers put at about 2%. A separate post, [The Distribution of a Gambler's Fortune, Three Ways](../gamblers-fortune-three-ways/), finds the distribution by counting heads, by simulating gamblers and by the normal curve, and puts that chance at 1.3%.
-
-Divide the log of the fortune by $n$, and the growth per play so far has standard deviation $\sigma(f)/\sqrt{n}$, which shrinks to zero: the law of large numbers, seen through the variance. Luck fades, and the growth rate is what is left.
-
-So on a coin at even money, one number answers Breiman's question: stake your edge. But the Market quotes odds on anything, and rarely at even money; Part 2 works out both fractions at any odds, and what becomes of them when the bet changes from play to play.
-
-The Market also takes bets on many outcomes at once, such as whether a price goes up or down or the range it lands in, and a bettor has to decide how to spread their money over all of them.
-
-## In Breiman's general game a strategy splits the whole fortune over the bets on offer
-
-Picture one such menu, a horse race: three horses, which win with probabilities 0.5, 0.3 and 0.2, and a bookmaker who takes bets on each at its own odds. Breiman's general game covers coins, races and markets at once. The growth rate carries over unchanged, since the fortune still multiplies from one race to the next, and the coin's answer turns out to be a special case of a rule that is easy to remember.
-
-In Breiman's notation the possible outcomes of a play are numbered $1, \dots, s$, and outcome $i$ has probability $p_i$; every play is a fresh run of the same game, independent of the others. In the race, $s = 3$ and $(p_1, p_2, p_3) = (0.5, 0.3, 0.2)$.
-
-There are $r$ bets on offer at every play, and bet $j$ pays if the outcome lands in its set of outcomes $A_j$. In a plain race $A_j = \{j\}$, "horse $j$ wins", though a bookmaker could also offer "horse 1 or horse 2" as one bet. A dollar on bet $j$ returns $o_j$ dollars, stake included, if the outcome lands in $A_j$, and nothing otherwise. These are the bet's **odds**: even money, as on the coin, is odds of 2, and at odds of 1.82 on horse 1, a dollar on it comes back as \$1.82 if it wins. (Bookmakers call these decimal odds; they are not the statistician's odds $p/(1 - p)$.) Breiman assumes the sets together cover every outcome, so spreading your money over all of them keeps some of it alive whatever happens.
-
-At each play you split your *whole* fortune over the bets, in fractions $\boldsymbol\lambda = (\lambda_1, \dots, \lambda_r)$, bold because it is a list,^[Breiman writes $\bar\lambda$. This series keeps the bar for an average over plays.] with every $\lambda_j \ge 0$ and $\lambda_1 + \cdots + \lambda_r = 1$. If the game lets you hold money back, that is one more bet: Breiman models cash as the set of all outcomes at odds 1, a bet that always hands your stake back. A strategy chooses a split for every play, and may choose it in the light of what has happened so far. Breiman writes $\Lambda = (\boldsymbol\lambda_1, \boldsymbol\lambda_2, \dots)$ for the strategy that uses the split $\boldsymbol\lambda_k$ at play $k$: a subscript on a whole split counts plays, as on $S$, $V$ and $W$, while the subscript on a single stake $\lambda_j$ numbers its bet.
-
-Suppose play $k$ uses the split $\boldsymbol\lambda = (\lambda_1, \dots, \lambda_r)$. If its outcome is $i$, every bet whose set contains $i$ pays out, so the play's factor is $V_k = \sum_{j:\, i \in A_j} \lambda_j o_j$, Breiman's (2.2). Once the game is fixed, the mean $\mu_k = \mathbb{E}W_k$ depends on nothing but the split, and it is the growth rate of the split:^[Breiman writes $W(\bar\lambda)$ for this growth rate, and $W$ for its largest value, our $\mu^*$. This series keeps $W$ for the random log factor.]
-
-$$
-\mu(\boldsymbol\lambda) = \sum_{i=1}^{s} p_i \log\Bigl(\sum_{j:\, i \in A_j} \lambda_j o_j\Bigr). \tag{2.4}
-$$
-
-A strategy that uses the same split $\boldsymbol\lambda$ at every play grows at the rate $\mu(\boldsymbol\lambda)$, just as a coin bettor who stakes $f$ at every toss grows at $\mu(f)$.
-
-The coin fits in two ways. Number heads and tails as outcomes 1 and 2, with chances $p$ and $q$, and offer two bets: heads, $A_1 = \{\text{heads}\}$ at even money, $o_1 = 2$, and cash, $A_2 = \{\text{heads}, \text{tails}\}$ at odds $o_2 = 1$. Staking $f$ on heads is the split $\boldsymbol\lambda = (f, 1 - f)$. Heads lies in both sets, so on heads both bets pay and the factor is $\lambda_1 o_1 + \lambda_2 o_2 = 2f + (1 - f) = 1 + f$; on tails only cash pays, $\lambda_2 o_2 = 1 - f$. So (2.4) gives back the coin's $\mu(f)$, and Part 2 does the same at any odds. At even money the coin can also do without cash. Take $A_1 = \{\text{heads}\}$ and $A_2 = \{\text{tails}\}$, both at odds 2, and split the whole fortune, $\tfrac{1+f}{2}$ on heads and $\tfrac{1-f}{2}$ on tails: on heads the fortune becomes $2 \cdot \tfrac{1+f}{2} = 1 + f$, and on tails $2 \cdot \tfrac{1-f}{2} = 1 - f$, exactly as before. (Equal stakes of $\tfrac{1-f}{2}$ on both sides return $1 - f$ whichever way the coin lands, so they act as cash.)
-
-Breiman's strategy $\Lambda^* = (\boldsymbol\lambda^*, \boldsymbol\lambda^*, \dots)$ uses at every play a split $\boldsymbol\lambda^*$ that makes (2.4) as large as possible, so it grows at the largest rate, $\mu^* = \mu(\boldsymbol\lambda^*)$; on the coin that is $\mu(f^*)$, as before. Write $S^*_n$ for the fortune of $\Lambda^*$ after $n$ plays and $V^*_k$ for its factor at play $k$: the star marks Breiman's best strategy, as a superscript names a bettor. There can be several best splits. Put cash on the coin's menu, and two different splits are both best: 0.6 on heads and 0.4 on tails, or 0.2 on heads and 0.8 in cash. They are the Kelly bet $f = 0.2$ written two ways, and each pays 1.2 on heads and 0.8 on tails. Breiman's Proposition 1 says this is the only way best splits can differ: they all pay the same amount in every outcome, so the fortune of $\Lambda^*$ is the same whichever one you use.
-
-::: {.callout-note collapse="true"}
-## Proposition 1: every best split pays the same in every outcome
-
-Suppose $\boldsymbol\lambda^{(1)}$ and $\boldsymbol\lambda^{(2)}$ both reach the maximum $\mu^*$, and pay $a_i$ and $a'_i$ in outcome $i$, with $a_i \ne a'_i$ in some outcome that has $p_i > 0$. Their average $\boldsymbol\lambda = \tfrac12(\boldsymbol\lambda^{(1)} + \boldsymbol\lambda^{(2)})$ is also a split, and since what a split pays in an outcome is a sum of stakes times odds, it pays $\tfrac12(a_i + a'_i)$ in every outcome $i$. The log curve bends downward, so the log of the midpoint of two numbers is at least the midpoint of their logs: $\log \tfrac12(a_i + a'_i) \ge \tfrac12 \log a_i + \tfrac12 \log a'_i$ in every outcome, with equality only when $a_i = a'_i$. (This is Jensen's inequality again, for an even chance of $a_i$ or $a'_i$.) Weighting by $p_i$ and adding,
-
-$$
-\mu(\boldsymbol\lambda) > \tfrac12 \mu(\boldsymbol\lambda^{(1)}) + \tfrac12 \mu(\boldsymbol\lambda^{(2)}) = \mu^*,
-$$
-
-which is impossible, since $\mu^*$ is the maximum. So $a_i = a'_i$ for every outcome that can happen. This is Breiman's proof, equation (2.5).
+1. What is the best stake?
+2. Starting from \$1 and staking that, what does the gambler in the middle hold after ten tosses?
+3. Is a stake of 80% past the brink?
 :::
 
 ::: {.callout-note collapse="true"}
-## Every symbol so far, in one table
+## Answers
 
-$H$, $S$, $V$ and $W$ are random: a subscript on them counts plays, and a superscript names a bettor. On $p$, a subscript $k$ names a toss and a subscript $i$ an outcome. $\mu$ is a mean and $\sigma$ a standard deviation, both fixed numbers: $\mu_k$ and $\sigma_k$ belong to play $k$'s log factor, and $\mu(f)$ or $\mu(\boldsymbol\lambda)$ is the growth rate of a bet, the mean log factor of every play that makes it. A bar marks an average over plays, a star the best, and bold a list.
-
-| Symbol | What it stands for | On the 60% coin |
-|-----|----------------|----------|
-| $p$, $q$ | the chances of heads and of tails, $q = 1 - p$ | 0.6 and 0.4 |
-| $p_k$, $q_k$ | the chances that toss $k$ lands heads and tails, when the coin changes from toss to toss | $p$ and $q$ at every toss |
-| $H_k$ | toss $k$ as a number, 1 for heads and 0 for tails: a Bernoulli variable with mean $p_k$ | 1 with chance 0.6 |
-| $f$ | the fraction of the fortune staked on heads at every toss | |
-| $S_0$, $S_n$ | the fortune at the start, and after $n$ plays | |
-| $V_k$ | the factor by which play $k$ multiplies the fortune, $S_k/S_{k-1}$ | $1 + f$ or $1 - f$ |
-| $S_n/S_0$ | the compound growth over $n$ plays, $V_1 V_2 \cdots V_n$ | |
-| $W_k$ | play $k$'s log factor, $\log V_k$ | $\log(1 + f)$ or $\log(1 - f)$ |
-| $\bar W_n$ | the growth per play so far, $(W_1 + \cdots + W_n)/n = \frac1n \log(S_n/S_0)$; random | |
-| $\mathbb{E}$ | an expected value, the average over every way the plays could go | |
-| $\mu_k$ | the mean of play $k$'s log factor, $\mathbb{E}W_k$; fixed, but it can change with $k$ | $\mu(f)$ for every $k$ |
-| $\mu(f)$ | the growth rate of staking $f$ at every toss | $\mu(0.1) = 0.015$ |
-| $f^*$, $\mu^*$ | the Kelly fraction, and its growth rate $\mu(f^*)$, the largest | 0.2 and 0.0201 |
-| $f_c$ | the critical fraction past $f^*$, where $\mu(f_c) = 0$ | 0.389 |
-| $\operatorname{Var}$ | a variance, the mean squared distance from the mean: the second moment minus the square of the mean | $\operatorname{Var}V_k = 0.0384$ at $f = 0.2$ |
-| $\sigma_k$, $\sigma(f)$ | the standard deviation of play $k$'s log factor, and of every toss's when you stake $f$ | $\sigma(0.2) = 0.199$ |
-| $s$, $p_i$ | the number of outcomes of a play, and the chance of outcome $i$ | $s = 2$, with chances $p$ and $q$ |
-| $r$, $A_j$, $o_j$ | the number of bets, the outcomes bet $j$ pays on, and its odds: a winning dollar comes back as $o_j$ dollars, stake included | $A_1 = \{\text{heads}\}$ and $A_2 = \{\text{tails}\}$, both at odds 2 |
-| $\boldsymbol\lambda$ | a split of the whole fortune over the bets, $(\lambda_1, \dots, \lambda_r)$ | $\bigl(\tfrac{1+f}{2}, \tfrac{1-f}{2}\bigr)$ |
-| $\mu(\boldsymbol\lambda)$ | the growth rate of a split, (2.4) | $\mu(f)$ |
-| $\Lambda$ | a strategy, $(\boldsymbol\lambda_1, \boldsymbol\lambda_2, \dots)$: the split $\boldsymbol\lambda_k$ at play $k$ | |
-| $\boldsymbol\lambda^*$, $\Lambda^*$ | a best split, and the strategy that uses one at every play | $(0.6, 0.4)$ |
-| $S^*_n$, $V^*_k$ | the fortune of $\Lambda^*$ after $n$ plays, and its factor at play $k$ | |
-| $S^A_n$ | bettor A's fortune after $n$ plays | |
+1. The edge is $0.7 - 0.3 = 0.4$, so stake 40%.
+2. In ten tosses the gambler in the middle throws 7 heads and 3 tails. A head multiplies the money by 1.4 and a tail by 0.6, so they hold $1.4^7 \times 0.6^3 = 2.28$ dollars.
+3. Yes. It is twice the best stake, which at even money is always too much. To check it, work out the growth rate: $0.7 \log 1.8 + 0.3 \log 0.2 = 0.41 - 0.48 = -0.07$, which is below 0. You can also see it in ten tosses: $1.8^7 \times 0.2^3 = 0.49$, so the gambler in the middle loses half their money.
 :::
 
-## When the bets do not overlap, stake the probabilities
+## Growth beats luck, but it takes time
 
-In general (2.4) has no formula for its answer. In one common case it does, and the answer is short enough to remember. Breiman's Proposition 2: if the sets $A_1, \dots, A_r$ are disjoint, so that every outcome falls in exactly one of them, then
+So far we have followed the gambler in the middle. You may be luckier or unluckier than that. How far from the middle can luck carry you?
 
-$$
-\lambda^*_j = \pi_j, \quad\text{where } \pi_j = \sum_{i \in A_j} p_i ,
-$$
+Luck decides how many heads you throw. After 100 tosses the middle is 60 heads, and your own count is probably a little off. The typical distance from the middle is the **standard deviation**. For the number of heads in $n$ tosses it is $\sqrt{npq}$, a formula you may know from the binomial distribution. It grows with the square root of $n$, and not with $n$ itself, because lucky and unlucky tosses partly cancel. Here it is $\sqrt{100 \times 0.6 \times 0.4} = \sqrt{24} = 4.9$, so a typical gambler is about 5 heads away from 60.
 
-no matter what the odds $o_j$ are. $\pi_j$ is the chance that bet $j$ wins, so the rule is: stake on each bet its chance of winning, whatever it pays. (Cash overlaps every set, so the rule needs a menu without cash.) Breiman calls the proof "a simple computation" and leaves it out, so here it is. In a plain race $\pi_j$ is just $p_j$. When the sets are disjoint, an outcome in $A_j$ multiplies the fortune by $\lambda_j o_j$ alone, so grouping the outcomes of (2.4) by set gives
+What is one extra head worth? It takes the place of a tail, so a factor of 1.2 replaces a factor of 0.8. That multiplies your final fortune by $1.2/0.8 = 1.5$. Five extra heads multiply it by $1.5^5 = 7.6$. Five missing heads divide it by 7.6.
 
-$$
-\mu(\boldsymbol\lambda) = \sum_{j} \pi_j \log(\lambda_j o_j) = \sum_j \pi_j \log o_j \;+\; \sum_j \pi_j \log \lambda_j .
-$$
+Compare that with growth. After 100 tosses at the best stake, the gambler in the middle holds 7.5 times the starting money. So **after 100 tosses luck is as big as growth.** A gambler with 55 heads holds $7.5/7.6 = 0.99$ of the starting money. Five missing heads have eaten all the growth.
 
-The odds sit entirely in the first sum, which does not depend on $\boldsymbol\lambda$, so the best split is whatever makes the second sum largest. To see that $\lambda_j = \pi_j$ wins, compare any other split with it. Leave out the sets with $\pi_j = 0$, which add nothing to $\mu(\boldsymbol\lambda)$, and use $\log x \le x - 1$ (the line $x - 1$ touches $\log x$ at $x = 1$ with the same slope, and a curve that bends downward stays below its tangent lines):
+After 500 tosses the balance has changed. The gambler in the middle holds 23,600 times the starting money. The typical distance from the middle is now $\sqrt{500 \times 0.6 \times 0.4} = 11$ heads, and those are worth $1.5^{11} = 86$. A gambler with 11 heads too few still holds $23{,}600/86$, about 270 times the starting money.
 
-$$
-\sum_j \pi_j \log \lambda_j - \sum_j \pi_j \log \pi_j = \sum_j \pi_j \log\frac{\lambda_j}{\pi_j} \;\le\; \sum_j \pi_j\Bigl(\frac{\lambda_j}{\pi_j} - 1\Bigr) = \sum_j \lambda_j - \sum_j \pi_j \;\le\; 0 .
-$$
-
-The last step holds because the stakes on the remaining sets add up to at most 1, while their probabilities add up to exactly 1. Equality needs $\lambda_j = \pi_j$ for each of those sets, and then their stakes add up to exactly 1, which leaves nothing for a set that cannot happen. This step is known as Gibbs' inequality.
-
-On the coin the rule says to stake $p$ on heads and $q$ on tails, a net bet of $p - q$ on heads: the Kelly fraction, reached by a second road. The odds still decide one thing, whether the game is worth playing, through the growth rate of the best split:
-
-$$
-\mu^* = \sum_j \pi_j \log(\pi_j o_j).
-$$
-
-## Against fair odds, you grow by being closer to the truth than the Market
-
-Breiman assumes the bettor knows the true probabilities. Keep that assumption for a moment, and suppose the Market has its own probabilities $m_1, \dots, m_r$ for the disjoint sets $A_1, \dots, A_r$ and posts *fair* odds by them, $o_j = 1/m_j$: by the Market's reckoning every bet breaks even. Staking the true probabilities $\pi_j$, you collect $\pi_j/m_j$ times your fortune when the outcome lands in $A_j$, so the growth rate is
-
-$$
-\mu^* = \sum_j \pi_j \log\frac{\pi_j}{m_j},
-$$
-
-a standard measure of how far one set of probabilities is from another, which information theory calls the Kullback–Leibler divergence, or relative entropy [@cover2006]. Gibbs' inequality with $\lambda_j = m_j$ says $\sum_j \pi_j \log m_j \le \sum_j \pi_j \log \pi_j$, so it is zero when the Market is right and positive otherwise.
-
-No real bettor knows the truth. If you stake your own beliefs $\hat \pi_j$ instead, the outcomes still arrive at the true rates $\pi_j$, so the growth rate becomes
-
-$$
-\sum_j \pi_j \log\frac{\hat \pi_j}{m_j} \;=\; \underbrace{\sum_j \pi_j \log\frac{\pi_j}{m_j}}_{\text{how far the Market is from the truth}} \;-\; \underbrace{\sum_j \pi_j \log\frac{\pi_j}{\hat \pi_j}}_{\text{how far you are}} .
-$$
-
-You grow exactly when your beliefs are closer to the truth than the Market's, measured this way. Disagreeing with the Market is not enough; you have to disagree in the right direction. Part 8 meets this formula again in machine-learning dress. A forecaster's log-loss is minus the log of the probability it gave to what actually happened, the score most classifiers are trained to lower, and the growth rate is the Market's average log-loss minus yours.
-
-Back to the three-horse race. The Market's probabilities are $(m_1, m_2, m_3) = (0.55, 0.30, 0.15)$, so horse 1 is the favourite, horse 3 the outsider, and the fair odds are $(1.82, 3.33, 6.67)$. The true chances are still $(\pi_1, \pi_2, \pi_3) = (0.5, 0.3, 0.2)$, and you know them: the Market underrates the outsider. Proposition 2 says to stake 50%, 30% and 20%. If the favourite wins you collect $0.5 \times 1.82 = 0.91$ of your fortune, if horse 2 wins $0.3 \times 3.33 = 1.00$, and if the outsider wins $0.2 \times 6.67 = 1.33$. You *lose* money when the favourite wins, the most likely result, and gain when the outsider does. The growth rate is
-
-$$
-0.5 \log 0.909 + 0.3 \log 1 + 0.2 \log 1.333 = -0.04766 + 0 + 0.05754 = 0.00988,
-$$
-
-about 0.0099 per race. That is small, but it compounds: a hundred races multiply a typical fortune by about $e^{100 \times 0.0099} \approx 2.7$.
-
-Now let the Market take a 5% cut: it pays only $1/1.05$ of what it owes, so it divides its fair odds by 1.05, to about $(1.73, 3.17, 6.35)$, and the menu is still just the three horses, with no cash. Proposition 2 says the best split does not change. A general solver for (2.4), which knows nothing of Proposition 2, agrees; the [series code](https://github.com/project-delphi/ml-blog/tree/main/series/favorable-games) has one in each language.
-
-::: {.panel-tabset}
-### Python
+Growth wins because it pulls the same way at every toss, while good and bad luck partly cancel. Play four times as long, and growth adds four times as much to the log of your fortune. Luck moves it only twice as far, because $\sqrt{4} = 2$. @fig-luck shows the two together. The band reaches one standard deviation of heads to either side of the middle. As with any bell-shaped spread, it holds about two gamblers in three.
 
 ```{python}
-#| code-fold: false
-import numpy as np
-from favgames import kelly as K
-
-P = np.array([0.5, 0.3, 0.2])  # the true chances, which you know
-m = np.array([0.55, 0.30, 0.15])  # the Market's probabilities
-for cut in (1.00, 1.05):
-    odds = 1 / (cut * m)  # the Market's odds, after its cut
-    # One row per possible winner, one column per bet: an entry is what a dollar
-    # on that bet is worth if that horse wins. Bets on single horses: a diagonal.
-    M = np.diag(odds)
-    lam, growth = K.solve(P, M)  # the split that makes (2.4) largest
-    stakes = " ".join(f"{x:.4f}" for x in lam)
-    print(f"cut {cut - 1:.0%}: stakes {stakes}, growth per race {growth:+.4f}")
+#| label: fig-luck
+#| fig-cap: "Growth and luck at the best stake on the 60% coin, starting from $1. The line is the gambler in the middle, and the band holds about two gamblers in three. Luck and growth are exactly level after 97 tosses, where the lower edge of the band is back at the starting money. The axis is a log scale: each gridline is ten times the one below it."
+n = np.arange(1, 501)
+sigma = np.sqrt(p * q) * np.log(1.2 / 0.8)
+middle, spread = mu_star * n, sigma * np.sqrt(n)
+n_level = (sigma / mu_star) ** 2
+fig, ax = plt.subplots(figsize=(7.4, 3.4))
+ax.fill_between(n, np.exp(middle - spread), np.exp(middle + spread), color=fp.PURPLE, alpha=0.14, lw=0)
+ax.plot(n, np.exp(middle), color=fp.PURPLE, lw=2)
+ax.axhline(1, color=fp.INK, lw=1, ls="--")
+ax.plot([n_level], [1], "o", color=fp.AMBER, ms=6)
+ax.annotate("after 97 tosses the lower edge\nis back at $1", (n_level, 1), xytext=(120, 0.16), color=fp.AMBER,
+            va="center", arrowprops=dict(arrowstyle="-", color=fp.AMBER, lw=1))
+ax.set_yscale("log")
+ax.set_ylim(0.04, 1e7)
+ax.set_yticks([0.1, 1, 10, 100, 1e3, 1e4, 1e5, 1e6, 1e7])
+ax.set_yticklabels(["\\$0.10", "\\$1", "\\$10", "\\$100", "\\$1,000", "\\$10,000", "\\$100,000", "\\$1 million", "\\$10 million"])
+ax.yaxis.grid(True, color=fp.RULE, lw=0.8)
+ax.set_axisbelow(True)
+ax.minorticks_off()
+ax.set_xlim(0, 500)
+ax.set_xlabel("tosses")
+fig.tight_layout()
+(x0, y0), (x1, y1) = ax.transData.transform([(200, np.exp(200 * mu_star)), (400, np.exp(400 * mu_star))])
+ax.text(330, 1.5 * np.exp(330 * mu_star), "the gambler in the middle", color=fp.PURPLE, ha="center",
+        rotation=np.degrees(np.arctan2(y1 - y0, x1 - x0)), rotation_mode="anchor")
+plt.show()
 ```
 
-### R
+How likely is it that you are still behind after 500 tosses of the 60% coin, at the best stake? About 1.3%. A separate post, [The Distribution of a Gambler's Fortune, Three Ways](../gamblers-fortune-three-ways/), works that chance out by counting heads, by simulation and with the normal curve.
 
-```{python}
-#| echo: false
-#| output: asis
-r_race = rbridge.show("""
-source("R/kelly.R")
-P <- c(0.5, 0.3, 0.2)        # the true chances, which you know
-m <- c(0.55, 0.30, 0.15)     # the Market's probabilities
-for (cut in c(1.00, 1.05)) {
-  odds <- 1 / (cut * m)      # the Market's odds, after its cut
-  M <- diag(odds)            # one row per winner, one column per bet
-  sol <- solve_kelly(P, M)   # the split that makes (2.4) largest
-  stakes <- paste(sprintf("%.4f", sol$lambda), collapse = " ")
-  cat(sprintf("cut %.0f%%: stakes %s, growth per race %+.4f\\n",
-              100 * (cut - 1), stakes, sol$growth))
-}
-""")
-```
+### A formula for how long growth needs
+
+Those numbers are for one coin and one stake. How long must you wait on another coin? For that we need the spread of one toss in symbols.
+
+First write the toss as a number. Let $H_k$ be 1 if toss $k$ lands heads and 0 if it lands tails, so that adding up the $H_k$ counts the heads. (A quantity that is 1 with some chance and 0 otherwise is called a **Bernoulli variable**.) For $n$ tosses the typical distance of the count from the middle was $\sqrt{npq}$. For one toss, $n = 1$, it is $\sqrt{pq}$, which is $\sqrt{0.24} = 0.490$ on our coin.
+
+Now turn the toss into money. At the best stake a tail is a step of $\log 0.8 = -0.2231$ and a head is a step of $\log 1.2 = 0.1823$. The head is worth $0.1823 + 0.2231 = 0.4055$ more.^[The first two numbers are rounded. With more digits, $0.18232 + 0.22314 = 0.40546$. It is also the log of 1.5, the worth of one extra head that we found above.] So the log factor is the step for a tail, plus 0.4055 if the toss is a head. For any stake $f$,
+
+$$
+W_k = \log(1 - f) + H_k \times \bigl[\log(1 + f) - \log(1 - f)\bigr] .
+$$
+
+The first part never changes, so all the luck is in the second part. The toss $H_k$ typically lands 0.490 from its mean, so $W_k$ typically lands $0.490 \times 0.4055 = 0.199$ from its own mean. This is the standard deviation of the log factor. We write it $\sigma(f)$, with the Greek s, "sigma":
+
+$$
+\sigma(f) = \sqrt{pq} \times \bigl[\log(1 + f) - \log(1 - f)\bigr] .
+$$
+
+Compare it with the mean. At the best stake the mean of a step is 0.0201 and its standard deviation is 0.199, ten times as big. Any one toss is nearly all luck.
+
+Over $n$ tosses growth moves the log of your fortune by $n\,\mu(f)$, and luck typically moves it by $\sigma(f)\sqrt{n}$. The two are level when
+
+$$
+n\,\mu(f) = \sigma(f)\sqrt{n} .
+$$
+
+Divide both sides by $\sqrt{n}$ and by $\mu(f)$, and then square both sides:
+
+$$
+\sqrt{n} = \frac{\sigma(f)}{\mu(f)}, \qquad\text{so}\qquad n = \left(\frac{\sigma(f)}{\mu(f)}\right)^2 .
+$$
+
+At the best stake on our coin, with one more digit in each number, that is $(0.1986/0.02014)^2 = 97$ tosses.
+
+Now try a coin that lands heads 51% of the time. Your edge is 2%, so you stake 2%. The growth rate is only 0.0002 per toss, and $\sigma$ is 0.02. So growth and luck are level after $(0.02/0.0002)^2 = 10{,}000$ tosses. The edge is ten times smaller than on the 60% coin, and the wait is a hundred times longer. You can see it in the lab: set $p = 0.51$ and $f = 0.02$, and after 500 tosses 44 of the 100 gamblers are behind, although they are all making the best bet there is.
+
+::: {.callout-note collapse="true"}
+## Why we measure luck on the log of the fortune, and not on the fortune itself
+
+The standard deviation can be worked out for any quantity in three steps. Take the mean of its *square*, which is called the **second moment**. Subtract the square of its mean. The result is the **variance**, and its square root is the standard deviation. @tbl-moments does this for the toss, the factor and the log factor, at the best stake of 20%.
+
+| | Heads, chance 0.6 | Tails, chance 0.4 | Mean | Second moment | Variance | Standard deviation |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|
+| $H_k$ | 1 | 0 | 0.6 | 0.6 | 0.24 | 0.490 |
+| $V_k$ | 1.2 | 0.8 | 1.04 | 1.12 | 0.0384 | 0.196 |
+| $W_k$ | +0.1823 | −0.2231 | 0.0201 | 0.0399 | 0.0395 | 0.199 |
+
+: One toss at the best stake of 20%. {#tbl-moments}
+
+In the second row, for example, the second moment is $0.6 \times 1.2^2 + 0.4 \times 0.8^2 = 1.12$ and the square of the mean is $1.04^2 = 1.0816$. The variance is $1.12 - 1.0816 = 0.0384$, and its square root is 0.196. The other two rows agree with the numbers in the text.
+
+Now use the second row for the fortune itself. The tosses do not affect each other, so the mean of a product of factors is the product of their means. Start from $S_0 = 1$. The mean of $S_n$ is $1.04^n$, and in the same way its second moment is $1.12^n$.
+
+After 100 tosses the mean fortune is $1.04^{100} = 50.50$ dollars. Its standard deviation is the square root of $1.12^{100} - 50.50^2$, which is about 285 dollars. But the gambler in the middle holds \$7.49, and nobody holds less than nothing. A "typical distance" of \$285 from \$50.50 describes nobody in the crowd. It comes from a few enormous fortunes, as the mean does.
+
+The log of the fortune behaves better. It is a sum of steps that are all of a similar size, so no small group of gamblers can carry its mean or its spread.
 :::
 
-The split stays at 50%, 30% and 20%. The growth rate does not: dividing all the odds by 1.05 divides the race's factor $V_k$ by 1.05 whichever horse wins, which subtracts $\log 1.05 = 0.0488$ from the growth rate, leaving $0.0099 - 0.0488 = -0.0389$ per race. Since even the best split now shrinks the fortune, every split does. On a coin with cash on the menu, Part 2 finds that a cut only shrinks the bet, because money kept in your pocket pays no cut; this menu has no cash, so every dollar pays it.
+## What to do: stake your edge
 
-## A game is favourable exactly when its best growth rate is positive
+Breiman's opening scene runs on a little past the lines we quoted, and it ends with three words: "What to do?" For a coin at even money we can now answer. Work out your edge, the chance of heads minus the chance of tails, and stake that share of your money on every toss. Stake less, and you grow more slowly. Stake twice as much, and a winning game becomes a losing one. And judge every plan by the gambler in the middle, because a few lucky gamblers can make the average of a terrible plan look wonderful.
 
-The same race grows your fortune at fair odds and shrinks it after the cut. Breiman makes the distinction exact. He calls a game *favourable* if some strategy makes the fortune tend to infinity with probability 1: not just reach new highs now and then, but in the end stay above any level you name. When every dollar must be bet, a positive expected payoff is not enough for that: after the cut, the outsider still returns $0.2 \times 6.35 = 1.27$ per dollar on average, yet no split of the whole fortune over the three horses grows it. Everything on the outsider is the all-in plan again, ruined the first time it loses, and any spread also backs horses that return only 0.87 and 0.95 per dollar. (With cash on the menu, a small stake on the outsider and the rest in cash would grow it; Part 10 finds the best split of that kind.) His Proposition 3 says
+Breiman calls a game **favourable** if some way of betting makes your fortune grow without limit, with probability 1. A coin at even money is favourable whenever $p$ is above $1/2$. The curve $\mu(f)$ starts at 0 with a slope of $p - q$, which is then uphill, so small stakes have a growth rate above 0. On a fair coin the curve starts level and then only falls, so every stake shrinks your money. (Could changing the stake as you go beat a fair coin? Part 4 shows that it cannot.)
 
-$$
-\text{the game is favourable} \iff \mu^* > 0 .
-$$
+Two things made this part easy. The friend paid even money, and you staked the same fraction of the same coin on every toss. Part 2 gives up both. It finds the best stake and the brink when a win pays more or less than even money, and then lets the bets change from one toss to the next.
 
-One direction is the law of large numbers again. If $\mu^* > 0$, then with probability 1 the growth per play so far of $\Lambda^*$, $\frac1n \log(S^*_n/S_0)$, settles at $\mu^* > 0$, so $\log(S^*_n/S_0)$ tends to infinity, and so does $S^*_n$.
+::: {.callout-note collapse="true"}
+## Every letter so far, in one table
 
-The other direction is harder, because it is about *every* strategy, including ones that change their bets as they go. Breiman borrows a result from later in his paper, which Part 4 proves: whatever strategy you use, your fortune divided by the fortune of $\Lambda^*$, $S_n/S^*_n$, settles down to a finite limit, with probability 1. So if $\Lambda^*$'s fortune does not tend to infinity, no strategy's does. When $\mu^* < 0$, the fortune of $\Lambda^*$ goes to zero, by the law of large numbers once more. When $\mu^* = 0$, it either never moves (if the best split pays exactly 1 whatever happens) or keeps falling back below where it started, which takes one more tool to prove: the law of the iterated logarithm, a sharper cousin of the law of large numbers.
+Capital letters other than $S_0$ are random: you do not know them until the coin has landed. Greek letters are fixed numbers. The small letter under a letter counts tosses: $k$ stands for any one toss, and $n$ for the number of tosses so far. A bar marks an average, and a star marks the best.
 
-So the growth rate earns its place twice over. It answers Breiman's question, how much to bet: stake the split that maximises it, which means your edge on a coin and, when the bets do not overlap, the probabilities on a race. And the sign of its maximum says whether the game is worth playing at all. Breiman proves more: a strategy that keeps betting differently from $\Lambda^*$ falls behind it by a factor that grows without limit, and when the goal is to reach a distant target fortune, no strategy beats the average number of plays $\Lambda^*$ needs by more than a fixed amount, however distant the target. Part 2 comes before those proofs. It takes the coin's two fractions, the best and the critical, to any odds, and asks what becomes of them when the bet changes from play to play.
+| Letter | What it stands for | On the 60% coin |
+|:-:|---|---|
+| $f$ | the stake, as a fraction of what you hold | |
+| $p$, $q$ | the chances of heads and of tails, with $q = 1 - p$ | 0.6 and 0.4 |
+| $S_0$, $S_n$ | your fortune at the start, and after $n$ tosses | |
+| $S_n/S_0$ | the number of times you have multiplied your starting money | |
+| $H_k$ | toss $k$ as a number: 1 for heads, 0 for tails | 1 with chance 0.6 |
+| $V_k$ | the factor of toss $k$, which multiplies your fortune | $1 + f$ or $1 - f$ |
+| $W_k$ | the log factor of toss $k$, $W_k = \log V_k$ | $\log(1 + f)$ or $\log(1 - f)$ |
+| $\bar W_n$ | the average of the first $n$ log factors | closes in on $\mu(f)$ |
+| $\mu(f)$ | the growth rate of the stake $f$: the mean of one toss's log factor | $\mu(0.1) = 0.0150$ |
+| $f^*$, $\mu^*$ | the best stake, or Kelly fraction, and its growth rate | 0.2 and 0.0201 |
+| $f_c$ | the critical fraction, where the growth rate falls back to 0 | 0.389 |
+| $\sigma(f)$ | the standard deviation of one toss's log factor | $\sigma(0.2) = 0.199$ |
+:::
 
-Averages. Mislead. Maximise. Growth. Know. Better. Never. Overbet.
+Averages. Flatter. Watch. The. Middle. Stake. Your. Edge. Never. Double. It.
 
 {{< series-nav bottom >}}
 

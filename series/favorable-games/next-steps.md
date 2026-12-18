@@ -27,6 +27,8 @@ This comes before Part 7. Rewrite Parts 1 to 6 and the landing page in reading o
 - **The test:** a reviewer who lists every term, symbol and step they were not given, and who
   solves new cases. Recall quizzes passed every draft that Ravi found unclear.
 - Keep the notation (decisions 9 and 15), re-run each part's checkers, and commit per part.
+- **Progress:** Part 1 is done, reviewed, and approved in style by Ravi ("looks decent, keep
+  going in this style", 2026-12-18). Part 2 is next, then 3, 4, 5, 6 and the landing page.
 
 ## 1. Where things stand
 
@@ -44,8 +46,6 @@ This comes before Part 7. Rewrite Parts 1 to 6 and the landing page in reading o
     - That thread's notes in this file.
     - The root `docs/index.html`, `index.xml`, `search.json` and `sitemap.xml`, which
       single-post renders rewrite. The project render at ship time regenerates them.
-  - `catboost_info/` at the repo root is a stray from a CatBoost spike. Delete it before
-    shipping. An earlier `rm -rf` was denied, so ask.
 - **Environments:**
   - `.venv-favorable-games`, with the kernel `favorable-games-blog`, renders every part and
     the three-ways post.
@@ -210,7 +210,7 @@ gets the following:
 
 ## 4. Shipping (when Ravi asks)
 
-1. Delete `catboost_info/` (ask first).
+1. `catboost_info/` is gone (deleted 2026-12-18, with Ravi's yes).
 2. Bring `progress.md`'s Phase status table to the ten-part numbering. Write the
    `series/favorable-games/README.md` that the plan called for; the folder has none.
 3. Check that the shared `widget-kit/stage.js` change leaves the other 3D posts working.

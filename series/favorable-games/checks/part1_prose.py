@@ -1,6 +1,11 @@
-"""Recompute every number Part 1's prose writes by hand, next to the text that quotes it."""
+"""Recompute every number Part 1's prose, tables and captions write by hand.
+
+The lab's numbers are checked by widgets/check_part1.mjs. The race and the general game left
+Part 1 on 2026-12-18; checks/seed_race.py covers the note that holds them.
+"""
 
 import math
+import random
 import re
 from pathlib import Path
 
@@ -12,6 +17,7 @@ POST = (
     Path(__file__).resolve().parents[3]
     / "posts/favorable-games-wealthy-friend/index.qmd"
 )
+TEXT = re.sub(r"\s+", " ", POST.read_text())
 ln = math.log
 rows = []
 
@@ -19,7 +25,7 @@ rows = []
 def say(text, value, quoted, tol):
     ok = abs(value - quoted) <= tol
     rows.append(ok)
-    print(f"{'ok  ' if ok else 'FAIL'} {text:<58} {value:.6g}  (prose {quoted})")
+    print(f"{'ok  ' if ok else 'FAIL'} {text:<62} {value:.7g}  (prose {quoted})")
 
 
 def holds(text, ok):
@@ -28,270 +34,292 @@ def holds(text, ok):
 
 
 def appears(snippet):
-    ok = re.sub(r"\s+", " ", snippet) in re.sub(r"\s+", " ", POST.read_text())
+    ok = re.sub(r"\s+", " ", snippet) in TEXT
     rows.append(ok)
-    print(f"{'ok  ' if ok else 'FAIL'} in the post: {snippet[:60]}")
+    print(f"{'ok  ' if ok else 'FAIL'} in the post: {snippet[:76]}")
 
 
 p, q = 0.6, 0.4
-# the all-in plan
-say("1.2^10 ≈ 6.2", 1.2**10, 6.2, 0.05)
-say("0.6^10 ≈ 0.00605", 0.6**10, 0.00605, 5e-6)
-say("1 / 0.00605 ≈ 165 (as printed)", 1 / 0.00605, 165, 0.5)
-say("once in 165 tries", 1 / 0.6**10, 165, 0.5)
-say("1024 x 0.6^10 = 1.2^10", 1024 * 0.6**10, 1.2**10, 1e-9)
-say("1.2^100 about 83 million", 1.2**100 / 1e6, 83, 0.5)
-say("0.6^100 ≈ 6.5e-23", 0.6**100 / 1e-23, 6.5, 0.05)
-# growth of a fraction
-say("0.6 log 1.1 = 0.057", 0.6 * ln(1.1), 0.057, 5e-4)
-say("0.4 log 0.9 = -0.042", 0.4 * ln(0.9), -0.042, 5e-4)
-say("0.057 - 0.042 = 0.015 (as printed)", 0.057 - 0.042, 0.015, 1e-9)
-say("mu(0.1) = 0.015", K.coin_growth(0.1, p), 0.015, 5e-4)
-say("mu(0.1) = 0.0150 (four places, later)", K.coin_growth(0.1, p), 0.0150, 5e-5)
-say("e^1.5 ≈ 4.5", math.exp(100 * K.coin_growth(0.1, p)), 4.5, 0.05)
-say("E V_k = 1.02", 1 + 0.1 * (p - q), 1.02, 1e-9)
-say("e^0.015 ≈ 1.015", math.exp(0.015), 1.015, 5e-4)
-say("0.1094 - 0.0893 = 0.0201 (as printed)", 0.1094 - 0.0893, 0.0201, 1e-9)
-say("1.1 x 0.9 = 0.99", 1.1 * 0.9, 0.99, 1e-9)
-say("0.6 log 1.2 = 0.1094", 0.6 * ln(1.2), 0.1094, 5e-5)
-say("0.4 log 0.8 = -0.0893", 0.4 * ln(0.8), -0.0893, 5e-5)
-say("mu* = 0.0201", K.coin_growth_star(p), 0.0201, 5e-5)
-say("doubles every ≈ 34 tosses", ln(2) / K.coin_growth_star(p), 34, 0.5)
-say("mu(0.3) = 0.0147", K.coin_growth(0.3, p), 0.0147, 5e-5)
-say("f_c ≈ 0.389", K.coin_critical(p), 0.389, 5e-4)
-say("39% in the cover", K.coin_critical(p), 0.39, 5e-3)
-holds("0.4 is a little past f_c", 0.4 > K.coin_critical(p))
-holds("twice Kelly (0.4) already loses at p = 0.6", K.coin_growth(0.4, p) < 0)
-# the lab
-say("mu* = 0.02014 to five places", K.coin_growth_star(p), 0.02014, 5e-6)
-say("e^{500 x 0.02014} ≈ 23,600", math.exp(500 * 0.02014), 23600, 50)
-say("e^{500 mu*} ≈ 23,600", math.exp(500 * K.coin_growth_star(p)), 23600, 50)
-say(
-    "300 heads: 1.2^300 0.8^200 = e^{500 mu*}",
-    300 * ln(1.2) + 200 * ln(0.8),
-    500 * K.coin_growth_star(p),
-    1e-9,
-)
-say("(1 + 0.2 x 0.39)^500 ≈ 2 x 10^16", (1 + 0.2 * 0.39) ** 500 / 1e16, 2.0, 0.05)
-say("(1 + 0.2 x 0.6)^500 ≈ 4 x 10^24", (1 + 0.2 * 0.6) ** 500 / 1e24, 4.1, 0.05)
-say(
-    "300 heads at f = 0.6: 1.6^300 0.4^200 ≈ 4 x 10^-19",
-    10 ** (300 * math.log10(1.6) + 200 * math.log10(0.4) + 19),
-    4.4,
-    0.05,
-)
-say(
-    "300 heads at f = 0.39: e^{500 mu(0.39)} = 0.93",
-    math.exp(500 * K.coin_growth(0.39, p)),
-    0.93,
-    5e-3,
-)
-say(
-    "half Kelly costs about a quarter of the growth",
-    1 - K.coin_growth(0.1, p) / K.coin_growth_star(p),
-    0.25,
-    0.02,
-)
-say(
-    "1.5 Kelly costs about a quarter of the growth",
-    1 - K.coin_growth(0.3, p) / K.coin_growth_star(p),
-    0.25,
-    0.025,
-)
-holds(
-    "overbetting by 0.1 costs more than underbetting by 0.1",
-    K.coin_growth(0.3, p) < K.coin_growth(0.1, p),
-)
-say("Kelly at p = 0.51 is 0.02", K.coin_kelly(0.51), 0.02, 1e-9)
-say(
-    "(1.04)^500 ≈ 3 x 10^8 at the Kelly fraction",
-    (1 + 0.2 * 0.2) ** 500 / 1e8,
-    3.3,
-    0.05,
-)
-W51 = K.coin_growth(0.02, 0.51)
-say("mu(0.02) at p = 0.51 is 0.0002", W51, 0.0002, 5e-6)
-say("500 x 0.0002 = 0.1", 500 * W51, 0.1, 0.005)
-sd51 = abs(math.log(1.02) - math.log(0.98)) * math.sqrt(0.51 * 0.49)
-say("luck spreads 500 log fortunes by about 0.45", sd51 * math.sqrt(500), 0.45, 0.005)
-say("per-toss standard deviation about 0.02", sd51, 0.02, 5e-4)
-say("1.04^500 (as printed)", 1.04**500 / 1e8, 3.3, 0.05)
-say("growth catches luck after about 10,000 tosses", (sd51 / W51) ** 2, 10000, 100)
-
-# Proposition 1 on the coin with cash: two different best splits, same payouts
-M_coin = K.payout_matrix([{0}, {1}, {0, 1}], [2.0, 2.0, 1.0], 2)
-pc = np.array([p, q])
-a = M_coin @ np.array([0.6, 0.4, 0.0])
-b = M_coin @ np.array([0.2, 0.0, 0.8])
-say("0.6/0.4 split pays 1.2 on heads", a[0], 1.2, 1e-12)
-say("0.6/0.4 split pays 0.8 on tails", a[1], 0.8, 1e-12)
-say("0.2 heads + 0.8 cash pays 1.2 on heads", b[0], 1.2, 1e-12)
-say("0.2 heads + 0.8 cash pays 0.8 on tails", b[1], 0.8, 1e-12)
-_, W_menu = K.solve(pc, M_coin)
-say(
-    "both reach the best growth with cash on the menu",
-    K.growth([0.6, 0.4, 0.0], pc, M_coin),
-    W_menu,
-    1e-9,
-)
-say("and that best growth is mu*", W_menu, K.coin_growth_star(p), 1e-9)
-
-# the race at fair odds
-P = np.array([0.5, 0.3, 0.2])
-m = np.array([0.55, 0.30, 0.15])
-fair = 1 / m
-for o, quoted in zip(fair, (1.82, 3.33, 6.67)):
-    say("fair odds", o, quoted, 5e-3)
-for v, quoted in zip(P * fair, (0.91, 1.00, 1.33)):
-    say("payout P/m", v, quoted, 5e-3)
-say("log argument 0.909", 0.5 * fair[0], 0.909, 5e-4)
-say("log argument 1.333", 0.2 * fair[2], 1.333, 5e-4)
-say("0.5 log 0.909 = -0.04766", 0.5 * ln(0.5 / 0.55), -0.04766, 5e-6)
-say("0.2 log 1.333 = 0.05754", 0.2 * ln(0.2 / 0.15), 0.05754, 5e-6)
-say("-0.04766 + 0.05754 = 0.00988 (as printed)", -0.04766 + 0.05754, 0.00988, 1e-9)
-kl = float(np.sum(P * np.log(P / m)))
-say("KL growth = 0.00988", kl, 0.00988, 5e-6)
-say("about 0.0099", kl, 0.0099, 5e-5)
-say("e^{100 x 0.0099} ≈ 2.7", math.exp(100 * 0.0099), 2.7, 0.05)
-holds(
-    "the favourite is horse 1, the outsider horse 3",
-    np.argmax(m) == 0 and np.argmin(m) == 2,
-)
-
-# after the cut
-cut = fair / 1.05
-for o, quoted in zip(cut, (1.73, 3.17, 6.35)):
-    say("odds after the cut", o, quoted, 5e-3)
-say("log 1.05 = 0.0488", ln(1.05), 0.0488, 5e-5)
-say("0.0099 - 0.0488 = -0.0389 (as printed)", 0.0099 - 0.0488, -0.0389, 1e-9)
-lam_nc, W_nc = K.solve(P, np.diag(cut))
-say(
-    "best split after the cut is still P (max gap)",
-    float(np.max(np.abs(lam_nc - P))),
-    0.0,
-    1e-9,
-)
-say("best growth after the cut = -0.0389", W_nc, -0.0389, 5e-5)
-say("outsider 0.2 x 6.35 = 1.27", 0.2 * cut[2], 1.27, 5e-3)
-say("favourite returns 0.87 per dollar after the cut", 0.5 * cut[0], 0.87, 5e-3)
-say("horse 2 returns 0.95 per dollar after the cut", 0.3 * cut[1], 0.95, 5e-3)
-M_cash = K.payout_matrix([{0}, {1}, {2}, {0, 1, 2}], [*cut, 1.0], 3)
-_, W_cash = K.solve(P, M_cash)
-holds(
-    f"with cash the cut race is favourable again (mu* = {W_cash:.4f} > 0)", W_cash > 0
-)
 
 
-# the coin as a general game: heads at even money plus cash (the odds section is now Part 2's)
-def growth_at(p_, o_, f_):
-    return p_ * ln(1 + (o_ - 1) * f_) + (1 - p_) * ln(1 - f_)
+def mu(f, p=0.6):
+    return float(K.coin_growth(f, p))
 
 
-for o_ in (2.0,):
-    for f_ in (0.05, 0.2, 0.5):
-        M_ = K.payout_matrix([{0}, {0, 1}], [o_, 1.0], 2)
-        say(
-            f"(2.4) at split (f, 1 - f) is mu(f) at odds o = {o_}, f = {f_}",
-            K.growth([f_, 1 - f_], np.array([p, q]), M_),
-            growth_at(p, o_, f_),
-            1e-12,
-        )
-for f_ in (0.05, 0.2, 0.5):
-    M_ = K.payout_matrix([{0}, {1}], [2.0, 2.0], 2)
-    say(
-        f"even money without cash: ((1+f)/2, (1-f)/2) gives mu(f) at f = {f_}",
-        K.growth([(1 + f_) / 2, (1 - f_) / 2], np.array([p, q]), M_),
-        K.coin_growth(f_, p),
-        1e-12,
+def middle(f, heads=60, tails=40):
+    return (1 + f) ** heads * (1 - f) ** tails
+
+
+# --- the opening ---------------------------------------------------------------------------------
+say("10% of $1.10 is 11 cents", 0.1 * 1.1, 0.11, 1e-12)
+say("10% of $0.90 is 9 cents", 0.1 * 0.9, 0.09, 1e-12)
+
+# --- betting everything --------------------------------------------------------------------------
+for k, (left, each, room, average) in enumerate(
+    (
+        (1000, 1, 1000, 1.00),
+        (600, 2, 1200, 1.20),
+        (360, 4, 1440, 1.44),
+        (216, 8, 1728, 1.73),
     )
-
-# --- the moments of one play and of the fortune (2026-12-17 addition) ---
-
-fK = 0.2
-EV = p * (1 + fK) + q * (1 - fK)
-EV2 = p * (1 + fK) ** 2 + q * (1 - fK) ** 2
-VarV = EV2 - EV**2
-muK = K.coin_growth(fK, p)
-EW2 = p * ln(1 + fK) ** 2 + q * ln(1 - fK) ** 2
-sigK = math.sqrt(p * q) * ln((1 + fK) / (1 - fK))
-for p_, f_ in ((0.6, 0.2), (0.51, 0.02), (0.3, 0.7), (0.9, 0.05)):
-    q_ = 1 - p_
-    ev = p_ * (1 + f_) + q_ * (1 - f_)
-    ev2 = p_ * (1 + f_) ** 2 + q_ * (1 - f_) ** 2
-    mu_ = p_ * ln(1 + f_) + q_ * ln(1 - f_)
-    ew2 = p_ * ln(1 + f_) ** 2 + q_ * ln(1 - f_) ** 2
-    say(f"E V_k = 1 + f(p_k - q_k) at p={p_}, f={f_}", ev, 1 + f_ * (p_ - q_), 1e-12)
-    say(
-        f"Var V_k = 4 f^2 p_k q_k at p={p_}, f={f_}",
-        ev2 - ev**2,
-        4 * f_**2 * p_ * q_,
-        1e-12,
-    )
-    say(
-        f"Var W_k = p_k q_k log^2((1+f)/(1-f)) at p={p_}, f={f_}",
-        ew2 - mu_**2,
-        p_ * q_ * ln((1 + f_) / (1 - f_)) ** 2,
-        1e-12,
-    )
-    for h in (0, 1):
-        v = h * (1 + f_) + (1 - h) * (1 - f_)
-        say(f"V_k = (1 - f) + 2f H_k, H={h}", v, (1 - f_) + 2 * f_ * h, 1e-12)
-        w = h * ln(1 + f_) + (1 - h) * ln(1 - f_)
-        say(
-            f"W_k = log(1-f) + log((1+f)/(1-f)) H_k, H={h}",
-            w,
-            ln(1 - f_) + ln((1 + f_) / (1 - f_)) * h,
-            1e-12,
-        )
-say("E V = 1.04 at Kelly", EV, 1.04, 1e-12)
-say("E V^2 = 1.12", EV2, 1.12, 1e-12)
-say("Var V = 0.0384", VarV, 0.0384, 1e-12)
-say("sd V = 0.196", math.sqrt(VarV), 0.196, 5e-4)
-say("mu(0.2) = 0.0201", muK, 0.0201, 5e-5)
-say("E W^2 = 0.0399", EW2, 0.0399, 5e-5)
-say("sigma(0.2) = 0.199", sigK, 0.199, 5e-4)
-say("sigma(0.2) = sqrt(E W^2 - mu^2)", math.sqrt(EW2 - muK**2), sigK, 1e-12)
-say("sigma ten times the mean", sigK / muK, 10, 0.2)
-say("1.04^2 = 1.0816", 1.04**2, 1.0816, 1e-12)
-ratio = EV2 / EV**2
-say("sd/mean of S_100 = 5.6", math.sqrt(ratio**100 - 1), 5.6, 0.05)
-say("sd/mean of S_500 = 6,100", math.sqrt(ratio**500 - 1), 6100, 50)
-say("level after (sigma/mu)^2 = 97 tosses", (sigK / muK) ** 2, 97, 0.5)
-say("500 mu = 10.1", 500 * muK, 10.1, 0.05)
-say("sigma sqrt(500) = 4.4", sigK * math.sqrt(500), 4.4, 0.05)
-
-# the pointer to the three-ways post, and the widget's 2 of 100
-n = 500
-heads = np.arange(n + 1)
-log_end = heads * ln(1.2) + (n - heads) * ln(0.8)
-chance = binom.pmf(heads, n, p)
-say(
-    "the separate post puts the chance of ending behind at 1.3%",
-    chance[log_end < 0].sum(),
-    0.013,
-    5e-4,
-)
-appears("puts that chance at 1.3%")
-appears("which the widget's hundred gamblers put at about 2%")
-appears(
-    "[The Distribution of a Gambler's Fortune, Three Ways](../gamblers-fortune-three-ways/)"
-)
-for nn in (100, 500):
-    say(
-        f"sqrt(1.12^n - 1.0816^n)/1.04^n = sqrt((1.12/1.0816)^n - 1), n={nn}",
-        math.sqrt(1.12**nn - 1.0816**nn) / 1.04**nn,
-        math.sqrt((1.12 / 1.0816) ** nn - 1),
-        1e-9,
-    )
-appears(
-    "luck moves it by about 0.45 either way, so the growth rate needs about 10,000 tosses"
-)
+):
+    say(f"toss {k}: gamblers left", 1000 * p**k, left, 1e-9)
+    say(f"toss {k}: each holds", 2**k, each, 0)
+    say(f"toss {k}: money in the room", 1000 * p**k * 2**k, room, 1e-9)
+    say(f"toss {k}: average per gambler", 1.2**k, average, 0.005)
+say("1.2^10 = 6.19", 1.2**10, 6.19, 0.005)
+say("about 6 of the 1,000 left after ten tosses", 1000 * p**10, 6, 0.5)
+say("the other 994", 1000 - round(1000 * p**10), 994, 0)
+say("2^10 = 1,024", 2**10, 1024, 0)
+say("0.6^3 = 0.216", p**3, 0.216, 1e-12)
+say("8 x 0.216 + 0 x 0.784 = 1.728", 8 * 0.216 + 0 * 0.784, 1.728, 1e-12)
+say("0.6^100 in units of 10^-23", p**100 / 1e-23, 6.5, 0.05)
 holds(
-    "no moved material left in Part 1",
-    not any(
-        w in POST.read_text()
-        for w in ("Berry", "Monte Carlo", "Shevtsova", "massart1990", "Phi(x)")
+    "0.6^100 is a decimal point, 22 zeros, then 65",
+    f"{p**100:.25f}".startswith("0." + "0" * 22 + "65"),
+)
+say("640 of 1,000 broke after two tosses", 1000 * (1 - p**2), 640, 1e-9)
+
+# --- five tosses at 10% --------------------------------------------------------------------------
+money = 1.0
+for toss, (factor, quoted) in enumerate(
+    ((1.1, 1.100), (0.9, 0.990), (0.9, 0.891), (1.1, 0.980), (0.9, 0.882)), start=1
+):
+    money *= factor
+    say(f"money after toss {toss}", money, quoted, 5e-4)
+say("1.1^2 x 0.9^3", 1.1**2 * 0.9**3, 0.882, 5e-4)
+holds(
+    "no stake beats betting everything on the average: the mean factor is 1 + 0.2 f",
+    all(
+        abs((p * (1 + f) + q * (1 - f)) - (1 + 0.2 * f)) < 1e-12
+        for f in np.arange(0, 1.01, 0.1)
     ),
 )
 
-print(f"{sum(rows)}/{len(rows)} prose numbers check out")
+# --- the middle of the crowd -----------------------------------------------------------------------
+heads = binom(100, p)
+below, at, above = (
+    1000 * heads.cdf(59),
+    1000 * heads.pmf(60),
+    1000 * heads.sf(60),
+)
+say("fewer than 60 heads, of 1,000", below, 457, 0.5)
+say("exactly 60", at, 81, 0.5)
+say("more than 60", above, 462, 0.5)
+say("... they add up to", 457 + 81 + 462, 1000, 0)
+holds("numbers 458 to 538 have 60 heads, and 500 is one of them", 457 < 500 <= 457 + 81)
+say("1.1^60 x 0.9^40", middle(0.1), 4.50, 0.005)
+for h, quoted in (
+    (45, 0.22),
+    (50, 0.61),
+    (55, 1.65),
+    (65, 12.27),
+    (70, 33.48),
+    (75, 91.31),
+):
+    say(f"fig-heads: {h} heads are worth", middle(0.1, h, 100 - h), quoted, 0.005)
+for f, quoted in (
+    (0.0, 1.00),
+    (0.1, 4.50),
+    (0.2, 7.49),
+    (0.3, 4.37),
+    (0.4, 0.78),
+    (0.5, 0.03),
+):
+    say(f"the code's line for {f:.0%}", middle(f), quoted, 0.005)
+
+# --- growth per toss ---------------------------------------------------------------------------------
+say("1.1^6 x 0.9^4", middle(0.1, 6, 4), 1.1623, 5e-5)
+say("... its tenth root", middle(0.1, 6, 4) ** 0.1, 1.0152, 5e-5)
+say("log 1.1", ln(1.1), 0.09531, 5e-6)
+say("log 0.9", ln(0.9), -0.10536, 5e-6)
+total = 0.0
+for toss, (factor, quoted) in enumerate(
+    (
+        (1.1, 0.09531),
+        (0.9, -0.01005),
+        (0.9, -0.11541),
+        (1.1, -0.02010),
+        (0.9, -0.12546),
+    ),
+    start=1,
+):
+    total += ln(factor)
+    say(f"total of the logs after toss {toss}", total, quoted, 5.1e-6)
+say("e^-0.12546", math.exp(-0.12546), 0.882, 5e-4)
+say("-0.12546/5", -0.12546 / 5, -0.02509, 5e-6)
+say("e^0.01504", math.exp(0.01504), 1.0152, 5e-5)
+say("0.6 x 0.09531 - 0.4 x 0.10536", 0.6 * 0.09531 - 0.4 * 0.10536, 0.01504, 5e-6)
+say("the growth rate of 10%", mu(0.1), 0.01504, 5e-6)
+many = binom(10_000, p)
+holds(
+    f"in 10,000 tosses, 58% to 62% heads is nearly certain ({many.cdf(6200) - many.cdf(5799):.5f})",
+    many.cdf(6200) - many.cdf(5799) > 0.9999,
+)
+ten = binom(10, p)
+holds(
+    f"in ten tosses 40% or 80% heads is common ({ten.pmf(4):.2f}, {ten.pmf(8):.2f})",
+    ten.pmf(4) > 0.1 and ten.pmf(8) > 0.1,
+)
+# the settling program, as the post prints it
+seed = int(re.search(r"random\.seed\((\d+)\)\nheads, total", POST.read_text()).group(1))
+rng = random.Random(seed)
+count, total, share = 0, 0.0, {}
+for n in range(1, 100_001):
+    head = rng.random() < 0.6
+    count, total = count + head, total + ln(1.1 if head else 0.9)
+    if n in (10, 100, 1_000, 10_000, 100_000):
+        share[n] = count / n
+        print(f"     settling: {n:>7,} tosses {count / n:6.2%} heads, {total / n:+.4f}")
+gaps = [abs(v - 0.6) for v in share.values()]
+holds("the share of heads jumps about at first", gaps[0] > 0.05)
+holds(
+    "... and closes in: each line is nearer 60% than the one before",
+    gaps == sorted(gaps, reverse=True),
+)
+say("the last average step", total / 100_000, 0.0150, 5e-4)
+say("mean factor at 10%", 1.1 * 0.6 + 0.9 * 0.4, 1.02, 1e-12)
+say("1.1 x 0.9", 1.1 * 0.9, 0.99, 1e-12)
+say("a pair costs 1%, so half a percent per toss", 1 - (1.1 * 0.9) ** 0.5, 0.005, 5e-5)
+say("... the gap between 2% and 1.5%", 1.02 - math.exp(mu(0.1)), 0.005, 5e-4)
+say("e^(100 x 0.01504)", math.exp(1.504), 4.50, 0.005)
+say("e^15.04 in millions", math.exp(15.04) / 1e6, 3.4, 0.05)
+say("1.1^600 x 0.9^400 in millions", middle(0.1, 600, 400) / 1e6, 3.4, 0.05)
+
+# --- the best stake ------------------------------------------------------------------------------------
+say("p - q", p - q, 0.2, 1e-12)
+say("the solver agrees", float(K.coin_kelly(p)), 0.2, 1e-12)
+say("slope at 0.5: 0.6/1.5 - 0.4/0.5", 0.6 / 1.5 - 0.4 / 0.5, -0.4, 1e-12)
+say("0.6 log 1.2", 0.6 * ln(1.2), 0.1094, 5e-5)
+say("0.4 log 0.8", 0.4 * ln(0.8), -0.0893, 5e-5)
+say("0.1094 - 0.0893 (as printed)", 0.1094 - 0.0893, 0.0201, 1e-9)
+say("the best growth rate", mu(0.2), 0.0201, 5e-5)
+say("tosses to double", ln(2) / mu(0.2), 34, 0.5)
+say("0.693/0.0201 (as printed)", 0.693 / 0.0201, 34, 0.5)
+say("growth at 10%", mu(0.1), 0.0150, 5e-5)
+say("growth at 30%", mu(0.3), 0.0147, 5e-5)
+holds(
+    "each gives up about a quarter of the best rate",
+    all(0.24 < 1 - mu(f) / mu(0.2) < 0.27 for f in (0.1, 0.3)),
+)
+
+# --- the brink -------------------------------------------------------------------------------------------
+fc = float(K.coin_critical(p))
+say("the critical fraction", fc, 0.389, 5e-4)
+say("... as a percentage", 100 * fc, 38.9, 0.05)
+holds("39% is past it", 0.39 > fc)
+say("one head and one tail at 50%", 1.5 * 0.5, 0.75, 1e-12)
+say("six heads and four tails at 50%", middle(0.5, 6, 4), 0.71, 0.005)
+holds(
+    "at even money, doubling the best stake is always past the brink",
+    all(
+        mu(2 * (2 * x - 1), x) < 0
+        for x in np.arange(0.501, 0.7496, 0.001)  # past 0.75 the double is over 100%
+    ),
+)
+holds(
+    "... and for a small edge the brink is almost exactly the double",
+    all(abs(K.coin_critical(x) / (2 * (2 * x - 1)) - 1) < 0.002 for x in (0.505, 0.51)),
+)
+
+# --- try it yourself ---------------------------------------------------------------------------------------
+say("70% coin: best stake", 0.7 - 0.3, 0.4, 1e-12)
+say("1.4^7 x 0.6^3", 1.4**7 * 0.6**3, 2.28, 0.005)
+say("0.7 log 1.8", 0.7 * ln(1.8), 0.41, 5e-3)
+say("0.3 log 0.2", 0.3 * ln(0.2), -0.48, 5e-3)
+say("0.41 - 0.48 (as printed)", 0.41 - 0.48, -0.07, 1e-9)
+say("growth at 80%", mu(0.8, 0.7), -0.07, 5e-3)
+say("1.8^7 x 0.2^3", 1.8**7 * 0.2**3, 0.49, 0.005)
+
+# --- growth against luck --------------------------------------------------------------------------------------
+say("sqrt(24)", math.sqrt(24), 4.9, 0.05)
+say("1.2/0.8", 1.2 / 0.8, 1.5, 1e-12)
+say("1.5^5", 1.5**5, 7.6, 0.05)
+say("the gambler in the middle after 100 tosses", middle(0.2), 7.49, 0.005)
+say("... to one decimal", middle(0.2), 7.5, 0.05)
+say("55 heads: 7.5/7.6", middle(0.2, 55, 45), 0.99, 0.005)
+say("7.5/7.6 (as printed)", 7.5 / 7.6, 0.99, 0.005)
+say("after 500 tosses", middle(0.2, 300, 200), 23_600, 50)
+say("sqrt(500 x 0.6 x 0.4)", math.sqrt(120), 11, 0.05)
+say("1.5^11", 1.5**11, 86, 0.5)
+say("11 heads too few after 500 tosses", middle(0.2, 289, 211), 270, 5)
+say("23,600/86 (as printed)", 23_600 / 86, 270, 5)
+in_band = [
+    binom(n, p).cdf(math.floor(p * n + math.sqrt(n * p * q)))
+    - binom(n, p).cdf(math.ceil(p * n - math.sqrt(n * p * q)) - 1)
+    for n in range(50, 501)
+]
+holds(
+    f"about two gamblers in three lie in the band ({min(in_band):.2f} to {max(in_band):.2f})",
+    0.6 < min(in_band) and max(in_band) < 0.75,
+)
+table = {
+    "H": (1, 0, 0.6, 0.6, 0.24, 0.490),
+    "V": (1.2, 0.8, 1.04, 1.12, 0.0384, 0.196),
+    "W": (ln(1.2), ln(0.8), 0.0201, 0.0399, 0.0395, 0.199),
+}
+for name, (a, b, mean_, square, variance, sd) in table.items():
+    m, s = p * a + q * b, p * a * a + q * b * b
+    say(f"{name}: mean", m, mean_, 5e-5)
+    say(f"{name}: mean of the square", s, square, 5e-5)
+    say(f"{name}: variance", s - m * m, variance, 5e-5)
+    say(f"{name}: standard deviation", math.sqrt(s - m * m), sd, 5e-4)
+say("W on heads", ln(1.2), 0.1823, 5e-5)
+say("W on tails", ln(0.8), -0.2231, 5e-5)
+say("what a head is worth in logs", ln(1.2) - ln(0.8), 0.4055, 5e-5)
+say("0.18232 + 0.22314 (as printed)", 0.18232 + 0.22314, 0.40546, 1e-9)
+say("log 1.5", ln(1.5), 0.4055, 5e-5)
+say("0.490 x 0.4055", 0.490 * 0.4055, 0.199, 5e-4)
+holds(
+    "W = log(1 - f) + H [log(1 + f) - log(1 - f)] on heads and on tails",
+    all(
+        abs(ln(1 - f) + h * (ln(1 + f) - ln(1 - f)) - ln(1 + f if h else 1 - f)) < 1e-12
+        for f in (0.1, 0.2, 0.7)
+        for h in (0, 1)
+    ),
+)
+say("1.04^2", 1.04**2, 1.0816, 1e-12)
+sigma = math.sqrt(p * q) * (ln(1.2) - ln(0.8))
+say("sigma(0.2) from the formula", sigma, 0.199, 5e-4)
+holds("ten times the mean", 9.5 < sigma / mu(0.2) < 10.5)
+say("growth and luck are level after", (sigma / mu(0.2)) ** 2, 97, 0.5)
+say("(0.1986/0.02014)^2 (as printed)", (0.1986 / 0.02014) ** 2, 97, 0.5)
+s51 = math.sqrt(0.51 * 0.49) * (ln(1.02) - ln(0.98))
+say("51% coin: growth rate", mu(0.02, 0.51), 0.0002, 5e-6)
+say("51% coin: sigma", s51, 0.02, 5e-4)
+say("51% coin: level after", (s51 / mu(0.02, 0.51)) ** 2, 10_000, 100)
+say("the edge is ten times smaller", 0.2 / 0.02, 10, 1e-9)
+say(
+    "... the wait a hundred times longer",
+    (s51 / mu(0.02, 0.51)) ** 2 / (sigma / mu(0.2)) ** 2,
+    100,
+    4,
+)
+say("1.04^100", 1.04**100, 50.50, 0.006)
+say("sd of the fortune", math.sqrt(1.12**100 - 1.04**200), 285, 0.5)
+say(
+    "chance of being behind after 500 tosses, %",
+    100 * binom(500, p).cdf(275),
+    1.3,
+    0.05,
+)
+holds(
+    "... 275 heads is behind and 276 is ahead",
+    middle(0.2, 275, 225) < 1 < middle(0.2, 276, 224),
+)
+
+# --- the close ----------------------------------------------------------------------------------------------------
+holds(
+    "a fair coin: every stake shrinks your money",
+    all(mu(f, 0.5) < 0 for f in np.arange(0.01, 1, 0.01)),
+)
+say("slope of the curve at 0 is p - q", (mu(1e-7) - mu(0)) / 1e-7, 0.2, 1e-5)
+for x in (0.51, 0.6, 0.9):
+    holds(f"p = {x}: the best stake grows your money", mu(2 * x - 1, x) > 0)
+appears("What to do?")
+appears(
+    "we soon begin to worry about how much of our available fortune to bet at every toss."
+)
+
+print(f"\n{sum(rows)}/{len(rows)} checks passed")
+raise SystemExit(0 if all(rows) else 1)

@@ -471,6 +471,18 @@ Branch: `post/favorable-games`. Nothing is merged; nothing is committed yet unle
       and rated the parts 7 to 8 out of 10. The new test is a prerequisite audit (every
       term, symbol and step the reader has not been given) plus tasks on new cases.
     - The reader knows Python, sums, one calculus course and a first probability course.
+    - **Part 1 (done 2026-12-18).** Ravi on the result: "looks decent, keep going in this
+      style". It teaches three ideas: judge a plan by the gambler in the middle, measure a
+      stake by its growth rate, and stake your edge but never past the brink. The horse race,
+      Propositions 1 to 3, the general game, Jensen's inequality and the Kullback–Leibler
+      reading moved to `notes/part8-seed-race.md`, for Part 8 to open with.
+    - The audit listed 66 places where this reader stumbles, one of them serious, and found
+      four false statements that every earlier check had passed. Three were about the lab:
+      one gambler in the hundred does beat the mean at a 20% stake, the bold line at 39%
+      climbs to thousands before it falls back, and the p slider does change the tosses.
+      `check_part1.mjs` now tests each of them.
+    - Words kept apart from here on: an *average* comes from results that happened, a *mean*
+      from results that could happen; the *stake* is the fraction f, the *bet* is the dollars.
 
 ## Scope moves (my calls while drafting Part 3; Ravi can overrule at B)
 
