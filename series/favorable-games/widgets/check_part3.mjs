@@ -1,9 +1,7 @@
-// Checks Part 3's widget, "Where did the average go?": every average the tiles report,
-// the long run at every point the u slider allows, Fatou's verdicts, and the numbers the
-// prose quotes from the widget.
+// Checks Part 3's lab, "Watch the mean escape": the line, the gambler and the tiles at every
+// setting, against a second calculation that follows the gamblers toss by toss, and every
+// number that the post quotes from the lab.
 //   node series/favorable-games/widgets/check_part3.mjs
-// The analytic answers in favkit.js are compared with brute force: areas by the midpoint
-// rule, long runs by following each point for 20,000 steps.
 import * as K from "./favkit.js";
 
 let fails = 0;
@@ -15,95 +13,96 @@ function ok(cond, what) {
     if (fails <= 30) console.log(`FAIL ${what}`);
   }
 }
-const near = (a, b, tol) => Math.abs(a - b) <= tol;
-const KINDS = ["bump", "block", "below"];
-const NMAX = 60; // the step slider runs 1..60
-const US = Array.from({ length: 99 }, (_, i) => Number(((i + 1) / 100).toFixed(2))); // 0.01..0.99
+const near = (a, b, tol = 1e-9) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(b));
+const KINDS = ["allin", "doubling"];
+const NMAX = 5; // the toss slider runs 0..5
+const LAST = 16; // the lower panel shows 16 tosses
+const RANGE = { allin: [0, 14], doubling: [-33, 5] }; // the upper panel's scale
 
-// --- the average is the area under the graph ---------------------------------------------
-// Midpoint rule: exact away from the jumps, off by at most one cell's height per jump.
-const GRID = 200000;
-function area(kind, n) {
-  let s = 0;
-  for (let i = 0; i < GRID; i++) s += K.seqValue(kind, n, (i + 0.5) / GRID);
-  return s / GRID;
-}
-for (const kind of KINDS) {
-  for (let n = 1; n <= NMAX; n++) {
-    ok(near(area(kind, n), K.seqMean(kind, n), 2 * n / GRID + 1e-12), `area of ${kind} at n=${n}`);
-  }
-}
-
-// --- the sliding block passes over every point exactly once per level ---------------------
-for (let k = 1; k <= 12; k++) {
-  for (const u of US) {
-    let hits = 0;
-    for (let j = 0; j < k; j++) hits += K.seqValue("block", (k * (k - 1)) / 2 + j + 1, u);
-    ok(hits === 1, `block level ${k} covers u=${u} once`);
-  }
-}
-for (let n = 1; n <= 200; n++) {
-  const { k, j } = K.blockStep(n);
-  ok(j >= 0 && j < k && (k * (k - 1)) / 2 + j + 1 === n, `blockStep(${n})`);
-}
-
-// --- the long run at every point the slider allows ----------------------------------------
-const H = 20000;
-for (const kind of KINDS) {
-  for (const u of US) {
-    let lo = Infinity;
-    let hi = -Infinity;
-    for (let n = H / 2; n <= H; n++) {
-      const v = K.seqValue(kind, n, u);
-      lo = Math.min(lo, v);
-      hi = Math.max(hi, v);
+// --- a second calculation ------------------------------------------------------------------
+// Gambler g's luck is their place in the line: with u = (g - 0.5)/1000, toss k continues the
+// run exactly when u < stay^k. Follow the money toss by toss, without the closed forms.
+function follow(kind, g, last) {
+  const u = (g - 0.5) / K.CROWD;
+  const stay = kind === "allin" ? 0.6 : 0.5;
+  const path = [kind === "allin" ? 1 : 0];
+  let left = u; // the place, rescaled to 0..1 among those still in their run
+  let running = true;
+  let mine = 1;
+  let kelly = 1;
+  let money = 0;
+  let bet = 1;
+  for (let k = 1; k <= last; k++) {
+    const goesOn = running && left < stay;
+    if (kind === "allin") {
+      if (running) {
+        mine = goesOn ? mine * 2 : 0;
+        kelly *= goesOn ? 1.2 : 0.8;
+      }
+      path.push(mine / kelly);
+    } else {
+      if (running) {
+        money += goesOn ? -bet : bet;
+        bet *= 2;
+      }
+      path.push(money);
     }
-    const lim = K.seqLimits(kind);
-    ok(lo === lim.inf && hi === lim.sup, `${kind} at u=${u}: tail range [${lo}, ${hi}]`);
+    if (goesOn) left /= stay;
+    running = goesOn;
   }
+  return path;
 }
 
-// --- the averages in the long run, and Fatou's verdict -------------------------------------
-ok(K.seqMean("bump", NMAX) === 1 && K.meanLiminf("bump") === 1, "the bump's average stays 1");
-ok(K.seqMean("below", NMAX) === -1 && K.meanLiminf("below") === -1, "the upside-down bump's stays -1");
-ok(near(K.seqMean("block", 5050), 1 / 100, 1e-15) && K.meanLiminf("block") === 0, "the block's falls like 1/k");
-ok(K.fatouCheck("bump").holds && K.fatouCheck("bump").right === 1, "Fatou: bump 0 <= 1 holds");
-ok(K.fatouCheck("block").holds && K.fatouCheck("block").right === 0, "Fatou: block 0 <= 0 holds");
-ok(!K.fatouCheck("below").holds && K.fatouCheck("below").right === -1, "Fatou: below 0 <= -1 fails");
-
-// --- what the prose tells the reader they will see ------------------------------------------
-const path = (kind, u) => K.seqPath(kind, u, NMAX);
-const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-// "At u = 0.30 the lower panel climbs 1, 2, 3 and drops to 0 at step 4 for good."
-ok(eq(path("bump", 0.3).slice(0, 4), [1, 2, 3, 0]) && path("bump", 0.3).slice(3).every((v) => v === 0), "bump at u = 0.30");
-// "at u = 0.05 the path reaches 19 and drops to 0 at step 20"
-const p05 = path("bump", 0.05);
-ok(p05[18] === 19 && Math.max(...p05) === 19 && p05.slice(19).every((v) => v === 0), "bump at u = 0.05");
-// the climb always ends inside the 60 steps the panel shows, at every u the slider allows
-for (let i = 5; i <= 95; i++) {
-  const u = i / 100;
-  ok(path("bump", u)[NMAX - 1] === 0 && path("below", u)[NMAX - 1] === 0, `the bumps leave u=${u} by step 60`);
-  // the block comes back to 1 in every sweep the panel shows: levels 1..10 end at step 55
-  let hits = 0;
-  for (let n = 1; n <= 55; n++) hits += K.seqValue("block", n, u);
-  ok(hits === 10, `the block passes u=${u} once a sweep`);
-}
-// the tiles, at every setting of the three controls
 for (const kind of KINDS) {
-  for (let n = 1; n <= NMAX; n++) {
-    for (let i = 5; i <= 95; i++) {
-      const t = K.fatouTiles(kind, n, i / 100);
-      ok(Object.values(t).every((s) => typeof s === "string" && s.length > 0 && s.length <= 18 && !/NaN|Infinity|undefined/.test(s)), `tiles ${kind} n=${n} u=${i / 100}: ${JSON.stringify(t)}`);
+  for (let g = 1; g <= K.CROWD; g++) {
+    const want = follow(kind, g, LAST);
+    const got = K.crowdPath(kind, g, LAST);
+    ok(got.length === LAST + 1 && got.every((v, n) => near(v, want[n])), `${kind}: gambler ${g} toss by toss`);
+    ok(got[LAST] === K.crowdLongRun(kind), `${kind}: gambler ${g} reaches the long run within the ${LAST} tosses shown`);
+    for (let n = 0; n <= NMAX; n++) {
+      const blocks = K.crowdBlocks(kind, n);
+      const mine = blocks.find((b) => b.from <= (g - 0.5) / K.CROWD && (g - 0.5) / K.CROWD < b.to);
+      ok(mine && mine.value === got[n], `${kind} n=${n}: the dot of gambler ${g} sits on their block`);
+      const t = K.crowdTiles(kind, n, g);
+      ok(Object.values(t).every((s) => /^[+−]?\$?[\d.,]+$/.test(s) && s.length <= 10), `${kind} n=${n} g=${g}: tiles ${JSON.stringify(t)}`);
     }
   }
+  for (let n = 0; n <= LAST; n++) {
+    const blocks = K.crowdBlocks(kind, n);
+    const area = blocks.reduce((s, b) => s + (b.to - b.from) * b.value, 0);
+    ok(near(area, K.crowdMean(kind), 1e-9), `${kind} n=${n}: the area is the mean (${area})`);
+    ok(blocks[0].from === 0 && blocks[0].to === blocks[1].from && blocks[1].to === 1, `${kind} n=${n}: the blocks fill the line`);
+  }
+  const [lo, hi] = RANGE[kind];
+  for (let n = 0; n <= NMAX; n++) {
+    ok(K.crowdBlocks(kind, n).every((b) => b.value >= lo && b.value <= hi), `${kind} n=${n}: the blocks fit the panel`);
+  }
 }
-// "The last tile reads 0 ≤ 1", "holds with nothing to spare, 0 ≤ 0", and the bump below zero breaks it
-ok(K.fatouTiles("bump", 5, 0.3).fatou === "0 ≤ 1: holds", "verdict, bump");
-ok(K.fatouTiles("block", 5, 0.3).fatou === "0 ≤ 0: holds", "verdict, block");
-ok(K.fatouTiles("below", 5, 0.3).fatou === "0 ≤ −1: fails", "verdict, below");
-ok(K.fatouTiles("bump", 37, 0.3).average === "1" && K.fatouTiles("below", 37, 0.3).average === "−1", "the bumps' averages stay ±1");
-ok(K.fatouTiles("block", 60, 0.3).average === "1/11", "the block's average at step 60");
-ok(K.fatouTiles("bump", 3, 0.3).value === "3" && K.fatouTiles("below", 3, 0.3).value === "−3", "X_3(0.3)");
+
+// --- what the post tells the reader they will see --------------------------------------------
+const tiles = (kind, n, g) => K.crowdTiles(kind, n, g);
+// "say what will happen to the width of the block, to its height and to the mean. Only the
+// mean stays where it is."
+for (let n = 1; n <= NMAX; n++) {
+  const [a, b] = [K.crowdBlocks("allin", n - 1)[0], K.crowdBlocks("allin", n)[0]];
+  ok(b.to < a.to && b.value > a.value && tiles("allin", n, 300).mean === "1", `n=${n}: narrower, taller, mean 1`);
+}
+// "Number 300 has 1.667 times Kelly's money after one toss, and 2.778 times after two."
+ok(["1.667", "2.778", "0", "0", "0"].every((v, i) => tiles("allin", i + 1, 300).mine === v), "gambler 300");
+// "nine tosses, and by then they hold 99.23 times Kelly's money. The tenth toss takes all of it."
+const ten = K.crowdPath("allin", 10, LAST);
+ok(ten[9].toFixed(2) === "99.23" && Math.max(...ten) === ten[9] && ten.slice(10).every((v) => v === 0), "gambler 10");
+// "After five tosses about 31 gamblers owe $31 each, everybody else is $1 ahead, and the mean
+// is $0."
+const five = K.crowdBlocks("doubling", 5);
+ok(Math.round(1000 * five[0].to) === 31 && five[0].value === -31 && five[1].value === 1, "31 gamblers owe $31 each");
+ok(tiles("doubling", 5, 300).mean === "$0" && tiles("doubling", 5, 300).longRun === "+$1", "doubling: mean $0, long run +$1");
+// "Number 10 still owes $63 after six tosses. The seventh toss wins, and from then on this
+// gambler is $1 ahead too."
+const owing = K.crowdPath("doubling", 10, LAST);
+ok(owing[6] === -63 && owing.slice(7).every((v) => v === 1), "doubling: gambler 10");
+// the lab opens at gambler 300 after two tosses
+ok(JSON.stringify(tiles("allin", 2, 300)) === JSON.stringify({ mean: "1", mine: "2.778", end: "0", longRun: "0" }), "the opening tiles");
 
 console.log(`${checks - fails}/${checks} checks passed`);
 process.exit(fails ? 1 : 0);

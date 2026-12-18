@@ -206,71 +206,67 @@ export function fmtMultiple(logValue) {
   return "×" + mant + " × 10" + String(e).split("").map((c) => sup[c]).join("");
 }
 
-// --- limits and averages (Part 3) ---------------------------------------------------------
-// Three sequences of random variables, each a rule for turning a point u drawn evenly
-// from (0, 1) into a number X_n(u):
-//   "bump"  the escaping bump, height n on (0, 1/n) and 0 elsewhere;
-//   "block" the sliding block, height 1 on a block of width 1/k that sweeps across (0, 1)
-//           in k steps, then narrows: steps 1 | 2, 3 | 4, 5, 6 | ...;
-//   "below" the escaping bump turned upside down, height -n on (0, 1/n).
+// --- two crowds whose mean escapes (Part 3) -------------------------------------------------
+// A crowd of 1,000 gamblers stands in a line, those whose run lasts longest at the front.
+//   "allin"     bets everything on every toss of the 60% coin. The value is the ratio to
+//               Kelly's money: (5/3)^n while every toss lands heads, and 0 from the first
+//               tail on.
+//   "doubling"  doubles the bet on a fair coin until the first win. The value is the dollars
+//               ahead: 1 - 2^n while every toss loses, and 1 from the first win on.
+// A run lasts n tosses with chance stay^n, so after n tosses the first 1000 stay^n gamblers
+// are still in theirs. `mean` is the mean of the line after every toss.
+const CROWDS = {
+  allin: { stay: 0.6, during: (n) => Math.pow(5 / 3, n), after: 0, mean: 1 },
+  doubling: { stay: 0.5, during: (n) => 1 - Math.pow(2, n), after: 1, mean: 0 },
+};
+export const CROWD = 1000;
 
-// Level k and position j (0-based) of step n of the sliding block.
-export function blockStep(n) {
-  let k = 1;
-  while ((k * (k + 1)) / 2 < n) k++;
-  return { k, j: n - (k * (k - 1)) / 2 - 1 };
+// The line after n tosses as two blocks, each with its ends as shares of the line and the
+// value of everybody in it. Width times value, added up, is the mean.
+export function crowdBlocks(kind, n) {
+  const c = CROWDS[kind];
+  const width = Math.pow(c.stay, n);
+  return [
+    { from: 0, to: width, value: c.during(n) },
+    { from: width, to: 1, value: c.after },
+  ];
 }
 
-// X_n(u).
-export function seqValue(kind, n, u) {
-  if (kind === "bump") return u < 1 / n ? n : 0;
-  if (kind === "below") return u < 1 / n ? -n : 0;
-  const { k, j } = blockStep(n);
-  return u >= j / k && u < (j + 1) / k ? 1 : 0;
+// What gambler number g, counted from the front, holds after n tosses. The half keeps the
+// rounding of 1000 * 0.6^3 = 215.99... from passing over number 216.
+export function crowdValue(kind, n, g) {
+  const c = CROWDS[kind];
+  return (g - 0.5) / CROWD < Math.pow(c.stay, n) ? c.during(n) : c.after;
 }
 
-// The average E X_n, the signed area under the graph of X_n.
-export function seqMean(kind, n) {
-  if (kind === "bump") return 1;
-  if (kind === "below") return -1;
-  return 1 / blockStep(n).k;
+export function crowdMean(kind) {
+  return CROWDS[kind].mean;
 }
 
-// The long run at one point u in (0, 1): liminf and limsup of X_n(u) as n grows. The bump
-// leaves every u > 0 for good once n >= 1/u; the block passes over every u once per level.
-export function seqLimits(kind) {
-  return kind === "block" ? { inf: 0, sup: 1 } : { inf: 0, sup: 0 };
+// Where every gambler of the crowd ends up, with probability 1.
+export function crowdLongRun(kind) {
+  return CROWDS[kind].after;
 }
 
-// The long run of the averages, liminf of E X_n: the bump's stays at 1, the block's falls
-// like 1/k to 0, and the upside-down bump's stays at -1.
-export function meanLiminf(kind) {
-  return kind === "bump" ? 1 : kind === "below" ? -1 : 0;
+// What gambler number g holds after 0, 1, ..., last tosses.
+export function crowdPath(kind, g, last) {
+  return Array.from({ length: last + 1 }, (_, n) => crowdValue(kind, n, g));
 }
 
-// Fatou's lemma for one sequence: E[liminf X_n] <= liminf E X_n. Every u has the same
-// liminf here (0), so the left side is 0.
-export function fatouCheck(kind) {
-  const left = seqLimits(kind).inf;
-  const right = meanLiminf(kind);
-  return { left, right, holds: left <= right };
-}
-
-// X_1(u), ..., X_nmax(u): the path the lab's lower panel draws.
-export function seqPath(kind, u, nmax) {
-  return Array.from({ length: nmax }, (_, i) => seqValue(kind, i + 1, u));
+// A value as the lab prints it: a ratio with four digits, or dollars with a sign.
+export function crowdLabel(kind, v) {
+  if (kind === "doubling") return v === 0 ? "$0" : (v > 0 ? "+$" : "−$") + Math.abs(v).toLocaleString("en-US");
+  return Number.isInteger(v) ? String(v) : v.toPrecision(4);
 }
 
 // The lab's four tiles at one setting, as the reader sees them.
-export function fatouTiles(kind, n, u) {
-  const num = (v) => (v < 0 ? "−" : "") + String(Math.abs(v));
-  const k = kind === "block" ? blockStep(n).k : 1;
-  const f = fatouCheck(kind);
+export function crowdTiles(kind, n, g) {
+  const label = (v) => crowdLabel(kind, v);
   return {
-    average: k > 1 ? `1/${k}` : num(seqMean(kind, n)),
-    value: num(seqValue(kind, n, u)),
-    longRun: kind === "block" ? "never settles" : "settles at 0",
-    fatou: `${num(f.left)} ≤ ${num(f.right)}: ${f.holds ? "holds" : "fails"}`,
+    mean: label(crowdMean(kind)),
+    mine: label(crowdValue(kind, n, g)),
+    end: label(crowdLongRun(kind)),
+    longRun: label(crowdLongRun(kind)),
   };
 }
 

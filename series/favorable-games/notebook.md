@@ -1,0 +1,114 @@
+# Favorable Games: working notebook
+
+**Read this first in a new session.** It holds the state of the work, the next action, the
+commands, and the facts that no other file has. Keep it short: replace lines, don't pile them
+up. Decisions and their reasons go in `progress.md`. The plan of record is `next-steps.md`.
+
+## Now
+
+The clarity pass (decision 18): rewrite Parts 1–6 and the landing page for a second-year
+computer science student at a middle-ranked university. Ravi: "The concepts should be
+painstakingly clear"; on Part 1's new style: "looks decent, keep going in this style."
+
+- [x] Part 1 `favorable-games-wealthy-friend`, commit `5eb12892`
+- [x] Part 2 `favorable-games-fractions`, commit `c43bbfdc`
+- [x] Part 3 `favorable-games-fatou`, two review rounds, ratings 8/7/7
+- [ ] **Part 4 `favorable-games-martingales`**, next
+- [ ] Part 5 `favorable-games-magnitude`
+- [ ] Part 6 `favorable-games-race`
+- [ ] Landing page and `parts.yml` in plain words; re-render all parts, so that their
+      navigation shows the new titles
+- [ ] One fresh reviewer reads Parts 1–6 in order
+- [ ] Part 7 `favorable-games-sawtooth`, in the same slower manner, then Checkpoint B
+
+**Waiting on Ravi:** the rights to publish the 1961 transcription (don't push without
+flagging it); the Checkpoint B read. Defaults in use until Ravi says otherwise: the horse
+race opens Part 8; proofs sit in closed boxes; the modern edition stays unpublished.
+
+## Rules that are easy to break
+
+- Nothing is pushed or merged until Ravi says so. Branch `post/favorable-games`, local only.
+- Another session shares this checkout. Not mine, never stage or revert:
+  `posts/gamblers-fortune-three-ways/` with its `_freeze/` and `docs/` output,
+  `checks/steps-three-ways.json`, `checks/three_ways_prose.py`, its notes in `next-steps.md`,
+  the root `docs/index.html`, `index.xml`, `search.json`, `sitemap.xml`, and `/cover.png`.
+  No branch switch, stash, reset or project render. Stage by path.
+- `next-steps.md` carries the other session's uncommitted notes. Stage only my lines: edit
+  HEAD's copy in a temporary file, then `git hash-object -w` and
+  `git update-index --cacheinfo 100644,<blob>,series/favorable-games/next-steps.md`.
+- `ruff format` the checker before committing, or the hook stops the commit.
+- Never open `docs/` or `_freeze/` files; ask the page through `page_shots.sh`.
+
+## How a part gets done
+
+1. Design: two or three ideas. Save what is cut in `notes/` if it could seed another post.
+2. Write the post, then its numbers check (`checks/partN_prose.py`, built on
+   `checks/prosecheck.py`), its lab check (`widgets/check_partN.mjs`) and its page steps
+   (`checks/steps-partN.json`).
+3. `series/favorable-games/checks/run_part.sh N <slug>` runs everything and renders.
+4. `SHOTS=<folder> series/favorable-games/checks/page_shots.sh
+   series/favorable-games/checks/steps-partN.json http://localhost:8765/posts/<slug>/`
+   checks the page and takes the pictures. Serve `docs/` on 8765 first.
+5. Look at every picture. Read the page once from top to bottom.
+6. One independent reviewer plays the reader: a paragraph audit, new problems, an error list.
+   Fix the errors first. Every comparison or piece of advice in the prose gets a test.
+7. `make check-posts`, a note under decision 18 in `progress.md`, tick the box above, commit.
+
+## The pattern Ravi approved
+
+Plain question → tiny case worked in full → table or picture → the rule in words → bold
+one-line takeaway → formula with every symbol named → check with numbers. One new idea per
+paragraph. Every step of algebra has its reason. Theorem numbers in footnotes; proofs and
+side material in closed boxes. A visible "Try it yourself" box on a *new* case, with closed
+"Answers". A closed table of the letters. The one-word closer of 8–12 words stays.
+
+## Words the series has fixed, in the order the reader meets them
+
+- **Part 1:** *stake* = the fraction f, *bet* = the dollars; *average* = of results that
+  happened, *mean* = of results that could happen; factor V_k, log factor W_k = ln V_k,
+  average step W̄_n, growth rate μ(f), best stake or Kelly fraction f*, μ*, the brink f_c,
+  heads H_k, spread σ(f), "with probability 1", favourable. "Broke" means holding 0.
+- **Part 2:** odds o count the stake; break-even chance 1/o; edge po − 1; profit on a winning
+  dollar o − 1; gain and cost; a *strategy*; p_k, q_k, o_k, f_k, μ_k; W̄_n (what happened to
+  you) against μ̄_n (what your strategy was worth); *independent*; *Kelly gambler*.
+- **Part 3:** ratio to Kelly S_n/S_n^*; 𝔼[X]; lim ("settles"); the mean *escapes*; Fatou's
+  lemma for X_n ≥ 0 that settles; *fair* bet; Markov's inequality; stakes that "look back";
+  Λ; "a.s.".
+- **Not introduced yet:** conditional mean, martingale, the splits λ, iid, Jensen, KL
+  divergence, concavity. φ and θ(a) are kept for Part 7; ε is the estimation error of Part 8;
+  entropy must not be written H(·).
+
+## Facts for the parts still to come
+
+- **Part 4** must prove what Part 3 promises: the mean ratio stays at or below 1 when the
+  stakes look back, and the ratio settles. It still cites things that Part 3 no longer has:
+  the doubling system as "a limit that gains average", the per-play bound for a general game,
+  growing sequences of events (the Ville footnote), the monotone convergence theorem (count
+  of upcrossings), the hopping sequence, the escaping bump. Say each in a sentence in place.
+  Today it runs tree averages, tower rule, learner, stopping, Ville, doubling and upcrossings
+  together: slow down, and box the settling proof.
+- **Part 5** used Part 1's splits and KL measure, now gone, and cites "Part 3's third axiom".
+  Teach "put b on heads and 1 − b on tails: a head pays 2b, a tail 2(1 − b)" there. Half of
+  it is proof: boxes.
+- **Part 6** gets harder from the golden coin on, mostly because of decimals. Lighten it, box
+  the general game and the golden-coin detail, drop "Part 3's monotone convergence theorem".
+  Key numbers: floor 686.13; fastest 686.19; best threshold rule 686.28; Kelly 690.27;
+  two-coin 724.69; plug-in 818.76; 30% stake 944.80.
+- **Part 7:** $300 → $1,000 in three tosses: best chance 0.36, the same as from $250, and
+  Kelly tops out at $518; $375 gives 0.504; $500 gives 0.648. φ₂ = .36/.6/.84;
+  φ₃ = .216/.36/.504/.648/.744/.84/.936/1. Ticket idea: a ticket on one sequence of n tosses
+  costs 2⁻ⁿ of the goal, so ξ buys ⌊2ⁿξ⌋ tickets; hold the likeliest. The tent stake is such
+  a portfolio for n = 1..8; the triangles do not move with p. A shorter proof of Theorem 4
+  goes through an "allowance of tails" (gap ~ log n/√n). Largest gap at p = 0.6: 0.648
+  (n = 3), ~0.60 (10), 0.366 (100), 0.187 (1,000), 0.082 (10,000). `dp.sup_gap` is off for
+  small n (use `sup_gap_exact`) and overflows from n = 30,000. $1 → $1M in 690 tosses: best
+  0.699, Kelly at the bell 0.517, Kelly reaching it by then 0.575.
+
+## Lessons, so that no one learns them twice
+
+- A clarity review found statements in Parts 1 and 2 that were wrong and that every number
+  check had passed: rules of thumb stated without their limits, sentences about what a lab
+  shows, closing claims. Test each sentence that compares, ranks or advises.
+- Round claims in the safe direction. Headings must match their sections.
+- Check exit codes, not the last line of a log.
+- A wide pipe table wraps a formula unless its column gets wider dashes.

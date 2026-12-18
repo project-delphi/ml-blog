@@ -492,6 +492,17 @@ Branch: `post/favorable-games`. Nothing is merged; nothing is committed yet unle
       "works best when the best stake is small" (it needs a small edge *and* a small stake:
       a strong favourite's brink comes at 1.5 times its best stake), a cut described as a
       share kept, and a closing claim that the stakes "may not depend" on earlier tosses.
+    - **Part 3 (done 2026-12-18), new title "When the Mean and the Long Run Disagree".** It
+      teaches three ideas with Part 1's crowd: a mean can escape into fewer and fewer hands;
+      when nobody can borrow, a ceiling on the means still holds in the long run (Fatou's
+      lemma, proved with a cap in a closed box); and dividing by Kelly's money turns the coin
+      into a fair one, so a big lead over Kelly is always unlikely (Markov). The measure
+      theory is out: `notes/part3-seed-fatou-from-the-axioms.md` keeps it as the seed of a
+      standalone post. A new lab, "Watch the mean escape".
+    - Two review rounds (clarity 6, then 8). They found 28 statements that were wrong or too
+      strong, again past every number check. The worst: "never larger" for a long run whose
+      means may be rising, and "every bet is worse than fair" for a coin that is exactly fair.
+      My own test then broke a third: why `chase` leads Kelly more often than `ride`.
 
 ## Scope moves (my calls while drafting Part 3; Ravi can overrule at B)
 
