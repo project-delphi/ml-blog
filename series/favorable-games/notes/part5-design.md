@@ -1,24 +1,45 @@
-# Part 5 design (drafted 2026-12-16, before writing)
+# Part 5 design, "When Shortfalls Add Up"
 
-Slug `favorable-games-magnitude`. Working title "Every Shortfall Adds Up" (the plan's
-"Crushing Every Rival Strategy Forever" overclaims: rivals with summable shortfalls are not
-crushed, and some end ahead of Kelly). Update `parts.yml` Part 5 description: its current text
-("no strategy beats Kelly by more than a bounded factor") is Theorem 2, done in Parts 3-4.
+Slug `favorable-games-magnitude`. Redesigned on 2026-12-18 for the clarity pass (decision 18).
+The first version (2026-12-16) is in git at `af5e1e2a`.
 
-## Notation for the post (progress.md decision 9, 2026-12-17)
+Question: you bet more and more like Kelly. Do you stop falling behind? Answer: only when
+what you lose adds up to a finite number.
 
-The Breiman quotes below keep his letters. The post translates them:
+## The order
 
-- Breiman's W (Kelly's growth rate) is μ^*; his W_k = log V_k is kept, as the series' log factor
-  (decision 9's 2026-12-17 amendment), so E(W_k | R_{k-1}) is 𝔼(W_k | R_{k-1}). The per-play
-  shortfall in (4.1) is μ^* − 𝔼(W_k | R_{k−1}). His λ̄ is bold λ.
-- His amended strategy Λ_M gets a superscript, Λ^{(M)}, with fortune S^{(M)}_n and factors
-  V^{(M)}_k, since a superscript names a strategy and a subscript counts plays.
-- Part 4 already uses M_n (a generic martingale), N (a time bound) and U_n (the upcrossing
-  count). Keep Breiman's M for the threshold, but his martingale (4.7) is also U_n: give it a
-  letter no earlier part uses, and say once that Breiman calls it U_n.
-- The plug-in learner's estimate is \hat p_n (after n tosses), as in Part 4; probabilities
-  are ℙ, expectations 𝔼. Odds count the stake (o, o_j).
+1. **Kelly's lead** is S*_n / S_n, the ratio turned upside down. *Sitting out:* a gambler who
+   plays like Kelly but misses some tosses. The lead is what Kelly makes of $1 on the missed
+   tosses alone. Finitely many misses: it stops. Tosses 1, 2, 4, 8, ... (20 in the first
+   million): it still grows without limit.
+2. **Shortfall** of a stake: best growth rate minus its own growth rate. 0%: .0201; 10%: .0051;
+   15%: .0013; 19%: .00005; 30%: .0054; 50%: .0541. Near the best stake it goes with the square
+   of the distance, distance^2 / 1.92 (1.92 = 8pq).
+3. **Add them up.** Two planned gamblers: 20% + 40%/sqrt(k) (*slow*; sums .10 .28 .47 .67 .86
+   1.24 at 1, 10, 100, 1,000, 10^4, 10^6) and 20% + 40%/k (*fast*; never above .161). Harmonic
+   sum against the sum of 1/k^2. Then Theorem 3. The exception: the all-in-once gambler.
+4. **What learning costs.**
+   - *The splitter* (two candidates): half the money to a gambler for the 60% coin, half to one
+     for the 40% coin. Kelly's lead never reaches 2. K candidates: never above K.
+   - *The learner* (no list): Laplace's rule (h + 1)/(k + 2). Error of the estimate ~ 1/sqrt(k),
+     shortfall ~ its square ~ 1/(2k), sum ~ half of ln n, lead ~ sqrt(n). Median lead 2.2, 6.7,
+     20.9, 64.8, 205.5 at n = 10 ... 100,000.
+   - The program is a third "strategy out of strategies": `split(strategies)`. Splitting over
+     the 101 coins 0%, 1%, ..., 100% gives Laplace's stake to three decimals.
+5. **Why the sum decides**, two more strategies built out of strategies:
+   - *Halfway strategy* (infinite sum): take square roots of the rival's two ratio factors and
+     divide by their mean C. The result has mean 1, so it is a real stake (30% -> 25.07%).
+     Rival's ratio = (halfway ratio)^2 x product of C^2. The first part settles (Part 4). The
+     second is a sure leak: .99733 per toss at 30%. Leak >= .33 x min(shortfall, 1) on the 60%
+     coin. Idea: Kakutani 1948; Williams 1991, section 14.12.
+   - *Cautious version* (finite sum): play like the rival while the shortfalls, the next one
+     included, total at most a cap. Mean log lead <= cap, its negative part has mean <= 1, so by
+     Markov the chance of a log lead >= y is at most (cap + 1)/y. Caps 1, 2, 3, ... cover all.
+
+Letters already taken: a, b (levels), m (climbs), r, x, c (friend's cut). New here: D_k for the
+shortfall of toss k, g for the learner's guess. A stake below 0 is a bet on tails (program only).
+
+Lab: the two learners, with the *added-up* shortfalls in the lower panel.
 
 ## Breiman section 4 (pp. 72-74), read from the page images
 
@@ -40,33 +61,3 @@ The Breiman quotes below keep his letters. The post translates them:
   KL(0.6||0.75) = 0.05411 < M = 0.06, but on tails W* - W = log(0.8/0.5) = 0.4700 > M/p = 0.15.
   Correct: d_k <= (M + beta - alpha)/p (since d_i >= alpha - beta on every outcome); the
   proof only needs some finite bound, so it stands. Add to pdf-fidelity.md with a pytest.
-
-## Shape (three concepts)
-
-1. Shortfall per play = KL(truth || beliefs behind the bet) (Part 1's "how far you are"
-   formula, coin: stake f = beliefs (1+f)/2). Log lead = sum of actual log differences;
-   they scatter around the shortfalls. Theorem 3 statement. Fixed rival f = 0.3 (Part 4's):
-   shortfall KL(0.6||0.65) = 0.005387/toss, lead ~ e^{0.0054 n}.
-2. Learners who bet their beliefs: fortune = 2^n x (chance their beliefs gave the whole
-   sequence) (chain rule), Kelly = 2^n x true chance, so lead = likelihood ratio.
-   - Two-coin learner (knows 60:40, not which way; Bayes 50:50): learner's chance
-     >= half the true chance, so lead = 2/(1 + (2/3)^(h-t)) <= 2 always, -> 2 a.s.;
-     average summed shortfall -> ln 2 (one bit). K coins incl. the truth: lead <= K.
-   - Plug-in learner (Laplace, now backing tails when tails looks likelier: splits p-hat /
-     1 - p-hat): chance of a sequence = h! t!/(n+1)! (order-free telescoping), so
-     lead = (n+1) x P(Bin(n,p) = h) <= (n+1) max_h b(h) ~ sqrt(n/(2 pi p q)) -> infinity;
-     average log lead = log(n+1) - H(Bin(n,p)) ~ (1/2) ln(n/(2 pi e p q)); shortfall at toss
-     k ~ 1/(2k), harmonic. a.s. divergence needs the LIL (Part 1 cites it) - footnote.
-   - Smallest instance: HT: learner 2/3, Kelly 0.96, lead 1.44 = 3 x 2 x 0.24.
-3. Proof: bounded-step dichotomy (stop at first drop below -K, Part 4's settling theorem,
-   list K = 1, 2, ...; apply to -U), conditional Borel-Cantelli from it
-   (Y_n = sum (1{B_k} - P_k), steps in [-1, 1]), then Breiman's two cases with Lambda_M.
-   Collapsed callouts: the (4.9) slip; Corollary 1 (approximation lemma cited: Billingsley).
-
-Widget: both learners on the same tosses, log-log axes to 10^5 tosses, thin paths, bold
-exact average log lead (functions of the head count only, so exact via the binomial);
-lower panel exact average shortfall per toss (1/(2k) line vs exponential plunge).
-Opening on-ramp: "you don't know p; you learn it; do you catch up? No - ~20x behind at
-2,000, ~150x at 100,000; the two-coin learner ends exactly 2x behind." All numbers to be
-recomputed by a checker before quoting (median vs exp(mean log) differ: 29 vs 22 at 2,000).
-Close: one-word closer line; hook Part 6 (time to a goal).

@@ -503,6 +503,19 @@ Branch: `post/favorable-games`. Nothing is merged; nothing is committed yet unle
       strong, again past every number check. The worst: "never larger" for a long run whose
       means may be rising, and "every bet is worse than fair" for a coin that is exactly fair.
       My own test then broke a third: why `chase` leads Kelly more often than `ride`.
+    - **Part 4 (done 2026-12-18), new title "Buy Low, Sell High".** One fact from Part 3
+      carries all of it: every strategy's mean ratio to Kelly is at most 1. A strategy is a
+      function, so a trick is a function that takes a strategy and returns a strategy. *Fold*
+      the tree: a recursive function returns the ratio that it was given. *Freeze* a lead: the
+      chance of ever being r times as rich as Kelly is at most 1/r (Ville). *Buy low, sell
+      high*: m climbs from a to b have a chance of at most (a/b)^m (Dubins). No upcrossing
+      inequality, no stopping theorem, and Breiman's Theorem 2 is proved in full for a coin.
+      A new lab, "Buy low, sell high".
+    - Two review rounds. They found 21 sentences that were wrong or too strong, and no wrong
+      number. The worst: "cannot" for things that only have chance 0, swings that get "smaller
+      and smaller" (that does not make them settle), and a proof that stopped for 150 lines
+      before its last link, which sat in a closed box. Now each trick has its program right
+      behind it, and the table, the lab and the exercises come after the theorem.
 
 ## Scope moves (my calls while drafting Part 3; Ravi can overrule at B)
 

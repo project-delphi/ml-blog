@@ -206,195 +206,184 @@ export function fmtMultiple(logValue) {
   return "×" + mant + " × 10" + String(e).split("").map((c) => sup[c]).join("");
 }
 
-// --- limits and averages (Part 3) ---------------------------------------------------------
-// Three sequences of random variables, each a rule for turning a point u drawn evenly
-// from (0, 1) into a number X_n(u):
-//   "bump"  the escaping bump, height n on (0, 1/n) and 0 elsewhere;
-//   "block" the sliding block, height 1 on a block of width 1/k that sweeps across (0, 1)
-//           in k steps, then narrows: steps 1 | 2, 3 | 4, 5, 6 | ...;
-//   "below" the escaping bump turned upside down, height -n on (0, 1/n).
+// --- two crowds whose mean escapes (Part 3) -------------------------------------------------
+// A crowd of 1,000 gamblers stands in a line, those whose run lasts longest at the front.
+//   "allin"     bets everything on every toss of the 60% coin. The value is the ratio to
+//               Kelly's money: (5/3)^n while every toss lands heads, and 0 from the first
+//               tail on.
+//   "doubling"  doubles the bet on a fair coin until the first win. The value is the dollars
+//               ahead: 1 - 2^n while every toss loses, and 1 from the first win on.
+// A run lasts n tosses with chance stay^n, so after n tosses the first 1000 stay^n gamblers
+// are still in theirs. `mean` is the mean of the line after every toss.
+const CROWDS = {
+  allin: { stay: 0.6, during: (n) => Math.pow(5 / 3, n), after: 0, mean: 1 },
+  doubling: { stay: 0.5, during: (n) => 1 - Math.pow(2, n), after: 1, mean: 0 },
+};
+export const CROWD = 1000;
 
-// Level k and position j (0-based) of step n of the sliding block.
-export function blockStep(n) {
-  let k = 1;
-  while ((k * (k + 1)) / 2 < n) k++;
-  return { k, j: n - (k * (k - 1)) / 2 - 1 };
+// The line after n tosses as two blocks, each with its ends as shares of the line and the
+// value of everybody in it. Width times value, added up, is the mean.
+export function crowdBlocks(kind, n) {
+  const c = CROWDS[kind];
+  const width = Math.pow(c.stay, n);
+  return [
+    { from: 0, to: width, value: c.during(n) },
+    { from: width, to: 1, value: c.after },
+  ];
 }
 
-// X_n(u).
-export function seqValue(kind, n, u) {
-  if (kind === "bump") return u < 1 / n ? n : 0;
-  if (kind === "below") return u < 1 / n ? -n : 0;
-  const { k, j } = blockStep(n);
-  return u >= j / k && u < (j + 1) / k ? 1 : 0;
+// What gambler number g, counted from the front, holds after n tosses. The half keeps the
+// rounding of 1000 * 0.6^3 = 215.99... from passing over number 216.
+export function crowdValue(kind, n, g) {
+  const c = CROWDS[kind];
+  return (g - 0.5) / CROWD < Math.pow(c.stay, n) ? c.during(n) : c.after;
 }
 
-// The average E X_n, the signed area under the graph of X_n.
-export function seqMean(kind, n) {
-  if (kind === "bump") return 1;
-  if (kind === "below") return -1;
-  return 1 / blockStep(n).k;
+export function crowdMean(kind) {
+  return CROWDS[kind].mean;
 }
 
-// The long run at one point u in (0, 1): liminf and limsup of X_n(u) as n grows. The bump
-// leaves every u > 0 for good once n >= 1/u; the block passes over every u once per level.
-export function seqLimits(kind) {
-  return kind === "block" ? { inf: 0, sup: 1 } : { inf: 0, sup: 0 };
+// Where every gambler of the crowd ends up, with probability 1.
+export function crowdLongRun(kind) {
+  return CROWDS[kind].after;
 }
 
-// The long run of the averages, liminf of E X_n: the bump's stays at 1, the block's falls
-// like 1/k to 0, and the upside-down bump's stays at -1.
-export function meanLiminf(kind) {
-  return kind === "bump" ? 1 : kind === "below" ? -1 : 0;
+// What gambler number g holds after 0, 1, ..., last tosses.
+export function crowdPath(kind, g, last) {
+  return Array.from({ length: last + 1 }, (_, n) => crowdValue(kind, n, g));
 }
 
-// Fatou's lemma for one sequence: E[liminf X_n] <= liminf E X_n. Every u has the same
-// liminf here (0), so the left side is 0.
-export function fatouCheck(kind) {
-  const left = seqLimits(kind).inf;
-  const right = meanLiminf(kind);
-  return { left, right, holds: left <= right };
-}
-
-// X_1(u), ..., X_nmax(u): the path the lab's lower panel draws.
-export function seqPath(kind, u, nmax) {
-  return Array.from({ length: nmax }, (_, i) => seqValue(kind, i + 1, u));
+// A value as the lab prints it: a ratio with four digits, or dollars with a sign.
+export function crowdLabel(kind, v) {
+  if (kind === "doubling") return v === 0 ? "$0" : (v > 0 ? "+$" : "−$") + Math.abs(v).toLocaleString("en-US");
+  return Number.isInteger(v) ? String(v) : v.toPrecision(4);
 }
 
 // The lab's four tiles at one setting, as the reader sees them.
-export function fatouTiles(kind, n, u) {
-  const num = (v) => (v < 0 ? "−" : "") + String(Math.abs(v));
-  const k = kind === "block" ? blockStep(n).k : 1;
-  const f = fatouCheck(kind);
+export function crowdTiles(kind, n, g) {
+  const label = (v) => crowdLabel(kind, v);
   return {
-    average: k > 1 ? `1/${k}` : num(seqMean(kind, n)),
-    value: num(seqValue(kind, n, u)),
-    longRun: kind === "block" ? "never settles" : "settles at 0",
-    fatou: `${num(f.left)} ≤ ${num(f.right)}: ${f.holds ? "holds" : "fails"}`,
+    mean: label(crowdMean(kind)),
+    mine: label(crowdValue(kind, n, g)),
+    end: label(crowdLongRun(kind)),
+    longRun: label(crowdLongRun(kind)),
   };
 }
 
-// --- fair games and upcrossings (Part 4) ---------------------------------------------------
-// A rival stakes the same fraction f of their fortune on heads at every toss of the
-// even-money coin that lands heads with chance p, while Kelly stakes p - q. One head
-// multiplies the rival's fortune, as a multiple of Kelly's, by (1 + f)/(2p) and one tail by
-// (1 - f)/(2q), so after k tosses with h heads the log of that ratio is h u + (k - h) d.
-// The ratio is a martingale that starts at 1.
+// --- buy low, sell high (Part 4) -------------------------------------------------------------
+// A rival stakes 30% on every toss of the 60% coin, where Kelly stakes 20%. One head
+// multiplies the rival's ratio to Kelly by 1.3/1.2 and one tail by 0.7/0.8, so after k tosses
+// with h heads the log of that ratio is h u + (k - h) d.
+// A trader stakes what Kelly stakes until the rival's ratio is at or below a, copies the
+// rival until it is at or above b, and starts again. Each trip from a or less to b or more is
+// a climb. It multiplies the trader's ratio by at least b/a, so the chance of m climbs or
+// more is at most (a/b)^m.
+export const TRADER_LEVELS = { "0.5 to 1": [0.5, 1], "0.8 to 1": [0.8, 1], "0.5 to 2": [0.5, 2] };
+export const RIVALS = 200;
+export const TRADER_TOSSES = 2000;
+export const MOST_CLIMBS = 8; // the bars show 1 to 8 climbs
 
 export function ratioSteps(f, p = 0.6) {
   const q = 1 - p;
   return { u: Math.log((1 + f) / (2 * p)), d: f < 1 ? Math.log((1 - f) / (2 * q)) : -Infinity };
 }
+const RIVAL = ratioSteps(0.3);
 
-// log of the ratio after k tosses with h heads; -Infinity once an all-in rival has lost.
-// (k - h) d is skipped when there are no tails, so 0 * -Infinity never turns into NaN.
-export function logRatio(h, k, u, d) {
-  return k > h ? h * u + (k - h) * d : h * u;
-}
-
-// The band the lab's sliders offer. The bottom a and the top b come from these lists,
-// with a < b; the trader's bound a/(b - a) then runs from about 0.006 (a = 0.05, b = 8)
-// to 10 (a = 1, b = 1.1).
-export const BAND_BOTTOMS = [0.05, 0.1, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.5, 2, 3, 4];
-export const BAND_TOPS = [0.1, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 2, 3, 4, 6, 8];
-
-// The trader's switch, read after each toss: it turns on (buy) when the ratio is at or
-// below a, and off (sell) when it is at or above b, and each sale completes one upcrossing.
-// The exact average number of upcrossings completed by toss n, for n = 0..N. The ratio
-// depends only on the number of heads, so the chance of each (heads, switch) state after k
-// tosses carries all 2^k toss sequences at once: no sampling noise.
-export function averageUpcrossings(f, a, b, N, p = 0.6) {
-  const q = 1 - p;
-  const { u, d } = ratioSteps(f, p);
-  const la = Math.log(a);
-  const lb = Math.log(b);
-  let on = new Float64Array(N + 2);
-  let off = new Float64Array(N + 2);
-  let onNext = new Float64Array(N + 2);
-  let offNext = new Float64Array(N + 2);
-  if (0 <= la) on[0] = 1;
-  else off[0] = 1;
-  const out = new Float64Array(N + 1);
-  let total = 0;
-  for (let k = 0; k < N; k++) {
-    // toss k + 1 ends with h heads: from h - 1 heads and a head, or h heads and a tail
-    for (let h = 0; h <= k + 1; h++) {
-      const onIn = (h > 0 ? p * on[h - 1] : 0) + (h <= k ? q * on[h] : 0);
-      const offIn = (h > 0 ? p * off[h - 1] : 0) + (h <= k ? q * off[h] : 0);
-      const lr = logRatio(h, k + 1, u, d);
-      if (lr >= lb) {
-        total += onIn;
-        onNext[h] = 0;
-        offNext[h] = onIn + offIn;
-      } else if (lr <= la) {
-        onNext[h] = onIn + offIn;
-        offNext[h] = 0;
-      } else {
-        onNext[h] = onIn;
-        offNext[h] = offIn;
-      }
-    }
-    [on, onNext] = [onNext, on];
-    [off, offNext] = [offNext, off];
-    out[k + 1] = total;
+// The log of a rival's ratio to Kelly after 0, 1, ..., N tosses. Every rival has their own
+// luck, from a seed, so the same number always shows the same gambler.
+export function rivalPath(rival, N = TRADER_TOSSES) {
+  const rand = mulberry32(1961 + 7919 * rival);
+  const path = new Float64Array(N + 1);
+  let h = 0;
+  for (let k = 1; k <= N; k++) {
+    if (rand() < 0.6) h++;
+    path[k] = h * RIVAL.u + (k - h) * RIVAL.d;
   }
-  return out;
+  return path;
 }
 
-// nPaths rivals' log-ratio paths over N tosses. Rival i's tosses come from one seeded
-// stream, so moving f or the band keeps the same luck.
-export function ratioPaths(f, N, nPaths, seed, p = 0.6) {
-  const { u, d } = ratioSteps(f, p);
-  const paths = [];
-  for (let i = 0; i < nPaths; i++) {
-    const rand = mulberry32(seed + 7919 * i);
-    const path = new Float64Array(N + 1);
-    let h = 0;
-    for (let k = 1; k <= N; k++) {
-      if (rand() < p) h++;
-      path[k] = logRatio(h, k, u, d);
-    }
-    paths.push(path);
-  }
-  return paths;
-}
-
-// The switch along one log-ratio path: the stretches it holds, as [buy, end, sold], and the
-// tosses at which an upcrossing completes. A stretch still open at the last toss is unsold.
-export function upcrossingTrace(path, a, b) {
-  const la = Math.log(a);
-  const lb = Math.log(b);
-  const stretches = [];
-  const completions = [];
+// The trader who follows that path: the log of the trader's ratio after every toss, the
+// climbs as [first toss, last toss], and where an unfinished copy began (-1 if none).
+export function traderRun(path, a, b) {
+  const la = Math.log(a) + 1e-12;
+  const lb = Math.log(b) - 1e-12;
+  const trader = new Float64Array(path.length);
+  const climbs = [];
   let start = path[0] <= la ? 0 : -1;
   for (let k = 1; k < path.length; k++) {
+    trader[k] = trader[k - 1] + (start >= 0 ? path[k] - path[k - 1] : 0);
     if (start >= 0 && path[k] >= lb) {
-      stretches.push([start, k, true]);
-      completions.push(k);
+      climbs.push([start, k]);
       start = -1;
     } else if (start < 0 && path[k] <= la) {
       start = k;
     }
   }
-  if (start >= 0) stretches.push([start, path.length - 1, false]);
-  return { count: completions.length, stretches, completions };
+  return { trader, climbs, open: start };
 }
 
-// Everything the Part 4 lab shows for one setting of its three sliders.
-export function upcrossingLab(f, a, b, { N = 2000, nPaths = 12, seed = 1961, p = 0.6 } = {}) {
-  const average = averageUpcrossings(f, a, b, N, p);
-  const paths = ratioPaths(f, N, nPaths, seed, p);
-  const trace = upcrossingTrace(paths[0], a, b);
-  const bound = a / (b - a);
+// The exact chances of at least 0, 1, ..., K climbs within N tosses. A rival's ratio depends
+// only on how many tosses were heads, so it is enough to follow the chance of every
+// (heads, copying or not, climbs so far): no random numbers.
+export function climbChances(a, b, N = TRADER_TOSSES, K = MOST_CLIMBS) {
+  const la = Math.log(a) + 1e-12;
+  const lb = Math.log(b) - 1e-12;
+  const side = K + 1;
+  // two layers per count of climbs: 2m waiting, 2m + 1 copying; K means K or more
+  let now = Array.from({ length: 2 * side }, () => new Float64Array(N + 2));
+  let next = Array.from({ length: 2 * side }, () => new Float64Array(N + 2));
+  now[0 <= la ? 1 : 0][0] = 1;
+  for (let k = 1; k <= N; k++) {
+    // after k tosses the ratio is at or below a for h <= hLow, and at or above b for h >= hHigh
+    const hLow = Math.floor((la - k * RIVAL.d) / (RIVAL.u - RIVAL.d));
+    const hHigh = Math.ceil((lb - k * RIVAL.d) / (RIVAL.u - RIVAL.d));
+    for (let s = 0; s < 2 * side; s++) {
+      const from = now[s];
+      const to = next[s];
+      to[0] = 0.4 * from[0];
+      for (let h = 1; h <= k; h++) to[h] = 0.6 * from[h - 1] + 0.4 * from[h];
+    }
+    for (let m = K; m >= 0; m--) {
+      const waiting = next[2 * m];
+      const copying = next[2 * m + 1];
+      const up = next[2 * Math.min(m + 1, K)];
+      for (let h = Math.max(0, hHigh); h <= k; h++) {
+        up[h] += copying[h];
+        copying[h] = 0;
+      }
+      for (let h = 0; h <= Math.min(k, hLow); h++) {
+        copying[h] += waiting[h];
+        waiting[h] = 0;
+      }
+    }
+    [now, next] = [next, now];
+  }
+  const atLeast = new Float64Array(side);
+  let total = 0;
+  for (let m = K; m >= 0; m--) {
+    for (let h = 0; h <= N; h++) total += now[2 * m][h] + now[2 * m + 1][h];
+    atLeast[m] = total;
+  }
+  return atLeast;
+}
+
+const percent = (x) => (x > 0.99995 ? "100%" : `${(100 * x).toFixed(1)}%`);
+
+// Everything the lab shows for one rival and one pair of levels.
+export function traderLab(levels, rival, chances) {
+  const [a, b] = TRADER_LEVELS[levels];
+  const path = rivalPath(rival);
+  const run = traderRun(path, a, b);
+  const m = run.climbs.length;
+  const after = m ? Math.exp(run.trader[run.climbs[m - 1][1]]) : 1;
   return {
-    average,
-    paths,
-    trace,
-    bound,
+    path,
+    ...run,
     tiles: {
-      bound: bound.toFixed(2),
-      average: average[N].toFixed(2),
-      path: String(trace.count),
+      climbs: String(m),
+      after: !m ? "none yet" : after < 10 ? after.toFixed(2) : after.toFixed(1),
+      chance: percent(chances[Math.min(m, MOST_CLIMBS)]),
+      bound: percent(Math.pow(a / b, Math.min(m, MOST_CLIMBS))),
     },
   };
 }

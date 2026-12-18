@@ -60,7 +60,9 @@ def lab(label, sliders=None, press=None):
     return {"label": f"lab: {label}", "eval": js + f"return {TILES}; }})()"}
 
 
-N, G = "Tosses so far, n", "Gambler number"
+N, G, RIVAL = "Tosses so far, n", "Gambler number", "Rival number"
+# Part 5's sliders count steps: coin 0 is 51%, and toss 12 of the list is 100,000.
+COIN, READ = "The coin's chance of heads", "Read the numbers after toss"
 PARTS = {
     3: [
         *[
@@ -78,6 +80,53 @@ PARTS = {
             "Doubling the bet, on credit",
         ),
         shot(".widget-container", "part3-lab-doubling"),
+    ],
+    4: [
+        *[
+            shot(f"#{i}", f"part4-{i}")
+            for i in (
+                "fig-tree",
+                "tbl-ever",
+                "tbl-freeze",
+                "tbl-trader",
+                "fig-trader",
+                "tbl-bounds",
+                "tbl-climbs",
+            )
+        ],
+        shot(".callout-tip", "part4-try"),
+        lab("as it opens, rival 84"),
+        shot(".widget-container", "part4-lab-start"),
+        lab("rival 9", {RIVAL: 9}),
+        shot(".widget-container", "part4-lab-nine"),
+        lab("rival 9, levels closer together", {RIVAL: 9}, "0.8 to 1"),
+        shot(".widget-container", "part4-lab-close"),
+        lab("rival 120, levels further apart", {RIVAL: 120}, "0.5 to 2"),
+        shot(".widget-container", "part4-lab-far"),
+    ],
+    5: [
+        *[
+            shot(f"#{i}", f"part5-{i}")
+            for i in (
+                "tbl-sitting",
+                "tbl-missed",
+                "fig-shortfall",
+                "tbl-shortfall",
+                "tbl-sums",
+                "tbl-splitter",
+                "tbl-learner",
+                "tbl-all",
+            )
+        ],
+        shot(".callout-tip", "part5-try"),
+        lab("as it opens, 60% coin, toss 1,000"),
+        shot(".widget-container", "part5-lab-start"),
+        lab("60% coin, toss 100,000", {READ: 12}),
+        shot(".widget-container", "part5-lab-late"),
+        lab("52% coin, toss 100,000", {COIN: 1}),
+        shot(".widget-container", "part5-lab-52"),
+        lab("90% coin, toss 100,000", {COIN: 39}),
+        shot(".widget-container", "part5-lab-90"),
     ],
 }
 

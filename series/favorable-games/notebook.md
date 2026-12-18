@@ -13,8 +13,8 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
 - [x] Part 1 `favorable-games-wealthy-friend`, commit `5eb12892`
 - [x] Part 2 `favorable-games-fractions`, commit `c43bbfdc`
 - [x] Part 3 `favorable-games-fatou`, two review rounds, ratings 8/7/7
-- [ ] **Part 4 `favorable-games-martingales`**, next
-- [ ] Part 5 `favorable-games-magnitude`
+- [x] Part 4 `favorable-games-martingales`, two review rounds, ratings 7/6/7 before the last fixes
+- [ ] **Part 5 `favorable-games-magnitude`**: design in `notes/part5-design.md`, writing the post
 - [ ] Part 6 `favorable-games-race`
 - [ ] Landing page and `parts.yml` in plain words; re-render all parts, so that their
       navigation shows the new titles
@@ -80,16 +80,14 @@ side material in closed boxes. A visible "Try it yourself" box on a *new* case, 
 
 ## Facts for the parts still to come
 
-- **Part 4** must prove what Part 3 promises: the mean ratio stays at or below 1 when the
-  stakes look back, and the ratio settles. It still cites things that Part 3 no longer has:
-  the doubling system as "a limit that gains average", the per-play bound for a general game,
-  growing sequences of events (the Ville footnote), the monotone convergence theorem (count
-  of upcrossings), the hopping sequence, the escaping bump. Say each in a sentence in place.
-  Today it runs tree averages, tower rule, learner, stopping, Ville, doubling and upcrossings
-  together: slow down, and box the settling proof.
-- **Part 5** used Part 1's splits and KL measure, now gone, and cites "Part 3's third axiom".
-  Teach "put b on heads and 1 − b on tails: a head pays 2b, a tail 2(1 − b)" there. Half of
-  it is proof: boxes.
+- **Part 4, "Buy Low, Sell High":** a strategy is a function, so a trick is a function that
+  takes a strategy and returns a strategy. *Fold* the tree (the mean ratio is at most 1 after
+  any number of tosses); *freeze* a lead (the chance of *ever* being r times as rich as Kelly
+  is at most 1/r, Ville); *buy low, sell high* (m climbs from a to b have chance at most
+  (a/b)^m, Dubins). So the ratio settles. "Twice as rich" means twice as rich or more.
+- **Part 5, the new design:** `notes/part5-design.md`. Part 6 must use its names: *Kelly's
+  lead*, *shortfall*, *the splitter* (was "two-coin learner"), *the learner* (was "plug-in
+  learner").
 - **Part 6** gets harder from the golden coin on, mostly because of decimals. Lighten it, box
   the general game and the golden-coin detail, drop "Part 3's monotone convergence theorem".
   Key numbers: floor 686.13; fastest 686.19; best threshold rule 686.28; Kelly 690.27;
@@ -110,5 +108,9 @@ side material in closed boxes. A visible "Try it yourself" box on a *new* case, 
   check had passed: rules of thumb stated without their limits, sentences about what a lab
   shows, closing claims. Test each sentence that compares, ranks or advises.
 - Round claims in the safe direction. Headings must match their sections.
+- "Cannot" is wrong for something that has chance 0: write "with probability 1 it does not".
+- Keep a proof in one piece, and never put its last link in a closed box. Say the plan
+  before the characters come on. Define the verb of a method (*fold*) before using it.
+- A lab task may only name what the picture shows.
 - Check exit codes, not the last line of a log.
 - A wide pipe table wraps a formula unless its column gets wider dashes.

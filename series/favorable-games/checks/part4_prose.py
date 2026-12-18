@@ -1,355 +1,488 @@
-"""Recompute every number Part 3's prose quotes, independently of the post's own cells.
+"""Recompute every number that Part 4 writes by hand, and test its claims.
 
-usage: python check_part3_prose.py <post index.qmd> <breiman pdf text> <mansuy text>
+The lab's numbers are checked by widgets/check_part4.mjs.
 """
 
-import itertools
 import math
-import re
-import sys
-import unicodedata
-from fractions import Fraction as F
-from pathlib import Path
+import random
+from fractions import Fraction
+from itertools import product
 
 import numpy as np
+from prosecheck import Checker, num
 
-post = Path(sys.argv[1]).read_text()
-breiman = re.sub(r"\s+", " ", Path(sys.argv[2]).read_text())
-mansuy = re.sub(r"\s+", " ", Path(sys.argv[3]).read_text())
-fails = 0
-checks = 0
-
-
-def ok(cond, what):
-    global fails, checks
-    checks += 1
-    if not cond:
-        fails += 1
-        print("FAIL", what)
+c = Checker("favorable-games-martingales")
+P, Q = 0.6, 0.4
+SIX, FOUR = Fraction(6, 10), Fraction(4, 10)
+FIFTH = Fraction(1, 5)
 
 
-def says(phrase):
-    ok(phrase in post, f"prose says: {phrase!r}")
+def factor(toss, f):
+    """What one toss multiplies the ratio to Kelly by, when you stake f."""
+    return (1 + f) / Fraction(12, 10) if toss == "H" else (1 - f) / Fraction(8, 10)
 
 
-def r(x, d):
-    return f"{x:.{d}f}"
-
-
-# --- Kelly's fortune: 4% a toss on average --------------------------------------------------
-ok(F(3, 5) * F(6, 5) + F(2, 5) * F(4, 5) == F(26, 25), "0.6 x 1.2 + 0.4 x 0.8 = 1.04")
-says("= 1.04\\,S^*_n(h)")
-says("raises Kelly's fortune by 4% on average")
-# tower rule on Kelly's fortune: E S*_n = 1.04^n, by brute force over histories
-for n in range(1, 11):
-    tot = F(0)
-    for path in itertools.product((1, 0), repeat=n):
-        chance = F(1)
-        s = F(1)
-        for x in path:
-            chance *= F(3, 5) if x else F(2, 5)
-            s *= F(6, 5) if x else F(4, 5)
-        tot += chance * s
-    ok(tot == F(26, 25) ** n, f"E S*_{n} = 1.04^{n}")
-says("$\\mathbb{E}S^*_n = 1.04^n$")
-
-
-# --- the plug-in learner ---------------------------------------------------------------------
-def stake(heads, k):
-    return max(F(0), 2 * F(heads + 1, k + 2) - 1)
-
-
-ok(
-    stake(0, 0) == 0 and F(1, 2) == F(0 + 1, 0 + 2),
-    "sits out the first toss, p-hat = 1/2",
-)
-ok(
-    stake(1, 1) == F(1, 3) and 2 * F(2, 3) - 1 == F(1, 3),
-    "after a head: 2 x 2/3 - 1 = 1/3",
-)
-ok(stake(0, 1) == 0, "after a tail: nothing")
-says("$2 \\times 2/3 - 1 = 1/3$")
-
-
-def tree(n):
-    out = {"": F(1)}
-    for m in range(1, n + 1):
-        for path in itertools.product("HT", repeat=m):
-            s = "".join(path)
-            parent = s[:-1]
-            f = stake(parent.count("H"), len(parent))
-            out[s] = out[parent] * (
-                (1 + f) / F(6, 5) if s[-1] == "H" else (1 - f) / F(4, 5)
-            )
+def path_of(strategy, tosses):
+    ratio, out = Fraction(1), [Fraction(1)]
+    for k, toss in enumerate(tosses):
+        ratio *= factor(toss, strategy(tosses[:k]))
+        out.append(ratio)
     return out
 
 
-t = tree(12)
-ok(t["H"] == F(5, 6) and r(float(t["H"]), 3) == "0.833", "H ratio 1/1.2 = 0.833")
-ok(t["T"] == F(5, 4), "T ratio 1.25")
-ok(
-    r(float(t["HH"]), 3) == "0.926" and r(float(t["HT"]), 3) == "0.694",
-    "HH 0.926, HT 0.694",
+def ways(n):
+    """Every way that n tosses can land, with its chance."""
+    for w in product("HT", repeat=n):
+        yield "".join(w), SIX ** w.count("H") * FOUR ** w.count("T")
+
+
+# --- the tree ------------------------------------------------------------------------------------
+def look_back(past):
+    if past == "":
+        return Fraction(1, 2)
+    return Fraction(1) if past[-1] == "H" else Fraction(0)
+
+
+box = {w: path_of(look_back, w)[-1] for n in range(3) for w, _ in ways(n)}
+c.prose(
+    "A head leads to <>, and a tail leads to <>.", float(box["HH"]), float(box["HT"])
 )
-ok(
-    F(3, 5) * t["H"] == F(1, 2) and F(2, 5) * t["T"] == F(1, 2),
-    "0.6 x 0.833 = 0.5, 0.4 x 1.25 = 0.5",
+c.prose(
+    r"0.6 \times <> + 0.4 \times <> = <> ,",
+    float(box["HH"]),
+    float(box["HT"]),
+    float(box["H"]),
 )
-ok(t["HH"] == F(25, 27) and t["HT"] == F(25, 36), "HH 25/27, HT 25/36")
-ok(
-    F(3, 5) * t["HH"] + F(2, 5) * t["HT"] == t["H"],
-    "H is the 0.6:0.4 average of its children",
+c.prose(
+    r"Their mean is $0.6 \times <> + 0.4 \times <> = <>$",
+    float(box["TH"]),
+    float(box["TT"]),
+    float(box["T"]),
 )
-says("a ratio of $1/1.2 = 5/6 \\approx 0.833$")
-says("the ratio is $1/0.8 = 5/4$")
-says("$0.6 \\times 5/6 + 0.4 \\times 5/4 = 1/2 + 1/2 = 1$")
-# every node with children is the 0.6 : 0.4 average of them, to depth 11
-for node, v in t.items():
-    if len(node) < 12:
-        ok(
-            F(3, 5) * t[node + "H"] + F(2, 5) * t[node + "T"] == v,
-            f"martingale at {node or 'root'}",
+c.prose(
+    r"Fold the two boxes that are left: $0.6 \times <> + 0.4 \times <> = <>$.",
+    float(box["H"]),
+    float(box["T"]),
+    1,
+)
+c.prose(r"Two heads, for example, have a chance of $0.6 \times 0.6 = <>$", P * P)
+c.prose(
+    r"0.6 \times (0.6 \times <> + 0.4 \times <>) + 0.4 \times (0.6 \times <> + 0.4 \times <>) = <> .",
+    float(box["HH"]),
+    float(box["HT"]),
+    float(box["TH"]),
+    float(box["TT"]),
+    1,
+)
+c.prose(
+    r"<> \times <> + <> \times <> + <> \times <> + <> \times <> = <> .",
+    P * P,
+    float(box["HH"]),
+    P * Q,
+    float(box["HT"]),
+    Q * P,
+    float(box["TH"]),
+    Q * Q,
+    float(box["TT"]),
+    1,
+)
+c.holds(
+    "the four boxes add up to 1 exactly",
+    sum(chance * box[w] for w, chance in ways(2)) == 1,
+)
+c.holds(
+    "the sums that the post prints give 1, 1.25 and 0.625 to three decimals",
+    abs(0.36 * 2.083 + 0.24 * 0.521 + 0.16 * 0.781 - 1) < 5e-4
+    and abs(0.6 * 2.083 - 1.25) < 5e-4
+    and abs(0.6 * 0.521 + 0.4 * 0.781 - 0.625) < 5e-4,
+)
+c.holds(
+    "each fold gives back the number in the box, whatever the stake",
+    all(
+        SIX * factor("H", Fraction(k, 100)) + FOUR * factor("T", Fraction(k, 100)) == 1
+        for k in range(101)
+    ),
+)
+c.holds(
+    "0.6/1.2 and 0.4/0.8 are both 1/2",
+    SIX / Fraction(12, 10) == FOUR / Fraction(8, 10) == Fraction(1, 2),
+)
+c.prose("A tree with fifteen tosses ends in <> boxes", 2**15)
+c.prose(
+    r"the mean of the two is $0.45 \times 1.3 + 0.55 \times 0.7 = <>$",
+    0.45 * 1.3 + 0.55 * 0.7,
+)
+c.prose(r"On a fair coin it gives $0.5 \times 1.3 + 0.5 \times 0.7 = <>$", 1)
+c.holds(
+    "a bet without an edge never raises the mean, at any odds and stake",
+    all(
+        p * (1 + (o - 1) * f) + (1 - p) * (1 - f) <= 1 + 1e-12
+        for p in np.linspace(0.01, 0.99, 50)
+        for o in np.linspace(1.01, 1 / p, 20)
+        for f in np.linspace(0, 1, 11)
+    ),
+)
+
+
+def mean_ratio(
+    strategy, tosses_left, past="", ratio=Fraction(1), chance=SIX, edge=True
+):
+    """The post's recursive function, in fractions, for a coin with or without an edge."""
+    if tosses_left == 0:
+        return ratio
+    f = strategy(past)
+    best = max(Fraction(0), 2 * chance - 1)
+    head = ratio * (1 + f) / (1 + best)
+    tail = ratio * (1 - f) / (1 - best)
+    return chance * mean_ratio(strategy, tosses_left - 1, past + "H", head, chance) + (
+        1 - chance
+    ) * mean_ratio(strategy, tosses_left - 1, past + "T", tail, chance)
+
+
+rng = random.Random(4)
+made_up = []
+for _ in range(60):
+    table = {}
+
+    def made(past, table=table):
+        return table.setdefault(past, Fraction(rng.randint(0, 100), 100))
+
+    made_up.append(made)
+c.holds(
+    "sixty strategies with stakes drawn at random: the mean is the ratio given, 1 or 0.7",
+    all(
+        mean_ratio(s, 6) == 1
+        and mean_ratio(s, 5, ratio=Fraction(7, 10)) == Fraction(7, 10)
+        for s in made_up
+    ),
+)
+c.holds(
+    "on other coins with an edge too, and never above 1 without an edge",
+    all(
+        mean_ratio(s, 5, chance=Fraction(k, 100)) == 1
+        if k > 50
+        else mean_ratio(s, 5, chance=Fraction(k, 100)) <= 1
+        for s in made_up[:10]
+        for k in (5, 30, 45, 50, 51, 55, 75, 95)
+    ),
+)
+
+
+# --- ahead now, and ahead at some time -----------------------------------------------------------
+def ahead(f, lead, last, marks):
+    """Chance that a steady stake is `lead` times ahead right after toss n, and by toss n."""
+    up = math.log((1 + f) / 1.2)
+    down = math.log((1 - f) / 0.8) if f < 1 else -math.inf
+    level = math.log(lead) - 1e-12
+    not_yet, every, reached = np.zeros(last + 2), np.zeros(last + 2), 0.0
+    not_yet[0] = every[0] = 1.0
+    out = {}
+    for n in range(1, last + 1):
+        for a in (not_yet, every):
+            a[1 : n + 1], a[0] = a[1 : n + 1] * Q + a[0:n] * P, a[0] * Q
+        h = np.arange(n + 1)
+        ratio = (
+            h * up + (n - h) * down if f < 1 else np.where(h == n, n * up, -math.inf)
         )
-# exact average 1 and the spread after 12 tosses
-leaves = [v for k, v in t.items() if len(k) == 12]
-ok(len(leaves) == 4096, "4,096 histories")
-avg12 = sum(
-    F(3, 5) ** k.count("H") * F(2, 5) ** (12 - k.count("H")) * v
-    for k, v in t.items()
-    if len(k) == 12
+        hit = ratio >= level
+        reached += not_yet[: n + 1][hit].sum()
+        not_yet[: n + 1][hit] = 0
+        if n in marks:
+            out[n] = (every[: n + 1][hit].sum(), reached)
+    return out
+
+
+half = ahead(0.5, 2, 1000, (10, 100, 1000))
+for n, now, some in c.table("tbl-ever"):
+    n = int(num(n))
+    c.cell(f"tbl-ever {n}: right after", half[n][0], now)
+    c.cell(f"tbl-ever {n}: at some time", half[n][1], some)
+    c.holds(f"tbl-ever {n}: not above 50%", num(some) <= 0.5)
+small = [(chance, path_of(lambda past: Fraction(1, 2), w)) for w, chance in ways(10)]
+c.holds(
+    "ten tosses, counted way by way",
+    abs(float(sum(p for p, r in small if r[-1] >= 2)) - half[10][0]) < 1e-12
+    and abs(float(sum(p for p, r in small if max(r) >= 2)) - half[10][1]) < 1e-12,
 )
-ok(avg12 == 1, "average ratio after 12 tosses is exactly 1")
-ok(
-    r(float(min(leaves)), 2) == "0.34" and round(float(max(leaves))) == 35,
-    f"spread {float(min(leaves))} to {float(max(leaves))}",
-)
-says("it runs from 0.34 on the worst of the 4,096 histories to 35 on the best")
-for f in (0, 0.1, 1 / 3, 0.5, 0.9, 1):
-    ok(
-        math.isclose(0.6 * (1 + f) / 1.2 + 0.4 * (1 - f) / 0.8, 1.0),
-        f"factor averages 1 at f={f}",
+c.prose("Yet <> of them were so at some time.", half[1000][1], about=True)
+c.holds("after 1,000 tosses almost nobody is twice as rich", half[1000][0] < 1e-4)
+
+# --- freezing a lead -----------------------------------------------------------------------------
+gambler, frozen = Fraction(1), Fraction(1)
+done = False
+for n, toss, plain, kept in c.table("tbl-freeze"):
+    step = factor(toss[0].upper(), Fraction(1, 2))
+    gambler *= step
+    if not done:
+        frozen *= step
+        now_frozen = frozen >= 2
+    c.cell(f"tbl-freeze {n}: gambler", float(gambler), plain)
+    c.cell(f"tbl-freeze {n}: frozen", float(frozen), kept.split(",")[0])
+    c.holds(
+        f"tbl-freeze {n}: freezes at the fourth toss",
+        ("freezes" in kept) == (now_frozen and not done),
     )
-
-# --- Ville: the all-in gambler --------------------------------------------------------------
-ok(
-    r((5 / 3) ** 4, 1) == "7.7" and r((5 / 3) ** 5, 1) == "12.9",
-    "(5/3)^4 = 7.7, (5/3)^5 = 12.9",
+    done = now_frozen
+c.holds(
+    "the frozen version keeps the lead, the other loses it", gambler < 1 < 2 <= frozen
 )
-ok((5 / 3) ** 4 < 10 <= (5 / 3) ** 5, "passes 10 exactly at the fifth straight head")
-ok(r(0.6**5, 3) == "0.078" and 0.6**5 <= 0.1, "0.6^5 = 0.078 <= 1/10")
-says("$(5/3)^4 \\approx 7.7$")
-says("$(5/3)^5 \\approx 12.9$")
-says("$0.6^5 \\approx 0.078$")
-
-# --- the doubling system ---------------------------------------------------------------------
-for n in range(1, 40):
-    ok(
-        F(1) - F(1, 2**n) - F(1, 2**n) * (2**n - 1) == 0,
-        f"stopped doubling averages 0 at n={n}",
-    )
-    # losses 1 + 2 + ... + 2^(n-1) = 2^n - 1; a win at play n pays 2^(n-1) against 2^(n-1) - 1 lost
-    ok(
-        sum(2**j for j in range(n)) == 2**n - 1,
-        f"n straight losses cost 2^n - 1 at n={n}",
-    )
-    ok(2 ** (n - 1) - sum(2**j for j in range(n - 1)) == 1, f"a win at play {n} nets 1")
-ok(
-    2**10 - 1 == 1023 and 2**10 == 1024,
-    "credit for 10 losses: owe 1,023, next stake 1,024",
-)
-says("a win of 1 with chance 1,023 in 1,024 and a loss of 1,023 with chance 1 in 1,024")
-
-# --- the upcrossing inequality: the bound for the band 0.5 to 1 ----------------------------------
-ok(0.5 / (1 - 0.5) == 1, "0.5/(1 - 0.5) = 1")
-says("$0.5/(1 - 0.5) = 1$")
 
 
-# the trader's gain really is at least (b - a) U_n - a, on random nonnegative paths
-def trader(path, a, b):
-    on = path[0] <= a
-    gain, count = 0.0, 0
-    for k in range(1, len(path)):
-        if on:
-            gain += path[k] - path[k - 1]
-        if on and path[k] >= b:
-            count, on = count + 1, False
-        elif not on and path[k] <= a:
-            on = True
-    return gain, count
+def freeze(strategy, lead):
+    def new(past):
+        return FIFTH if max(path_of(strategy, past)) >= lead else strategy(past)
+
+    return new
 
 
-rng = np.random.default_rng(3)
-for _ in range(3000):
-    steps = np.where(rng.random(400) < 0.6, np.log(1.3 / 1.2), np.log(0.7 / 0.8))
-    path = np.exp(np.concatenate([[0.0], steps.cumsum()]))
-    a, b = sorted(rng.uniform(0.05, 2.0, 2))
-    if b - a < 0.01:
-        continue
-    gain, count = trader(path, a, b)
-    ok(
-        gain >= (b - a) * count - a - 1e-12,
-        f"gain >= (b - a)U - a at a={a:.2f} b={b:.2f}",
-    )
+def trade(strategy, low, high):
+    def new(past):
+        copying = False
+        for r in path_of(strategy, past):
+            copying = r < high if copying else r <= low
+        return strategy(past) if copying else FIFTH
 
-# --- the code tab's simulation: same seed, same numbers as the page shows ---------------------------
-rng = np.random.default_rng(1961)
-f, tosses, rivals, a, b = 0.3, 2_000, 2_000, 0.5, 1.0
-heads = rng.random((rivals, tosses)) < 0.6
-log_steps = np.where(heads, np.log((1 + f) / 1.2), np.log((1 - f) / 0.8))
-paths = np.exp(np.hstack([np.zeros((rivals, 1)), log_steps.cumsum(axis=1)]))
-counts = np.array([trader(p, a, b)[1] for p in paths])
-ok(
-    r(counts.mean(), 3) == "0.828" and counts.mean() < 1,
-    f"simulated average {counts.mean():.3f} under 1",
-)
-zero = np.mean(counts == 0)
-ok(0.45 <= zero <= 0.55 + 0.01, f"about half never cross: {zero:.0%}")
-says("About half the rivals never cross at all")
+    return new
 
-# --- quotations --------------------------------------------------------------------------------
-for q in ["in order to quit with a sure profit, provided that he wins once"]:
-    ok(q in mansuy, f"Mansuy quote {q!r}")
-    says(q)
 
-plain = "".join(
-    c for c in unicodedata.normalize("NFKD", mansuy) if not unicodedata.combining(c)
-)
-ok(
-    "from 1750 on" in plain and "Prevost" in plain,
-    "the 1750 dictionary is the abbé Prévost's",
-)
-ok(
-    "Ville" in mansuy
-    and "Doob" in mansuy
-    and "adopted this word for his book" in mansuy,
-    "Doob took the word from Ville",
-)
-says("a French dictionary of 1750 defines the *martingale*")
-says("In 1939 Jean Ville")
-for q, page_marker in [
-    ("may depend on", "Note that"),
-    ("hinge on the martingale theorems", "PROOFS"),
-    ("decreasing semi- martingale", "If we prove"),
+def climbs_in(path, low, high):
+    count, copying = 0, False
+    for r in path:
+        if copying and r >= high:
+            count, copying = count + 1, False
+        elif not copying and r <= low:
+            copying = True
+    return count
+
+
+ok_freeze = ok_ville = ok_climbs = ok_trader = True
+for s in [
+    *made_up[:12],
+    lambda past: Fraction(1),
+    lambda past: Fraction(1, 2),
+    look_back,
 ]:
-    ok(q in breiman, f"Breiman says {q!r}")
-says(
-    '"may depend on $R_n$", his name for the outcomes of the first $n$ plays [@breiman1961, p. 66]'
+    for lead in (Fraction(3, 2), Fraction(2), Fraction(4)):
+        at_some_time = at_the_end = Fraction(0)
+        for w, chance in ways(7):
+            old, new = path_of(s, w), path_of(freeze(s, lead), w)
+            at_some_time += chance * (max(old) >= lead)
+            at_the_end += chance * (new[-1] >= lead)
+            ok_freeze &= (max(old) >= lead) == (new[-1] >= lead)
+        ok_freeze &= at_some_time == at_the_end
+        ok_ville &= at_some_time <= 1 / lead
+    low, high = Fraction(4, 5), Fraction(1)
+    by_count = [Fraction(0)] * 8
+    for w, chance in ways(7):
+        m = climbs_in(path_of(s, w), low, high)
+        best = max(path_of(trade(s, low, high), w))
+        ok_trader &= best >= (high / low) ** m
+        for i in range(m + 1):
+            by_count[i] += chance
+    ok_climbs &= all(x <= (low / high) ** m for m, x in enumerate(by_count))
+c.holds(
+    "the frozen version is ahead at the end exactly when the old one was at some time",
+    ok_freeze,
 )
-says('"the martingale theorems", on which, he writes, the proofs "hinge"')
-says('Breiman uses an older name for a supermartingale, "decreasing semi-martingale"')
-
-# --- equation numbers cited exist in Breiman's numbering ------------------------------------------
-for tag in re.findall(r"\((4\.\d+)\)", post):
-    ok(f"({tag})" in breiman, f"Breiman has ({tag})")
-for tag in re.findall(r"\\tag\{([\d.]+)\}", post):
-    ok(f"({tag})" in breiman, f"tag ({tag}) exists in Breiman")
-
-# --- the lab's opening state: most rivals sink, rare ones far above the panel carry the average ----
-n_lab, u_lab, d_lab = 2000, math.log(1.3 / 1.2), math.log(0.7 / 0.8)
-logw = [
-    math.lgamma(n_lab + 1)
-    - math.lgamma(h + 1)
-    - math.lgamma(n_lab - h + 1)
-    + h * math.log(0.6)
-    + (n_lab - h) * math.log(0.4)
-    for h in range(n_lab + 1)
-]
-logr = [h * u_lab + (n_lab - h) * d_lab for h in range(n_lab + 1)]
-mean_lab = sum(math.exp(w + v) for w, v in zip(logw, logr))
-top_lab = sum(math.exp(w + v) for w, v in zip(logw, logr) if v > 1.25 * math.log(10))
-sunk_lab = sum(math.exp(w) for w, v in zip(logw, logr) if v < math.log(0.001))
-ok(
-    abs(mean_lab - 1) < 1e-9,
-    f"f = 0.3: the ratio averages 1 at toss 2,000 ({mean_lab:.12f})",
-)
-ok(
-    top_lab > 0.9,
-    f"rivals above the panel's top (10^1.25) carry {top_lab:.1%} of the average",
-)
-ok(sunk_lab > 0.5, f"most rivals end below 0.001: {sunk_lab:.1%}")
-says(
-    "most rivals sink far below the band, though the ratio still averages 1 at every toss"
-)
-says("rare rivals far above the panel carry the average")
-ok(2 * (2000 + 1) == 4002, "pairs (heads, holding) at toss 2,000: 4,002")
-says("about 4,000 numbers")
-says("$2^{2000}$ sequences")
-ok(1 <= 2, "band 2 to 4 starts above every rival's start of 1")
-says("Every rival now starts below the band, so the trader buys at once")
-ok(math.floor(F(25, 16) * 1000 + F(1, 2)) == 1563, "Figure 1 shows TT as 1.563")
+c.holds("the chance of ever being r times ahead is at most 1/r", ok_ville)
+c.holds("m climbs bring the trader to (b/a)^m at least", ok_trader)
+c.holds("the chance of m climbs is at most (a/b)^m", ok_climbs)
 
 
-# band 2 to 4: the chance of at least one upcrossing, and the count per rival who crosses
-def first_crossing(f, a, b, n):
-    """Exact (chance of at least one upcrossing by toss n, average count) for a fixed-stake rival."""
-    u, d = math.log((1 + f) / 1.2), math.log((1 - f) / 0.8)
-    la, lb = math.log(a), math.log(b)
-    start_on = 0 <= la
-    fresh = {(0, start_on): 1.0}  # never yet crossed
-    every = {(0, start_on): 1.0}  # all rivals, for the average
-    crossed = average = 0.0
-    for k in range(n):
-        nf, ne = {}, {}
-        for table, out, is_fresh in ((fresh, nf, True), (every, ne, False)):
-            for (h, on), m in table.items():
-                for dh, pr in ((1, 0.6), (0, 0.4)):
-                    hh = h + dh
-                    lr = hh * u + (k + 1 - hh) * d
-                    mass = pr * m
-                    if on and lr >= lb:
-                        if is_fresh:
-                            crossed += mass
-                            continue
-                        average += mass
-                        key = (hh, False)
-                    elif not on and lr <= la:
-                        key = (hh, True)
-                    else:
-                        key = (hh, on)
-                    out[key] = out.get(key, 0.0) + mass
-        fresh, every = nf, ne
-    return crossed, average
+# --- one climb -----------------------------------------------------------------------------------
+def steady_half(past):
+    return Fraction(1, 2)
 
 
-crossed_24, average_24 = first_crossing(0.3, 2, 4, 2000)
-ok(
-    crossed_24 <= 0.25,
-    f"band 2 to 4: chance of any upcrossing {crossed_24:.4f} <= 1/4 (Ville)",
+landed = "".join(row[1][0].upper() for row in c.table("tbl-trader"))
+c.holds("three tails, seven heads, one tail", landed == "T" * 3 + "H" * 7 + "T")
+rival = path_of(steady_half, landed)
+trader = path_of(trade(steady_half, Fraction(1, 2), Fraction(1)), landed)
+for n, toss, theirs, does, mine in c.table("tbl-trader"):
+    k = int(n)
+    c.cell(f"tbl-trader {k}: rival", float(rival[k]), theirs)
+    c.cell(f"tbl-trader {k}: trader", float(trader[k]), mine)
+    copies = trade(steady_half, Fraction(1, 2), Fraction(1))(landed[: k - 1]) != FIFTH
+    c.holds(f"tbl-trader {k}: {does}", does == ("copies" if copies else "waits"))
+c.prose("a head multiplies their ratio by $1.5/1.2 = <>$", 1.25)
+c.prose("a tail multiplies it by $0.5/0.8 = <>$", 0.625)
+c.prose("After toss 2 the rival's ratio is <>.", float(rival[2]))
+c.prose("After toss 10 the rival's ratio is <>.", float(rival[10]))
+c.prose(
+    r"by $0.625 \times 1.25^7 = <>$, and so they multiplied the trader's ratio by <> too",
+    0.625 * 1.25**7,
+    0.625 * 1.25**7,
 )
-ok(r(average_24, 2) == "0.43", f"band 2 to 4: average {average_24:.4f}")
-ok(
-    average_24 / crossed_24 >= float(r(average_24, 2)) * 4 > 1.7 - 0.005,
-    f"those who cross average {average_24 / crossed_24:.3f} >= 0.43 x 4",
+c.holds(
+    "that is what the climb did to both",
+    rival[10] / rival[2]
+    == trader[10] / trader[2]
+    == Fraction(5, 8) * Fraction(5, 4) ** 7,
 )
-ok(r(0.43 * 4, 1) == "1.7", "0.43 x 4 is about 1.7")
-says("at least three rivals in four never cross this band at all")
-says(
-    "those who cross do so at least $0.43 \\times 4 \\approx 1.7$ times each on average"
-)
-ok(2 / F(6, 5) == F(5, 3), "each head multiplies the all-in ratio by 2/1.2 = 5/3")
-says("which multiplies the ratio by $2/1.2 = 5/3$")
-crossed_05, average_05 = first_crossing(0.3, 0.5, 1, 2000)
-ok(
-    0.45 <= 1 - crossed_05 <= 0.6,
-    f"band 0.5 to 1: exactly {1 - crossed_05:.3f} never cross ('about half')",
-)
-ok(
-    r(average_05, 2) == "0.82",
-    f"band 0.5 to 1: average {average_05:.4f} matches the lab",
-)
-ok(F(5, 3) ** 5 * F(3, 5) ** 5 == 1, "(5/3)^5 x 0.6^5 = 1")
-says("$(5/3)^5 \\times 0.6^5 = 1$")
-says("A rule that stops after 2 plays leaves $M_0 + (M_1 - M_0) + (M_2 - M_1) = M_2$")
+c.prose("it is multiplied by at least $1/0.5 = <>$", 2)
+c.prose("At toss <> the trader buys a fourth time", 388)
+c.prose("this trader was <> times as rich as Kelly", 10.379)
+c.prose("and their ratio falls from <> to <>.", 10.379, 4.90)
 
-# --- lab numbers (the node checker asserts these against favkit; here only that the prose says them)
-for phrase in [
-    "reaches 0.82 by toss 2,000",
-    "to 2.60",
-    "the average is only 0.43",
-    "The bound jumps to 4",
-    "buys a third time near toss 300",
-]:
-    says(phrase)
+# --- the bounds ----------------------------------------------------------------------------------
+for climbs, times, chance in c.table("tbl-bounds"):
+    m = int(climbs.split()[0])
+    c.cell(f"tbl-bounds {m}: times as rich", 2**m, times.split()[0])
+    c.holds(f"tbl-bounds {m}: {chance}", chance == f"1 in {2**m:,}")
+c.prose("a climb multiplies the trader's ratio by at least $1/0.8 = <>$", 1 / 0.8)
+c.prose("by at least $1.25^2 = <>$", 1.25**2)
+c.prose(
+    "being <> times as rich as Kelly is at most $1/1.5625 = <>$", 1.5625, 1 / 1.25**2
+)
+c.prose("For three climbs it is $1/1.25^3 = <>$", 1 / 1.25**3)
 
-print(f"{checks - fails}/{checks} checks pass")
-sys.exit(1 if fails else 0)
+
+def climb_chances(f, low, high, last, most=12):
+    """Exact chances of at least 0, 1, 2, ... climbs within `last` tosses, for a steady stake."""
+    up, down = math.log((1 + f) / 1.2), math.log((1 - f) / 0.8)
+    la, lb = math.log(low) + 1e-12, math.log(high) - 1e-12
+    waiting, copying = np.zeros((most + 1, last + 2)), np.zeros((most + 1, last + 2))
+    (copying if 0 <= la else waiting)[0, 0] = 1.0
+    for n in range(1, last + 1):
+        for a in (waiting, copying):
+            a[:, 1 : n + 1] = a[:, 1 : n + 1] * Q + a[:, 0:n] * P
+            a[:, 0] *= Q
+        h = np.arange(n + 1)
+        ratio = h * up + (n - h) * down
+        low_enough, high_enough = (
+            np.flatnonzero(ratio <= la),
+            np.flatnonzero(ratio >= lb),
+        )
+        sold = copying[:, high_enough].copy()
+        copying[:, high_enough] = 0
+        waiting[1:, high_enough] += sold[:-1]
+        waiting[-1, high_enough] += sold[-1]
+        copying[:, low_enough] += waiting[:, low_enough]
+        waiting[:, low_enough] = 0
+    total = waiting.sum(axis=1) + copying.sum(axis=1)
+    return [total[m:].sum() for m in range(most + 1)]
+
+
+exact = climb_chances(0.3, 0.5, 1, 2000)
+for climbs, chance, bound in c.table("tbl-climbs"):
+    m = int(climbs.split()[0])
+    c.cell(f"tbl-climbs {m}: exact", exact[m], chance)
+    c.cell(f"tbl-climbs {m}: bound", 0.5**m, bound)
+    c.holds(f"tbl-climbs {m}: at most twice the exact chance", 0.5**m <= 2 * exact[m])
+    c.holds(f"tbl-climbs {m}: one or two are close", m > 2 or 0.5**m <= 1.25 * exact[m])
+c.holds("one climb: the bound is close", 0.5 / exact[1] < 1.11)
+c.holds(
+    "five climbs: the bound is about twice the chance", 1.85 < 0.5**5 / exact[5] < 2.1
+)
+
+# --- the program's lines -------------------------------------------------------------------------
+for name, s in (
+    ("the gambler", steady_half),
+    ("the frozen version", freeze(steady_half, 2)),
+    ("the trader", trade(steady_half, Fraction(1, 2), Fraction(1))),
+):
+    c.holds(
+        f"{name}: mean 1 after ten tosses",
+        sum(p * path_of(s, w)[-1] for w, p in ways(10)) == 1,
+    )
+ends = [(p, path_of(freeze(steady_half, 2), w)[-1]) for w, p in ways(10)]
+high_chance = float(sum(p for p, r in ends if r >= 2))
+high_part = float(sum(p * r for p, r in ends if r >= 2))
+c.prose(
+    "After ten tosses <> of the gamblers who play it are twice as rich as Kelly, and their mean ratio is <>.",
+    high_chance,
+    high_part / high_chance,
+)
+c.prose(
+    "The mean ratio of the other <> is only <>.",
+    1 - high_chance,
+    (1 - high_part) / (1 - high_chance),
+)
+c.prose(
+    r"$0.253 \times 2.403 + 0.747 \times 0.526 = <>$", 0.253 * 2.403 + 0.747 * 0.526
+)
+
+
+# --- the list of pairs of fractions --------------------------------------------------------------
+def pairs_with_sum(total):
+    """Pairs of two different fractions whose four numbers add up to this."""
+    return [
+        n
+        for n in product(range(1, total), repeat=4)
+        if sum(n) == total and Fraction(n[0], n[1]) != Fraction(n[2], n[3])
+    ]
+
+
+c.holds(
+    "no two different fractions from four numbers that add up to 4",
+    not pairs_with_sum(4),
+)
+c.holds("1/2 and 1/1 are among the first pairs", (1, 2, 1, 1) in pairs_with_sum(5))
+
+# --- try it yourself -----------------------------------------------------------------------------
+ends = {}
+for w in product("HT", repeat=3):
+    money = 0
+    for toss in w:
+        money += 1 if toss == "H" else -1
+        if money == 1:
+            break
+    ends[money] = ends.get(money, 0) + Fraction(1, 8)
+c.holds(
+    "quit when ahead: +1, -1 and -3",
+    ends == {1: Fraction(5, 8), -1: Fraction(1, 4), -3: Fraction(1, 8)},
+)
+c.holds("quit when ahead: mean 0", sum(k * v for k, v in ends.items()) == 0)
+c.prose(r"So you win with a chance of $1/2 + 1/8 = 5/8$.")
+c.prose(r"$5/8 \times 1 - 1/8 \times 1 - 1/8 \times 1 - 1/8 \times 3 = 0$")
+c.prose(r"and a loss costs \$5/3 in the mean")
+c.holds(
+    "a loss costs 5/3 in the mean, and a win always brings 1",
+    -sum(k * v for k, v in ends.items() if k < 0)
+    / sum(v for k, v in ends.items() if k < 0)
+    == Fraction(5, 3)
+    and max(ends) == 1,
+)
+c.holds("5/8 - 1/8 - 1/8 - 3/8 = 0", Fraction(5 - 1 - 1 - 3, 8) == 0)
+low, high = Fraction(7, 10), Fraction(12, 10)
+landed = "TTHHHHHHT"
+rival = path_of(steady_half, landed)
+you = path_of(trade(steady_half, low, high), landed)
+c.prose(
+    "The rival's ratio goes <>, <>, <>, <>, <>, <>, <>, <>, <>.",
+    *[float(x) for x in rival[1:]],
+)
+c.holds(
+    "you copy tosses 2 to 8",
+    [trade(steady_half, low, high)(landed[:k]) != FIFTH for k in range(9)]
+    == [False] + [True] * 7 + [False],
+)
+c.holds(
+    "after toss 7 the ratio is still below the upper level", rival[7] < high <= rival[8]
+)
+c.prose(r"so your ratio at the end is $0.625 \times 1.25^6 = <>$", float(you[-1]))
+c.prose("by at least $1.2/0.7 = <>$", 1.2 / 0.7)
+c.prose("is at most $(0.7/1.2)^3 = <>$, or about <>", (0.7 / 1.2) ** 3, 0.2)
+
+# --- the theorem, and where ratios settle --------------------------------------------------------
+growth = lambda f: 0.6 * math.log(1 + f) + 0.4 * math.log(1 - f)  # noqa: E731
+c.holds("a steady 50% falls behind Kelly for ever", growth(0.5) < growth(0.2))
+c.prose(
+    r"one toss adds $0.6 \log 1.25 + 0.4 \log 0.625 = <>$",
+    0.6 * math.log(1.25) + 0.4 * math.log(0.625),
+)
+c.holds(
+    "the all-in-once gambler settles at 5/3 or 0",
+    factor("H", 1) == Fraction(5, 3) and factor("T", 1) == 0,
+)
+c.prose(r"\$4 and \$1.44 for the all-in gambler after two heads")
+c.holds(
+    "$4 and $1.44, ratio 2.778",
+    abs(4 / 1.44 - 2.778) < 5e-4 and abs(1.2**2 - 1.44) < 1e-12,
+)
+c.holds(
+    "the closer has 8 to 12 words",
+    8 <= len(c.raw.split("Fold. Trees.")[1].split("\n")[0].split()) + 2 <= 12,
+)
+
+c.finish()
