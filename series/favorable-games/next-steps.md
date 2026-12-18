@@ -1,7 +1,7 @@
 # Favorable Games: what remains (plan of record, 2026-12-17)
 
 Start here after a context reset. The history and every decision's reasoning are in
-`progress.md` (decisions 1–15). The original design is in the plan file
+`progress.md` (decisions 1–16). The original design is in the plan file
 `~/.claude/plans/swift-plotting-clock-of-395c51ed-e6c4-4a9a-a668-e0a873921d1e.md`.
 House rules are in `AGENTS.md` and `STYLE.md`. This file lists what is left, in order, and
 what is waiting on Ravi.
@@ -11,40 +11,22 @@ the token budget free: no reviewer agents, no long renders.
 
 ## 1. Where things stand
 
-- **Branch `post/favorable-games` holds all the work, and nothing is committed.** HEAD is
-  `2e132f7d` (main after PR #347).
-  - **Main has moved on.** PR #348 merged the three-ways post on 2026-12-17 (`5b2ab0a4`;
-    section 2). Some files this branch has untracked, or edited without committing, are
-    now on main. Git refuses to merge over untracked files even when they are identical,
-    and refuses over uncommitted edits to files the merge touches. So before merging
-    main into this branch:
-    - Remove the untracked copies that main now tracks:
-      - `posts/gamblers-fortune-three-ways/` and its `_freeze/` and `docs/posts/` output;
-      - `series/favorable-games/python/pyproject.toml`;
-      - `favgames/{__init__,paths,plot,rbridge,report}.py`;
-      - `R/environment.yml` and `R/install.R`.
-
-      They matched main's copies at merge time; check each with `git diff --no-index`
-      before removing it.
-    - Reconcile `Makefile` and `scripts/cover_sources.yml`. Main already has the
-      `favorable-games-blog` kernel and the three-ways cover entry.
-    - Take main's generated `docs/` files and re-render (memory: generated docs conflict
-      on every branch).
-  - Untracked:
-    - `series/favorable-games/`
-    - the four parts' folders under `posts/`
-    - `posts/gamblers-fortune-three-ways/`
-    - their `_freeze/` and `docs/` output, and `docs/series/favorable-games/`
-  - Modified and tracked:
-    - `.gitignore` (+14 carve-outs)
-    - `Makefile` (kernel `favorable-games-blog` in `kernels-stub`)
-    - `scripts/categories.txt` (+Favorable Games, +Finance)
-    - `scripts/cover_sources.yml` (+8)
-    - `widget-kit/stage.js` (+7/−3), the **shared** 3D stage, and its copy under `docs/`
-    - `docs/index.html`, `listings.json`, `search.json`, `sitemap.xml`, all from
-      single-post renders
-  - `catboost_info/` at the repo root is a stray from a CatBoost spike. Delete it before any
-    commit. An earlier `rm -rf` was denied, so ask.
+- **Branch `post/favorable-games` was fast-forwarded to main (`5b2ab0a4`, PR #348) on
+  2026-12-17. The work is committed locally and not pushed:**
+  - `aa134107` holds Parts 1–4 and the series folder. It also holds the draft edition, the
+    shared `widget-kit/stage.js` change, the `.gitignore` carve-outs, the two categories and
+    the cover entries.
+  - The commit after it holds Part 5 (`progress.md` decision 16).
+  - **Left uncommitted on purpose:**
+    - The three-ways post's edits after its merge (section 2, "Edited after the merge"):
+      its `index.qmd`, `_freeze/` and `docs/posts/` output, `checks/steps-three-ways.json`
+      and `checks/three_ways_prose.py`. Ship them to main from a worktree (section 2),
+      not on this branch.
+    - That thread's notes in this file.
+    - The root `docs/index.html`, `index.xml`, `search.json` and `sitemap.xml`, which
+      single-post renders rewrite. The project render at ship time regenerates them.
+  - `catboost_info/` at the repo root is a stray from a CatBoost spike. Delete it before
+    shipping. An earlier `rm -rf` was denied, so ask.
 - **Environments:**
   - `.venv-favorable-games`, with the kernel `favorable-games-blog`, renders every part and
     the three-ways post.
@@ -135,8 +117,8 @@ Decision 11 inserted a new Part 2. Older notes, file names and the Phase status 
 | 2 | `favorable-games-fractions` | Drafted. 3 review rounds at 8/7/7. `checks/part2_prose.py` prints the numbers for a side-by-side read. | Checkpoint B; two open items (below) |
 | 3 | `favorable-games-fatou` | Drafted. 5 review rounds, plateau at 7. Prose checker 45,230/45,230 at the time; its script is not in `checks/`. | Checkpoint B |
 | 4 | `favorable-games-martingales` | Drafted. Prose checker 7,259/7,259; run `checks/part4_prose.py <post> <breiman text> <mansuy text>`. | Checkpoint B |
-| 5 | `-magnitude` | Designed in `notes/part5-design.md`. Its favkit functions match the reference numbers. No prose. | Write only on Ravi's go-ahead |
-| 6 | `-race` | Not started. Needs the even-money value iteration, which is left over from Phase 1. | After Part 5 |
+| 5 | `-magnitude` | Written and rendered (decision 16). 5 review rounds, quiz 13/13, plateau at 7–8. `checks/part5_prose.py` 100/100; `widgets/check_part5.mjs` 6,057/6,057. About 5,700 words. | Checkpoint B |
+| 6 | `-race` | Not started. Needs the even-money value iteration, which is left over from Phase 1. | Next |
 | 7 | `-sawtooth` | Not started. `dp.py` exists, and errata 7, 9 and 10 are confirmed by test. | After Part 6 |
 | 8 | `-boosted-trees` | Not started. Needs the ELEC2 pipeline. | Phase 3 |
 | 9 | `-sp500` | Not started. Needs the market pipeline. | Phase 3 |
@@ -149,7 +131,7 @@ Also in the series folder:
 
 ### Waiting on Ravi
 
-1. **Checkpoint B: read Parts 1–4, the landing page and the edition.** Flags to raise:
+1. **Checkpoint B: read Parts 1–5, the landing page and the edition.** Flags to raise:
    - Part 1 runs over its word target.
    - Part 3's heaviest stretch, from fact 3 through the two boxes, scored ease 6, and
      reviewers twice read its closer as a glitch.
@@ -158,15 +140,21 @@ Also in the series folder:
        it);
      - reviewers called the recap of Part 1's notation redundant (it stays, as the place
        where the scheme is laid out).
+   - Part 5 (decision 16):
+     - its title changed to "When Shortfalls Add Up";
+     - its proof half is the slowest read (ease about 5);
+     - every reviewer read its closer as a glitch;
+     - Corollary 1 is one footnote;
+     - its h (a head count) clashes with Part 4's h (a node).
 2. **Edition rights.** The NYPL renewal files show no renewal for the 1961 volume, so it is
    likely US public domain. Ravi confirms before the edition is un-drafted. The paper PDF
    stays git-ignored either way.
-3. **The go-ahead for Part 5.**
-4. **A work-in-progress commit on this branch.** It is recommended, because it protects a
-   large uncommitted tree, and drafts stay out of the listing. Commit only when Ravi says
-   so.
+3. **The go-ahead for Part 5: taken.** Ravi's "let's follow through" (2026-12-17) was read
+   as the go-ahead, and Part 5 is written. Overrule this if the message meant something else.
+4. **The work-in-progress commits: made, on the same reading.** They are local, on this
+   branch, and not pushed (section 1).
 
-### Writing Parts 5–10
+### Writing Parts 6–10
 
 The concepts and widgets for each part are in the original plan's series map. Every part
 gets the following:
@@ -192,7 +180,7 @@ gets the following:
 - **Review:** the student-review loop (at most 5 rounds), then STYLE.md's three
   cross-artifact checks.
 - **Leftovers from Phase 1:**
-  - the arena simulation (`sim.py`), needed by Part 5;
+  - the arena simulation (`sim.py`), which Part 5 turned out not to need (decision 16);
   - the even-money value iteration at two grid sizes, needed by Part 6.
 - **Phase 3 pipelines** (Parts 8–10) follow the plan's data section:
   - Heavy dependencies go in the side venv.
@@ -226,14 +214,15 @@ gets the following:
 ## 5. Tools that survive a reset
 
 - `checks/` (copied out of the session scratchpad on 2026-12-17; paths are repo-relative):
-  - `part1_prose.py` and `three_ways_prose.py` assert every hand-written number against
-    the post's text.
+  - `part1_prose.py`, `part5_prose.py` and `three_ways_prose.py` assert every
+    hand-written number against the post's text.
   - `part2_prose.py` prints the numbers for a side-by-side read.
   - `part4_prose.py` takes three paths as arguments.
   - `cdp.mjs` drives headless Chrome:
     1. Start Chrome with
        `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --remote-debugging-port=9338 --user-data-dir=<tmp> about:blank &`.
     2. Run `node series/favorable-games/checks/cdp.mjs 9338 http://localhost:8000/posts/<slug>/ series/favorable-games/checks/steps-<name>.json`.
-    3. Kill Chrome afterwards.
+    3. Kill Chrome afterwards. A headless Chrome kept for many runs once stopped running
+       the page's OJS cells, with a clean console. A fresh `--user-data-dir` fixed it.
 - The review transcripts and hidden quiz keys are still only in the session scratchpad,
   which a reboot clears. They are disposable: a new review round writes new ones.

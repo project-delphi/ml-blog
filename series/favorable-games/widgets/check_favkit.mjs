@@ -41,6 +41,23 @@ for (const s of ref.phi_star) {
 }
 for (const g of ref.sup_gap) close(K.supGap(g.p, g.n), g.value, 1e-12, `supGap(${g.p}, ${g.n})`);
 
+// Part 5's learners. favkit sums over the mean +- 12 standard deviations of the head count
+// once n > 400, and squares the two-coin learner's gap below 1e-6 (relative error < 1e-5).
+for (const c of ref.learners ?? []) {
+  const at = `(p=${c.p}, n=${c.n})`;
+  c.hs.forEach((h, i) => {
+    close(K.plugInLogLead(c.n, h, c.p), c.plugin[i], 1e-9, `plugInLogLead${at} h=${h}`);
+    close(K.twoCoinLogLead(c.n, h, c.p), c.twocoin[i], 1e-12, `twoCoinLogLead${at} h=${h}`);
+  });
+  ["plugin", "twocoin"].forEach((lr, i) => {
+    close(K.averageLogLead(lr, c.n, c.p), c.average[i], 1e-9, `averageLogLead ${lr}${at}`);
+    const k = Math.min(c.n, 4000);
+    close(K.averageShortfall(lr, k, c.p), c.shortfall[i], 1e-14 + 1e-4 * c.shortfall[i], `averageShortfall ${lr}(p=${c.p}, k=${k})`);
+    close(K.medianLead(lr, c.n, c.p), c.median[i], 1e-9 * c.median[i], `medianLead ${lr}${at}`);
+  });
+  close(K.maxPlugInLead(c.n, c.p), c.max_plugin, 1e-9 * c.max_plugin, `maxPlugInLead${at}`);
+}
+
 // The random paths: the average log-growth per play sits within 5 standard errors of mu(lam), the growth rate.
 for (const [p, lam] of [[0.6, 0.2], [0.55, 0.3], [0.7, 0.9]]) {
   const nSteps = 400;

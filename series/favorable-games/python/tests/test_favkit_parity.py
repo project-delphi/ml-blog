@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 from favgames import dp
 from favgames import kelly as K
+from favgames import learners as Lr
 from favgames.paths import WIDGETS
 
 NODE = shutil.which("node")
@@ -70,6 +71,25 @@ def reference():
         for pf, pq in ps.items()
         for n in range(1, 11)
     ]
+    learners = []
+    for p in (0.51, 0.6, 0.75, 0.9):
+        for n in (1, 2, 10, 101, 2000, 100_000):
+            hs = sorted({0, n, n // 3, int(p * n), min(n, int(p * n) + 7), n // 2})
+            learners.append(
+                {
+                    "p": p,
+                    "n": n,
+                    "hs": hs,
+                    "plugin": [float(Lr.plugin_log_lead(n, h, p)) for h in hs],
+                    "twocoin": [float(Lr.two_coin_log_lead(n, h, p)) for h in hs],
+                    "average": [Lr.average_log_lead(lr, n, p) for lr in Lr.LEARNERS],
+                    "shortfall": [
+                        Lr.average_shortfall(lr, min(n, 4000), p) for lr in Lr.LEARNERS
+                    ],
+                    "median": [Lr.median_lead(lr, n, p) for lr in Lr.LEARNERS],
+                    "max_plugin": Lr.max_plugin_lead(n, p),
+                }
+            )
     return {
         "coin": coin,
         "odds": odds,
@@ -77,6 +97,7 @@ def reference():
         "tents": tents,
         "phi_star": phi_star,
         "sup_gap": sup_gap,
+        "learners": learners,
     }
 
 

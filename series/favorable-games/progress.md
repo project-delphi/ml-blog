@@ -377,6 +377,70 @@ Branch: `post/favorable-games`. Nothing is merged; nothing is committed yet unle
       post's Comparison table became section 9, In practice, built on a new table: the
       chance of ending behind at n = 100, 500, 1,000 by each way, against the bound.
     - Checkers: the three-ways post 131/131, Part 1 134/134.
+16. **Part 5 written: "When Shortfalls Add Up"** (2026-12-17). Ravi's "There's a plan on the
+    breiman posts, let's follow through" was taken as the go-ahead that `next-steps.md`
+    waited on, for the WIP commit (`aa134107`, local) and for Part 5. Ravi can overrule.
+    - **Title:** the design's "Every Shortfall Adds Up" read as a claim that the two-coin
+      learner contradicts, since its shortfalls add up to log 2.
+    - **Scope:**
+      - Theorem 3, with the 30% stake and two learners as the three rivals.
+      - The plug-in learner: lead = (n + 1) P(h heads), so it falls behind without limit.
+      - The two-coin learner: lead ≤ 2.
+      - The proof: the bounded-step dichotomy and conditional Borel–Cantelli, both from
+        Part 4's settling theorem, then the threshold split and the capped strategy
+        (Breiman's Λ_M), (4.7)–(4.11).
+      - The (4.9) slip, erratum 13, confirmed by test.
+      - Corollary 1 is one sentence in a footnote: four reviewers in a row asked to cut it.
+      - The arena simulation (`sim.py`) was not needed. Both learners' leads have closed
+        forms, so the lab's medians and averages are exact sums over the head count.
+    - **favkit:**
+      - `learnerLab` draws the exact median lead as the thick curves.
+      - The tiles' read tosses join the grid, so the curves pass through the tiles.
+      - New: `learnerTiles`, `fmtLead`, `LEARNER_PS` (0.51–0.90), `READ_TOSSES` and
+        `twoCoinShortfalls`.
+    - **Notation:**
+      - D_k is the shortfall (random, so capital); the gap is W*_k − W_k.
+      - h and t count the heads and tails of a given sequence, so they are lower case.
+        Part 4 uses h for a node, a cross-part clash left for Checkpoint B.
+      - η is Breiman's M; M_n of (4.7) is Breiman's U_n; C_n is the Borel–Cantelli martingale.
+      - Breiman's letters are gathered in two footnotes.
+    - **Checks:**
+      - `checks/part5_prose.py`: 100/100.
+      - `widgets/check_part5.mjs`: 6,057/6,057.
+      - Headless Chrome: 225 formulas with no errors; the tiles read as quoted at all six
+        settings; nothing wider than the column; console clean.
+    - **Review:** the student loop ran all 5 rounds, with the quiz at 13/13 each time.
+      Ratings (understanding/ease/want Part 6) went 8/6/8 → 8/7/8 → 8/6/8 → 7/6/7 → 7/6/7.
+      That is a plateau, so round 5's fixes went in without a sixth round. The rounds fixed:
+      - **Average fortune:** "grows its fortune more slowly, on average" was false (the 30%
+        rival's average factor is 1.06, against Kelly's 1.04). It now speaks of growth
+        rates.
+      - **Averages against paths:** the close applied Theorem 3 to averages. It now argues
+        each path:
+        - the two-coin learner's sum has a finite average and no negative terms;
+        - the plug-in learner's lead grows without limit (LIL footnote), and Theorem 3
+          gives the infinite sum.
+      - **A heading against its section:** "still add up" became "still add up to
+        infinity", since the two-coin learner's shortfalls add up to log 2.
+      - **The theorem's condition** had been dropped from its heading, subtitle and
+        description.
+      - **Median against average:** "a median of e^{5.39}" taught that the median lead is
+        e to the average log lead, which fails for the plug-in learner (29 against 22).
+      - **Words:** "lead" no longer also means tails leading; "edge" is gone from a
+        gambling post; "ruinous" was false.
+      - **Structure:** Λ^(η) became "the capped strategy"; both facts' proofs moved into
+        collapsed boxes; Figure 1 moved ahead of the proof.
+      - **The closer:** "Learners. Never. Catch. Up." was false for the two-coin learner,
+        which leads Kelly for a while in most runs. It is now "Learning. From. Scratch.
+        Never. Stops. Costing."
+    - **For Ravi at B:**
+      - The proof half is the slowest read: ease about 5 by every reviewer.
+      - Every reviewer read the closer as a glitch.
+      - The title change.
+      - Corollary 1 is a footnote only.
+      - The h clash with Part 4.
+      - The p = 0.51 plug-in tile shows 29 from a median of 28.503, close to a rounding
+        edge.
 
 ## Scope moves (my calls while drafting Part 3; Ravi can overrule at B)
 
@@ -452,6 +516,6 @@ Branch: `post/favorable-games`. Nothing is merged; nothing is committed yet unle
   - Candidate #12 (p. 66, "that" for "as") is kept as printed.
   - The scan prints #7's subscript as I_{2n}, and α has a fourth meaning. Both are noted in `pdf-fidelity.md`.
   - Chrome: 528 formulas with no errors, no stray TeX, no broken anchors, 12 footnotes, both figures load.
-  - Uncertain readings were kept as the child typeset them: a comma (or semicolon) after "Fatou's lemma" on p. 73, the hyphen in "semi-martingale", and the funding footnote attached at the p. 65 marker. The 1961 volume shows no copyright renewal in the renewals filed 1988–90 (NYPL `cce-renewals` TSVs: no Berkeley Symposium volume, Neyman, Breiman, or any UC Press claimant at all), so it is likely US public domain; Ravi confirms before it publishes. **Part 3 written and rendered, in review.** Three concepts (see Scope moves). Prose checker 7,259/7,259: every hand-written number recomputed, quotes checked against the scan and against Mansuy (2009) for the word's history. Widget checker `check_part3.mjs` 272,214/272,214, in pytest: an exact DP over (heads, switch) gives the average number of upcrossings, and it is checked against brute force over all 4,096 histories of 12 tosses, against Monte Carlo, and against the bound a/(b − a) for every stake and band. A headless-Chrome sweep of 1,232 slider settings is clean, light and dark checked. The open holding stretch is drawn pale, with the thin path line stopped under it: dashes vanished on a jagged path, and a faded stroke over the line read as the boldest mark on the chart. Student review, quiz 13/13 every round; ratings (understanding/ease/want Part 4) 7/5/7, 7/6/7, 8/7/8, 8/6/7, 7/6/7, so the loop stops at the cap on a plateau of 7. What the rounds fixed: the lab now says why most rivals sink while the ratio averages 1 (rare paths far above the panel carry it; exact check: over 90% of the average sits above the panel's top), that the trader buys at once on the 2-to-4 band, and why its 0.43 exceeds Ville's 1/4 (at most a quarter cross, so those who do cross at least 1.7 times; exact 23.9% and 1.80). Also fixed: "can only lower" (a supermartingale cannot raise), "the 60% coin is fair for every strategy" (every game is fair or worse), the loop invariant now holds on entry, Figure 1 rounds 25/16 to 1.563, the section 3 heading now says "if it has a deadline", the stopping time is τ (T meant tails) and the trader's switch is C (H meant heads), "settles" now allows infinity until Fatou rules it out, and the close says only a rule with no deadline that borrows without limit can tilt a fair game. Cut: the Doob history sentence, the R_n aside, the second worked node, the repeated doubling arithmetic, the bold unbounded-stopping theorem (now one paragraph in words), the duplicate closing paragraph; the band-listing detail and Breiman's p. 73 aside went to footnotes. **For Ravi at B:** every reviewer read the one-word closer as a glitch (the words are now "Fair. Games. Keep. Averages. …"; its existence is Ravi's call); the settling paragraph (bands with fraction ends, the third axiom) and the general-game step lean on Part 2 and stay the slowest reads; two reviewers would drop the 2,000-rival simulation as a repeat of the lab. **Part 4** designed (`notes/part4-design.md`). Its favkit functions match the exact reference numbers. For the plug-in learner these are the expected log lead and the median and maximum lead at n = 10 to 10^5. The two-coin learner's expected log lead and median lead match too. The leads on HT, HH and TTH are right. The summed shortfalls equal the expected log lead (3.0956 at 2,000) and tend to ln 2 for the two-coin learner. The prose is not started. Parts 5–6 not started |
+  - Uncertain readings were kept as the child typeset them: a comma (or semicolon) after "Fatou's lemma" on p. 73, the hyphen in "semi-martingale", and the funding footnote attached at the p. 65 marker. The 1961 volume shows no copyright renewal in the renewals filed 1988–90 (NYPL `cce-renewals` TSVs: no Berkeley Symposium volume, Neyman, Breiman, or any UC Press claimant at all), so it is likely US public domain; Ravi confirms before it publishes. **Part 3 written and rendered, in review.** Three concepts (see Scope moves). Prose checker 7,259/7,259: every hand-written number recomputed, quotes checked against the scan and against Mansuy (2009) for the word's history. Widget checker `check_part3.mjs` 272,214/272,214, in pytest: an exact DP over (heads, switch) gives the average number of upcrossings, and it is checked against brute force over all 4,096 histories of 12 tosses, against Monte Carlo, and against the bound a/(b − a) for every stake and band. A headless-Chrome sweep of 1,232 slider settings is clean, light and dark checked. The open holding stretch is drawn pale, with the thin path line stopped under it: dashes vanished on a jagged path, and a faded stroke over the line read as the boldest mark on the chart. Student review, quiz 13/13 every round; ratings (understanding/ease/want Part 4) 7/5/7, 7/6/7, 8/7/8, 8/6/7, 7/6/7, so the loop stops at the cap on a plateau of 7. What the rounds fixed: the lab now says why most rivals sink while the ratio averages 1 (rare paths far above the panel carry it; exact check: over 90% of the average sits above the panel's top), that the trader buys at once on the 2-to-4 band, and why its 0.43 exceeds Ville's 1/4 (at most a quarter cross, so those who do cross at least 1.7 times; exact 23.9% and 1.80). Also fixed: "can only lower" (a supermartingale cannot raise), "the 60% coin is fair for every strategy" (every game is fair or worse), the loop invariant now holds on entry, Figure 1 rounds 25/16 to 1.563, the section 3 heading now says "if it has a deadline", the stopping time is τ (T meant tails) and the trader's switch is C (H meant heads), "settles" now allows infinity until Fatou rules it out, and the close says only a rule with no deadline that borrows without limit can tilt a fair game. Cut: the Doob history sentence, the R_n aside, the second worked node, the repeated doubling arithmetic, the bold unbounded-stopping theorem (now one paragraph in words), the duplicate closing paragraph; the band-listing detail and Breiman's p. 73 aside went to footnotes. **For Ravi at B:** every reviewer read the one-word closer as a glitch (the words are now "Fair. Games. Keep. Averages. …"; its existence is Ravi's call); the settling paragraph (bands with fraction ends, the third axiom) and the general-game step lean on Part 2 and stay the slowest reads; two reviewers would drop the 2,000-rival simulation as a repeat of the lab. **Part 4** designed (`notes/part4-design.md`). Its favkit functions match the exact reference numbers. For the plug-in learner these are the expected log lead and the median and maximum lead at n = 10 to 10^5. The two-coin learner's expected log lead and median lead match too. The leads on HT, HH and TTH are right. The summed shortfalls equal the expected log lead (3.0956 at 2,000) and tend to ln 2 for the two-coin learner. The prose is not started. Parts 5–6 not started. **(Ten-part numbering, 2026-12-17: that Part 4 is now Part 5, written and rendered and in review; see decision 16.)** |
 | 3. Pipelines + Parts 7–9 | not started |
 | 4. Ship (render, checks, PR) | not started |

@@ -213,3 +213,25 @@ def test_merton_is_the_small_step_limit():
     M = np.array([[up, 1 + r * dt], [dn, 1 + r * dt]])
     lam, _ = K.solve([0.5, 0.5], M)
     assert lam[0] == pytest.approx(K.merton_fraction(mu, r, sig), rel=1e-2)
+
+
+def test_erratum_4_9_gap_bound_fails_when_gaps_go_negative():
+    """(4.9) bounds the gap by M/p_min on a play whose shortfall is below M (Part 5's eta).
+
+    That would need every gap to be non-negative, and gaps can be negative, so the bound
+    fails on the 60% coin. Using the floor alpha - beta gives (M + beta - alpha)/p_min.
+    """
+    p, q, eta = 0.6, 0.4, 0.06
+    stakes = np.linspace(-0.999, 0.999, 3997)  # f on heads; negative backs tails
+    shortfall = K.coin_growth_star(p) - K.coin_growth(stakes, p)
+    within = shortfall < eta
+    head_gap = np.log(2 * p) - np.log1p(stakes)  # Kelly's log factor minus the rival's
+    tail_gap = np.log(2 * q) - np.log1p(-stakes)
+    largest = np.maximum(head_gap, tail_gap)[within].max()
+    assert largest > eta / min(p, q)  # Breiman's bound fails
+    alpha, beta = np.log(2 * min(p, q)), np.log(2.0)  # (4.10) on the even-money coin
+    assert largest < (eta + beta - alpha) / min(p, q)  # the corrected bound holds
+    # Part 5's example: a stake of 0.5 falls short by less than eta, yet a tail
+    # leaves it log(0.8/0.5) behind Kelly
+    assert K.coin_growth_star(p) - K.coin_growth(0.5, p) < eta
+    assert np.log(2 * q / 0.5) > eta / min(p, q)

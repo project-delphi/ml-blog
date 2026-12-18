@@ -1,0 +1,502 @@
+---
+title: "Favorable Games, Part 5: When Shortfalls Add Up"
+subtitle: "At every play where a strategy bets differently from Kelly, its growth rate falls a little short of Kelly's. If it never risks its whole fortune, Breiman's Theorem 3 says it ends up infinitely poorer exactly when those shortfalls add up to infinity. A gambler who learns the coin's chance from scratch falls further and further behind, though it bets more and more like Kelly"
+description: "Learn the coin's chance from scratch and you bet more and more like Kelly, yet you fall further and further behind: Kelly's median lead is 29 after 2,000 tosses and 205 after 100,000. Know only that the coin favours heads or tails by 60 to 40, and you end at most twice as poor. Breiman's Theorem 3 explains the difference: every play adds a shortfall in growth, and for a strategy that never risks its whole fortune, Kelly's lead grows without limit exactly when the shortfalls add up to infinity. The proof needs two facts about fair games whose steps are bounded."
+author: "Ravi Kalia"
+date: "2026-12-16"
+order: 5
+draft: true
+categories: [Favorable Games, Mathematics, Statistics]
+image: "./cover.png"
+tags: [kelly-criterion, breiman, martingales, borel-cantelli, bayes-rule, laplace-rule, kl-divergence, probability]
+jupyter: favorable-games-blog
+series-dir: ../../series/favorable-games
+bibliography: ../../series/favorable-games/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![When Shortfalls Add Up](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import matplotlib.pyplot as plt
+import numpy as np
+
+from favgames import kelly as K
+from favgames import learners as Lr
+from favgames import plot as fp
+from favgames import rbridge
+from favgames import report as R
+
+fp.setup()
+
+# Part 1's coin: heads with chance 0.6, at even money
+p, q = 0.6, 0.4
+mu_star = K.coin_growth_star(p)
+short_30 = mu_star - K.coin_growth(0.3, p)  # a rival who stakes 30% at every toss
+```
+
+Part 1 showed that no stake has a higher growth rate than Kelly's: on average, every other stake adds less to the log of the fortune at each toss. Call the difference the stake's shortfall. A strategy that bets differently from Kelly pays a shortfall at every play where its bet differs. Does it end up a bounded factor behind Kelly, or does Kelly's lead grow without limit? For a strategy that never risks its whole fortune, Breiman's Theorem 3 answers it: Kelly's lead grows without limit exactly when the shortfalls add up to infinity.
+
+No real gambler knows that their coin lands heads 60% of the time. Part 4's plug-in learner estimates the chance from the tosses so far, with Laplace's rule, and bets as Kelly would if the estimate were right; in this part it also backs tails when its estimate favours tails, as Kelly would. Its estimate homes in on 0.6, so its stake homes in on Kelly's 20%, and after a few thousand tosses the two bet almost alike. Surely the learner catches up, or at least stops falling behind?
+
+It does neither. Kelly's median lead over the learner, the multiple that half of all runs reach, is 29 after 2,000 tosses and 205 after 100,000, and it keeps growing. A second learner knows a little more: that the coin lands heads either 60% or 40% of the time, though not which. It starts at even odds between the two and updates them after every toss. Kelly never gets more than twice as rich as this learner, on any run, and after a few hundred tosses Kelly is very nearly twice as rich on nearly every run.
+
+Both learners bet more and more like Kelly; what separates them is how fast. Part 4 completed Breiman's Theorem 2: no strategy can expect to end up ahead of Kelly. Theorem 3, also from section 4 of his paper, says which strategies fall behind without limit.
+
+## Each play adds one random gap to the log of Kelly's lead
+
+Write $S_n$ for a rival's fortune after $n$ plays and $S^*_n$ for Kelly's, both starting from the same $S_0$. Kelly's **lead** is the ratio $S^*_n/S_n$, how many times richer Kelly is. Both fortunes multiply play by play, so the log of the lead is a sum with one term per play:
+
+$$
+\log\frac{S^*_n}{S_n} = \sum_{k=1}^{n} \bigl(W^*_k - W_k\bigr),
+$$
+
+where, as in Part 1, $W_k = \log V_k$ is the rival's log factor at play $k$ and $W^*_k = \log V^*_k$ is Kelly's. Call $W^*_k - W_k$ the **gap** at play $k$. It is random, and it can be negative. On the 60% coin, a rival who stakes 30% gains on Kelly at every head, when its fortune grows by a factor of 1.3 and Kelly's by 1.2, and loses ground at every tail, 0.7 against 0.8.
+
+The rival may choose each bet in the light of the plays so far. Write $R_{k-1}$ for the outcomes of the first $k - 1$ plays, Breiman's name for the history, which Part 4 drew as a node of the game tree. At that node the rival's split for play $k$, $\boldsymbol\lambda_k$, is a fixed list of numbers, and the outcome of play $k$ does not depend on what came before. So, given the history, the average of the rival's log factor is the growth rate of that split, $\mu(\boldsymbol\lambda_k)$ from Part 1's (2.4), and the average of Kelly's is $\mu^*$. The gap's conditional average is the **shortfall** at play $k$:
+
+$$
+D_k = \mu^* - \mathbb{E}[W_k \mid R_{k-1}] = \mu^* - \mu(\boldsymbol\lambda_k).
+$$
+
+At a given node the shortfall is a fixed number, but different histories can lead the rival to different splits, so over the paths of the game the shortfall is random, like the gap. It is never negative, since no split grows faster than $\mu^*$.^[Breiman writes the shortfall as $W - E(W_k \mid R_{k-1})$. His $W$, with no subscript, is this series' $\mu^*$.]
+
+On the even-money coin, staking $f$ on heads is the split $\bigl(\tfrac{1+f}{2}, \tfrac{1-f}{2}\bigr)$ over heads and tails, since a head then pays $2 \times \tfrac{1+f}{2} = 1 + f$ (Part 1), and Kelly's split is $(p, q)$, which pays $2p$ on a head and $2q$ on a tail. Kelly's growth rate is $\mu^* = p\log 2p + q\log 2q$ and the rival's is $\mu(f) = p\log(1 + f) + q\log(1 - f)$, so a rival who stakes $f_k$ at play $k$ falls short by
+
+$$
+D_k = p\log\frac{2p}{1 + f_k} + q\log\frac{2q}{1 - f_k} .
+$$
+
+This is Part 1's measure of how far a set of beliefs is from the truth, with the split read as beliefs: the bet acts as if heads had chance $(1 + f_k)/2$. A rival who stakes 30% bets as if heads had chance 0.65, and falls short by $0.6 \log(1.2/1.3) + 0.4 \log(0.8/0.7) = 0.005387$ per toss. One who stakes 10% bets as if heads had chance 0.55 and falls short by 0.005094: staking 10 points below Kelly's 20% costs about as much as staking 10 points above it.
+
+By Part 4's tower rule, each gap's plain average is the average of its shortfall, so Kelly's average log lead is the sum of the average shortfalls:
+
+$$
+\mathbb{E}\log\frac{S^*_n}{S_n} = \sum_{k=1}^{n} \mathbb{E}D_k .
+$$
+
+For the rival who stakes 30% at every toss, every shortfall is 0.005387, and Part 1's law of large numbers says more: with probability 1 the log lead grows like $0.005387\,n$, so Kelly's lead grows without limit, to a median of $e^{5.39} \approx 220$ after 1,000 tosses, since for this rival the median log lead equals the average. The learners' shortfalls do shrink, and for them the question is whether they shrink fast enough.
+
+## Theorem 3: for a strategy that never risks its whole fortune, Kelly's lead grows without limit exactly when its shortfalls add up to infinity
+
+Kelly's average log lead is the average summed shortfall, but averages can mislead, as Part 1's all-in gambler showed. Breiman's Theorem 3 says that the summed shortfall decides, path by path, whether the lead grows without limit. For any strategy that never risks its whole fortune on a play, with probability 1,
+
+$$
+\sum_{k=1}^{\infty} D_k = \infty \quad\Longleftrightarrow\quad \frac{S^*_n}{S_n} \to \infty \text{ as } n \to \infty . \tag{4.1}
+$$
+
+Each side is an event, a set of paths, and the theorem says the two sets are the same, apart from paths of total chance 0. On a path where the shortfalls add up to infinity, Kelly's lead grows without limit. On a path where they add up to a finite amount, it does not; and since Theorem 2 says the ratio of the fortunes settles, the lead settles at a finite value there, and the rival ends a bounded factor behind Kelly, or perhaps ahead. Breiman calls a strategy that never risks its whole fortune *nonterminating*: no split it uses leaves it with nothing in any outcome.
+
+The condition matters. Stake everything on heads at the first toss, then follow Kelly. The first shortfall is infinite, since a tail sends the log factor to $-\infty$, so the left side of (4.1) holds on every path. But on the 60% of paths that start with a head, the gambler ends $5/3$ as rich as Kelly for ever (Part 3), and the right side fails there.
+
+The rival with a fixed stake has shortfalls that never shrink, and with probability 1 both sides of (4.1) hold for it. The theorem matters for strategies whose shortfalls shrink, where a lead that grows slowly is hard to tell from one that settles. The two learners are two such strategies. Neither ever puts its chance of heads at 0 or 1, so neither ever stakes its whole fortune. Their leads have formulas, and they show both outcomes: for one learner both sides of (4.1) hold, and for the other both fail.
+
+## Betting by beliefs makes Kelly's lead a ratio of two chances
+
+Both learners split their fortune by their beliefs about the next toss, as Kelly splits by the truth, and that makes their leads easy to compute. At even money, a bettor who puts the fraction $\hat p$ of the fortune on heads and $1 - \hat p$ on tails multiplies it by $2\hat p$ on a head and by $2(1 - \hat p)$ on a tail: by twice the chance the bettor gave to what happened. Over $n$ tosses these factors multiply, and the chances given to each toss in turn, each in the light of the tosses before, multiply to the chance of the whole sequence. This is the chain rule, as in $\mathbb{P}(\mathrm{HT}) = \mathbb{P}(\mathrm{H})\,\mathbb{P}(\mathrm{T} \mid \mathrm{H})$. So a bettor who splits by beliefs ends with
+
+$$
+S_n = S_0\,2^n \times (\text{the chance their beliefs gave the sequence of tosses}),
+$$
+
+and Kelly, whose beliefs are the truth, ends with $S^*_n = S_0\,2^n p^h q^t$ on a sequence with $h$ heads and $t$ tails. Kelly's lead over a learner is the ratio of two chances of the same sequence:
+
+$$
+\frac{S^*_n}{S_n} = \frac{p^h q^t}{\text{the learner's chance of the sequence}} .
+$$
+
+Take heads then tails, starting from $S_0 = 1$. With no tosses seen, the plug-in learner's estimate is $\hat p_0 = 1/2$, so it gives the head chance 1/2; after a head its estimate is $\hat p_1 = 2/3$, so it gives the tail 1/3. The sequence gets $1/2 \times 1/3 = 1/6$, and the learner holds $4 \times 1/6 = 2/3$. Kelly gives the sequence $0.6 \times 0.4 = 0.24$ and holds $4 \times 0.24 = 0.96$. The lead is $0.96/(2/3) = 1.44$.
+
+## Kelly ends at most twice as rich as a learner that knows the two possible coins
+
+The two-coin learner holds a weight on each candidate coin, 1/2 each at the start. Its chance of heads on the next toss is the weighted average of the two coins' chances. After each toss, Bayes' rule multiplies each coin's weight by the chance that coin gave the toss, then rescales the weights to add up to 1. Multiplied together toss by toss, these predictions give the average of the two coins' chances of the whole sequence:^[After a sequence $s$, the weights are proportional to $\tfrac12\mathbb{P}_1(s)$ and $\tfrac12\mathbb{P}_2(s)$, where $\mathbb{P}_1$ and $\mathbb{P}_2$ are the two coins' chances. So the chance of the next toss $x$ is $m(sx)/m(s)$, where $sx$ is $s$ followed by $x$ and $m(s) = \tfrac12\mathbb{P}_1(s) + \tfrac12\mathbb{P}_2(s)$, and the product of these ratios over a sequence collapses to $m$ of the whole sequence.]
+
+$$
+\tfrac12\,p^h q^t + \tfrac12\,q^h p^t \;\ge\; \tfrac12\,p^h q^t .
+$$
+
+The learner never gives a sequence less than half its true chance, so Kelly never leads it by more than 2:
+
+$$
+\frac{S^*_n}{S_n} = \frac{p^h q^t}{\tfrac12\,p^h q^t + \tfrac12\,q^h p^t} = \frac{2}{1 + (q/p)^{h - t}} \;\le\; 2 .
+$$
+
+On heads then tails, $h = t$ and the lead is 1. After the head, Bayes' rule moves the weights to 0.6 on the 60% coin and 0.4 on the 40% coin, so the learner gives the tail chance $0.6 \times 0.4 + 0.4 \times 0.6 = 0.48$, and the sequence gets $1/2 \times 0.48 = 0.24$, the same as Kelly's chance. On the 60% coin the heads pull ahead of the tails by about 20 per 100 tosses, so $(q/p)^{h - t}$ shrinks to 0 and the lead rises to 2. Tails outnumber heads at some point in most runs, usually early on, and while they do, the learner backs tails and pulls ahead of Kelly; but with probability 1 the heads catch up and pull away.
+
+Its shortfalls shrink fast. The first is $\mu^* = 0.0201$, since at even weights it stakes nothing. On average the shortfall is about 0.0013 at toss 100 and $5 \times 10^{-12}$ at toss 1,000, as its weight on the true coin closes on 1 exponentially fast. By the tower rule, its average summed shortfall after $n$ tosses is Kelly's average log lead, which rises to $\log 2 = 0.693$. Not knowing which coin it faces costs the learner one factor of 2, paid in the first few hundred tosses.
+
+The argument does not depend on there being two coins. A learner that spreads its weight over any number of candidate coins, giving the true one weight $w$ at the start, gives every sequence at least $w$ times its true chance, so Kelly never leads it by more than $1/w$.
+
+## A learner that starts from scratch falls further and further behind
+
+The plug-in learner names no candidates: its estimate can be any number between 0 and 1. Its chance of a sequence still has a closed form, and it depends only on how many heads and tails there were, not on their order. Before toss $k$ it has seen $k - 1$ tosses, so its chances for toss $k$ have denominator $k + 1$, and over $n$ tosses the denominators multiply to $2 \times 3 \times \cdots \times (n + 1) = (n + 1)!$. The $j$-th head arrives when $j - 1$ heads have been seen, so its chance has numerator $j$, and the same goes for the $j$-th tail. The numerators multiply to $h!\,t!$, in whatever order the heads and tails came. So the learner gives a sequence with $h$ heads and $t$ tails the chance $h!\,t!/(n + 1)!$, and
+
+$$
+\frac{S^*_n}{S_n} = \frac{(n + 1)!}{h!\,t!}\,p^h q^t = (n + 1)\binom{n}{h} p^h q^t = (n + 1) \times \mathbb{P}(h \text{ heads in } n \text{ tosses}).
+$$
+
+The $\binom{n}{h}$ sequences with $h$ heads get $\binom{n}{h}\,h!\,t!/(n + 1)! = 1/(n + 1)$ between them: the learner spreads its chances evenly over the $n + 1$ possible head counts. So Kelly's lead over it is the true chance of the head count the tosses produced, divided by $1/(n + 1)$. On heads then tails that is $0.48 \div \tfrac13 = 1.44$, as before.
+
+The true chances are not spread evenly. The head count has average $np$ and standard deviation $\sqrt{npq}$, and the likeliest count has chance about $1/\sqrt{2\pi npq}$, the peak of the bell curve that approximates the binomial. So the lead is at most about $\sqrt{n/(2\pi pq)}$: 36 after 2,000 tosses on the 60% coin. Most runs land near the peak, where the lead is not far below that ceiling: the median lead is 29. The ceiling and the median grow like the square root of the tosses, and on almost every run the lead itself grows without limit.^[The ceiling and the median alone do not show this. A count $z$ standard deviations from $np$ has chance about $e^{-z^2/2}$ times the peak's. The law of the iterated logarithm [@feller1968, chap. VIII] says that with probability 1 the head count eventually stays within $z = \sqrt{2.1 \log\log n}$ standard deviations of $np$, and there $e^{-z^2/2} = (\log n)^{-1.05}$. So the lead is at least about $\sqrt{n}/(\log n)^{1.05}$ times a constant, which still grows without limit. Any number above 2 would do in place of 2.1.]
+
+The shortfalls explain the slow growth. After $k - 1$ tosses the estimate $\hat p_{k-1}$ misses $p$ by about $\sqrt{pq/k}$, and an estimate that misses by a small amount falls short by about the square of the miss divided by $2pq$. So the average shortfall at toss $k$ is close to $1/(2k)$: 0.0049 at toss 100 and 0.0005 at toss 1,000. These shrink, but too slowly. Their sum behaves like half the harmonic series $1 + \tfrac12 + \tfrac13 + \cdots$, which adds up to infinity, though only as fast as the log of the number of terms. The average log lead is half the log of $n$ plus a constant: 3.10 after 2,000 tosses and 5.05 after 100,000. Fifty times as many tosses add about $\tfrac12 \log 50 = 1.96$.
+
+## Toss by toss, Kelly's lead over one learner grows without limit and over the other levels off at 2
+
+A program can bet as the learners do, toss by toss, with no formula for the lead, and check both formulas against the fortunes it ends with:
+
+::: {.panel-tabset}
+### Python
+
+```{python}
+#| code-fold: false
+import numpy as np
+from scipy.stats import binom
+
+p, q, n = 0.6, 0.4, 2_000
+heads = np.random.default_rng(1961).random(n) < p
+
+log_kelly = log_plugin = log_twocoin = 0.0
+h = 0  # heads so far
+for k, head in enumerate(heads):  # k tosses seen before this one
+    plugin = (h + 1) / (k + 2)  # Laplace's rule
+    weight = 1 / (1 + (q / p) ** (2 * h - k))  # Bayes weight on the 60% coin; 2h - k = heads - tails
+    twocoin = p * weight + q * (1 - weight)
+    # splitting by a chance of heads b multiplies the fortune by 2b on a head, 2(1 - b) on a tail
+    log_kelly += np.log(2 * p if head else 2 * q)
+    log_plugin += np.log(2 * plugin if head else 2 * (1 - plugin))
+    log_twocoin += np.log(2 * twocoin if head else 2 * (1 - twocoin))
+    h += int(head)
+
+t = n - h
+lead_plugin, lead_twocoin = np.exp(log_kelly - log_plugin), np.exp(log_kelly - log_twocoin)
+print(f"{h} heads in {n} tosses")
+print(f"plug-in learner:  lead {lead_plugin:.4f},  (n + 1) P({h} heads) = {(n + 1) * binom.pmf(h, n, p):.4f}")
+print(f"two-coin learner: lead {lead_twocoin:.4f},  2 / (1 + (q/p)^(h - t)) = {2 / (1 + (q / p) ** (h - t)):.4f}")
+```
+
+### R
+
+```{python}
+#| echo: false
+#| output: asis
+r_follow = rbridge.show("""
+p <- 0.6; q <- 0.4; n <- 2000
+set.seed(1961)
+heads <- runif(n) < p
+log_kelly <- 0; log_plugin <- 0; log_twocoin <- 0
+h <- 0                                    # heads so far
+for (k in 0:(n - 1)) {                    # k tosses seen before this one
+  head <- heads[k + 1]
+  plugin <- (h + 1) / (k + 2)             # Laplace's rule
+  weight <- 1 / (1 + (q / p)^(2 * h - k))  # Bayes weight on the 60% coin; 2h - k = heads - tails
+  twocoin <- p * weight + q * (1 - weight)
+  log_kelly <- log_kelly + log(if (head) 2 * p else 2 * q)
+  log_plugin <- log_plugin + log(if (head) 2 * plugin else 2 * (1 - plugin))
+  log_twocoin <- log_twocoin + log(if (head) 2 * twocoin else 2 * (1 - twocoin))
+  h <- h + head
+}
+t <- n - h
+cat(sprintf("%d heads in %d tosses\\n", h, n))
+cat(sprintf("plug-in learner:  lead %.4f,  (n + 1) P(%d heads) = %.4f\\n",
+            exp(log_kelly - log_plugin), h, (n + 1) * dbinom(h, n, p)))
+cat(sprintf("two-coin learner: lead %.4f,  2 / (1 + (q/p)^(h - t)) = %.4f\\n",
+            exp(log_kelly - log_twocoin), 2 / (1 + (q / p)^(h - t))))
+""")
+```
+:::
+
+Multiplied out toss by toss, the fortunes agree with both formulas. On this run of `{python} R.comma(n)` tosses, with `{python} R.comma(h)` heads, Kelly ends `{python} R.f(lead_plugin, 1)` times as rich as the plug-in learner and `{python} R.f(lead_twocoin, 2)` times as rich as the two-coin learner. (R draws different tosses, so its numbers differ.)
+
+The lab plays both learners against Kelly for 100,000 tosses of a coin whose chance of heads you choose, on six runs of tosses that both learners share. Its thick curves show the median lead, and they and the tiles are computed exactly from the two formulas, over all possible sequences of tosses, not just the six runs shown.
+
+```{ojs}
+//| echo: false
+import {learnerLab, learnerTiles, LEARNER_PS, READ_TOSSES} from "../../series/favorable-games/widgets/favkit.js"
+```
+
+```{ojs}
+//| echo: false
+twoLearners = {
+  const WK = window.WK;
+  const W = 720, L = 54, R = 36, T = 14, B = 36, HT = 250, HB = 190;
+  const X_HI = 5;                  // log10 of the last toss, 100,000
+  const LEAD_LO = -2, LEAD_HI = 3; // the upper panel's log10 range: Kelly's lead from 0.01 to 1,000
+  const SH_LO = -6, SH_HI = 0;     // the lower panel's log10 range: shortfalls from 0.000001 to 1
+  const frame = WK.frame({
+    title: "Two learners against Kelly",
+    note: "Kelly stakes p − q on heads at every toss. The plug-in learner splits its fortune by Laplace's rule, (heads + 1)/(tosses + 2) on heads; the two-coin learner knows the chance of heads is p or 1 − p and splits by its Bayes chance. Upper panel: Kelly's fortune as a multiple of each learner's, on six runs of tosses the learners share (thin), and its median over all runs, computed exactly (thick). Lower panel: each learner's average shortfall at each toss. Both axes of both panels are logarithmic."
+  });
+  const pS = WK.slider({label: "Coin's chance of heads, p", min: 0, max: LEARNER_PS.length - 1, step: 1,
+    value: LEARNER_PS.indexOf(0.6), fmt: (i) => LEARNER_PS[i].toFixed(2), oninput: redraw});
+  const nS = WK.slider({label: "Tiles read at toss", min: 0, max: READ_TOSSES.length - 1, step: 1,
+    value: READ_TOSSES.indexOf(2000), fmt: (i) => READ_TOSSES[i].toLocaleString("en-US"), oninput: retile});
+  frame.controls.append(pS.root, nS.root);
+  const top = WK.svg(W, HT), bottom = WK.svg(W, HB);
+  frame.body.append(top, bottom);
+  const tile = (label, hint) => WK.stat({label, value: "–", hint});
+  const tiles = {
+    plugin: tile("Kelly's lead over the plug-in learner", "the median over all runs"),
+    twocoin: tile("Kelly's lead over the two-coin learner", "the median over all runs"),
+    sumPlugin: tile("Plug-in learner's summed shortfall", "on average: Kelly's average log lead"),
+    sumTwocoin: tile("Two-coin learner's summed shortfall", "on average: Kelly's average log lead")
+  };
+  frame.stats.append(...Object.values(tiles).map((t) => t.root));
+  const text = (svg, x, y, s, anchor = "middle", fill = "muted", extra = {}) =>
+    svg.appendChild(WK.h("text", {x, y, "text-anchor": anchor, "font-size": 12, fill, ...extra}, s));
+  const halo = {stroke: "surface", "stroke-width": 4, "stroke-linejoin": "round", "paint-order": "stroke"};
+  const SUP = {"-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶"};
+  const power = (e) => (e === 0 ? "1" : e === 1 ? "10" : "10" + String(e).split("").map((c) => SUP[c]).join(""));
+  const x = WK.lin([0, X_HI], [L, W - R]);
+  const xAt = (n) => x(Math.log10(n));
+
+  function clipFor(svg, id, h) {
+    svg.appendChild(WK.h("defs", {}, WK.h("clipPath", {id}, WK.h("rect", {x: L, y: T, width: W - R - L, height: h - B - T}))));
+    return WK.h("g", {"clip-path": `url(#${id})`});
+  }
+  function xAxis(svg, h) {
+    for (let e = 0; e <= X_HI; e++) text(svg, x(e), h - B + 16, (10 ** e).toLocaleString("en-US"));
+    text(svg, (L + W - R) / 2, h - 4, "toss");
+  }
+  // a polyline through (grid toss, value), with the value already in log10 units
+  const line = (grid, ys) => grid.map((n, j) => `${xAt(n).toFixed(1)},${ys[j].toFixed(1)}`).join(" ");
+
+  let lab = null;
+
+  function drawTop(nRead) {
+    WK.clear(top);
+    const y = WK.lin([LEAD_LO, LEAD_HI], [HT - B, T]);
+    const ly = (v) => y(Math.max(v / Math.LN10, LEAD_LO - 1)); // a natural log, drawn on the log10 axis
+    for (let e = LEAD_LO; e <= LEAD_HI; e++) {
+      top.appendChild(WK.h("line", {x1: L, x2: W - R, y1: y(e), y2: y(e), stroke: "rule", "stroke-width": 1}));
+      text(top, L - 6, y(e) + 4, e < 0 ? String(10 ** e) : (10 ** e).toLocaleString("en-US"), "end");
+    }
+    xAxis(top, HT);
+    const g = clipFor(top, "favgames-part5-clip-top", HT);
+    top.appendChild(g);
+    const g2 = lab.grid;
+    for (const [lr, c] of [["plugin", "c1"], ["twocoin", "c2"]]) {
+      for (const path of lab.paths[lr]) {
+        g.appendChild(WK.h("polyline", {points: line(g2, path.map(ly)), fill: "none", stroke: c, "stroke-opacity": 0.3, "stroke-width": 1}));
+      }
+    }
+    g.appendChild(WK.h("polyline", {points: line(g2, lab.maxLead.map(ly)), fill: "none", stroke: "c1", "stroke-width": 1.3, "stroke-dasharray": "6 4"}));
+    g.appendChild(WK.h("line", {x1: L, x2: W - R, y1: ly(Math.LN2), y2: ly(Math.LN2), stroke: "c2", "stroke-width": 1.3, "stroke-dasharray": "6 4"}));
+    for (const [lr, c] of [["plugin", "c1"], ["twocoin", "c2"]]) {
+      g.appendChild(WK.h("polyline", {points: line(g2, lab.median[lr].map(ly)), fill: "none", stroke: c, "stroke-width": 2.6}));
+    }
+    g.appendChild(WK.h("line", {x1: xAt(nRead), x2: xAt(nRead), y1: T, y2: HT - B, stroke: "ink", "stroke-opacity": 0.45, "stroke-dasharray": "2 3"}));
+    // Up to toss 1,000 every curve stays below a lead of 45 at every p, so the key goes top left.
+    text(top, L + 8, T + 12, "Kelly's lead, S*/S, log scale", "start", "muted", halo);
+    text(top, L + 8, T + 28, "plug-in learner: six runs (thin), median (thick)", "start", "c1", halo);
+    text(top, L + 8, T + 44, "dashed: the most Kelly can lead it by", "start", "c1", halo);
+    text(top, W - R - 4, ly(Math.LN2) - 8, "two-coin learner: never more than 2", "end", "c2", halo);
+  }
+
+  function drawBottom(nRead) {
+    WK.clear(bottom);
+    const y = WK.lin([SH_LO, SH_HI], [HB - B, T]);
+    const ly = (v) => y(v > 0 ? Math.max(Math.log10(v), SH_LO - 1) : SH_LO - 1);
+    for (let e = SH_LO; e <= SH_HI; e++) {
+      bottom.appendChild(WK.h("line", {x1: L, x2: W - R, y1: y(e), y2: y(e), stroke: "rule", "stroke-width": 1}));
+      if (e % 2 === 0) text(bottom, L - 6, y(e) + 4, power(e), "end");
+    }
+    xAxis(bottom, HB);
+    const g = clipFor(bottom, "favgames-part5-clip-bottom", HB);
+    bottom.appendChild(g);
+    const g2 = lab.grid;
+    // 1/(2k) as a wide band under the curves, so the plug-in curve is seen running inside it
+    g.appendChild(WK.h("polyline", {points: line(g2, g2.map((k) => ly(1 / (2 * k)))), fill: "none", stroke: "rule", "stroke-width": 7, "stroke-linecap": "round"}));
+    for (const [lr, c] of [["plugin", "c1"], ["twocoin", "c2"]]) {
+      g.appendChild(WK.h("polyline", {points: line(g2, lab.shortfall[lr].map(ly)), fill: "none", stroke: c, "stroke-width": 2.4}));
+    }
+    g.appendChild(WK.h("line", {x1: xAt(nRead), x2: xAt(nRead), y1: T, y2: HB - B, stroke: "ink", "stroke-opacity": 0.45, "stroke-dasharray": "2 3"}));
+    // From toss 500 on every curve stays below 0.004 at every p, so the title and key go top right.
+    text(bottom, W - R - 4, T + 12, "average shortfall at each toss, log scale", "end", "muted", halo);
+    text(bottom, W - R - 4, T + 28, "plug-in learner", "end", "c1", halo);
+    text(bottom, W - R - 4, T + 44, "two-coin learner", "end", "c2", halo);
+    text(bottom, W - R - 4, T + 60, "wide grey line: 1/(2k)", "end", "muted", halo);
+  }
+
+  function retile() {
+    const p = LEARNER_PS[pS.get()], nRead = READ_TOSSES[nS.get()];
+    const t = learnerTiles(p, nRead);
+    for (const k of Object.keys(tiles)) tiles[k].set(t[k]);
+    drawTop(nRead);
+    drawBottom(nRead);
+  }
+  function redraw() {
+    lab = learnerLab(LEARNER_PS[pS.get()]);
+    retile();
+  }
+  redraw();
+  return frame.root;
+}
+```
+
+At the 60% coin and toss 2,000, the tiles read 29 and 2.0: Kelly's median lead over the plug-in learner is 29, and in nearly every run Kelly is almost twice as rich as the two-coin learner. Slide the toss to 100,000. The plug-in learner's tile climbs to 205 and its summed shortfall to 5.05, while the two-coin learner's tiles stay at 2.0 and 0.69. In the lower panel the plug-in learner's average shortfall rises over the first few tosses, as its early estimates swing wide, then joins the wide grey line, $1/(2k)$, by about the tenth toss and runs inside it from then on. The two-coin learner's drops off the bottom of the panel within a few hundred tosses.
+
+Slide the coin down to 0.51. The two-coin learner's candidates are now 0.51 and 0.49, hard to tell apart. At toss 2,000 the two-coin learner's tiles read only 1.7 and 0.29, since it is still unsure which coin it faces; by toss 10,000 its lead is 2.0, and by toss 100,000 its summed shortfall reaches 0.69. A coin closer to fair takes longer to identify, but the total cost is the same factor of 2. The plug-in learner's lead barely changes between coins of 0.51 and 0.6, but at 0.9 it reaches 47 by toss 2,000, because a lopsided coin's head count spreads over fewer values, and the lead is $n + 1$ times the chance of one of them.
+
+## Shortfalls that shrink still add up to infinity, unless they shrink fast enough
+
+@fig-sums puts the three rivals of Kelly side by side on the 60% coin: the fixed stake of 30% and the two learners.
+
+```{python}
+#| label: fig-sums
+#| fig-cap: "Three rivals of Kelly on the 60% coin. Left: the average shortfall at each toss. A stake of 30% at every toss falls short by 0.0054 each time; the plug-in learner's shrinks like 1/(2k); the two-coin learner's shrinks exponentially. Right: the average shortfalls summed, which is Kelly's average log lead. The first grows in proportion to the tosses, the second like half the log of the tosses, without limit, and the third settles at log 2."
+ks = np.unique(np.round(np.logspace(0, 5, 161)).astype(int))
+shortfall = {lr: np.array([Lr.average_shortfall(lr, k, p) for k in ks]) for lr in Lr.LEARNERS}
+summed = {lr: np.array([Lr.average_log_lead(lr, k, p) for k in ks]) for lr in Lr.LEARNERS}
+colour = {"fixed": fp.AMBER, "plugin": fp.PURPLE, "twocoin": fp.TEAL}
+
+fig, (left, right) = plt.subplots(1, 2, figsize=(8, 3.4))
+left.loglog(ks, np.full(len(ks), short_30), color=colour["fixed"], lw=2)
+for lr in Lr.LEARNERS:
+    left.loglog(ks, np.where(shortfall[lr] > 0, shortfall[lr], np.nan), color=colour[lr], lw=2)
+left.set_ylim(1e-7, 0.3)
+left.set_xlim(1, 1e5)
+left.text(3e4, short_30 * 1.5, "stake 30%", color=colour["fixed"], ha="center")
+left.text(2e3, 1.2e-3, "plug-in: about $1/(2k)$", color=colour["plugin"], ha="left")
+left.text(110, 2e-6, "two-coin", color=colour["twocoin"], ha="left")
+left.set_xlabel("toss, $k$")
+left.set_ylabel("average shortfall at toss $k$")
+
+right.semilogx(ks, short_30 * ks, color=colour["fixed"], lw=2)
+right.axhline(np.log(2), color=fp.RULE, lw=1, ls=":")
+for lr in Lr.LEARNERS:
+    right.semilogx(ks, summed[lr], color=colour[lr], lw=2)
+right.set_ylim(0, 6)
+right.set_xlim(1, 1e5)
+right.text(600, 5.5, "stake 30%:\n0.0054 per toss", color=colour["fixed"], ha="right", va="top")
+right.text(1.5e4, 3.0, "plug-in: grows\nlike ½ log $n$", color=colour["plugin"], ha="center", va="top")
+right.text(3e3, 1.05, "two-coin: log 2", color=colour["twocoin"], ha="center")
+right.set_xlabel("tosses, $n$")
+right.set_ylabel("summed shortfall, on average")
+fig.tight_layout()
+plt.show()
+```
+
+In the long run the stake that never changes falls behind fastest. The learners' shortfalls both shrink to 0, yet they land on opposite sides of the theorem. The two-coin learner's add up to $\log 2$ on average, and since shortfalls are never negative, a sum of them with a finite average is finite with probability 1: by Theorem 3 Kelly's lead settles, and the formula puts it at 2. The plug-in learner's average sum grows without limit, but that alone does not make the sum infinite on almost every path. Kelly's lead over the plug-in learner, though, grows without limit with probability 1, so by Theorem 3 its shortfalls add up to infinity on almost every path.
+
+## The proof needs two facts that follow from Part 4's settling theorem
+
+The learners show both outcomes, but not why the summed shortfall must decide, on almost every path, whether the lead grows without limit. The tower rule cannot show it: it is about averages, and the theorem is about single paths, on which the gaps are random and can be negative, so the log lead is not the summed shortfall. Breiman's proof uses two facts, both of which he cites to Doob [@doob1953, pp. 319–324], and both follow from Part 4's settling theorem in a few lines.
+
+### A fair game with bounded steps settles, unless it swings without limit both ways
+
+Part 4 proved that a fair game with a floor at 0 settles. Without a floor it need not: bet 1 at even money on a fair coin, and the winnings move by 1 at every toss for ever. But they do not drift off to $+\infty$ and stay there either. When the steps are bounded, a fair game has only two choices.
+
+**If no step of a martingale is ever larger in size than some fixed number, then with probability 1 it either settles at a finite value or swings without limit both ways, above every level and below every level.**
+
+::: {.callout-note collapse="true"}
+## Proof: stop the game the first time it falls too far
+
+Divide the martingale $M_n$ by the fixed number, so that no step is larger than 1; that changes nothing about settling or swinging. Pick a whole number $\ell$ and stop the game the first time $M_n$ drops below $-\ell$, if it ever does. The stopped game is a fair game too: it is the sum of switched increments from Part 4's stopping proof, with the switch on until the drop, and every switched increment averages 0 at every node. When it stops, it has dropped below $-\ell$ by less than one step, so it never goes below $-\ell - 1$. Add $\ell + 1$ and it never goes negative, so Part 4's settling theorem applies: with probability 1 it settles at a finite value. On a path where $M_n$ never drops below $-\ell$, the stopped game is $M_n$ itself, so $M_n$ settles there too.
+
+A path that stays above some level stays above $-\ell$ for some whole number $\ell$, and the whole numbers can be listed, so by Part 3's third axiom, with probability 1 every path that stays above some level settles. Applied to $-M_n$, the same goes for every path that stays below some level. The paths left over neither settle nor stay above or below any level: they swing without limit both ways.
+:::
+
+### Where the chances of an event add up to infinity, the event keeps happening
+
+Suppose that at each play some event might happen, such as "the gap at play $k$ is at least 0.1", and that given the plays before it, the event has chance $P_k$: a random number, set by the history. **With probability 1, on every path where the chances $P_1 + P_2 + \cdots$ add up to infinity, the event happens at infinitely many plays.** This is the conditional Borel–Cantelli lemma [@doob1953, p. 324], and the first fact proves it.
+
+::: {.callout-note collapse="true"}
+## Proof: count the event, minus its chances
+
+Let $C_n$ be the number of plays among the first $n$ at which the event happened, minus $P_1 + \cdots + P_n$. Play $k$ adds $1 - P_k$ if the event happens, which it does with chance $P_k$, and $-P_k$ if not. Given the past, the step averages $P_k(1 - P_k) - (1 - P_k)P_k = 0$, so $C_n$ is a martingale, and no step is larger than 1. On a path where the event happens at only $m$ plays, $C_n$ never rises above $m$, so by the first fact it settles; then $P_1 + \cdots + P_n$, the count minus $C_n$, settles too, at a finite value. So on the paths where the chances add up to infinity, the event cannot stop happening.
+:::
+
+## Where shortfalls keep reaching a threshold, both sides of (4.1) hold
+
+Breiman fixes a threshold $\eta > 0$ and splits the paths in two:^[Breiman calls the threshold $M$, the capped strategy of the next section $\Lambda_M$, and its fair game (4.7) $U_n$. This series keeps $M$ for martingales, and Part 4 used $U$ for upcrossings.] those on which the shortfall is at least $\eta$ at infinitely many plays, and the rest.
+
+On the first kind of path the shortfalls add up to infinity at once. For the lead, take a play whose shortfall $D_k$ is at least $\eta$. The gap averages $D_k$ over the outcomes of the play, so on at least one outcome the gap is at least $D_k$, and so at least $\eta$. That outcome has chance at least $p_{\min}$, the chance of the least likely outcome, which is 0.4 on the 60% coin. So given the past, the event "the gap is at least $\eta$" has chance at least $p_{\min}$, at infinitely many plays, and those chances add up to infinity. By the second fact, gaps of at least $\eta$ happen at infinitely many plays.
+
+A sum whose terms keep reaching $\eta$ cannot settle at a finite value. Theorem 2 says $S_n/S^*_n$ settles, at a finite limit, so $\log(S^*_n/S_n)$ settles too, at a finite value or at $+\infty$. It cannot be a finite value, so it is $+\infty$, and both sides of (4.1) hold on these paths.
+
+## Below the threshold, a fair game ties the lead to the summed shortfall
+
+On the other paths, the shortfall reaches $\eta$ at only finitely many plays. The first fact needs a fair game whose steps are bounded on every path, and the rival's gaps need not be: a rival that stakes nearly everything on one outcome can fall arbitrarily far behind in one play. So Breiman builds a new strategy from the rival's, call it the **capped strategy**: at each play it uses the rival's split if that split's shortfall is below $\eta$, and Kelly's split otherwise. Write $S^{(\eta)}_n$ for its fortune and $D^{(\eta)}_k$ for its shortfalls, which are always below $\eta$. On the paths at hand, it bets as the rival does from some play on. For the capped strategy, Breiman takes Kelly's log lead minus the shortfalls so far:
+
+$$
+M_n = \log\frac{S^*_n}{S^{(\eta)}_n} - \sum_{k=1}^{n} D^{(\eta)}_k . \tag{4.7}
+$$
+
+Play $k$ adds its gap minus its shortfall, which is the gap's own conditional average, so every step averages 0 given the past, and $M_n$ is a fair game. Its steps are bounded, because a shortfall below $\eta$ keeps every gap within fixed limits.
+
+::: {.callout-note collapse="true"}
+## Why the steps of (4.7) are bounded, and a slip in Breiman's (4.9)
+
+A step of $M_n$ is a gap minus a shortfall, and the shortfall lies between 0 and $\eta$. Kelly's factor is never below the smallest amount Kelly's split can pay, whose log Breiman calls $\alpha$, and no split pays more than the largest odds, the most a winning dollar can come back as, whose log he calls $\beta$; this is his (4.10). So every gap is at least $\alpha - \beta$, and every step at least $\alpha - \beta - \eta$.
+
+For the other side, Breiman's (4.9) says that on a play whose shortfall is below $\eta$, the gap is at most $\eta/p_{\min}$. That would follow if gaps could not be negative, but they can. On the 60% coin with $\eta = 0.06$, a stake of 0.5 falls short by 0.0541, below $\eta$, yet a tail leaves it $\log(0.8/0.5) = 0.470$ behind Kelly on that play, past $\eta/p_{\min} = 0.06/0.4 = 0.15$. A correct bound uses the floor $\alpha - \beta$. Fix an outcome $i$ with chance $p_i$ and gap $g_i$. The average gap, $\sum_{i'} p_{i'} g_{i'}$, is below $\eta$, and every other outcome's gap is at least $\alpha - \beta$, so
+
+$$
+p_i\,g_i \;<\; \eta - (1 - p_i)(\alpha - \beta) \;\le\; \eta + \beta - \alpha ,
+$$
+
+since $\alpha \le \beta$. Every gap is below $(\eta + \beta - \alpha)/p_{\min}$: on the coin, $(0.06 + 0.693 + 0.223)/0.4 = 2.44$. The proof needs only some bound, so it stands.
+:::
+
+By (4.7), Kelly's log lead over the capped strategy is $M_n$ plus the summed shortfall. Theorem 2 says this log lead settles, at a finite value or at $+\infty$, so with probability 1 it stays above some level.
+
+If the shortfalls add up to a finite amount, then $M_n$, the log lead minus a bounded amount, stays above some level too, so it cannot swing without limit both ways, and by the first fact it settles. So the log lead, $M_n$ plus the summed shortfall, settles at a finite value.
+
+If instead the log lead settles at a finite value, then $M_n$, which is at most the log lead, stays below some level, so by the first fact it settles. So the summed shortfall, the log lead minus $M_n$, settles at a finite value.
+
+Either way the two are finite together, which is Breiman's
+
+$$
+\lim_n \frac{S^*_n}{S^{(\eta)}_n} < \infty \quad\Longleftrightarrow\quad \sum_{k=1}^{\infty} D^{(\eta)}_k < \infty . \tag{4.11}
+$$
+
+Back to the rival. On the paths where its shortfall reaches $\eta$ at only finitely many plays, the capped strategy bets as the rival does from some play on. From that play on both fortunes are multiplied by the same factors, so their ratio stays where it was, at a positive number since neither strategy risks its whole fortune, and their shortfalls agree. So Kelly's lead over the rival is finite exactly when its lead over the capped strategy is, and the same goes for the two sums of shortfalls. With (4.11), that proves (4.1) on these paths. The two kinds of path cover every path, so Theorem 3 is proved.^[Breiman ends section 4 with Corollary 1: a strategy that falls infinitely behind Kelly with positive chance can be improved on, by one that switches to Kelly's split once the early plays point that way.]
+
+## Learning a number costs more than choosing between candidates
+
+Theorem 3 ties falling behind without limit to one number per play: the shortfall of the bet the strategy chose, which on a coin measures how far the beliefs behind the bet are from the truth. The plug-in learner bets more and more like Kelly and ends infinitely poorer all the same, by a factor that typically grows like the square root of the tosses. The two-coin learner pays a factor of 2 for not knowing which of two coins it faces, once and for all. Learning a number from scratch costs more than choosing between candidates, and that cost never stops growing.
+
+Breiman titles section 4 the asymptotic magnitude problem: how large a fortune grows. His section 3, which comes before it in his paper and after it in this series, asks about time instead: if you set out to reach a distant fortune, which strategy gets there in the fewest plays on average? Part 6 races to \$1,000,000.
+
+Shortfalls. Add. Up. Infinite. Sums. Mean. Infinite. Leads. Learning. From. Scratch. Never. Stops. Costing.
+
+{{< series-nav bottom >}}
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| include: false
+# Cover: the post's main claim, shortfalls add up: summed, the shortfalls of three rivals
+# grow in proportion to the tosses, grow like half the log of the tosses, or settle at log 2.
+fig, ax = plt.subplots(figsize=(1200 / 140, 630 / 140))
+ax.semilogx(ks, short_30 * ks, color=colour["fixed"], lw=2.6)
+ax.axhline(np.log(2), color=fp.RULE, lw=1, ls=":")
+for lr in Lr.LEARNERS:
+    ax.semilogx(ks, summed[lr], color=colour[lr], lw=2.6)
+ax.set_ylim(0, 6)
+ax.set_xlim(1, 1e5)
+ax.text(650, 5.6, "a stake of 30% at every toss:\n0.0054 per toss", color=colour["fixed"], ha="right", va="top", fontsize=12)
+ax.text(2.5e4, 3.4, "learns the coin from scratch:\nwithout limit", color=colour["plugin"], ha="center", va="top", fontsize=12)
+ax.text(2.5e4, 1.0, "knows the two candidate coins: log 2", color=colour["twocoin"], ha="center", fontsize=12)
+ax.set_xlabel("tosses", fontsize=11)
+ax.set_ylabel("summed shortfall, on average", fontsize=11)
+fig.suptitle("When shortfalls add up: how far three rivals fall behind Kelly", fontsize=14, fontweight="bold")
+fig.tight_layout()
+fp.save_cover(fig, ".")
+```

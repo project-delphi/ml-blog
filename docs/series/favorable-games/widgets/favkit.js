@@ -562,33 +562,62 @@ export function headCountRuns(grid, nRuns, seed, p) {
   return runs;
 }
 
-// Everything the Part 5 lab shows for one p, read at toss nRead.
-export function learnerLab(p, nRead, { N = 100000, nRuns = 6, seed = 1961, shortfallMax = 4000 } = {}) {
-  const grid = tossGrid(N);
+// The lab's controls: the coin's chance of heads, and the toss the tiles are read at.
+export const LEARNER_PS = Array.from({ length: 40 }, (_, i) => Math.round(51 + i) / 100);
+export const READ_TOSSES = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000];
+
+// The two-coin learner's average shortfall at every grid toss. Each is a full sum over the
+// head count, since it lives in the rare runs where tails have led. The averages fall as k
+// grows (check_part5.mjs asserts it), so once one is below `floor`, far under anything the
+// lab draws, the rest are set to 0 rather than summed.
+export function twoCoinShortfalls(grid, p, floor = 1e-12) {
+  const out = new Float64Array(grid.length);
+  for (let j = 0; j < grid.length; j++) {
+    out[j] = averageShortfall("twocoin", grid[j], p);
+    if (out[j] < floor) break;
+  }
+  return out;
+}
+
+// A lead for a tile: two significant figures below 10, whole numbers above.
+export function fmtLead(x) {
+  return x < 9.5 ? x.toPrecision(2) : Math.round(x).toLocaleString("en-US");
+}
+
+// The tiles for one p, read at toss n.
+export function learnerTiles(p, n) {
+  return {
+    plugin: fmtLead(medianLead("plugin", n, p)),
+    twocoin: fmtLead(medianLead("twocoin", n, p)),
+    sumPlugin: averageLogLead("plugin", n, p).toFixed(2),
+    sumTwocoin: averageLogLead("twocoin", n, p).toFixed(2),
+  };
+}
+
+// Everything the Part 5 lab draws for one p: six runs per learner over the grid of tosses,
+// the exact median lead (the thick curves), the exact average log lead (the summed
+// shortfall), the average shortfall per toss, and the largest possible lead over the
+// plug-in learner. Leads are natural logs.
+export function learnerLab(p, { N = 100000, nRuns = 6, seed = 1961 } = {}) {
+  // the read tosses join the grid, so the thick curves pass through the tiles
+  const grid = [...new Set([...tossGrid(N), ...READ_TOSSES.filter((n) => n <= N)])].sort((a, b) => a - b);
   const runs = headCountRuns(grid, nRuns, seed, p);
   const lead = (learner, n, h) => (learner === "plugin" ? plugInLogLead(n, h, p) : twoCoinLogLead(n, h, p));
   const paths = {};
   const average = {};
-  const shortfall = {};
+  const median = {};
   for (const learner of ["plugin", "twocoin"]) {
     paths[learner] = runs.map((counts) => grid.map((n, j) => lead(learner, n, counts[j])));
     average[learner] = grid.map((n) => averageLogLead(learner, n, p));
-    shortfall[learner] = grid.map((k) => (learner === "twocoin" && k > shortfallMax ? 0 : averageShortfall(learner, k, p)));
+    // the lab's thick curves: the median lead, which the tiles read off at one toss
+    median[learner] = grid.map((n) => Math.log(medianLead(learner, n, p)));
   }
-  const maxLead = grid.map((n) => Math.log(maxPlugInLead(n, p)));
-  return {
-    grid,
-    paths,
-    average,
-    shortfall,
-    maxLead,
-    tiles: {
-      plugin: medianLead("plugin", nRead, p),
-      twocoin: medianLead("twocoin", nRead, p),
-      sumPlugin: averageLogLead("plugin", nRead, p),
-      sumTwocoin: averageLogLead("twocoin", nRead, p),
-    },
+  const shortfall = {
+    plugin: grid.map((k) => averageShortfall("plugin", k, p)),
+    twocoin: Array.from(twoCoinShortfalls(grid, p)),
   };
+  const maxLead = grid.map((n) => Math.log(maxPlugInLead(n, p)));
+  return { grid, paths, average, median, shortfall, maxLead };
 }
 
 // --- the race (Part 6)------------------------------------------------------------------
