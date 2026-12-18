@@ -10,6 +10,7 @@ import pytest
 from favgames import dp
 from favgames import kelly as K
 from favgames import learners as Lr
+from favgames import race as R
 from favgames.paths import WIDGETS
 
 NODE = shutil.which("node")
@@ -90,6 +91,20 @@ def reference():
                     "max_plugin": Lr.max_plugin_lead(n, p),
                 }
             )
+    race = []
+    for p in (0.6, 0.65, 0.7, 0.75, 0.8, R.GOLDEN_P, 0.85, 0.9):
+        for goal in (10, 2e3, 1e6, 1e12) if p > 0.65 else (10, 2e3, 1e6):
+            y = float(np.log(goal))
+            r = R.race(R.kelly(p), p, y)
+            race.append(
+                {
+                    "p": p,
+                    "y": y,
+                    "plays": r.plays,
+                    "overshoot": r.overshoot,
+                    "limit": None if p == R.GOLDEN_P else R.overshoot_limit(p),
+                }
+            )
     return {
         "coin": coin,
         "odds": odds,
@@ -98,6 +113,7 @@ def reference():
         "phi_star": phi_star,
         "sup_gap": sup_gap,
         "learners": learners,
+        "race": race,
     }
 
 

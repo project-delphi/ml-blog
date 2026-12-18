@@ -442,6 +442,36 @@ Branch: `post/favorable-games`. Nothing is merged; nothing is committed yet unle
       - The p = 0.51 plug-in tile shows 29 from a median of 28.503, close to a rounding
         edge.
 
+17. **Part 6 written: the race to $1,000,000** (2026-12-18, `favorable-games-race`).
+    - **Scope:** the race as a climb in logs; distance over speed; (3.7), with every
+      shortfall added to the distance; the floor; Theorem 1 for far goals; the bus-stop
+      argument for the overshoot; coins whose fortune climbs a ladder; Hayes's
+      counterexample to (5.18); an even-money counterexample on the golden coin; the 60%
+      coin by computer.
+    - **Corrections made in review:**
+      - (3.7)'s derivation needs the race time to have a finite average. "Reaches the goal
+        with probability 1" is not enough: a stake of 38.9% has growth rate zero.
+      - Theorem 1 needs "almost every coin": on a ladder coin the delay never settles.
+      - Breiman's guess is about even money, and Hayes's game pays 2 to 1, so Hayes alone
+        does not refute it. The golden coin does (`notes/pdf-fidelity.md`).
+    - **Code:** `race.py` gains the golden-coin section. `runs/race_best.py` finds the fastest
+      strategy on the 60% coin by policy iteration at two grid sizes, tries every threshold,
+      and checks the gap with 30 million simulated pairs. Its output is
+      `cache/race-best.json`.
+    - **Checks:** `checks/part6_prose.py` 167/167; `widgets/check_part6.mjs` 6,329/6,329;
+      headless Chrome clean, with the tiles as quoted at eight settings.
+    - **Review:** two rounds, 8/7/8 both times, quiz right. Both said it gets harder from the
+      golden coin on. Decision 18 replaces the rest of the loop.
+18. **Clarity comes before new parts** (Ravi, 2026-12-18: "There are real clarity issues,
+    remember the audience is a second year cs student at a middle rank university. Some of
+    the concepts have been rushed and are unclear. I think this applies to the whole
+    series", then "The concepts should be painstakingly clear").
+    - Parts 1–6 are rewritten in reading order before Part 7 is started.
+    - The review loop did not catch this. Simulated students answered every quiz question
+      and rated the parts 7 to 8 out of 10. The new test is a prerequisite audit (every
+      term, symbol and step the reader has not been given) plus tasks on new cases.
+    - The reader knows Python, sums, one calculus course and a first probability course.
+
 ## Scope moves (my calls while drafting Part 3; Ravi can overrule at B)
 
 - Part 3 teaches three concepts, as STYLE.md allows: conditional averages and

@@ -41,6 +41,15 @@ for (const s of ref.phi_star) {
 }
 for (const g of ref.sup_gap) close(K.supGap(g.p, g.n), g.value, 1e-12, `supGap(${g.p}, ${g.n})`);
 
+// Part 6's race: the exact sums in both languages.
+for (const c of ref.race ?? []) {
+  const r = K.kellyRace(c.p, c.y);
+  const at = `(${c.p}, ${c.y})`;
+  close(r.plays, c.plays, 1e-9 * c.plays, `kellyRace plays${at}`);
+  close(r.overshoot, c.overshoot, 1e-10, `kellyRace overshoot${at}`);
+  if (c.limit !== null) close(K.overshootLimit(c.p).mean, c.limit, 1e-10, `overshootLimit(${c.p})`);
+}
+
 // Part 5's learners. favkit sums over the mean +- 12 standard deviations of the head count
 // once n > 400, and squares the two-coin learner's gap below 1e-6 (relative error < 1e-5).
 for (const c of ref.learners ?? []) {

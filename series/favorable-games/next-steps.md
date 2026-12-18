@@ -1,13 +1,32 @@
 # Favorable Games: what remains (plan of record, 2026-12-17)
 
 Start here after a context reset. The history and every decision's reasoning are in
-`progress.md` (decisions 1–16). The original design is in the plan file
+`progress.md` (decisions 1–18). The original design is in the plan file
 `~/.claude/plans/swift-plotting-clock-of-395c51ed-e6c4-4a9a-a668-e0a873921d1e.md`.
 House rules are in `AGENTS.md` and `STYLE.md`. This file lists what is left, in order, and
 what is waiting on Ravi.
 
 **Today only (2026-12-17):** Ravi demos on Zoom from 6 to 7pm. Until then, keep about 3% of
 the token budget free: no reviewer agents, no long renders.
+
+## 0. Now: the clarity pass (decision 18, 2026-12-18)
+
+Ravi: "There are real clarity issues, remember the audience is a second year cs student at a
+middle rank university. Some of the concepts have been rushed and are unclear. I think this
+applies to the whole series." Then: "The concepts should be painstakingly clear."
+
+This comes before Part 7. Rewrite Parts 1 to 6 and the landing page in reading order.
+
+- **The reader** knows Python, sums, one calculus course and a first probability course.
+  Explain or drop anything past that.
+- **Each part** teaches two or three ideas, as `STYLE.md` says. Each idea gets a question in
+  plain words, a tiny case worked in full, a picture or a table, the rule in words, the
+  formula with every symbol named, and a check with numbers.
+- **What a part does not need goes out of the main text:** Breiman's general game, theorem
+  numbers, misprints and proofs move to collapsed boxes or to the part that uses them.
+- **The test:** a reviewer who lists every term, symbol and step they were not given, and who
+  solves new cases. Recall quizzes passed every draft that Ravi found unclear.
+- Keep the notation (decisions 9 and 15), re-run each part's checkers, and commit per part.
 
 ## 1. Where things stand
 
@@ -118,8 +137,8 @@ Decision 11 inserted a new Part 2. Older notes, file names and the Phase status 
 | 3 | `favorable-games-fatou` | Drafted. 5 review rounds, plateau at 7. Prose checker 45,230/45,230 at the time; its script is not in `checks/`. | Checkpoint B |
 | 4 | `favorable-games-martingales` | Drafted. Prose checker 7,259/7,259; run `checks/part4_prose.py <post> <breiman text> <mansuy text>`. | Checkpoint B |
 | 5 | `-magnitude` | Written and rendered (decision 16). 5 review rounds, quiz 13/13, plateau at 7–8. `checks/part5_prose.py` 100/100; `widgets/check_part5.mjs` 6,057/6,057. About 5,700 words. | Checkpoint B |
-| 6 | `-race` | Not started. Needs the even-money value iteration, which is left over from Phase 1. | Next |
-| 7 | `-sawtooth` | Not started. `dp.py` exists, and errata 7, 9 and 10 are confirmed by test. | After Part 6 |
+| 6 | `-race` | Written and rendered (decision 17). 2 review rounds at 8/7/8. `checks/part6_prose.py` 167/167; `widgets/check_part6.mjs` 6,329/6,329. About 6,200 words. | Clarity pass, then Checkpoint B |
+| 7 | `-sawtooth` | Not started. `dp.py` exists, and errata 7, 9 and 10 are confirmed by test. | After the clarity pass |
 | 8 | `-boosted-trees` | Not started. Needs the ELEC2 pipeline. | Phase 3 |
 | 9 | `-sp500` | Not started. Needs the market pipeline. | Phase 3 |
 | 10 | `-spy-leaps` | Not started. Needs the options pipeline. Seed note: `notes/part10-seed-cash-rule.md`. | Phase 3 |

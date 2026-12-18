@@ -7,16 +7,30 @@
 * Hayes (2011) disproved (5.18) in a game that pays 2:1 with p = 2/3, where Kelly stakes
   half the fortune, so the fortune exactly doubles or halves. Everything about that game
   below is exact rational arithmetic.
+* The same trick disproves it at even money, on the golden (lattice) coin: from
+  ``GOLDEN_START`` every threshold strategy needs 3.703 plays or more, and a first stake
+  that lands every first loss on a rung needs 3.512 (``golden_threshold_T``).
+* ``race`` computes the law of the race time exactly for any bettor whose log-fortune
+  depends only on the counts of heads and tails: Kelly, a fixed stake, and Part 5's two
+  learners. ``BestRace`` finds the fewest average plays any strategy can need, on a grid.
+
+Breiman writes N(y) for the race time to a climb of y, and T(x) for the time to a fortune x;
+the posts write tau(y), Part 4's letter for a stopping time.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from fractions import Fraction
 from math import gcd
+from typing import NamedTuple
 
 import numpy as np
 from scipy import sparse
 from scipy.sparse.linalg import spsolve
+
+from favgames import kelly as K
+from favgames import learners as Lr
 
 # --- lattice or not -----------------------------------------------------------------------
 
@@ -64,6 +78,112 @@ def kelly_hitting(p, y, n_paths, seed, max_steps=1_000_000):
     if alive.any():
         raise RuntimeError("some paths never crossed y")
     return N, pos - y
+
+
+# --- the race, exactly --------------------------------------------------------------------
+
+
+class Bettor(NamedTuple):
+    """A bettor whose log-fortune and next bet depend only on the counts so far."""
+
+    climb: Callable  # (heads, tails) -> log(S_n / S_0)
+    shortfall: Callable  # (heads, tails) -> mu* - mu(the bet placed next)
+
+
+def kelly(p):
+    up = np.log(2 * p)
+    zero = lambda h, t: np.zeros(np.shape(h))  # noqa: E731
+    if p == GOLDEN_P:  # steps of +1 and -2 spans, kept exact on the lattice
+        return Bettor(lambda h, t: up * (h - 2.0 * t), zero)
+    down = np.log(2 * (1 - p))
+    return Bettor(lambda h, t: up * h + down * t, zero)
+
+
+def fixed(p, f):
+    """Stakes the fraction f on heads at every toss."""
+    up, down = np.log1p(f), np.log1p(-f)
+    short = float(K.coin_growth_star(p) - K.coin_growth(f, p))
+    return Bettor(
+        lambda h, t: up * h + down * t, lambda h, t: np.full(np.shape(h), short)
+    )
+
+
+def learner(name, p):
+    """Part 5's learners: their climb is Kelly's minus Kelly's log lead."""
+    k = kelly(p)
+    return Bettor(
+        lambda h, t: k.climb(h, t) - Lr.log_lead(name, h + t, h, p),
+        lambda h, t: Lr.kl_from_gap(p, Lr.belief_gap(name, h + t, h, p)),
+    )
+
+
+class Race(NamedTuple):
+    plays: float  # the average race time, E tau(y)
+    sd: float  # its standard deviation
+    overshoot: float  # the average of log(S_tau/S_0) - y
+    shortfall: float  # the average of D_1 + ... + D_tau
+    over: np.ndarray  # the overshoot's values
+    chance: np.ndarray  # and their chances
+    unfinished: float  # chance still racing when the sum was cut off
+
+
+def race(bettor, p, y, tol=1e-13, max_plays=1_000_000):
+    """The law of tau(y), the first play after which the log-fortune has climbed y or more.
+
+    ``alive[i]`` is the chance of lo + i heads in n tosses without having reached the goal
+    at any toss. A toss spreads it, and what lands at or above y finishes the race.
+    """
+    q = 1 - p
+    alive, lo, n = np.array([1.0]), 0, 0
+    plays = second = past = short = 0.0
+    over, chance = [], []
+    while n < max_plays:
+        h = lo + np.arange(len(alive))
+        short += float(alive @ bettor.shortfall(h, n - h))
+        n += 1
+        step = np.zeros(len(alive) + 1)
+        step[:-1] += q * alive
+        step[1:] += p * alive
+        h = lo + np.arange(len(step))
+        climb = bettor.climb(h, n - h)
+        done = climb >= y
+        if done.any():
+            mass, beyond = step[done], climb[done] - y
+            plays += n * mass.sum()
+            second += n * n * mass.sum()
+            past += float(mass @ beyond)
+            over.append(beyond)
+            chance.append(mass)
+            step[done] = 0.0
+        if step.sum() < tol:
+            break
+        keep = np.flatnonzero(step > 1e-20)
+        lo += int(keep[0])
+        alive = step[keep[0] : keep[-1] + 1]
+    else:
+        raise RuntimeError("the race was cut off before it finished")
+    return Race(
+        float(plays),
+        float(np.sqrt(max(second - plays**2, 0.0))),
+        past,
+        short,
+        np.concatenate(over),
+        np.concatenate(chance),
+        float(step.sum()),
+    )
+
+
+def overshoot_limit(p):
+    """The average of Proposition 4's limit law for Kelly's overshoot: E[H^2] / (2 E[H]),
+    with H the height at which the log-fortune first climbs above 0.
+
+    On a lattice coin the overshoot never settles, so there is no limit.
+    """
+    if p == GOLDEN_P:
+        raise ValueError("a lattice coin's overshoot has no limit law")
+    r = race(kelly(p), p, 1e-12)
+    H = r.over + 1e-12
+    return float(r.chance @ H**2 / (2 * r.chance @ H))
 
 
 # --- Hayes's game: pays 2:1, p = 2/3 ------------------------------------------------------
@@ -207,3 +327,189 @@ def hayes_policy_iteration(G=9 * 2**9, cutoff=None, max_iter=200):
     stake = np.zeros(G + 1, dtype=np.int64)
     stake[C:G] = z
     return full_T, stake
+
+
+# --- the golden coin: race times by hand at even money ---------------------------------------
+
+GOLDEN_START = (
+    5 * 5**0.5 - 7
+) / 8  # 0.52254 of the goal, halfway between phi^-3 and phi / 2
+
+
+def golden_rung():
+    """Average plays Kelly takes to climb one rung of the golden coin's ladder: it goes up
+    one with chance p and down two with chance q, so 1 / (p - 2q) = 1 + 3 / sqrt 5.
+    """
+    return 1 / (GOLDEN_P - 2 * (1 - GOLDEN_P))
+
+
+def golden_threshold_T(x, xi0):
+    """Average plays from the share x of the goal under Breiman's conjectured strategy.
+
+    Kelly climbs one rung at a time and falls two, so from x < xi0 it always lands on the
+    first rung of x's own ladder at or above xi0. From x >= xi0 the bet to the goal leaves
+    2x - 1 after a loss. So each fortune has one successor that is not the goal, and what
+    follows a loss carries the weight q = 0.19: the chain is cut at a weight of 1e-17.
+    """
+    if not 0.5 < xi0 <= 1:
+        raise ValueError("at even money, betting to the goal from half of it risks all")
+    rung, up, eps = golden_rung(), 2 * GOLDEN_P, 1e-12
+    plays, weight = 0.0, 1.0
+    while weight > 1e-17 and x < 1 - eps:
+        while x < xi0 - eps:
+            x *= up
+            plays += weight * rung
+        if x < 1 - eps:
+            plays += weight
+            weight *= 1 - GOLDEN_P
+            x = 2 * x - 1
+    return plays
+
+
+def golden_first_bet_T(x, z, then_xi0):
+    """Stake z first, then follow the threshold strategy with threshold then_xi0."""
+    win, lose = golden_threshold_T(x + z, then_xi0), golden_threshold_T(x - z, then_xi0)
+    return 1 + GOLDEN_P * win + (1 - GOLDEN_P) * lose
+
+
+# --- the fewest average plays on the even-money coin ----------------------------------------
+
+
+class BestRace:
+    """The fewest average plays any strategy needs to multiply a fortune up to the goal.
+
+    Fortunes are i/G of the goal. From i/G with C <= i < G any stake j/G is allowed, so
+    every move stays on the grid; stakes past the one that lands a win on the goal only
+    add to the loss. Below C/G the bettor plays Kelly until the fortune is back at C/G,
+    where the value is read between grid points by linear interpolation. Both restrict
+    the choice of bets, so up to the interpolation the answers are upper bounds on the
+    true least average; tests and the cached run compare two grids.
+    """
+
+    def __init__(self, p, G, C):
+        self.p, self.q, self.G, self.C = p, 1 - p, G, C
+        self.low_plays = np.full(C, np.inf)  # from i/G to C/G by Kelly; 0 is ruin
+        rows, cols, w = [], [], []
+        for i in range(1, C):
+            r = race(kelly(p), p, np.log(C / i))
+            self.low_plays[i] = r.plays
+            x = np.minimum(C * np.exp(r.over), G - 1)
+            j = np.minimum(np.floor(x).astype(int), G - 2)
+            part = x - j
+            share = r.chance / r.chance.sum()
+            for jj, ff, ss in zip(j, part, share, strict=True):
+                rows += [i, i]
+                cols += [jj, jj + 1]
+                w += [(1 - ff) * ss, ff * ss]
+        self.low_weights = sparse.csr_matrix((w, (rows, cols)), shape=(C, G + 1))
+
+    def _with_low(self, T):
+        T[: self.C] = self.low_plays + self.low_weights @ T
+        T[0] = np.inf
+        return T
+
+    def value(self, stake):
+        """Average plays to the goal from every i/G, staking stake[i - C]/G at i/G."""
+        G, C, p, q = self.G, self.C, self.p, self.q
+        i = np.arange(C, G)
+        r = np.arange(len(i))
+        win, lose = i + stake, i - stake
+        rows, cols, vals = [r], [r], [np.ones(len(i))]
+        m = win < G
+        rows.append(r[m])
+        cols.append(win[m] - C)
+        vals.append(np.full(m.sum(), -p))
+        m = lose >= C
+        rows.append(r[m])
+        cols.append(lose[m] - C)
+        vals.append(np.full(m.sum(), -q))
+        rhs = np.ones(len(i))
+        low = ~m
+        rhs[low] += q * self.low_plays[lose[low]]
+        W = self.low_weights[lose[low]][:, C:G].tocoo()
+        rows.append(r[low][W.row])
+        cols.append(W.col)
+        vals.append(-q * W.data)
+        A = sparse.csc_matrix(
+            (np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))),
+            shape=(len(i), len(i)),
+        )
+        T = np.zeros(G + 1)
+        T[C:G] = spsolve(A, rhs)
+        return self._with_low(T)
+
+    def kelly_stakes(self):
+        i = np.arange(self.C, self.G)
+        return np.maximum(1, np.round((2 * self.p - 1) * i).astype(int))
+
+    def threshold(self, xi0):
+        """Breiman's conjectured form: Kelly below xi0, from there on bet to the goal."""
+        if xi0 <= 0.5:
+            raise ValueError(
+                "at even money, betting to the goal from half of it risks all"
+            )
+        i = np.arange(self.C, self.G)
+        stake = self.kelly_stakes()
+        up = i >= xi0 * self.G - 1e-9
+        stake[up] = self.G - i[up]
+        return self.value(stake)
+
+    def one_play(self, T, stake):
+        """The average plays if every state stakes `stake` once, then does as T does."""
+        i = np.arange(self.C, self.G)
+        Tw = np.concatenate([T[: self.G], np.zeros(self.G + 1)])
+        return 1 + self.p * Tw[i + stake] + self.q * T[i - stake]
+
+    def best(self, tie=1e-11, max_iter=100):
+        """Policy iteration: value the current stakes, improve each, until none changes."""
+        G, C = self.G, self.C
+        i = np.arange(C, G)
+        stake = self.kelly_stakes()
+        up = i >= 0.75 * G
+        stake[up] = G - i[up]
+        stake = np.minimum(stake, i - 1)
+        for _ in range(max_iter):
+            T = self.value(stake)
+            Tw = np.concatenate([T[:G], np.zeros(G + 1)])
+            best = self.one_play(T, stake)
+            new = stake.copy()
+            for j in range(1, G // 2 + 1):
+                i0 = max(C, j + 1)
+                if i0 >= G:
+                    break
+                val = 1 + self.p * Tw[i0 + j : G + j] + self.q * T[i0 - j : G - j]
+                seg = slice(i0 - C, G - C)
+                better = val < best[seg] - tie
+                best[seg] = np.where(better, val, best[seg])
+                new[seg] = np.where(better, j, new[seg])
+            if np.array_equal(new, stake):
+                return T, stake
+            stake = new
+        raise RuntimeError("policy iteration did not settle")
+
+    def near_best_stakes(self, T, slack):
+        """The smallest and largest stake from each state whose one-play value is within
+        `slack` plays of the best, and the one among them closest to Kelly's.
+        """
+        G, C = self.G, self.C
+        i = np.arange(C, G)
+        Tw = np.concatenate([T[:G], np.zeros(G + 1)])
+        target = (2 * self.p - 1) * i
+        lo = np.zeros(len(i), int)
+        hi = np.zeros(len(i), int)
+        near = np.zeros(len(i), int)
+        for a, state in enumerate(i):
+            j = np.arange(1, min(state - 1, G - state) + 1)
+            val = 1 + self.p * Tw[state + j] + self.q * T[state - j]
+            ok = j[val <= val.min() + slack]
+            lo[a], hi[a] = ok[0], ok[-1]
+            near[a] = ok[np.argmin(np.abs(ok - target[a]))]
+        return lo, hi, near
+
+    def plays_from(self, x, T):
+        """Average plays from a fortune x < C/G: Kelly up to C/G, then as T does."""
+        r = race(kelly(self.p), self.p, np.log(self.C / self.G / x))
+        land = self.C * np.exp(r.over)
+        return float(
+            r.plays + r.chance @ np.interp(land, np.arange(self.G), T[: self.G])
+        )

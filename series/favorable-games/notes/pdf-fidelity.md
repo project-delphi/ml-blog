@@ -42,9 +42,16 @@ Status: **confirmed** (read off the page image), **confirmed by test** (a pytest
 
 - (5.18)'s conjecture is false: T. P. Hayes, "How Not to Win a Million Dollars: A
   Counterexample to a Conjecture of L. Breiman", arXiv:1112.0829 (2011). His game pays
-  2:1 (p = 2/3); at ξ = 7/18 every threshold strategy has T = 14/3 and a first bet of
+  2:1 (p = 2/3); at ξ = 7/18 every threshold strategy has T ≥ 14/3 and a first bet of
   5/36 gives T ≤ 13/3. Breiman stated the conjecture in his coin-tossing section, so
   the even-money coin is checked separately here (Part 6).
+- The conjecture also fails at even money, the setting Breiman wrote it for. On the
+  golden coin (heads with chance p = φ/2 = 0.809, φ the golden ratio) Kelly's fortune is
+  always a power of φ, and a rung takes ρ = 1 + 3/√5 tosses on average. From
+  ξ = (5√5 − 7)/8 = 0.5225 of the goal, staking 0.2865 first takes 3.512 tosses on average
+  and the best threshold rule takes 3.703. The gap is q = 1 − p exactly. Worked out here
+  (`race.golden_first_bet_T`, `race.golden_threshold_T`, tests/test_race.py); the post
+  makes no claim that it is new.
 - The symbol α means four things: the weight in Proposition 1's proof (p. 67, "α, β
   positive numbers such that α + β = 1"), the constant of (3.3), max_j log o_j in (3.10),
   and min_j log(Σ_{i∈A_j} λ*_j o_j) in (4.10).

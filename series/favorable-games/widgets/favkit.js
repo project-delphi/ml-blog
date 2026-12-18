@@ -622,7 +622,165 @@ export function learnerLab(p, { N = 100000, nRuns = 6, seed = 1961 } = {}) {
 
 // --- the race (Part 6)------------------------------------------------------------------
 
-// First passage of Kelly's log-fortune above y: plays needed and overshoot past y.
+// Coins for the race lab. On the golden one the climb moves by whole multiples of one span
+// (log 2q = -2 log 2p), so the overshoot never settles.
+export const RACE_GOLDEN = (1 + Math.sqrt(5)) / 4;
+export const RACE_PS = [0.6, 0.65, 0.7, 0.75, 0.8, RACE_GOLDEN, 0.85, 0.9];
+export const RACE_TOP = Math.log(1e12); // the furthest goal, a climb from $1 to $1 trillion
+
+function kellyClimb(p) {
+  const up = Math.log(2 * p);
+  if (p === RACE_GOLDEN) return (h, t) => up * (h - 2 * t);
+  const down = Math.log(2 * (1 - p));
+  return (h, t) => up * h + down * t;
+}
+
+// The exact law of Kelly's race to a climb y (favgames.race.race, the same sums): the chance
+// of each head count is spread toss by toss, and whatever lands at or above y has finished.
+export function kellyRace(p, y, tol = 1e-13) {
+  const q = 1 - p;
+  const climb = kellyClimb(p);
+  let alive = new Float64Array(64); // alive[i]: chance of lo + i heads, goal not yet reached
+  alive[0] = 1;
+  let lo = 0;
+  let hi = 0;
+  let n = 0;
+  let plays = 0;
+  let overshoot = 0;
+  const over = [];
+  const chance = [];
+  for (;;) {
+    n += 1;
+    const size = hi - lo + 2;
+    if (size > alive.length) {
+      const bigger = new Float64Array(2 * size);
+      bigger.set(alive.subarray(0, hi - lo + 1));
+      alive = bigger;
+    }
+    alive[size - 1] = 0;
+    for (let i = size - 1; i > 0; i--) alive[i] = p * alive[i - 1] + q * alive[i];
+    alive[0] *= q;
+    hi += 1;
+    // the climb rises with the head count, so the finishers are the top head counts
+    while (hi >= lo) {
+      const c = climb(hi, n - hi);
+      if (c < y) break;
+      const m = alive[hi - lo];
+      plays += n * m;
+      overshoot += m * (c - y);
+      over.push(c - y);
+      chance.push(m);
+      hi -= 1;
+    }
+    let left = 0;
+    for (let i = 0; i <= hi - lo; i++) left += alive[i];
+    if (left < tol) break;
+    let drop = 0;
+    while (drop < hi - lo && alive[drop] <= 1e-20) drop += 1;
+    if (drop > 0) {
+      alive.copyWithin(0, drop, hi - lo + 1);
+      lo += drop;
+    }
+    while (hi > lo && alive[hi - lo] <= 1e-20) hi -= 1;
+  }
+  return { plays, overshoot, over, chance };
+}
+
+// The law the overshoot settles on (Breiman's Proposition 4): its density at u is
+// P(H > u) / E[H], with H the height at which the climb first gets above 0.
+export function overshootLimit(p) {
+  const first = kellyRace(p, 1e-12);
+  const H = first.over.map((v) => v + 1e-12);
+  const mean = H.reduce((s, h, i) => s + h * first.chance[i], 0);
+  const square = H.reduce((s, h, i) => s + h * h * first.chance[i], 0);
+  return {
+    mean: square / (2 * mean),
+    density: (u) => H.reduce((s, h, i) => s + (h > u ? first.chance[i] : 0), 0) / mean,
+  };
+}
+
+export function raceFloor(p, y) {
+  return y / growthStar(p);
+}
+
+// What overshooting costs Kelly, in tosses, over a grid of climbs: the race time less the floor.
+export function raceCosts(p, ys) {
+  return ys.map((y) => kellyRace(p, y).plays - raceFloor(p, y));
+}
+
+// Climbs for the cost curve. The race time is a step function of the goal, so the curve jumps;
+// the jumps shrink as the goal moves away, fast on coins near 0.6 and slowly on lopsided ones,
+// and never on the golden coin, whose jumps all come at whole spans. The slider's goals are
+// always among the climbs, so the lab's marker sits on the curve as drawn.
+export function raceClimbs(p) {
+  const ys = RACE_GOALS.map(Math.log);
+  if (p === RACE_GOLDEN) {
+    const step = Math.log(2 * p) / 24;
+    for (let i = 1; i * step <= RACE_TOP; i++) {
+      ys.push(i * step - 1e-9);
+      if (i % 24 === 0) ys.push(i * step + 1e-6); // just past a rung, where the saw jumps
+    }
+  } else {
+    for (let i = 1; i < 150; i++) ys.push(0.02 * i);
+    if (p >= 0.7) for (let y = 3; y < RACE_TOP; y += 0.04) ys.push(y);
+  }
+  return ys.sort((a, b) => a - b);
+}
+
+// The histogram the lab draws: the overshoot's chance in `bins` equal bins of [0, log 2p],
+// and, off the golden coin, the limit law's chance in the same bins.
+export function overshootBins(p, y, bins = 24) {
+  const top = Math.log(2 * p);
+  const w = top / bins;
+  const r = kellyRace(p, y);
+  const total = r.chance.reduce((s, m) => s + m, 0);
+  const now = new Float64Array(bins);
+  r.over.forEach((v, i) => {
+    now[Math.min(bins - 1, Math.floor(v / w))] += r.chance[i] / total;
+  });
+  let limit = null;
+  if (p !== RACE_GOLDEN) {
+    const law = overshootLimit(p);
+    limit = new Float64Array(bins);
+    const steps = 40; // the limit density is a step function; a midpoint rule on 40 slices
+    for (let b = 0; b < bins; b++) {
+      let s = 0;
+      for (let k = 0; k < steps; k++) s += law.density((b + (k + 0.5) / steps) * w);
+      limit[b] = (s / steps) * w;
+    }
+  }
+  return { top, width: w, now, limit };
+}
+
+// The tiles for one coin and one goal (a climb y from $1).
+export function raceTiles(p, y) {
+  const r = kellyRace(p, y);
+  const floor = raceFloor(p, y);
+  const total = r.chance.reduce((s, m) => s + m, 0);
+  const past = r.over.reduce((s, v, i) => s + Math.expm1(v) * r.chance[i], 0) / total;
+  return {
+    plays: r.plays.toFixed(1),
+    floor: floor.toFixed(1),
+    cost: (r.plays - floor).toFixed(2),
+    landing: "+" + (100 * past).toFixed(1) + "%",
+  };
+}
+
+// The goals on the lab's slider: $10 to $1 trillion, ten a decade, all round numbers.
+export const RACE_GOALS = [
+  ...Array.from({ length: 11 }, (_, e) => [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8].map((m) => Number((m * 10 ** (e + 1)).toPrecision(3)))).flat(),
+  1e12,
+];
+
+// "$1,000,000", "$2.5 billion": every goal on the slider has at most two significant figures.
+export function fmtGoal(dollars) {
+  const d = Number(dollars.toPrecision(2));
+  if (d <= 1e6) return "$" + d.toLocaleString("en-US");
+  const [unit, name] = d < 1e9 ? [1e6, "million"] : d < 1e12 ? [1e9, "billion"] : [1e12, "trillion"];
+  return `$${Number((d / unit).toPrecision(2))} ${name}`;
+}
+
+// A simulated race, used to check the exact law above.
 export function firstPassage(p, y, nPaths, seed, maxSteps = 1e6) {
   const up = Math.log(2 * p);
   const down = Math.log(2 * (1 - p));
