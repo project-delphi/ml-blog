@@ -1,10 +1,21 @@
-"""Recompute every number Part 2's prose and captions write by hand, next to the text that quotes it."""
+"""Recompute every number Part 2's prose, tables and captions write by hand.
+
+The tables are read from the post itself, so a cell that changes there is checked here. The
+lab's numbers are checked by widgets/check_part2.mjs.
+"""
 
 import math
+import re
+from fractions import Fraction
+from pathlib import Path
 
 import numpy as np
 from favgames import kelly as K
+from scipy.stats import binom
 
+POST = Path(__file__).resolve().parents[3] / "posts/favorable-games-fractions/index.qmd"
+RAW = POST.read_text()
+TEXT = re.sub(r"\s+", " ", RAW)
 ln = math.log
 rows = []
 
@@ -12,7 +23,7 @@ rows = []
 def say(text, value, quoted, tol):
     ok = abs(value - quoted) <= tol
     rows.append(ok)
-    print(f"{'ok  ' if ok else 'FAIL'} {text:<66} {value:.6g}  (prose {quoted})")
+    print(f"{'ok  ' if ok else 'FAIL'} {text:<66} {value:.6g}  (prose {quoted:g})")
 
 
 def holds(text, ok):
@@ -20,194 +31,453 @@ def holds(text, ok):
     print(f"{'ok  ' if ok else 'FAIL'} {text}")
 
 
+def appears(snippet):
+    ok = re.sub(r"\s+", " ", snippet) in TEXT
+    rows.append(ok)
+    print(f"{'ok  ' if ok else 'FAIL'} in the post: {snippet[:76]}")
+
+
+def table(label):
+    """The cells of a pipe table, without its header, found from its caption's label."""
+    lines = RAW.splitlines()
+    end = next(i for i, line in enumerate(lines) if f"{{#{label}}}" in line)
+    while not lines[end].startswith("|"):
+        end -= 1
+    start = end
+    while lines[start - 1].startswith("|"):
+        start -= 1
+    body = lines[start + 2 : end + 1]
+    return [[c.strip() for c in line.strip("|").split("|")] for line in body]
+
+
+def num(cell):
+    """A number as the post prints it: $2.09 with its backslash, 38.9%, −0.0845, +0.2, 4/3."""
+    s = (
+        cell.replace("\\$", "")
+        .replace("\u2212", "-")
+        .replace("+", "")
+        .replace(",", "")
+        .strip()
+    )
+    if s.endswith("%"):
+        return float(s[:-1]) / 100
+    return float(Fraction(s)) if "/" in s else float(s)
+
+
+def decimals(cell):
+    """Half a unit in the last printed digit, so a rounded cell passes and a wrong one fails."""
+    s = cell.replace("\\$", "").strip()
+    scale = 0.01 if s.endswith("%") else 1.0
+    s = s.rstrip("%")
+    places = len(s.split(".")[1]) if "." in s else 0
+    return 0.5000001 * 10**-places * scale
+
+
+def cell(text, value, printed):
+    say(
+        text,
+        value,
+        num(printed),
+        decimals(printed) if "/" not in printed and "." in printed else 1e-9,
+    )
+
+
 def mu(f, p, o=2.0):
-    return float(K.coin_growth_at_odds(f, p, o))
+    return p * ln(1 + (o - 1) * f) + (1 - p) * ln(1 - f)
 
 
-def sigma(f, p, o=2.0):
-    return math.sqrt(p * (1 - p)) * (math.log1p((o - 1) * f) - math.log1p(-f))
+def middle(f, p, o, heads, tails):
+    return (1 + (o - 1) * f) ** heads * (1 - f) ** tails
 
 
-p, q = 0.6, 0.4
-fc = K.coin_critical(p)
-# opening
-say("stake 20%: the Kelly fraction", K.coin_kelly(p), 0.2, 1e-12)
-say("more than about 39%: f_c", fc, 0.39, 0.005)
-# every play adds one random number
-say("mean of the log factor at f = 0.2: 0.0201", mu(0.2, p), 0.0201, 5e-5)
-say("standard deviation at f = 0.2: 0.199", sigma(0.2, p), 0.199, 5e-4)
-say("ten times as noisy as it is large", sigma(0.2, p) / mu(0.2, p), 10, 0.2)
+def best(p, o):
+    return max(0.0, (p * o - 1) / (o - 1))
+
+
+crit = K.coin_critical_at_odds
+
+# --- is it a good bet? ---------------------------------------------------------------------------
+say("ten bets: 4 wins of $2 less 6 losses of $1", 4 * 2 - 6 * 1, 2, 0)
+say("20 cents for every dollar", 2 / 10, 0.2, 1e-12)
+say("edge of the 40% coin", 0.4 * 3 - 1, 0.2, 1e-12)
+say("edge of the 60% coin", 0.6 * 2 - 1, 0.2, 1e-12)
 holds(
-    "variance of a two-valued quantity is pq(a - b)^2",
-    abs(
-        (p * ln(1.2) ** 2 + q * ln(0.8) ** 2 - mu(0.2, p) ** 2)
-        - p * q * (ln(1.2) - ln(0.8)) ** 2
-    )
-    < 1e-15,
-)
-# the four facts
-for p_, o_ in [(0.6, 2), (0.4, 3), (0.25, 5), (0.45, 2)]:
-    h = 1e-7
-    say(
-        f"slope at 0 is the edge po - 1 (p={p_}, o={o_})",
-        (mu(h, p_, o_) - mu(0, p_, o_)) / h,
-        p_ * o_ - 1,
-        1e-5,
-    )
-# the best fraction
-say("f*(p, 2) = 2p - 1 = 0.2", K.binary_kelly(p, 2), 0.2, 1e-12)
-say("(3 x 0.6 - 1)/2 = 0.4", (3 * 0.6 - 1) / 2, 0.4, 1e-12)
-say("f*(0.6, 3) = 0.4", K.binary_kelly(0.6, 3), 0.4, 1e-12)
-say("(3 x 0.4 - 1)/2 = 0.1", (3 * 0.4 - 1) / 2, 0.1, 1e-12)
-say("break-even at two to one 1/3", 1 / 3, 0.3333, 5e-5)
-holds(
-    "however generous the odds, f* < p",
+    "at even money po - 1 = p - q",
     all(
-        K.binary_kelly(a, o) < a
-        for a in np.linspace(0.01, 0.99, 99)
-        for o in (1.1, 2, 5, 50, 1e4)
+        abs((2 * x - 1) - (x - (1 - x))) < 1e-12
+        for x in (Fraction(1, 3), 0.45, 0.6, 0.9)
     ),
 )
+for name, p, o, even, edge in table("tbl-edges"):
+    p, o = num(p), num(o)
+    cell(f"tbl-edges: {name[:34]}: break-even", 1 / o, even)
+    cell(f"tbl-edges: {name[:34]}: edge", p * o - 1, edge)
+say("nine wins at 5 cents", 9 * 0.05, 0.45, 1e-12)
+holds("... do not pay for one lost dollar", 9 * 0.05 < 1)
+
+# --- the best stake ------------------------------------------------------------------------------
+say("20% on the 40% coin: a head", 0.80 + 0.2 * 3, 1.40, 1e-12)
+say("10% on the 40% coin: a head", 0.90 + 0.1 * 3, 1.2, 1e-12)
+say("1.4^40 x 0.8^60", middle(0.2, 0.4, 3, 40, 60), 1.07, 0.005)
+say("1.2^40 x 0.9^60", middle(0.1, 0.4, 3, 40, 60), 2.64, 0.005)
 holds(
-    "the peak: 1 + (o - 1) f* = po and 1 - f* = qo/(o - 1)",
-    all(
-        abs(1 + (o - 1) * K.binary_kelly(a, o) - a * o) < 1e-12
-        and abs(1 - K.binary_kelly(a, o) - (1 - a) * o / (o - 1)) < 1e-12
-        for a, o in [(0.6, 2), (0.6, 3), (0.4, 3), (0.3, 5)]
-    ),
+    "the middle of 100 tosses of the 40% coin is 40 heads",
+    binom(100, 0.4).median() == 40,
 )
-say("mu* at even money 0.0201", K.coin_growth_star_at_odds(0.6, 2), 0.0201, 5e-5)
-say("mu* at two to one 0.1483", K.coin_growth_star_at_odds(0.6, 3), 0.1483, 5e-5)
-say(
-    "mu*(p, 2) = log 2 + p log p + q log q",
-    K.coin_growth_star_at_odds(0.6, 2),
-    K.coin_growth_star(0.6),
-    1e-12,
-)
-say("2/1.05 = 1.905", 2 / 1.05, 1.905, 5e-4)
-# the critical fraction
-holds("50 halvings reach 15 decimal places", 2.0**-50 < 1e-15)
-say("f_c(0.6, 2) = 0.389", K.coin_critical_at_odds(0.6, 2), 0.389, 5e-4)
-say("f_c(0.6, 3) = 0.746", K.coin_critical_at_odds(0.6, 3), 0.746, 5e-4)
-say("f_c(0.4, 3) = 0.204", K.coin_critical_at_odds(0.4, 3), 0.204, 5e-4)
-say("f_c(0.45, 2) = 0", K.coin_critical_at_odds(0.45, 2), 0.0, 0)
-holds("0.746 below twice 0.4", K.coin_critical_at_odds(0.6, 3) < 0.8)
-holds("0.389 below twice 0.2", K.coin_critical_at_odds(0.6, 2) < 0.4)
-holds("0.204 above twice 0.1", K.coin_critical_at_odds(0.4, 3) > 0.2)
+stakes = {}
+for f, head, tail, end in table("tbl-stakes"):
+    f = num(f)
+    cell(f"tbl-stakes {f:.0%}: a head", 1 + 2 * f, head)
+    cell(f"tbl-stakes {f:.0%}: a tail", 1 - f, tail)
+    cell(f"tbl-stakes {f:.0%}: the middle", middle(f, 0.4, 3, 40, 60), end)
+    stakes[f] = middle(f, 0.4, 3, 40, 60)
+holds("the best of these stakes is 10%", max(stakes, key=stakes.get) == 0.1)
+say("mean factor of the 60% coin at 20%", 0.6 * 1.2 + 0.4 * 0.8, 1.04, 1e-12)
+say("mean factor of the 40% coin at 20%", 0.4 * 1.4 + 0.6 * 0.8, 1.04, 1e-12)
+say("its two results are 0.6 apart", 1.4 - 0.8, 0.6, 1e-12)
+say("those of the 60% coin 0.4 apart", 1.2 - 0.8, 0.4, 1e-12)
+say("1 + 2 x 0.2", 1 + 2 * 0.2, 1.4, 1e-12)
 holds(
-    "at even money f_c < 2 f* for every p in (0.5, 0.75]",
-    all(K.coin_critical(a) < 2 * (2 * a - 1) for a in np.linspace(0.5005, 0.75, 500)),
-)
-for p_, o_ in [(0.6, 2), (0.4, 3), (0.25, 5)]:
-    say(
-        f"bracket p(o - 1)^2 + q = 1 + po(o - 2) at p={p_}, o={o_}",
-        p_ * (o_ - 1) ** 2 + (1 - p_),
-        1 + p_ * o_ * (o_ - 2),
-        1e-12,
-    )
-for o_ in (1.5, 3, 5):
-    a = 1 / o_ + 1e-3
-    say(
-        f"f_c close to 2 f* near break-even at o={o_}",
-        K.coin_critical_at_odds(a, o_) / K.binary_kelly(a, o_),
-        2,
-        0.02,
-    )
-# a near-certain coin: the simple code's upper end is 1 - 1e-12
-holds(
-    "a coin within reach of the caution exists on the widget's grid (p=0.95, o=5)",
-    1 - K.coin_critical_at_odds(0.95, 5) < 1e-12,
-)
-holds(
-    "the post's examples are all far from it",
-    all(
-        1 - K.coin_critical_at_odds(a, o) > 1e-3
-        for a, o in [(0.6, 2), (0.6, 3), (0.4, 3)]
-    ),
-)
-# the stakes change
-mu_a, mu_b = mu(0.2, p), mu(0.45, p)
-say("mu(0.2) = +0.0201", mu_a, 0.0201, 5e-5)
-say("mu(0.45) = -0.0162", mu_b, -0.0162, 5e-5)
-say("their average +0.0020", (mu_a + mu_b) / 2, 0.0020, 5e-5)
-holds("0.45 is past the critical fraction 0.389", 0.45 > fc)
-say("mu(0.6) = -0.0845", mu(0.6, p), -0.0845, 5e-5)
-say("alternate 0.2 and 0.6: -0.0322", (mu_a + mu(0.6, p)) / 2, -0.0322, 5e-5)
-say("stakes 32.5% on average", (0.2 + 0.45) / 2, 0.325, 1e-12)
-say("mu(0.325) = 0.0116", mu(0.325, p), 0.0116, 5e-5)
-say("nearly six times as fast", mu(0.325, p) / ((mu_a + mu_b) / 2), 5.9, 0.1)
-say("alternate 10% and 30%: 0.0149", (mu(0.1, p) + mu(0.3, p)) / 2, 0.0149, 5e-5)
-holds("10% and 30% both below f_c", 0.3 < fc)
-say("steady 20%: 0.0201", mu(0.2, p), 0.0201, 5e-5)
-holds(
-    "Jensen: the average of mu at two stakes is below mu at their average",
-    all(
-        (mu(a, p) + mu(b, p)) / 2 < mu((a + b) / 2, p)
-        for a, b in [(0.2, 0.45), (0.1, 0.3), (0.0, 0.5)]
-    ),
-)
-# the game changes
-say("half the first coin rate, 0.0101", K.coin_growth_star(0.6) / 2, 0.0101, 5e-5)
-holds("the 45% coin deserves nothing", K.binary_kelly(0.45, 2) == 0)
-say(
-    "doubling about every 69 plays",
-    ln(2) / ((K.coin_growth_star(0.6) + 0) / 2),
-    69,
-    0.5,
-)
-fs = np.linspace(0, 0.9, 91)
-holds(
-    "mu is a straight-line function of p: averaging two coins' curves gives the 52.5% coin's",
-    np.allclose(
-        (K.coin_growth(fs, 0.6) + K.coin_growth(fs, 0.45)) / 2,
-        K.coin_growth(fs, 0.525),
-        atol=1e-15,
-    ),
-)
-say("the best single fraction 0.05", K.binary_kelly(0.525, 2), 0.05, 1e-12)
-say("its growth 0.00125", K.coin_growth_star(0.525), 0.00125, 5e-6)
-say(
-    "eight times slower",
-    ((K.coin_growth_star(0.6)) / 2) / K.coin_growth_star(0.525),
-    8,
-    0.1,
-)
-say("its critical fraction 0.0998", K.coin_critical(0.525), 0.0998, 5e-5)
-say("20% on both shrinks by 0.0103", -(mu(0.2, 0.6) + mu(0.2, 0.45)) / 2, 0.0103, 5e-5)
-say("caption: at best 0.00125", K.coin_growth_star(0.525), 0.00125, 5e-6)
-holds(
-    "caption: the fortune shrinks past about 10%",
-    abs(K.coin_critical(0.525) - 0.1) < 0.005,
-)
-say("the Kelly gambler's own average stake, 10%", (0.2 + 0) / 2, 0.1, 1e-12)
-holds(
-    "10% sits just past the 52.5% coin's critical fraction",
-    0 < 0.1 - K.coin_critical(0.525) < 0.001,
-)
-holds(
-    "so a steady 10% shrinks the fortune, if only very slowly",
-    -1e-4 < (mu(0.1, 0.6) + mu(0.1, 0.45)) / 2 < 0,
+    "at half the stake a win adds the same share on both coins",
+    abs(2 * 0.10 - 1 * 0.20) < 1e-12,
 )
 grid = [
-    (p_, o_)
-    for p_ in np.linspace(0.05, 0.95, 19)
-    for o_ in np.linspace(1.05, 5, 80)
-    if p_ * o_ > 1
+    (p, o)
+    for p in np.linspace(0.05, 0.95, 19)
+    for o in (1.1, 1.5, 2, 3, 5, 8)
+    if p * o > 1.0001
 ]
+h = 1e-6
 holds(
-    "the parabola peaks at (po - 1)/(p(o - 1)^2 + q) = f*/(1 + (o - 2)f*)",
+    "the slope formula is the slope",
     all(
         abs(
-            (p_ * o_ - 1) / (p_ * (o_ - 1) ** 2 + 1 - p_)
-            - K.binary_kelly(p_, o_) / (1 + (o_ - 2) * K.binary_kelly(p_, o_))
+            (p * (o - 1) / (1 + (o - 1) * f) - (1 - p) / (1 - f))
+            - (mu(f + h, p, o) - mu(f - h, p, o)) / (2 * h)
         )
-        < 1e-12
-        for p_, o_ in grid
+        < 1e-5
+        for p, o in grid
+        for f in (0.05, 0.3, 0.6)
+    ),
+)
+for name, at in (
+    ("first log", lambda f, o: ln(1 + (o - 1) * f)),
+    ("second log", lambda f, o: ln(1 - f)),
+):
+    slope = {
+        "first log": lambda f, o: (o - 1) / (1 + (o - 1) * f),
+        "second log": lambda f, o: -1 / (1 - f),
+    }[name]
+    holds(
+        f"the slope of the {name}",
+        all(
+            abs((at(f + h, o) - at(f - h, o)) / (2 * h) - slope(f, o)) < 1e-5
+            for f in (0.05, 0.3, 0.6)
+            for o in (1.5, 2, 3, 6)
+        ),
+    )
+for p, o, f in ((0.6, 2, 0.2), (0.4, 3, 0.1), (0.2, 6, 0.04), (0.9, 4 / 3, 0.6)):
+    q = 1 - p
+    sides = (
+        (p * (o - 1) / (1 + (o - 1) * f), q / (1 - f)),
+        (p * (o - 1) * (1 - f), q * (1 + (o - 1) * f)),
+        (p * (o - 1) - p * (o - 1) * f, q + q * (o - 1) * f),
+        (p * (o - 1) - q, p * (o - 1) * f + q * (o - 1) * f),
+        (p * (o - 1) - q, (o - 1) * f),
+        (p * o - 1, (o - 1) * f),
+    )
+    holds(
+        f"every line of the algebra balances at p={p}",
+        all(abs(a - b) < 1e-9 for a, b in sides),
+    )
+holds(
+    "with no edge the curve only goes down from a stake of 0",
+    all(
+        np.all(np.diff([mu(f, p, o) for f in np.linspace(0, 0.99, 200)]) < 0)
+        for p, o in ((0.45, 2), (0.4, 2), (0.9, 1.05), (0.5, 2), (1 / 3, 3))
     ),
 )
 holds(
-    "a small edge is not enough: p = 0.93, o = 1.1 has edge 0.023 but f_c is 8% short of 2f*",
-    abs(0.93 * 1.1 - 1 - 0.023) < 1e-9
-    and 1 - K.coin_critical_at_odds(0.93, 1.1) / (2 * K.binary_kelly(0.93, 1.1)) > 0.07,
+    "f* is the top of the curve",
+    all(
+        mu(best(p, o), p, o)
+        >= max(mu(f, p, o) for f in np.arange(0, 0.999, 0.001)) - 1e-12
+        for p, o in grid
+    ),
 )
-print(f"{sum(rows)}/{len(rows)} prose numbers check out")
+holds(
+    "at the best stake a win grows your money by exactly your edge",
+    all(abs((o - 1) * best(p, o) - (p * o - 1)) < 1e-12 for p, o in grid),
+)
+say("0.2/2", 0.2 / 2, 0.1, 1e-12)
+for p, o, edge, profit, stake, win in table("tbl-same"):
+    p, o = num(p), num(o)
+    cell(f"tbl-same p={p}: edge", p * o - 1, edge)
+    say(f"tbl-same p={p}: profit", o - 1, num(profit), 1e-9)
+    say(f"tbl-same p={p}: best stake", best(p, o), num(stake), 1e-9)
+    cell(f"tbl-same p={p}: a win multiplies by", 1 + (o - 1) * best(p, o), win)
+
+# --- why twice -------------------------------------------------------------------------------------
+say("brink of the 60% coin", crit(0.6, 2), 0.389, 5e-4)
+say("brink of the 40% coin", crit(0.4, 3), 0.204, 5e-4)
+costs, gains = {}, {}
+for name, gain, rate, cost in table("tbl-cost"):
+    p, o = (0.6, 2) if "60% coin" in name else (0.4, 3)
+    f = num(name.split(",")[-1])
+    cell(f"tbl-cost {name[4:12]} {f:.0%}: gain", (p * o - 1) * f, gain)
+    cell(f"tbl-cost {name[4:12]} {f:.0%}: growth rate", mu(f, p, o), rate)
+    cell(f"tbl-cost {name[4:12]} {f:.0%}: cost", 0.2 * f - mu(f, p, o), cost)
+    say(
+        f"tbl-cost {name[4:12]} {f:.0%}: the printed row adds up",
+        num(gain) - num(rate),
+        num(cost),
+        1.01e-4,
+    )
+    holds(
+        f"tbl-cost {name[4:12]} {f:.0%}: the row says what it is",
+        abs(f - best(p, o) * (2 if "twice" in name else 1)) < 1e-12,
+    )
+    costs[p, "twice" if "twice" in name else "best"] = 0.2 * f - mu(f, p, o)
+    gains[p, "twice" if "twice" in name else "best"] = 0.2 * f
+holds("the table has both coins at both stakes", len(costs) == 4)
+holds(
+    "the cost of the 60% coin goes up about four times",
+    4 < costs[0.6, "twice"] / costs[0.6, "best"] < 4.2,
+)
+holds(
+    "the cost of the 40% coin goes up nearly four times",
+    3.8 < costs[0.4, "twice"] / costs[0.4, "best"] < 4,
+)
+holds(
+    "at the best stake the cost is about half of the gain, on both coins",
+    all(abs(costs[p, "best"] / gains[p, "best"] - 0.5) < 0.02 for p in (0.6, 0.4)),
+)
+say("e^0.0201", math.exp(0.0201), 1.0203, 5e-5)
+say("the pair at 10%", 1 - 1.1 * 0.9, 0.01, 1e-12)
+say("the pair at 20%", 1 - 1.2 * 0.8, 0.04, 1e-12)
+say("0.2^2/2", 0.2**2 / 2, 0.02, 1e-12)
+holds(
+    "on the 60% coin the growth rate is close to 0.2 f - f^2/2",
+    all(
+        abs(mu(f, 0.6) - (0.2 * f - f * f / 2)) < 0.0025
+        for f in np.arange(0, 0.41, 0.01)
+    ),
+)
+parabola = lambda f: 0.2 * f - f * f / 2  # noqa: E731
+holds(
+    "the parabola is 0 at 0 and at 40%, and its top is at 20%",
+    parabola(0) == 0
+    and abs(parabola(0.4)) < 1e-15
+    and abs(max(np.arange(0, 0.41, 0.001), key=parabola) - 0.2) < 1e-9,
+)
+small = [
+    (p, o)
+    for o in np.concatenate(
+        [np.arange(1.02, 2, 0.02), np.arange(2, 16, 0.25), [20, 50, 100]]
+    )
+    for edge in np.arange(0.002, 0.0501, 0.002)
+    for p in [(1 + edge) / o]
+    if p < 1 and best(p, o) <= 0.05
+]
+spread = [crit(p, o) / (2 * best(p, o)) for p, o in small]
+holds(
+    f"edge and best stake both under 5%: the brink is within 2% of the double ({min(spread):.4f} to {max(spread):.4f}, {len(small)} bets)",
+    len(small) > 500 and 0.98 < min(spread) and max(spread) < 1.02,
+)
+say("the first bet of tbl-same: its brink", crit(0.9, 4 / 3), 0.91, 0.005)
+say(
+    "... one and a half times its best stake",
+    crit(0.9, 4 / 3) / best(0.9, 4 / 3),
+    1.5,
+    0.05,
+)
+holds(
+    "on a strong favourite the growth is gone before twice the best stake",
+    all(
+        crit(p, o) < 1.9 * best(p, o)
+        for p, o in ((0.9, 4 / 3), (0.93, 1.1), (0.97, 1.05))
+    ),
+)
+holds(
+    "at even money, twice the best stake is always past the brink",
+    all(mu(2 * (2 * p - 1), p) < 0 for p in np.arange(0.501, 0.7496, 0.0005)),
+)
+for d in (0.02, 0.2, 0.4):
+    x = 2 * d
+    half_sum = -sum(x ** (2 * k) / (2 * k) for k in range(1, 4000))
+    difference = 2 * sum(x ** (2 * k - 1) / (2 * k - 1) for k in range(1, 4000))
+    say(
+        f"half of the sum of the logs, d={d}",
+        half_sum,
+        (ln(1 + x) + ln(1 - x)) / 2,
+        1e-9,
+    )
+    say(f"the difference of the logs, d={d}", difference, ln(1 + x) - ln(1 - x), 1e-9)
+    series = sum(
+        (1 / (2 * (2 * k - 1)) - 1 / (2 * k)) * x ** (2 * k) for k in range(1, 4000)
+    )
+    say(
+        f"the box's series is the growth rate at 2d, d={d}",
+        series,
+        mu(x, (1 + d) / 2),
+        1e-9,
+    )
+say("... on the 60% coin", mu(0.4, 0.6), -0.0024, 5e-5)
+
+# --- the binary search -----------------------------------------------------------------------------
+left, right = 0.2, 1.0
+for step, between, half_, rate, side in table("tbl-search"):
+    half = (left + right) / 2
+    a, b = (num(x) for x in between.split(" and "))
+    holds(
+        f"tbl-search step {step}: between {between}",
+        abs(a - left) < 1e-9 and abs(b - right) < 1e-9,
+    )
+    say(f"tbl-search step {step}: halfway", half, num(half_), 1e-9)
+    cell(f"tbl-search step {step}: growth rate", mu(half, 0.6), rate)
+    up = mu(half, 0.6) > 0
+    holds(
+        f"tbl-search step {step}: {side}",
+        side == ("further right" if up else "further left"),
+    )
+    left, right = (half, right) if up else (left, half)
+holds(
+    "after five steps it is between 37.5% and 40%",
+    abs(left - 0.375) < 1e-9 and abs(right - 0.4) < 1e-9,
+)
+holds("after 50 steps the range is narrower than 10^-15", 1 / 2**50 < 1e-15)
+holds(
+    "the brackets of the box: 1/2 - 1/2, 1/6 - 1/4, 1/10 - 1/6",
+    [Fraction(1, 2 * (2 * k - 1)) - Fraction(1, 2 * k) for k in (1, 2, 3)]
+    == [0, Fraction(1, 6) - Fraction(1, 4), Fraction(1, 10) - Fraction(1, 6)],
+)
+holds(
+    "past the best stake the curve only goes down",
+    all(
+        np.all(np.diff([mu(f, p, o) for f in np.linspace(best(p, o), 0.999, 400)]) < 0)
+        for p, o in grid
+    ),
+)
+say("brink of p = 0.2 at odds of 6", crit(0.2, 6), 0.084, 5e-4)
+
+# --- try it yourself ---------------------------------------------------------------------------------
+say("edge at p = 0.5, o = 3", 0.5 * 3 - 1, 0.5, 1e-12)
+say("best stake", best(0.5, 3), 0.25, 1e-12)
+say("1.5^5 x 0.75^5", middle(0.25, 0.5, 3, 5, 5), 1.80, 0.005)
+say("2^5 x 0.5^5", middle(0.5, 0.5, 3, 5, 5), 1, 1e-12)
+say("twice the best stake is the brink", crit(0.5, 3), 0.5, 1e-9)
+
+# --- bets that change ----------------------------------------------------------------------------------
+say("edge of the 45% coin", 0.45 * 2 - 1, -0.1, 1e-12)
+heads = np.convolve(binom.pmf(range(101), 100, 0.6), binom.pmf(range(101), 100, 0.45))
+holds(
+    "the middle number of heads with both coins is 60 + 45",
+    int(np.searchsorted(np.cumsum(heads), 0.5)) == 105,
+)
+for name, first, second, total in table("tbl-plans"):
+    f = {"Each": 0.2, "5% o": 0.05, "20% ": 0.2}[name[:4]]
+    a = middle(f, 0.6, 2, 60, 40)
+    b = 1.0 if name.startswith("Each") else middle(f, 0.45, 2, 45, 55)
+    for printed, value in ((first, a), (second, b)):
+        shown = printed.strip("$").split("=")[-1].strip()
+        say(
+            f"tbl-plans: {name[:12]}",
+            value,
+            float(shown),
+            decimals(shown) if "." in shown else 1e-9,
+        )
+    cell(f"tbl-plans: {name[:12]}: total", a * b, total)
+    shown = [float(c.strip("$").split("=")[-1]) for c in (first, second)]
+    say(
+        f"tbl-plans: {name[:12]}: the printed row multiplies",
+        shown[0] * shown[1],
+        num(total),
+        0.005,
+    )
+both = lambda f: (mu(f, 0.6) + mu(f, 0.45)) / 2  # noqa: E731
+grid_f = np.arange(0, 0.5, 0.001)
+say(
+    "the best single stake for both coins",
+    grid_f[np.argmax([both(f) for f in grid_f])],
+    0.05,
+    1e-9,
+)
+holds(
+    "... because the two curves average to the 52.5% coin's",
+    all(abs(both(f) - mu(f, 0.525)) < 1e-12 for f in (0.05, 0.2, 0.4)),
+)
+say("the first strategy earns $6.49", middle(0.2, 0.6, 2, 60, 40) - 1, 6.49, 0.005)
+for (name, first, second, average), f in zip(table("tbl-rates"), (0.2, 0.05, 0.2)):
+    x, y = mu(f, 0.6), 0.0 if name.startswith("20% and nothing") else mu(f, 0.45)
+    cell(f"tbl-rates: {name}: 60% coin", x, first)
+    if y:
+        cell(f"tbl-rates: {name}: 45% coin", y, second)
+    else:
+        holds(f"tbl-rates: {name}: 45% coin is 0", num(second) == 0)
+    cell(f"tbl-rates: {name}: average", (x + y) / 2, average)
+    say(
+        f"tbl-rates: {name}: the printed row averages",
+        (num(first) + num(second)) / 2,
+        num(average),
+        5.1e-6,
+    )
+    dollars = num(
+        next(
+            r
+            for r in table("tbl-plans")
+            if r[0][:2] == {"20% and nothing": "Ea"}.get(name, name[:2])
+        )[-1]
+    )
+    say(
+        f"tbl-rates: {name}: 200 tosses at the printed average",
+        math.exp(200 * num(average)),
+        dollars,
+        0.005,
+    )
+
+# --- one toss in numbers and in letters ------------------------------------------------------------------
+chance, factor, log_factor = table("tbl-general")
+say("toss 7: chance of a win", 0.4, num(chance[1]), 1e-12)
+say("toss 7: chance of a loss", 0.6, num(chance[2]), 1e-12)
+cell("toss 7: factor of a win", 1 + (3 - 1) * 0.1, factor[1])
+cell("toss 7: factor of a loss", 1 - 0.1, factor[2])
+cell("toss 7: log factor of a win", ln(1.2), log_factor[1])
+cell("toss 7: log factor of a loss", ln(0.9), log_factor[2])
+say("toss 7: growth rate", 0.4 * ln(1.2) + 0.6 * ln(0.9), 0.0097, 5e-5)
+say("toss 7: growth rate, as printed", 0.4 * 0.1823 + 0.6 * -0.1054, 0.0097, 5e-5)
+say("growth rate of 45%", mu(0.45, 0.6), -0.0162, 5e-5)
+say("average of 20% and 45%", (mu(0.2, 0.6) + mu(0.45, 0.6)) / 2, 0.0020, 5e-5)
+say("(0.0201 - 0.0162)/2 (as printed)", (0.0201 - 0.0162) / 2, 0.0020, 5.1e-5)
+holds(
+    "ten times more slowly than a steady 20%",
+    9.5 < mu(0.2, 0.6) / ((mu(0.2, 0.6) + mu(0.45, 0.6)) / 2) < 10.5,
+)
+say("growth rate of 60%", mu(0.6, 0.6), -0.0845, 5e-5)
+say("average of 20% and 60%", (mu(0.2, 0.6) + mu(0.6, 0.6)) / 2, -0.0322, 5e-5)
+say("(0.0201 - 0.0845)/2 (as printed)", (0.0201 - 0.0845) / 2, -0.0322, 1e-9)
+say("mu(0.1) on the 40% coin", mu(0.1, 0.4, 3), 0.0097, 5e-5)
+say("a 5% cut on even money", 2 / 1.05, 1.905, 5e-4)
+say("the edge after it, in cents", 100 * (0.6 * 2 / 1.05 - 1), 14, 0.5)
+say("the edge after a 20% cut", 0.6 * 2 / 1.2 - 1, 0, 1e-12)
+
+# --- the puzzle that ends the part --------------------------------------------------------------------------
+say("gamblers who still hold money after ten tosses", 0.6**10, 0.006, 5e-4)
+say("the mean of their money", 1.2**10, 6.19, 0.005)
+
+# a simulation of the law for changing bets: two coins in turn, 20% and nothing
+rng = np.random.default_rng(1961)
+h60 = rng.binomial(500_000, 0.6, 2_000)
+steps = (h60 * ln(1.2) + (500_000 - h60) * ln(0.8)) / 1_000_000
+holds(
+    f"after a million tosses the average step is near 0.0101 ({steps.min():.4f} to {steps.max():.4f})",
+    abs(steps.min() - 0.01007) < 8e-4 and abs(steps.max() - 0.01007) < 8e-4,
+)
+for sentence in (
+    "At the best stake, a win grows your money by exactly your edge.",
+    "Doubling the stake doubles the gain and quadruples the cost.",
+    "A strategy's growth rate is the average of the growth rates of its bets.",
+):
+    appears(sentence)
+
+print(f"\n{sum(rows)}/{len(rows)} checks passed")
+raise SystemExit(0 if all(rows) else 1)

@@ -1,5 +1,4 @@
-// Checks Part 2's widget, "Kelly's fraction and the critical fraction over the chance and
-// the odds": the numbers the prose quotes from it, the tiles at every slider setting, and
+// Checks Part 2's widget, "The best stake and the brink, for every bet": the numbers the prose quotes from it, the tiles at every slider setting, and
 // every point the scene draws, for NaN, Infinity and heights off the box.
 //   node series/favorable-games/widgets/check_part2.mjs
 // The widget computes every tile and every height with the favkit.js functions called
@@ -17,74 +16,76 @@ function ok(cond, what) {
 }
 const near = (a, b, tol) => Math.abs(a - b) <= tol;
 
-// The tiles show oddsAfterCut(o, c) and, from those odds, breakEvenChance, kellyAtOdds,
-// criticalAtOdds and growthAtOdds, at these digits.
+// The tiles show oddsAfterCut(o, c) and, from those odds, breakEvenChance, kellyAtOdds and
+// criticalAtOdds, at these digits. The two labels in the scene repeat the last two.
+const share = (f) => `${(100 * f).toFixed(1)}%`;
 function tilesAt(p, o, c) {
   const oc = K.oddsAfterCut(o, c);
-  const g = K.growthAtOdds(p, oc);
   const fc = K.criticalAtOdds(p, oc);
   return {
     odds: oc.toFixed(3),
     even: oc >= 1 ? K.breakEvenChance(oc).toFixed(3) : "above 1",
-    f: K.kellyAtOdds(p, oc).toFixed(3),
-    fc: fc > 0.9995 ? "above 0.999" : fc.toFixed(3),
-    g: g > 0 ? "+" + g.toFixed(4) : "0",
+    f: share(K.kellyAtOdds(p, oc)),
+    fc: fc > 0.9995 ? "above 99.9%" : share(fc),
   };
 }
 const tileCase = (p, o, c, want, what) => {
   const t = tilesAt(p, o, c);
   const good = Object.keys(want).every((k) => t[k] === want[k]);
-  console.log(`p=${p} o=${o} c=${c}: odds ${t.odds}, break-even ${t.even}, f* ${t.f}, f_c ${t.fc}, growth ${t.g}`);
+  console.log(`p=${p} o=${o} c=${c}: odds ${t.odds}, break-even ${t.even}, f* ${t.f}, f_c ${t.fc}`);
   ok(good, what);
 };
 
 // --- the claims in the prose, in the order the post makes them ---------------------------
 
-// "At even money ... the Kelly fraction is the edge itself, f*(p, 2) = 2p - 1 = p - q", and
-// f*(p, o) = (po - 1)/(o - 1) = p - q/(o - 1)
+// At even money the best stake is the edge itself, f* = 2p - 1 = p - q, and at any odds
+// f* = (po - 1)/(o - 1) = p - q/(o - 1). "At the best stake, a win grows your money by
+// exactly your edge."
 for (const p of [0.51, 0.6, 0.75, 0.95]) {
   ok(near(K.kellyAtOdds(p, 2), K.kellyFraction(p), 1e-12), `at even money f*(p, 2) is p - q (p=${p})`);
   for (const o of [1.5, 2.5, 3, 4.25]) {
-    if (p * o > 1) ok(near(K.kellyAtOdds(p, o), p - (1 - p) / (o - 1), 1e-12), `(po - 1)/(o - 1) = p - q/(o - 1) at p=${p} o=${o}`);
+    if (p * o > 1) {
+      ok(near(K.kellyAtOdds(p, o), p - (1 - p) / (o - 1), 1e-12), `(po - 1)/(o - 1) = p - q/(o - 1) at p=${p} o=${o}`);
+      ok(near((o - 1) * K.kellyAtOdds(p, o), p * o - 1, 1e-12), `a win adds the edge at p=${p} o=${o}`);
+    }
   }
 }
-// "At two to one the same coin deserves (3 x 0.6 - 1)/2 = 0.4, twice as much."
+// the 60% coin at odds of 3
 ok(near((3 * 0.6 - 1) / 2, 0.4, 1e-12) && near(K.kellyAtOdds(0.6, 3), 0.4, 1e-12), "the 60% coin at two to one: 0.4");
-// "At even money it is 1/2, but at two to one it is 1/3 ... (3 x 0.4 - 1)/2 = 0.1"
+// "At even money it is 1/2 ... At odds of 3 it is 1/3", and the 40% coin's best stake is 0.1
 ok(near(K.breakEvenChance(2), 0.5, 1e-12) && near(K.breakEvenChance(3), 1 / 3, 1e-12), "break-even 1/2 and 1/3");
 ok(near(K.kellyAtOdds(0.4, 3), 0.1, 1e-12), "the 40% coin at two to one: 0.1");
-// "On the 60% coin it is 0.0201 per toss at even money and 0.1483 at two to one."
+// the best growth rates of the 60% coin at even money and at odds of 3
 ok(K.growthAtOdds(0.6, 2).toFixed(4) === "0.0201" && K.growthAtOdds(0.6, 3).toFixed(4) === "0.1483", "mu* 0.0201 and 0.1483");
 // mu*(p, o) = p log(po) + q log(qo/(o - 1)) is the growth at f*
 for (const [p, o] of [[0.6, 2], [0.6, 3], [0.4, 3], [0.25, 5], [0.9, 1.5]]) {
   const q = 1 - p;
   ok(near(K.growthAtOdds(p, o), p * Math.log(p * o) + q * Math.log((q * o) / (o - 1)), 1e-12), `mu* closed form at p=${p} o=${o}`);
 }
-// "A 5% cut turns even money into odds of 2/1.05 = 1.905."
+// "A cut of 5% ... so a bet at even money brings back 2/1.05 = 1.905 dollars and not 2."
 ok((2 / 1.05).toFixed(3) === "1.905" && K.oddsAfterCut(2, 0.05).toFixed(3) === "1.905", "a 5% cut: odds 1.905");
-// "On the 60% coin the critical fraction is 0.389 at even money and 0.746 at two to one;
-// the 40% coin at two to one has 0.1 and 0.204; and the 45% coin at even money has no
-// edge, so both fractions are 0."
+// "On the 60% coin ... the brink is at 38.9%. On the 40% coin ... the brink is at 20.4%."
+// The 45% coin at even money has no edge, so both are 0.
 ok(K.criticalAtOdds(0.6, 2).toFixed(3) === "0.389", "f_c 0.389");
 ok(K.criticalAtOdds(0.6, 3).toFixed(3) === "0.746", "f_c 0.746");
 ok(K.criticalAtOdds(0.4, 3).toFixed(3) === "0.204", "f_c 0.204");
 ok(K.criticalAtOdds(0.45, 2) === 0 && K.kellyAtOdds(0.45, 2) === 0, "no edge, both fractions 0");
 ok(near(K.criticalAtOdds(0.6, 2), K.criticalFraction(0.6), 1e-12), "at even money criticalAtOdds is the coin's critical fraction");
-// "the bracket equals 1 + po(o - 2), which is o - 1 at break-even"
+// the cost of the swings near f = 0 is f^2/2 times p(o - 1)^2 + q, which is 1 + po(o - 2)
 for (const [p, o] of [[0.6, 2], [0.4, 3], [0.25, 5], [0.7, 1.4]]) {
   const q = 1 - p;
   ok(near(p * (o - 1) ** 2 + q, 1 + p * o * (o - 2), 1e-12), `p(o - 1)^2 + q = 1 + po(o - 2) at p=${p} o=${o}`);
   ok(near(1 + (1 / o) * o * (o - 2), o - 1, 1e-12), `bracket is o - 1 at break-even, o=${o}`);
 }
-// "At even money the critical fraction is always below twice the Kelly fraction ... At
-// longer odds it can sit a little above: 0.204 against twice 0.1."
+// "At even money ... twice the best stake is always past the brink." On the 40% coin at odds
+// of 3 "it comes a little late, at 20.4%."
 for (let i = 501; i <= 750; i++) {
   const p = i / 1000;
   if (!(K.criticalAtOdds(p, 2) < 2 * K.kellyAtOdds(p, 2))) ok(false, `f_c < 2 f* at even money, p=${p}`);
 }
 checks++;
 ok(K.criticalAtOdds(0.4, 3) > 2 * K.kellyAtOdds(0.4, 3), "at two to one, the 40% coin's f_c exceeds twice f*");
-// "near break-even f_c is close to 2 f*": within 1% of it a hundredth above break-even
+// "It is a good one when your edge and your best stake are both small": close to 2 f* near break-even
 for (const o of [1.5, 2, 3, 5]) {
   const p = 1 / o + 0.001;
   const r = K.criticalAtOdds(p, o) / K.kellyAtOdds(p, o);
@@ -92,13 +93,27 @@ for (const o of [1.5, 2, 3, 5]) {
 }
 
 // The paragraph that drives the widget, in order.
-tileCase(0.6, 2, 0, {odds: "2.000", even: "0.500", f: "0.200", fc: "0.389", g: "+0.0201"}, "start: break-even 0.5, f* 0.2, f_c 0.389");
-tileCase(0.6, 3, 0, {f: "0.400", fc: "0.746"}, "odds of 3: f* 0.4, f_c 0.746");
-tileCase(0.4, 3, 0, {f: "0.100", fc: "0.204"}, "the 40% coin at two to one: 0.1 and 0.204");
-tileCase(0.6, 2, 0.05, {odds: "1.905", even: "0.525", f: "0.158", fc: "0.309"}, "a 5% cut: odds 1.905, break-even 0.525, 0.158 and 0.309");
-tileCase(0.6, 2, 0.2, {even: "0.600", f: "0.000", fc: "0.000", g: "0"}, "a 20% cut: break-even 0.6, both fractions 0");
-tileCase(0.95, 1.05, 0.25, {odds: "0.840", even: "above 1", f: "0.000", fc: "0.000", g: "0"}, "lowest odds, largest cut");
-tileCase(0.95, 5, 0, {fc: "above 0.999"}, "a near-certain coin at long odds: f_c above 0.999");
+tileCase(0.6, 2, 0, {odds: "2.000", even: "0.500", f: "20.0%", fc: "38.9%"}, "start: break-even 0.5, f* 20.0%, f_c 38.9%");
+tileCase(0.6, 3, 0, {f: "40.0%", fc: "74.6%"}, "odds of 3: f* 40.0%, f_c 74.6%");
+tileCase(0.4, 3, 0, {f: "10.0%", fc: "20.4%"}, "the 40% coin at odds of 3: 10.0% and 20.4%");
+tileCase(0.34, 3, 0, {f: "1.0%"}, "at odds of 3 and a chance of 0.34 the best stake is 1.0%");
+tileCase(0.33, 3, 0, {f: "0.0%", fc: "0.0%"}, "... and at 0.33 both are 0");
+tileCase(0.6, 2, 0.05, {odds: "1.905", even: "0.525", f: "15.8%", fc: "30.9%"}, "a 5% cut: odds 1.905, break-even 0.525, 15.8% and 30.9%");
+tileCase(0.6, 2, 0.2, {even: "0.600", f: "0.0%", fc: "0.0%"}, "a 20% cut: break-even 0.6, both fractions 0");
+tileCase(0.95, 1.05, 0.25, {odds: "0.840", even: "above 1", f: "0.0%", fc: "0.0%"}, "lowest odds, largest cut");
+tileCase(0.95, 5, 0, {fc: "above 99.9%"}, "a near-certain coin at long odds: f_c above 99.9%");
+// The scene says "no edge: stake nothing" when f* is at most 1e-9. In whole numbers the edge
+// is above 0 exactly when i(20 + j) > 20(100 + k), with p = i/100, o = 1 + j/20, c = k/100.
+let wrongLabels = 0;
+for (let i = 5; i <= 95; i++) {
+  for (let j = 1; j <= 80; j++) {
+    for (let k = 0; k <= 25; k++) {
+      const f = K.kellyAtOdds(i / 100, K.oddsAfterCut(1 + j / 20, k / 100));
+      if (f > 1e-9 !== i * (20 + j) > 20 * (100 + k)) wrongLabels++;
+    }
+  }
+}
+ok(wrongLabels === 0, `the scene says "no edge" exactly when there is none (${wrongLabels} settings disagree)`);
 
 // --- every slider setting -----------------------------------------------------------------
 // Finite; 0 <= f* < p, zero exactly at or below break-even; the growth tile is the peak of

@@ -1,14 +1,14 @@
 ---
 title: "Favorable Games, Part 2: The Bet, the Best and the Brink"
-subtitle: "Three fractions decide a fortune: the one you stake, Kelly's best one, and the critical one past which a game in your favour ruins you. How to find the last two at any odds, when every play repeats one bet and when the plays differ"
-description: "The Kelly fraction and the critical fraction at any odds, found by calculus and by bisection. Then what becomes of them when the stakes or the game change from play to play, so the log factors stay independent but no longer share a distribution: Kelly's rule holds play by play, a stake past the critical fraction spends growth that other plays must earn, and steady stakes beat shaky ones."
+subtitle: "How much to stake when a win does not pay even money, why twice the best stake is too much, and what to do when the bets keep changing"
+description: "A coin that lands heads only 40% of the time is worth a bet if heads pays enough. The best stake is your edge divided by the profit on a winning dollar, so that a win grows your money by exactly your edge. Double that stake, and the gain doubles while the cost of the swings quadruples, and nothing is left. When the bets change from toss to toss, give each one its own best stake."
 author: "Ravi Kalia"
 date: "2026-12-16"
 order: 2
 draft: true
 categories: [Favorable Games, Mathematics, Statistics]
 image: "./cover.png"
-tags: [kelly-criterion, critical-fraction, law-of-large-numbers, independence, concavity, bisection, breiman, gambling]
+tags: [kelly-criterion, odds, critical-fraction, binary-search, law-of-large-numbers, breiman, gambling]
 jupyter: favorable-games-blog
 series-dir: ../../series/favorable-games
 bibliography: ../../series/favorable-games/references.bib
@@ -36,177 +36,380 @@ import numpy as np
 from favgames import kelly as K
 from favgames import plot as fp
 from favgames import rbridge
-from favgames import report as R
 
 fp.setup()
 
-# Part 1's coin: heads with chance 0.6, at even money
-p = 0.6
-f_star = K.coin_kelly(p)
-mu_star = K.coin_growth_star(p)
-f_c = K.coin_critical(p)
-
 
 def mu(f, p, o=2.0):
-    """mu(f; p, o), the growth rate of staking f on heads at odds o."""
+    """The growth rate of staking f on a bet that wins with chance p at odds o."""
     return float(K.coin_growth_at_odds(f, p, o))
 
 
-def sigma(f, p, o=2.0):
-    """sigma(f; p, o), the standard deviation of one play's log factor."""
-    return float(np.sqrt(p * (1 - p)) * (np.log1p((o - 1) * f) - np.log1p(-f)))
-
-
-# the stakes that change: 20% and 45% in turn on the 60% coin
-f_a, f_b = 0.2, 0.45
-mu_alt = (mu(f_a, p) + mu(f_b, p)) / 2
-f_mid = (f_a + f_b) / 2
-
-# the games that change: a 60% coin and a 45% coin in turn, both at even money
-p_good, p_bad = 0.6, 0.45
-p_avg = (p_good + p_bad) / 2
-mu_per_play = (mu(K.binary_kelly(p_good, 2), p_good) + mu(K.binary_kelly(p_bad, 2), p_bad)) / 2
-f_one = K.binary_kelly(p_avg, 2)
-mu_one = mu(f_one, p_avg)
-f_one_c = K.coin_critical_at_odds(p_avg, 2)
-mu_both_20 = (mu(0.2, p_good) + mu(0.2, p_bad)) / 2
+# the two coins of this part: 60% heads at even money, and 40% heads at odds of 3
+P60, O60 = 0.6, 2
+P40, O40 = 0.4, 3
+BEST60, BRINK60 = K.binary_kelly(P60, O60), K.coin_critical_at_odds(P60, O60)
+BEST40, BRINK40 = K.binary_kelly(P40, O40), K.coin_critical_at_odds(P40, O40)
 ```
 
-Part 1 left a gambler with two numbers for a coin that lands heads 60% of the time and pays even money: stake 20% of the fortune on every toss and it grows as fast as it can; stake more than about 39% and it shrinks to nothing, though every toss favours the gambler. This part shows how to find both fractions at any odds, and what becomes of them when the gambler does not make the same bet on every play.
+When a win does not pay even money, "stake your edge" is no longer the right rule. This part finds the one that is.
 
-Real gamblers rarely bet the same way twice. A gambler at the races stakes more on the horse they fancy and nothing on the race they don't. Part 1's law of large numbers needed every play to be the same bet, so it says nothing yet about them. This part goes in two steps. First, every play repeats one bet, now at any odds, so the plays' random log factors all share one distribution. Then the bets differ from play to play, so the log factors have different distributions, though they stay independent.
+Part 1 had one coin and a friend who paid even money. The coin landed heads 60% of the time, and the best stake was 20% of your money on every toss. Most bets you will ever be offered look different. A horse that rarely wins may bring you five dollars of profit for every dollar you put on it. A horse that nearly always wins may bring a few cents. And the next race has other horses at other prices.
 
-## Every play adds one random number to the log of the fortune
+So there are three questions to answer:
 
-As in Part 1, write $S_0$ for the fortune you start with, $S_n$ for your fortune after $n$ plays, and $V_k = S_k/S_{k-1}$ for the factor by which play $k$ multiplies it. The fortune is a product of these factors, so its logarithm is a sum:
+1. How much should you stake when a win does not pay even money?
+2. Where is the brink, the stake past which your money shrinks away?
+3. What should you do when the bets change from one toss to the next?
 
-$$
-\log\frac{S_n}{S_0} = W_1 + W_2 + \cdots + W_n, \qquad\text{where } W_k = \log V_k .
-$$
+## A coin that usually lands tails can be worth a bet
 
-Call $W_k$ play $k$'s **log factor**; it is the letter Breiman uses in his equation (2.3), and $\log$ is the natural logarithm, as throughout the series. Dividing by $n$ gives the average of the log factors, the **growth per play so far**:
+Your friend takes out a new coin. This one lands heads only 40% of the time, so the friend offers to pay more. Put \$1 on heads, and if heads comes up you get \$3 back: your own dollar and \$2 of profit. If tails comes up, you lose your dollar. Do you play?
 
-$$
-\bar W_n = \frac{W_1 + W_2 + \cdots + W_n}{n} = \frac{1}{n}\log\frac{S_n}{S_0} .
-$$
+Count ten bets of \$1. On average 4 of them land heads, and each of those wins \$2, which makes \$8. The other 6 land tails and lose \$1 each, which makes \$6. So after ten bets you are \$2 ahead. That is 20 cents for every dollar you bet, and yes, you play. You lose more often than you win, but the wins are big enough to pay for the losses and leave something over.
 
-Turned around, $S_n = S_0\, e^{n \bar W_n}$: the fortune grows or shrinks exponentially, at whatever rate $\bar W_n$ settles at.
+To compare bets we need a word for what a win brings. The **odds** of a bet are the number of dollars that a winning dollar brings back, with your own dollar included. We write them $o$. The 40% coin has $o = 3$. The 60% coin of Part 1 paid even money: a winning dollar came back as \$2, so it had $o = 2$. Because your own dollar is included, the *profit* on a winning dollar is always $o - 1$. It is \$2 on the 40% coin, and \$1 at even money.^[Bookmakers call these *decimal odds*. At a British racetrack the 40% coin would be quoted as "two to one", which counts the profit and leaves out your own dollar.]
 
-The letters follow a convention from statistics, and the whole series keeps it. A capital Latin letter ($S$, $V$, $W$) is random, apart from the starting fortune $S_0$. A Greek letter is a fixed number, and so is a small letter that describes the game or the bet, such as $p$ or $f$. A bar marks an average over plays, a star marks the best, and a hat marks an estimate. As in Part 1, each log factor has a mean and a variance,
+Your **edge** is what a dollar earns on average. With chance $p$ the dollar comes back as $o$ dollars, and otherwise it does not come back at all. So on average it comes back as $p \times o$ dollars, which we write $po$. You paid \$1 for it, so
 
 $$
-\mu_k = \mathbb{E}W_k, \qquad \sigma_k^2 = \mathbb{E}\bigl(W_k - \mu_k\bigr)^2,
+\text{edge} = po - 1 .
 $$
 
-where $\mathbb{E}$ is the expected value, the average over every way the plays could go. The mean $\mu_k$ is where $W_k$ balances, and the standard deviation $\sigma_k$ is how far $W_k$ typically lands from it. Both keep the subscript $k$, because a different bet on play $k$ gives $W_k$ a different distribution.
+On the 40% coin that is $0.4 \times 3 - 1 = 0.2$, the 20 cents we counted. On the 60% coin it is $0.6 \times 2 - 1 = 0.2$, exactly the same. (Part 1 wrote the edge as $p - q$, where $q = 1 - p$ is the chance of losing. At even money the two agree, because $2p - 1 = p - (1 - p) = p - q$.)
 
-On a coin the log factor takes only two values. Write $p$ for the chance of heads and $q = 1 - p$ for the chance of tails, and stake a fraction $f$ of your fortune on heads at **odds** $o$: a winning dollar comes back as $o$ dollars, your stake included, so even money is $o = 2$, and two to one, a profit of 2 for every 1 staked, is $o = 3$. A head multiplies the fortune by $(1 - f) + of = 1 + (o - 1)f$, the money you kept plus your stake back $o$ times over, and a tail by $1 - f$. So $W_k$ is $\log\bigl(1 + (o - 1)f\bigr)$ with chance $p$ and $\log(1 - f)$ with chance $q$, and its mean is
+You have an edge when $po$ is above 1, which means that $p$ is above $1/o$. We call $1/o$ the **break-even chance**. At even money it is $1/2$, so you need a coin that lands heads more than half the time. At odds of 3 it is $1/3$, and a coin that lands heads 40% of the time is good enough. @tbl-edges compares four bets.
 
-$$
-\mu(f; p, o) = p\log\bigl(1 + (o - 1)f\bigr) + q\log(1 - f),
-$$
+| Bet | Chance of a win, $p$ | Odds, $o$ | Break-even chance, $1/o$ | Edge, $po - 1$ |
+|---|:-:|:-:|:-:|:-:|
+| The 60% coin at even money | 0.60 | 2 | 0.500 | +0.200 |
+| The 40% coin at odds of 3 | 0.40 | 3 | 0.333 | +0.200 |
+| The 40% coin at even money | 0.40 | 2 | 0.500 | −0.200 |
+| A horse that wins nine races in ten | 0.90 | 1.05 | 0.952 | −0.055 |
 
-the **growth rate** of the bet. The semicolon separates what you choose, $f$, from what the game fixes, $p$ and $o$; when the game is clear from the context we write $\mu(f)$, as Part 1 did. As Part 1 found for the even-money coin, a quantity that takes the value $a$ with chance $p$ and $b$ with chance $q$ has variance $pq(a - b)^2$,^[Its mean is $pa + qb$, so it lands $q(a - b)$ above the mean with chance $p$ and $p(a - b)$ below it with chance $q$, and $p \cdot q^2(a - b)^2 + q \cdot p^2(a - b)^2 = pq(a - b)^2$.] so the log factor's standard deviation is
+: Four bets. You have an edge when the chance of a win is above the break-even chance. {#tbl-edges}
 
-$$
-\sigma(f; p, o) = \sqrt{pq}\,\Bigl[\log\bigl(1 + (o - 1)f\bigr) - \log(1 - f)\Bigr].
-$$
+The horse in the last row is a bad bet. It nearly always wins, but each win brings only 5 cents of profit on the dollar. Nine wins bring in 45 cents, and the one loss costs a whole dollar. **Whether a bet is good depends on the chance and the odds together.** A long shot can be a good bet, and a near-certainty can be a bad one.
 
-On Part 1's coin, staking $f = 0.2$ at even money gives a mean of 0.0201 per toss and a standard deviation of 0.199: one toss's log factor is ten times as noisy as it is large, which is why the fortune's fate shows only over many plays.
+## The best stake is your edge divided by the profit on a winning dollar
 
-## When every play repeats one bet, the fortune grows at the rate μ(f)
+Our two coins have the same edge, 20 cents on the dollar. Part 1's rule was "stake your edge", so let's try a stake of 20% on the 40% coin.
 
-Start with the simplest gambler, who makes the same bet on every play: the same fraction $f$, on the same coin, at the same odds. Each log factor depends only on its own toss, and the tosses are independent, so $W_1, W_2, \dots$ are independent. They also share one distribution, so every play has the same mean, $\mu_k = \mu(f)$ for every $k$. Random quantities like these are called **independent and identically distributed**, or **iid** for short. For them the strong law of large numbers says that, with probability 1,
+Say you hold \$1. You bet 20 cents of it and keep 80 cents. If the coin lands heads, the 20 cents come back as 60 cents, and you hold $0.80 + 0.60 = 1.40$ dollars. If it lands tails, you hold the 80 cents that you kept. So a head multiplies your money by 1.4, and a tail multiplies it by 0.8.
 
-$$
-\bar W_n \to \mu(f) \quad\text{as } n \to \infty ,
-$$
-
-as long as the mean is finite [@williams1991, chap. 12]. Since $S_n = S_0\, e^{n\bar W_n}$, the sign of $\mu(f)$ decides the fortune's fate. If $\mu(f) > 0$, then $n \bar W_n$ grows without limit and so does the fortune; if $\mu(f) < 0$, the fortune shrinks to zero. Every question about the three fractions is a question about the shape of the curve $\mu(f)$. Differentiating each term gives its slope,
+As in Part 1, we judge a stake by the gambler in the middle of a crowd, because a few lucky gamblers can make an average look good. In 100 tosses of this coin the gambler in the middle throws 40 heads and 60 tails. They end with
 
 $$
-\mu'(f) = \frac{p(o - 1)}{1 + (o - 1)f} - \frac{q}{1 - f},
+1.4^{40} \times 0.8^{60} = 1.07
 $$
 
-and four facts fix the curve's shape for any coin and any odds above 1:
+dollars. That is 7 cents of profit after 100 bets, every one of them in their favour. Now try half the stake. At 10% a head multiplies the money by $0.90 + 0.30 = 1.2$ and a tail multiplies it by 0.9, so the gambler in the middle ends with
 
-1. $\mu(0) = 0$: betting nothing leaves the fortune where it is.
-2. The slope of $\mu$ at $f = 0$ is $po - 1$. This is the **edge**, the expected profit on a dollar bet: the dollar comes back as $o$ dollars with chance $p$, so as $po$ dollars on average.
-3. The slope falls as $f$ grows, so the curve bends downward everywhere. Such a curve is called **concave**.
-4. As $f$ approaches 1, $\log(1 - f)$ falls to $-\infty$, and $\mu(f)$ falls with it: staking nearly everything is ruinous whenever tails can happen.
+$$
+1.2^{40} \times 0.9^{60} = 2.64
+$$
+
+dollars. Half the stake does much better. @tbl-stakes tries a few more.
+
+| Stake | A head multiplies your money by | A tail multiplies it by | The gambler in the middle after 100 tosses |
+|:-:|:-:|:-:|:-:|
+| 5% | 1.1 | 0.95 | \$2.09 |
+| 10% | 1.2 | 0.90 | \$2.64 |
+| 15% | 1.3 | 0.85 | \$2.10 |
+| 20% | 1.4 | 0.80 | \$1.07 |
+| 25% | 1.5 | 0.75 | \$0.35 |
+
+: Five stakes on the 40% coin at odds of 3, starting from \$1. {#tbl-stakes}
+
+So on the 40% coin the best of these stakes is 10%, half of what the 60% coin deserved with the same edge. Why?
+
+Compare one toss of each coin at a stake of 20%.
+
+- On the 60% coin your money is multiplied by 1.2 or by 0.8, and the mean factor is $0.6 \times 1.2 + 0.4 \times 0.8 = 1.04$.
+- On the 40% coin it is multiplied by 1.4 or by 0.8, and the mean factor is $0.4 \times 1.4 + 0.6 \times 0.8 = 1.04$ again.
+
+The means agree because the edges agree. But the 40% coin swings wider: its two results are 0.6 apart, and those of the 60% coin are only 0.4 apart. Part 1 showed that swings cost you growth, because winning 10% and then losing 10% leaves you 1% down. Wider swings cost more, so the 40% coin calls for a smaller stake.
+
+Why *half* the stake, and not a third? A winning dollar brings \$2 of profit on the 40% coin and \$1 on the 60% coin. So at half the stake a win still adds the same share to your money: $2 \times 10\%$ on one coin, and $1 \times 20\%$ on the other. The formula will show that this is no accident.
+
+### The formula, for any chance and any odds
+
+Stake a fraction $f$ of your money, and you keep the rest, $1 - f$. If you win, the stake comes back $o$ times over, as $o \times f$. So a win multiplies your money by
+
+$$
+(1 - f) + o \times f = 1 + (o - 1)f ,
+$$
+
+and a loss multiplies it by $1 - f$. Check the first one on the 40% coin at a stake of 20%: $1 + 2 \times 0.2 = 1.4$, as we found.
+
+Part 1 measured a stake by its growth rate, the mean of the log of one toss's factor. The stake with the largest growth rate wins in the long run. Here the log is $\log\bigl(1 + (o - 1)f\bigr)$ with chance $p$ and $\log(1 - f)$ with chance $q$, so the growth rate is
+
+$$
+\mu(f) = p \log\bigl(1 + (o - 1) f\bigr) + q \log(1 - f) .
+$$
+
+At even money $o - 1$ is 1, and this is the formula of Part 1.
+
+The best stake is at the top of this curve, where the slope is 0. So we need the slope of each log. The slope of $\log x$ is $1/x$, and there are two things to watch:
+
+- In the first log, the number inside is $1 + (o - 1)f$. It grows $o - 1$ times as fast as $f$ does. So the slope is $o - 1$ times as steep, and it is $\dfrac{o - 1}{1 + (o - 1)f}$. (This is the chain rule.)
+- In the second log, the number inside is $1 - f$. It falls as $f$ grows. So the slope gets a minus sign, and it is $-\dfrac{1}{1 - f}$.
+
+Multiply each slope by its chance and add, and you have the slope of the growth rate:
+
+$$
+\mu'(f) = \frac{p(o - 1)}{1 + (o - 1) f} - \frac{q}{1 - f} .
+$$
+
+Set it to 0 and solve for $f$, one step at a time:^[This is the top of the curve and not the bottom, because the slope only falls as $f$ grows. The first fraction gets smaller, since its denominator grows. The second gets larger, since its denominator shrinks, and it is subtracted.]
+
+$$
+\begin{aligned}
+\frac{p(o - 1)}{1 + (o - 1)f} &= \frac{q}{1 - f} && \text{the two parts of the slope cancel} \\
+p(o - 1)(1 - f) &= q\bigl(1 + (o - 1)f\bigr) && \text{multiply both sides by both denominators} \\
+p(o - 1) - p(o - 1)f &= q + q(o - 1)f && \text{multiply out} \\
+p(o - 1) - q &= p(o - 1)f + q(o - 1)f && \text{collect the } f \text{ terms on the right} \\
+p(o - 1) - q &= (o - 1)f && \text{because } p + q = 1 \\
+po - 1 &= (o - 1)f && \text{because } p(o - 1) - q = po - (p + q) .
+\end{aligned}
+$$
+
+The last line is worth reading in words. On the left is your edge. On the right is how much a win adds to each dollar you hold, because a win multiplies your money by $1 + (o - 1)f$. So:
+
+**At the best stake, a win grows your money by exactly your edge.**
+
+Now divide by the profit $o - 1$, and you have the best stake itself:
+
+$$
+f^* = \frac{po - 1}{o - 1} = \frac{\text{your edge}}{\text{the profit on a winning dollar}} .
+$$
+
+On the 40% coin it is $0.2/2 = 0.1$, the 10% that did best in the table. At even money the profit on a winning dollar is 1. Dividing by 1 changes nothing, and that is why Part 1 could simply say "stake your edge".
+
+What if you have no edge? Then $po - 1$ is 0 or less, and the formula puts the top of the curve at 0 or to the left of it. From a stake of 0 on, the curve only goes down. So the best stake is nothing.
+
+@tbl-same lists four bets with the same edge.
+
+| Chance of a win, $p$ | Odds, $o$ | Edge, $po - 1$ | Profit on a winning dollar, $o - 1$ | Best stake, $f^*$ | A win multiplies your money by |
+|:-:|:-:|:-:|:-:|:-:|:-:|
+| 0.9 | 4/3 | 0.2 | 1/3 | 60% | 1.2 |
+| 0.6 | 2 | 0.2 | 1 | 20% | 1.2 |
+| 0.4 | 3 | 0.2 | 2 | 10% | 1.2 |
+| 0.2 | 6 | 0.2 | 5 | 4% | 1.2 |
+
+: Four bets with the same edge, and four very different best stakes. {#tbl-same}
+
+Every one of them earns 20 cents on the dollar, and at the best stake a win always grows your money by 20%. But the stakes run from 60% down to 4%. The rarer the win, the more profit it brings, and the less you need to stake for a win to be worth 20%.
+
+## At about twice the best stake, the growth is gone
+
+@fig-curves draws the growth rates of our two coins. Both curves have the shape we met in Part 1. They start at 0, climb to the best stake, come back down to 0 at the brink, and keep falling. On the 60% coin the best stake is 20% and the brink is at 38.9%. On the 40% coin the best stake is 10% and the brink is at 20.4%. Each brink is close to *twice* the best stake. Why twice?
+
+```{python}
+#| label: fig-curves
+#| fig-cap: "The growth rates of two coins with the same edge of 20 cents on the dollar. Each curve peaks at the coin's best stake and falls back to 0 at its brink. Past the brink your money shrinks toward 0."
+fs = np.linspace(0, 0.5, 501)
+fig, ax = plt.subplots(figsize=(7.4, 3.5))
+ax.axhline(0, color=fp.RULE, lw=1)
+for p, o, best, brink_, color in ((P60, O60, BEST60, BRINK60, fp.PURPLE), (P40, O40, BEST40, BRINK40, fp.TEAL)):
+    ax.plot(fs, K.coin_growth_at_odds(fs, p, o), color=color, lw=2)
+    ax.plot([best], [mu(best, p, o)], "o", color=color, ms=5)
+    ax.plot([brink_], [0], "o", color=color, ms=5, mfc="white")
+ax.annotate("60% coin, even money:\nbest stake 20%", (BEST60, mu(BEST60, P60, O60)), xytext=(0.235, 0.0245),
+            color=fp.PURPLE, va="center")
+ax.annotate("40% coin, odds of 3:\nbest stake 10%", (BEST40, mu(BEST40, P40, O40)), xytext=(0.022, 0.0215),
+            color=fp.TEAL, va="center")
+ax.annotate(f"brink {BRINK60:.1%}", (BRINK60, 0), xytext=(7, 5), textcoords="offset points", color=fp.PURPLE)
+ax.annotate(f"brink {BRINK40:.1%}", (BRINK40, 0), xytext=(-6, -13), textcoords="offset points", color=fp.TEAL, ha="right")
+ax.set_xlim(0, 0.5)
+ax.set_ylim(-0.04, 0.031)
+ax.set_xticks(np.arange(0, 0.51, 0.1), [f"{t:.0%}" for t in np.arange(0, 0.51, 0.1)])
+ax.set_xlabel("stake, as a share of your money, $f$")
+ax.set_ylabel("growth rate, $\\mu(f)$")
+fig.tight_layout()
+plt.show()
+```
+
+### Double the stake, and the gain doubles but the cost quadruples
+
+A dollar bet on either coin earns 20 cents on average. So a stake of $f$ earns $0.2f$ per toss, on average, for each dollar you hold. Call this the **gain**. Your growth rate is lower than the gain, because the swings cost you something. Call the difference the **cost**:
+
+$$
+\text{growth rate} = \text{gain} - \text{cost} .
+$$
+
+@tbl-cost works out all three for both coins, first at the best stake and then at twice that.
+
+| Coin and stake | Gain, $0.2f$ | Growth rate, $\mu(f)$ | Cost: gain minus growth rate |
+|---|:-:|:-:|:-:|
+| The 60% coin at its best stake, 20% | 0.0400 | 0.0201 | 0.0199 |
+| The 60% coin at twice that, 40% | 0.0800 | −0.0024 | 0.0824 |
+| The 40% coin at its best stake, 10% | 0.0200 | 0.0097 | 0.0103 |
+| The 40% coin at twice that, 20% | 0.0400 | 0.0007 | 0.0393 |
+
+: What a stake gains, and what its swings cost, per toss. {#tbl-cost}
+
+You may wonder whether the two can be compared, because the gain is a share of your money and the growth rate is a step in a log. For small numbers they are nearly the same thing. A step of 0.0201 multiplies your money by $e^{0.0201} = 1.0203$, which adds 2.03%.
+
+Now read the first two rows. The stake doubles from 20% to 40%, and the gain doubles from 0.04 to 0.08. But the cost goes up about *four* times, from 0.0199 to 0.0824. The 40% coin does the same. Its gain doubles, and its cost goes up nearly four times.
+
+You can see where the four comes from in one head and one tail at even money. Together they multiply your money by
+
+$$
+(1 + f)(1 - f) = 1 - f^2 .
+$$
+
+So the pair costs you $f^2$, which is $f \times f$. At a stake of 10% that is $0.1 \times 0.1$, or 1%. At a stake of 20% it is $0.2 \times 0.2$, or 4%. When you double the stake you double both of the numbers that are multiplied, so the cost goes up four times.
+
+At the best stake, the cost has eaten about half of the gain. It is 0.0199 out of 0.0400 on one coin, and 0.0103 out of 0.0200 on the other. Say the gain is 4 and the cost is 2. Double the stake, and the gain is 8. The cost is four times as large, so it is 8 too. Nothing is left.
+
+**Doubling the stake doubles the gain and quadruples the cost. At about twice the best stake the two are level, and the growth is gone.**
+
+@fig-cost draws the two for every stake on the 60% coin.
+
+```{python}
+#| label: fig-cost
+#| fig-cap: "The gain and the cost on the 60% coin. The growth rate is the gain minus the cost, and it is largest at the best stake of 20%. The lines meet at the brink, 38.9%. Past it the cost is larger than the gain."
+fs = np.linspace(0, 0.5, 501)
+gain = 0.2 * fs
+cost = gain - K.coin_growth_at_odds(fs, P60, O60)
+fig, ax = plt.subplots(figsize=(7.4, 3.6))
+ax.fill_between(fs, cost, gain, where=gain >= cost, color=fp.PURPLE, alpha=0.12, lw=0)
+ax.fill_between(fs, gain, cost, where=gain < cost, color=fp.AMBER, alpha=0.14, lw=0)
+ax.plot(fs, gain, color=fp.PURPLE, lw=2)
+ax.plot(fs, cost, color=fp.AMBER, lw=2)
+best_gain, best_cost = 0.2 * BEST60, 0.2 * BEST60 - mu(BEST60, P60)
+ax.annotate("", (BEST60, best_gain), xytext=(BEST60, best_cost), arrowprops=dict(arrowstyle="<->", color=fp.INK, lw=1))
+ax.text(BEST60 - 0.006, best_gain + 0.004, "at 20% the gain is furthest\nabove the cost: by 0.0201", ha="right", va="bottom", color=fp.INK)
+ax.plot([BRINK60], [0.2 * BRINK60], "o", color=fp.INK, ms=5)
+ax.annotate("the brink, 38.9%:\nnothing is left", (BRINK60, 0.2 * BRINK60), xytext=(0.405, 0.052), va="center", color=fp.INK,
+            arrowprops=dict(arrowstyle="-", color=fp.INK, lw=0.8))
+ax.text(0.452, 0.0845, "the gain", color=fp.PURPLE, va="top")
+ax.text(0.437, 0.111, "the cost", color=fp.AMBER, ha="right")
+ax.set_xlim(0, 0.5)
+ax.set_ylim(0, 0.135)
+ax.set_xticks(np.arange(0, 0.51, 0.1), [f"{t:.0%}" for t in np.arange(0, 0.51, 0.1)])
+ax.set_xlabel("stake, as a share of your money, $f$")
+ax.set_ylabel("per toss")
+fig.tight_layout()
+plt.show()
+```
+
+Why does the cost eat half of the gain at the best stake, and not a third? On the 60% coin the cost is close to half the square of the stake. At a stake of 20%, for example, $0.2^2/2$ is 0.02, and the table says 0.0199. So the growth rate is close to
+
+$$
+0.2f - \frac{f^2}{2} = f \times \Bigl(0.2 - \frac{f}{2}\Bigr) .
+$$
+
+This is 0 at $f = 0$. It is 0 again when $f/2$ reaches 0.2, at a stake of 40%. The curve is a parabola, and the top of a parabola lies halfway between the two places where it crosses 0. So the best stake is halfway to the brink, at 20%. Other bets work the same way, with their own edge in place of 0.2 and their own number in place of the $1/2$.
+
+The cost is only *close* to a square, so "twice the best stake" is a rule of thumb. It is a good one when your edge and your best stake are both small. If both are under 5%, the true brink is within 2% of the double. It is a poor one for a strong favourite. The first bet in @tbl-same wins nine times in ten, and its best stake is 60%. Its brink is at 91%, only one and a half times as far out. At even money we can say something stronger: there, twice the best stake is *always* past the brink.
 
 ::: {.callout-note collapse="true"}
-## Why the curve has this shape
+## Why twice the best stake is always too much at even money
 
-At $f = 0$ the slope is $p(o - 1) - q = po - p - q = po - 1$, since $p + q = 1$. As $f$ grows, the first fraction in $\mu'(f)$ shrinks, because its denominator grows, and the second grows, because its denominator shrinks; the second is subtracted, so the slope falls on both counts. A curve whose slope only falls bends downward. And with $q > 0$, the term $q\log(1 - f)$ falls to $-\infty$ as $f$ approaches 1 while the other term stays below $p\log o$.
+Write $d$ for the edge. At even money the edge is $p - q$, and it is also the best stake. Because $p + q = 1$, the two chances are
+
+$$
+p = \frac{1 + d}{2} \qquad\text{and}\qquad q = \frac{1 - d}{2} .
+$$
+
+(On the 60% coin $d$ is 0.2, and these are 0.6 and 0.4.) Now stake twice the best, and write $x$ for that stake, so $x = 2d$. Its growth rate is
+
+$$
+\mu(x) = \frac{1 + d}{2}\,\log(1 + x) + \frac{1 - d}{2}\,\log(1 - x) .
+$$
+
+Collect the parts with $d$ and the parts without it:
+
+$$
+\mu(x) = \frac12 \bigl[\log(1 + x) + \log(1 - x)\bigr] + \frac{d}{2} \bigl[\log(1 + x) - \log(1 - x)\bigr] .
+$$
+
+So we need the sum of the two logs, and their difference. Calculus can write a log as an endless sum, called a *series*. The more of its terms you add up, the closer you get to the log, for any $x$ between 0 and 1:
+
+$$
+\begin{aligned}
+\log(1 + x) &= \phantom{-}x - \frac{x^2}{2} + \frac{x^3}{3} - \frac{x^4}{4} + \cdots \\
+\log(1 - x) &= -x - \frac{x^2}{2} - \frac{x^3}{3} - \frac{x^4}{4} - \cdots
+\end{aligned}
+$$
+
+**First the sum.** The odd powers cancel, and the even powers double up. Half of the sum is
+
+$$
+-\frac{x^2}{2} - \frac{x^4}{4} - \frac{x^6}{6} - \cdots .
+$$
+
+**Then the difference.** The even powers cancel, and the odd powers double up, so it is $2x + \frac{2x^3}{3} + \frac{2x^5}{5} + \cdots$. We need it times $d/2$, and $d/2$ is $x/4$ because $x = 2d$. That gives
+
+$$
++\frac{x^2}{2} + \frac{x^4}{6} + \frac{x^6}{10} + \cdots .
+$$
+
+**Add the two**, one power at a time:
+
+$$
+\mu(2d) = \Bigl(\frac12 - \frac12\Bigr)x^2 + \Bigl(\frac16 - \frac14\Bigr)x^4 + \Bigl(\frac1{10} - \frac16\Bigr)x^6 + \cdots .
+$$
+
+The first bracket is 0. That is the rule of thumb: gain and cost are level. Every later bracket is below 0, because the first fraction in it is the smaller one. So the total is below 0, whatever the edge. On the 60% coin it is −0.0024, the growth rate of a 40% stake in @tbl-cost.
+
+A stake of $2d$ must be below 100%, so this covers every coin with $p$ below 0.75. For a better coin than that, twice the best stake is all your money or more.
 :::
 
-The four facts leave the curve two possible shapes. If the edge is zero or negative, the curve starts flat or falling and only falls from there, so every positive stake shrinks the fortune and the best bet is none. If the edge is positive, the curve rises from 0, reaches a single peak, then falls, crossing zero once on its way down to $-\infty$. The peak is the best fraction, and the crossing is the critical one.
+### A binary search finds the brink
 
-### The best fraction is where the growth rate stops rising
+To find the brink itself we must solve $\mu(f) = 0$. In general no formula gives the answer, because $f$ sits inside two different logs. But we know three things. At the best stake the growth rate is above 0. Near a stake of 100% it is far below 0, because one tail takes nearly everything. And in between, the curve only goes down. So it crosses 0 exactly once, and finding the place is a job for a **binary search**.
 
-To find the peak, set the slope $\mu'(f)$ to zero. Cross-multiplying gives $p(o - 1)(1 - f) = q\bigl(1 + (o - 1)f\bigr)$, and solving for $f$, using $p + q = 1$,
+Test the stake halfway along. If its growth rate is above 0, the brink is further right. If it is below 0, the brink is further left. Either way, half of the range is gone. @tbl-search takes the first five steps on the 60% coin.
 
-$$
-f^*(p, o) = \frac{po - 1}{o - 1} = p - \frac{q}{o - 1}.
-$$
+| Step | The brink is between | Halfway | Growth rate there | So the brink is |
+|:-:|:-:|:-:|:-:|:-:|
+| 1 | 20% and 100% | 60% | −0.0845 | further left |
+| 2 | 20% and 60% | 40% | −0.0024 | further left |
+| 3 | 20% and 40% | 30% | +0.0147 | further right |
+| 4 | 30% and 40% | 35% | +0.0077 | further right |
+| 5 | 35% and 40% | 37.5% | +0.0031 | further right |
 
-Because the curve bends downward, its slope is positive before this point and negative after it, so this is the highest point of the whole curve, not just a level spot. When the edge $po - 1$ is zero or negative, the formula gives zero or less, and the best fraction is 0. This is the **Kelly fraction**, written $f^*(p, o)$ because it depends on the chance and the odds: stake the edge divided by $o - 1$, the profit on a winning dollar, or nothing. At even money the profit on a win is 1 and the Kelly fraction is the edge itself, $f^*(p, 2) = 2p - 1 = p - q$, Part 1's 0.2 on the 60% coin. At two to one the same coin deserves $(3 \times 0.6 - 1)/2 = 0.4$, twice as much. However generous the odds, the Kelly fraction stays below $p$, your chance of winning.
+: Closing in on the brink of the 60% coin. {#tbl-search}
 
-A bet is worth making only when its edge is positive, $po > 1$, which is the same as $p > 1/o$. Call $1/o$ the **break-even chance**. At even money it is 1/2, but at two to one it is 1/3, so a coin that lands heads only 40% of the time deserves a bet at those odds: $(3 \times 0.4 - 1)/2 = 0.1$.
-
-At the peak, $1 + (o - 1)f^* = po$ and $1 - f^* = qo/(o - 1)$, so the best growth rate is
-
-$$
-\mu^*(p, o) = p\log(po) + q\log\frac{qo}{o - 1},
-$$
-
-which at even money is Part 1's $\log 2 + p\log p + q\log q$. On the 60% coin it is 0.0201 per toss at even money and 0.1483 at two to one.
-
-### The critical fraction is where the growth rate crosses zero, and bisection finds it
-
-Past its peak the curve falls through zero once, at the **critical fraction** $f_c(p, o)$. Stake any fraction between 0 and $f_c$ and the fortune grows without limit; stake more and it shrinks to zero, though every play favours you. Unlike $f^*$, the critical fraction has no simple formula. Setting $\mu(f) = 0$ asks for $p\log\bigl(1 + (o - 1)f\bigr) = -q\log(1 - f)$, and in general no formula solves that for $f$.
-
-The curve's shape makes it easy to compute all the same. At $f^*$ the growth rate is positive; close enough to 1 it is negative; and in between it only falls. So the crossing lies somewhere between $f^*$ and 1, and we can close in on it by halving: test the midpoint, and keep whichever half still has a positive growth rate at its left end and a negative one at its right. This is **bisection**. Each step halves the interval, so 50 steps pin the crossing down to 15 decimal places. The code needs nothing beyond the formulas in this section:
+After five steps the brink is between 37.5% and 40%. Every step halves the range, so after 50 steps the range is narrower than $10^{-15}$. The program does this for any bet. It tries our two coins, then the last bet of @tbl-same, and then the 40% coin at even money:
 
 ::: {.panel-tabset}
 ### Python
 
 ```{python}
 #| code-fold: false
-import numpy as np
+import math
 
 
 def growth(f, p, o):
-    """mu(f; p, o): the growth rate of staking f on heads at odds o."""
-    q = 1 - p
-    return p * np.log(1 + (o - 1) * f) + q * np.log(1 - f)
+    """The growth rate of staking f on a bet that wins with chance p at odds o."""
+    return p * math.log(1 + (o - 1) * f) + (1 - p) * math.log(1 - f)
 
 
-def kelly(p, o):
-    """f*(p, o): the edge over the profit on a win, or nothing."""
+def best_stake(p, o):
+    """The edge divided by the profit on a winning dollar, or nothing if there is no edge."""
     return max(0.0, (p * o - 1) / (o - 1))
 
 
-def critical(p, o, steps=50):
-    """f_c(p, o) by bisection: growth is positive at f* and negative near 1."""
-    lo = kelly(p, o)
-    if lo == 0:
-        return 0.0  # no edge: every positive stake shrinks the fortune
-    hi = 1 - 1e-12
-    for _ in range(steps):
-        mid = (lo + hi) / 2
-        if growth(mid, p, o) > 0:
-            lo = mid
+def brink(p, o):
+    """The stake where the growth rate falls back to 0, by binary search."""
+    left, right = best_stake(p, o), 1.0
+    if left == 0:
+        return 0.0  # no edge, so every stake shrinks your money
+    for _ in range(50):
+        half = (left + right) / 2
+        if growth(half, p, o) > 0:
+            left = half
         else:
-            hi = mid
-    return (lo + hi) / 2
+            right = half
+    return left
 
 
-for p_, o_ in [(0.6, 2), (0.6, 3), (0.4, 3), (0.45, 2)]:
-    f_ = kelly(p_, o_)
-    print(f"p {p_:.2f}, odds {o_}: f* {f_:.3f}, f_c {critical(p_, o_):.3f}, "
-          f"growth at f* {growth(f_, p_, o_):+.4f}")
+for p, o in [(0.6, 2), (0.4, 3), (0.2, 6), (0.4, 2)]:
+    print(f"chance {p:.1f}, odds {o}: best stake {best_stake(p, o):5.1%}, brink {brink(p, o):5.1%}")
 ```
 
 ### R
@@ -214,26 +417,29 @@ for p_, o_ in [(0.6, 2), (0.6, 3), (0.4, 3), (0.45, 2)]:
 ```{python}
 #| echo: false
 #| output: asis
-r_fractions = rbridge.show("""
-growth <- function(f, p, o) {      # mu(f; p, o)
-  q <- 1 - p
-  p * log(1 + (o - 1) * f) + q * log(1 - f)
+r_out = rbridge.show("""
+growth <- function(f, p, o) {       # the growth rate of staking f
+  p * log(1 + (o - 1) * f) + (1 - p) * log(1 - f)
 }
-kelly <- function(p, o) max(0, (p * o - 1) / (o - 1))   # f*(p, o)
-critical <- function(p, o, steps = 50) {   # f_c(p, o), by bisection
-  lo <- kelly(p, o)
-  if (lo == 0) return(0)    # no edge: every positive stake shrinks the fortune
-  hi <- 1 - 1e-12
-  for (i in seq_len(steps)) {
-    mid <- (lo + hi) / 2
-    if (growth(mid, p, o) > 0) lo <- mid else hi <- mid
+best_stake <- function(p, o) {      # the edge over the profit on a winning dollar
+  max(0, (p * o - 1) / (o - 1))
+}
+brink <- function(p, o) {           # where the growth rate falls back to 0
+  left <- best_stake(p, o)
+  right <- 1
+  if (left == 0) return(0)          # no edge, so every stake shrinks your money
+  for (step in 1:50) {
+    half <- (left + right) / 2
+    if (growth(half, p, o) > 0) left <- half else right <- half
   }
-  (lo + hi) / 2
+  left
 }
-for (g in list(c(0.6, 2), c(0.6, 3), c(0.4, 3), c(0.45, 2))) {
-  p <- g[1]; o <- g[2]; f <- kelly(p, o)
-  cat(sprintf("p %.2f, odds %g: f* %.3f, f_c %.3f, growth at f* %+.4f\\n",
-              p, o, f, critical(p, o), growth(f, p, o)))
+
+for (bet in list(c(0.6, 2), c(0.4, 3), c(0.2, 6), c(0.4, 2))) {
+  p <- bet[1]
+  o <- bet[2]
+  cat(sprintf("chance %.1f, odds %g: best stake %4.1f%%, brink %4.1f%%\\n",
+              p, o, 100 * best_stake(p, o), 100 * brink(p, o)))
 }
 """)
 ```
@@ -241,77 +447,21 @@ for (g in list(c(0.6, 2), c(0.6, 3), c(0.4, 3), c(0.45, 2))) {
 
 ```{python}
 #| include: false
-# The two tabs must print the same numbers, and both must match the series package.
-py_lines = []
-for p_, o_ in [(0.6, 2), (0.6, 3), (0.4, 3), (0.45, 2)]:
-    f_ = kelly(p_, o_)
-    py_lines.append(f"p {p_:.2f}, odds {o_}: f* {f_:.3f}, f_c {critical(p_, o_):.3f}, growth at f* {growth(f_, p_, o_):+.4f}")
-    assert abs(critical(p_, o_) - K.coin_critical_at_odds(p_, o_)) < 1e-9
-assert r_fractions.strip().splitlines() == py_lines, (r_fractions, py_lines)
+# The two tabs print the same lines, and both agree with the series package.
+py_out = []
+for p, o in [(0.6, 2), (0.4, 3), (0.2, 6), (0.4, 2)]:
+    py_out.append(f"chance {p:.1f}, odds {o}: best stake {best_stake(p, o):5.1%}, brink {brink(p, o):5.1%}")
+    assert abs(brink(p, o) - K.coin_critical_at_odds(p, o)) < 1e-9
+assert r_out.strip().splitlines() == py_out, (r_out, py_out)
 ```
 
-Both print the same numbers, and the 45% coin, whose edge on heads at even money is negative, gets 0 for both fractions.^[For a coin so close to certainty that its critical fraction lies within $10^{-12}$ of 1, this code returns its starting point, $1 - 10^{-12}$, instead. The [series code](https://github.com/project-delphi/ml-blog/tree/main/series/favorable-games) handles that case too.]
+The 40% coin at even money has no edge, so both of its answers are 0.
 
-The critical fraction sits at about twice the Kelly fraction when the Kelly fraction is small. Near $f = 0$ the growth rate is close to a parabola,
-
-$$
-\mu(f) \approx (po - 1)f - \tfrac12\bigl(p(o - 1)^2 + q\bigr) f^2 ,
-$$
-
-from the first two terms of $\log(1 + x) = x - x^2/2 + \cdots$, taken once with $x = (o - 1)f$ and once with $x = -f$. A parabola that starts at zero comes back to zero at twice the fraction where it peaks. At even money this one peaks exactly at the Kelly fraction $p - q$, as in Part 1, and at other odds it peaks close to $f^*$ when $f^*$ is small.^[It peaks at $(po - 1)\big/\bigl(p(o - 1)^2 + q\bigr)$, which a little algebra turns into $f^*\big/\bigl(1 + (o - 2)f^*\bigr)$. Twice that is no better a guess for $f_c$ than $2f^*$, because the terms the parabola drops matter just as much. At even money those terms pair up, $(p - q)f^3/3 - f^4/4$ and so on, and every pair is negative at $f = 2f^*$, which is why $f_c$ falls short of $2f^*$ there.] So $f_c$ is close to $2f^*$ when $f^*$ is small, and drifts from the rule as $f^*$ grows: on the 60% coin, 0.389 against twice 0.2 at even money, and 0.746 against twice 0.4 at two to one. At even money the critical fraction is always below twice the Kelly fraction, so staking twice the Kelly fraction, which is possible only up to $p = 0.75$, always shrinks the fortune. At longer odds it can sit a little above: 0.204 against twice 0.1 for the 40% coin at two to one.
-
-So for a bet that repeats, the best and the critical fractions sort every possible stake:
-
-| Stake $f$ | Growth rate $\mu(f)$ | What the fortune does |
-|---|---|---|
-| $0$ | $0$ | stays where it started |
-| between $0$ and $f_c$ | positive | grows without limit |
-| $f^*$ | $\mu^*$, the largest | grows fastest |
-| $f_c$ | $0$ | swings, setting new highs and new lows without end |
-| between $f_c$ and $1$ | negative | shrinks to zero |
-| $1$ | $-\infty$ | is wiped out by the first tail |
-
-The row for $f_c$ needs one more fact. At the critical fraction the log of the fortune is a sum of iid terms with mean zero, a random walk that drifts neither up nor down, and such a walk never settles: its typical distance from the start grows like $\sqrt{n}$, and it climbs above any level and falls below any level, again and again.
-
-@fig-band draws the table at even money, for every coin in your favour.
-
-```{python}
-#| label: fig-band
-#| fig-cap: "The best and the critical fractions on a coin at even money, for every chance of heads $p$ above one half. Stake any fraction in the purple band, between 0 and the critical fraction $f_c$, and the fortune grows without limit; the Kelly fraction $f^* = p - q$ runs through the band and grows it fastest. Above $f_c$ the fortune shrinks to zero. The dotted line is twice the Kelly fraction, capped at the whole fortune: close to $f_c$ when the edge is small, and above it at even money."
-ps = np.linspace(0.5, 0.999, 500)
-fst = 2 * ps - 1
-fcs = np.array([K.coin_critical(x) if x > 0.5 else 0.0 for x in ps])
-fig, ax = plt.subplots(figsize=(7, 3.6))
-ax.fill_between(ps, 0, fcs, color=fp.PURPLE, alpha=0.10, lw=0)
-ax.fill_between(ps, fcs, 1, color=fp.AMBER, alpha=0.10, lw=0)
-ax.plot(ps, np.minimum(2 * fst, 1), color=fp.MUTED, lw=1, ls=":")
-ax.plot(ps, fst, color=fp.PURPLE, lw=2)
-ax.plot(ps, fcs, color=fp.AMBER, lw=2)
-ax.plot([p, p], [f_star, f_c], color=fp.INK, lw=0.8)
-ax.plot([p, p], [f_star, f_c], "o", color=fp.INK, ms=4)
-ax.annotate(
-    f"60% coin: $f^* = {f_star:.1f}$, $f_c = {f_c:.3f}$", (p, (f_star + f_c) / 2),
-    xytext=(8, 0), textcoords="offset points", va="center", color=fp.INK,
-)
-ax.text(0.86, 0.62, "Kelly fraction $f^* = p - q$", color=fp.PURPLE, ha="center", rotation=34)
-ax.text(0.655, 0.66, "critical fraction $f_c$", color=fp.AMBER, ha="center", rotation=60)
-ax.text(0.86, 0.25, "the fortune grows", color=fp.PURPLE, ha="center")
-ax.text(0.57, 0.86, "the fortune shrinks", color=fp.AMBER, ha="center")
-ax.set_xlim(0.5, 1)
-ax.set_ylim(0, 1)
-ax.set_xlabel("chance of heads, $p$")
-ax.set_ylabel("fraction of the fortune staked, $f$")
-fig.tight_layout()
-plt.show()
-```
-
-@fig-band fixes the odds at 2. The 3D surface lets them move too, along with the chance of heads and a cut that the Market can take. As in Part 1's race, a cut $c$ means the Market pays only $1/(1 + c)$ of what it owes: a winning dollar comes back as $o/(1 + c)$ dollars instead of $o$, so the cut divides the odds by $1 + c$. A 5% cut turns even money into odds of $2/1.05 = 1.905$. Lower odds raise the break-even chance and shrink every bet.
-
-The coloured surface is the Kelly fraction, and the translucent amber sheet above it is the critical fraction, so any stake between the floor and the sheet grows the fortune.
+The lab shows both answers for every bet with odds up to 5. Its floor is a map of bets: the chance of a win runs from left to right, and the odds run from front to back. Over each bet, the solid surface stands as high as the best stake, and the see-through sheet above it stands as high as the brink. Where both lie flat on the floor, the bet has no edge. The two dots are the bet that you set with the sliders: the lower dot is at its best stake, and the upper dot is at its brink. Drag the picture to turn it.
 
 ```{ojs}
 //| echo: false
-import {oddsAfterCut, breakEvenChance, kellyAtOdds, growthAtOdds, criticalAtOdds} from "../../series/favorable-games/widgets/favkit.js"
+import {oddsAfterCut, breakEvenChance, kellyAtOdds, criticalAtOdds} from "../../series/favorable-games/widgets/favkit.js"
 ```
 
 ```{=html}
@@ -323,22 +473,25 @@ import {oddsAfterCut, breakEvenChance, kellyAtOdds, growthAtOdds, criticalAtOdds
 kellySurface = {
   const WK = window.WK;
   const frame = WK.frame({
-    title: "Kelly's fraction and the critical fraction over the chance and the odds",
-    note: "For a coin that lands heads with chance p (left to right) at odds o (front to back), where a winning dollar comes back as o dollars, the coloured surface is the Kelly fraction f*, the best share of the fortune to stake on heads. The translucent amber sheet above it is the critical fraction f_c: stake more than that and the fortune shrinks to zero. The cut c divides the odds by 1 + c before either fraction is worked out. Where the chance is at or below break-even, both lie flat at zero, since every bet there shrinks the fortune; the amber curve on the floor marks break-even, and the labelled line across the surface marks even money before the cut, o = 2. The teal dot is the coin and odds the sliders set, at its Kelly fraction, and the amber dot above it is its critical fraction; the tiles give their numbers. Drag the surface to turn it."
+    title: "The best stake and the brink, for every bet",
+    note: "Floor: every bet, by its chance of a win and its odds. Solid surface: the best stake f*. Amber sheet: the brink f_c. Amber line on the floor: the bets that break even. Dark line: the bets at even money. Dots: the bet that you set. The cut c divides the odds by 1 + c."
   });
-  const pS = WK.slider({label: "Chance of heads, p", min: 0.05, max: 0.95, step: 0.01, value: 0.6, fmt: (v) => v.toFixed(2), oninput: draw});
-  const oS = WK.slider({label: "Odds on heads, o", min: 1.05, max: 5, step: 0.05, value: 2, fmt: (v) => v.toFixed(2), oninput: draw});
-  const cS = WK.slider({label: "The Market's cut, c", min: 0, max: 0.25, step: 0.01, value: 0, fmt: (v) => `${Math.round(100 * v)}%`, oninput: draw});
+  const pS = WK.slider({label: "Chance of a win, p", min: 0.05, max: 0.95, step: 0.01, value: 0.6, fmt: (v) => v.toFixed(2), oninput: draw});
+  const oS = WK.slider({label: "Odds, o", min: 1.05, max: 5, step: 0.05, value: 2, fmt: (v) => v.toFixed(2), oninput: draw});
+  const cS = WK.slider({label: "The friend's cut, c", min: 0, max: 0.25, step: 0.01, value: 0, fmt: (v) => `${Math.round(100 * v)}%`, oninput: draw});
   frame.controls.append(pS.root, oS.root, cS.root);
   const tile = (label) => WK.stat({label, value: "–"});
   const tiles = {
     odds: tile("Odds after the cut"),
     even: tile("Break-even chance"),
-    kelly: tile("Kelly fraction, f*"),
-    crit: tile("Critical fraction, f_c"),
-    growth: tile("Growth per toss at f*")
+    kelly: tile("Best stake, f*"),
+    crit: tile("Brink, f_c")
   };
   frame.stats.append(...Object.values(tiles).map((t) => t.root));
+
+  const share = (f) => `${(100 * f).toFixed(1)}%`;
+  // a brink that would round to 100% is still below it
+  const shareBelowAll = (f) => (f > 0.9995 ? "above 99.9%" : share(f));
 
   // Scene units: x = 2.4 p, y = 0.6 (o - 1) and z = 1.5 f, a box 2.4 by 2.4 by 1.5.
   const OMIN = 1, OMAX = 5, SX = 2.4, SY = 0.6, SZ = 1.5, NU = 100, NV = 80;
@@ -362,10 +515,10 @@ kellySurface = {
     ]);
     [0, 0.5, 1].forEach((p) => s.label(String(p), "muted").set([SX * p, -0.2, 0]));
     [1, 2, 3, 4, 5].forEach((o) => s.label(String(o), "muted").set([-0.2, SY * (o - OMIN), 0]));
-    [0.5, 1].forEach((f) => s.label(String(f), "muted").set([-0.16, Y, SZ * f]));
-    s.label("chance of heads, p", "muted").set([X / 2, -0.55, 0]);
+    [0.5, 1].forEach((f) => s.label(`${100 * f}%`, "muted").set([-0.2, Y, SZ * f]));
+    s.label("chance of a win, p", "muted").set([X / 2, -0.55, 0]);
     s.label("odds, o", "muted").set([-0.62, Y / 2, 0]);
-    s.label("fraction staked", "muted").set([0, Y, Z + 0.18]);
+    s.label("stake", "muted").set([0, Y, Z + 0.18]);
     parts = {
       // a bet is blue to purple as it grows; no bet at all is the grey of the floor
       ramp: s.ramp(["c5", "c1"]),
@@ -383,7 +536,10 @@ kellySurface = {
       critDot: s.dots("c3", {radius: 0.05, max: 1}),
       evenLabel: s.label("even money", "ink"),
       breakLabel: s.label("break-even", "c3"),
-      sheetLabel: s.label("critical fraction", "c3")
+      sheetLabel: s.label("the brink", "c3"),
+      // the two numbers of the chosen bet, written above its upper dot and below its lower one
+      dotLabel: s.label("", "c2", {dy: 17}),
+      critLabel: s.label("", "c3", {dy: -17})
     };
   }
 
@@ -450,24 +606,25 @@ kellySurface = {
     parts.drop.set([at(p, o, f), at(p, o, 0)]);
     parts.critDot.set([at(p, o, fc + LIFT)]);
     parts.rise.set([at(p, o, fc), at(p, o, f)]);
+    parts.dotLabel.set(at(p, o, f + LIFT), f > 1e-9 ? `best stake ${share(f)}` : "no edge: stake nothing");
+    parts.critLabel.set(at(p, o, fc + LIFT), `brink ${shareBelowAll(fc)}`);
+    parts.critLabel.show(f > 1e-9);
     stage.render();
   }
 
   function draw() {
     const p = pS.get(), o = oS.get(), c = cS.get();
     const oc = oddsAfterCut(o, c);
-    const g = growthAtOdds(p, oc), fc = criticalAtOdds(p, oc);
     tiles.odds.set(oc.toFixed(3));
     tiles.even.set(oc >= 1 ? breakEvenChance(oc).toFixed(3) : "above 1");
-    tiles.kelly.set(kellyAtOdds(p, oc).toFixed(3));
-    tiles.crit.set(fc > 0.9995 ? "above 0.999" : fc.toFixed(3));
-    tiles.growth.set(g > 0 ? "+" + g.toFixed(4) : "0");
+    tiles.kelly.set(share(kellyAtOdds(p, oc)));
+    tiles.crit.set(shareBelowAll(criticalAtOdds(p, oc)));
     drawScene();
   }
 
   if (window.WKStage) {
     window.WKStage.create(frame.body, {
-      label: "A 3D surface of the Kelly fraction, under a translucent sheet of the critical fraction, over the chance of heads and the odds.",
+      label: "A 3D surface of the best stake, under a see-through sheet of the brink, over the chance of a win and the odds.",
       view: {az: -72, el: 26, dist: 7.2, target: [1.2, 1.2, 0.5]}
     }, (s) => {
       stage = s;
@@ -483,169 +640,191 @@ kellySurface = {
 }
 ```
 
-Start at the 60% coin at even money, where the tiles read the 0.2 and 0.389 of the code's first line; the odds and chance sliders reach its other lines too. Back at 0.60 and even money, a 5% cut lowers the odds to 1.905, raises the break-even chance to 0.525 and trims both fractions, to 0.158 and 0.309. A 20% cut raises the break-even chance to 0.6, the coin's own chance, and both fractions fall to zero: no bet is worth making, and every bet shrinks the fortune. Drag the surface round to see its shape: the surface and the sheet leave the floor together at break-even, and raising the cut moves the break-even curve towards $p = 1$.
+Try three things.
 
-So for one bet, repeated, one curve settles all three fractions: what any stake earns, where the best one sits and where the brink lies. A gambler who changes the bet from play to play uses a different point on the curve at every play, or a different curve, and the law of large numbers needs a version for plays that differ.
+1. **Find our two coins.** The lab opens on the 60% coin at even money, with a best stake of 20.0% and a brink of 38.9%. Now set the chance to 0.40 and the odds to 3. The tiles read 10.0% and 20.4%.
+2. **Make the win rarer.** Stay at odds of 3 and lower the chance from 0.40. At 0.34 the best stake is down to 1.0%. At 0.33 both dots lie on the floor, because the chance has dropped below the break-even chance of 1/3.
+3. **Give the friend a cut.** Real bookmakers do not pay in full. With a cut of 5%, they hand over \$1 for every \$1.05 that they owe you. So a winning dollar at even money brings back $2/1.05 = 1.905$ dollars, and not 2. Go back to the 60% coin at odds of 2, and set the cut to 5%. The best stake falls from 20.0% to 15.8%, and the brink falls to 30.9%. A small cut takes a big bite, because it comes straight out of your edge, which drops from 20 cents to 14. At a cut of 20% the edge is gone, and so is the bet. (When a bookmaker quotes you odds, the cut has already been taken out of them.)
 
-## When the stakes change from play to play, the fortune grows at the average of their growth rates
+::: {.callout-tip}
+## Try it yourself: a coin that lands heads half the time, at odds of 3
 
-Suppose you fix your stakes before the first toss: a schedule $f_1, f_2, f_3, \dots$, perhaps 20% on odd tosses and 45% on even ones, a strange plan that shows what varying the stake does. Each log factor still depends only on its own toss, so $W_1, W_2, \dots$ are still independent. But they no longer share a distribution: play $k$'s log factor has mean $\mu_k = \mu(f_k)$ and standard deviation $\sigma_k = \sigma(f_k)$, and both change with the stake. The law of large numbers for iid quantities no longer applies, but one for independent quantities does. Write
+1. What is your edge, and what is the best stake?
+2. Starting from \$1 and staking that, what does the gambler in the middle hold after ten tosses?
+3. What do they hold if they stake twice as much?
+:::
 
-$$
-\bar\mu_n = \frac{\mu_1 + \mu_2 + \cdots + \mu_n}{n}
-$$
+::: {.callout-note collapse="true"}
+## Answers
 
-for the average of the first $n$ means. Kolmogorov's strong law of large numbers says that when independent random quantities have variances that all stay below some fixed number, then with probability 1,
+1. The edge is $0.5 \times 3 - 1 = 0.5$, or 50 cents on the dollar. The profit on a winning dollar is 2, so the best stake is $0.5/2 = 25\%$. As a check, a win grows your money by $2 \times 25\% = 50\%$, which is your edge.
+2. The gambler in the middle throws 5 heads and 5 tails. A head multiplies the money by $1 + 2 \times 0.25 = 1.5$ and a tail by 0.75, so they hold $1.5^5 \times 0.75^5 = 1.80$ dollars.
+3. At a stake of 50% a head multiplies the money by 2 and a tail by 0.5. So they hold $2^5 \times 0.5^5 = 1$ dollar, exactly what they started with. On this bet, twice the best stake is the brink itself.
+:::
 
-$$
-\bar W_n - \bar\mu_n \to 0 \quad\text{as } n \to \infty
-$$
+## When the bets change, give each one its own best stake
 
-[@williams1991, chap. 12]. The growth per play so far keeps pace with the average of the means. On a coin the condition holds as long as every stake stays below one fixed cap under 1, such as 0.9, since $\sigma(f)$ grows without limit only as $f$ approaches 1.
+So far every toss was the same bet. Now the friend brings a 60% coin and a 45% coin, and tosses them in turn. Both pay even money, and you may bet only on heads. You always know which coin comes next. How much do you stake on each?
 
-So a schedule grows at the average of its stakes' growth rates. When $\bar\mu_n$ settles at a limit, as it does for any schedule that repeats a cycle, that limit is the fortune's growth rate. More generally, if $\bar\mu_n$ stays above some positive number from some play on, the fortune grows without limit, and if it stays below some negative number, the fortune shrinks to zero.
+Take the coins one at a time. The 60% coin has an edge of 0.2, so its best stake is 20%. The 45% coin has an edge of $0.45 \times 2 - 1 = -0.1$. It loses you 10 cents on the dollar, so its best stake is nothing, and you sit that toss out.
 
-### Kelly's fraction is still the best stake, at every play
+A plan that says how much to stake at every toss is called a **strategy**. @tbl-plans compares this one with two strategies that stake the same on both coins. Each plays 200 tosses, 100 with each coin. The gambler in the middle throws 60 heads with the 60% coin and 45 heads with the 45% coin.
 
-The best schedule makes $\bar\mu_n$ as large as possible, and an average of terms is largest when every term is. Each term is the growth rate of one play's stake, $\mu(f_k)$, which is largest at $f_k = f^*$. So $\bar\mu_n \le \mu^*$ for every $n$, with equality only when each of the first $n$ stakes is the Kelly fraction. No schedule grows faster than Kelly's.
+| Strategy | The 60% coin multiplies \$1 by | The 45% coin multiplies it by | After 200 tosses |
+|---|:-:|:-:|:-:|
+| Each coin's own best stake: 20% and nothing | $1.2^{60} \times 0.8^{40} = 7.49$ | 1 | \$7.49 |
+| 5% on both | $1.05^{60} \times 0.95^{40} = 2.40$ | $1.05^{45} \times 0.95^{55} = 0.535$ | \$1.28 |
+| 20% on both | $1.2^{60} \times 0.8^{40} = 7.49$ | $1.2^{45} \times 0.8^{55} = 0.017$ | \$0.13 |
 
-A schedule that keeps straying from it pays for it. Put a Kelly gambler on the same tosses, starting from the same $S_0$, with fortune $S^*_n$ and growth per play so far $\bar W^*_n$. Then
+: The gambler in the middle under three strategies. {#tbl-plans}
 
-$$
-\frac1n \log\frac{S_n}{S^*_n} = \bar W_n - \bar W^*_n ,
-$$
-
-and by the law of large numbers this keeps pace with $\bar\mu_n - \mu^*$. If the average shortfall $\mu^* - \bar\mu_n$ stays above some positive number, then $\log(S_n/S^*_n)$ heads to $-\infty$, so Kelly's fortune pulls ahead of yours by a factor $S^*_n/S_n$ that grows without limit.
-
-### Past the critical fraction, a stake spends growth that other plays must earn
-
-When every play repeats one bet, a stake past $f_c$ dooms the fortune. With a schedule, only the average matters, so growth banked on some plays can pay for losses on others. Alternate 20% and 45% on the 60% coin: $\mu(0.2) = +0.0201$ and $\mu(0.45) = -0.0162$, an average of $+0.0020$, so the fortune grows, though every second toss is staked past the critical fraction of 0.389. Alternate 20% and 60% instead: $\mu(0.6) = -0.0845$ and the average is $-0.0322$, so it shrinks.
-
-Growth that slow takes a long time to show through the noise. The table follows 20,000 simulated gamblers, each tossing their own 60% coin and alternating 20% and 45%, and reports where their growth per play so far $\bar W_n$ has got to. Every row is an even number of tosses, so the average of the means is $\bar\mu_n = +0.0020$ in each.
-
-```{python}
-#| echo: false
-#| output: asis
-import pandas as pd
-
-G = 20_000  # simulated gamblers, each with their own 60% coin
-rng = np.random.default_rng(1961)
-logs_a = np.log1p([f_a, -f_a])  # the log factor on a head and on a tail, staking f_a
-logs_b = np.log1p([f_b, -f_b])
-# Only the number of heads matters, so draw heads counts, on odd tosses and on even ones,
-# and add to them between rows: every row follows the same gamblers further.
-heads_a, heads_b = np.zeros(G, int), np.zeros(G, int)
-done_a = done_b = 0
-rows, behind = [], {}
-for n in (100, 1_000, 10_000, 100_000, 1_000_000):
-    n_a, n_b = (n + 1) // 2, n // 2  # odd tosses stake f_a, even tosses f_b
-    heads_a += rng.binomial(n_a - done_a, p, G)
-    heads_b += rng.binomial(n_b - done_b, p, G)
-    done_a, done_b = n_a, n_b
-    w_bar = (
-        heads_a * logs_a[0] + (n_a - heads_a) * logs_a[1] + heads_b * logs_b[0] + (n_b - heads_b) * logs_b[1]
-    ) / n
-    lo, hi = np.quantile(w_bar, [0.1, 0.9])
-    behind[n] = float(np.mean(w_bar < 0))
-    rows.append({
-        "tosses, $n$": R.comma(n),
-        "middle 80% of $\\bar W_n$": f"{lo:+.4f} to {hi:+.4f}".replace("-", "\u2212"),
-        "gamblers behind where they started": f"{100 * behind[n]:.0f}%",
-    })
-print(R.md_table_text(pd.DataFrame(rows)))
-```
-
-The band of $\bar W_n$ narrows around $\bar\mu_n$ in proportion to $1/\sqrt{n}$, as it does for iid plays, and it has to narrow a long way before it clears zero: after `{python} R.comma(10_000)` tosses, `{python} f"{100 * behind[10_000]:.0f}"`% of the gamblers are still behind where they started; after `{python} R.comma(100_000)`, `{python} f"{100 * behind[100_000]:.0f}"`%; and after a million, `{python} "none" if behind[1_000_000] == 0 else f"{100 * behind[1_000_000]:.2f}%"`.
-
-### Steady stakes beat shaky ones with the same average
-
-The alternating gambler stakes 32.5% on average. A gambler who stakes 32.5% on every toss grows at $\mu(0.325) = 0.0116$, nearly six times as fast. The reason is the curve's downward bend. The average of the growth rates at two stakes lies on the straight line between the two points on the curve, and a curve that bends downward lies above that line, so the growth rate at the average stake is higher. In symbols, writing $\bar f_n$ for the average of the first $n$ stakes,
-
-$$
-\bar\mu_n \le \mu(\bar f_n),
-$$
-
-with equality only when every stake is the same. This is Jensen's inequality, which Part 1 used for the logarithm, now for the curve $\mu$. Varying the stake costs growth even when every stake is safe: alternating 10% and 30%, both below $f_c$, grows at 0.0149 per toss, against 0.0201 for a steady 20%.
+The last strategy makes the right bet on the good coin, and then throws the winnings away on the bad one. The second strategy is the best you can do with one stake for both coins.^[One stake for both coins treats them as a single coin that lands heads 52.5% of the time, halfway between 60% and 45%. That coin has an edge of 5%, so 5% is its best stake.] It earns 28 cents. Giving each coin its own best stake earns \$6.49. @fig-plans draws the three.
 
 ```{python}
-#| label: fig-steady
-#| fig-cap: "Steady stakes beat shaky ones on the 60% coin at even money. Alternating 20% and 45% grows at the midpoint of the straight line between their growth rates, 0.0020 per toss. Staking their average, 32.5%, on every toss grows at 0.0116, on the curve above it. The gap is the price of varying the stake, and it comes from the curve's downward bend."
-fs = np.linspace(0, 0.6, 601)
-fig, ax = plt.subplots(figsize=(7, 3.4))
-ax.axhline(0, color=fp.RULE, lw=1)
-ax.plot(fs, K.coin_growth(fs, p), color=fp.PURPLE, lw=2)
-ax.plot([f_a, f_b], [mu(f_a, p), mu(f_b, p)], color=fp.MUTED, lw=1.2, ls="--")
-ax.plot([f_a, f_b], [mu(f_a, p), mu(f_b, p)], "o", color=fp.MUTED, ms=5)
-ax.plot([f_mid, f_mid], [mu_alt, mu(f_mid, p)], color=fp.AMBER, lw=1.5)
-ax.plot([f_mid], [mu_alt], "o", color=fp.AMBER, ms=6)
-ax.plot([f_mid], [mu(f_mid, p)], "o", color=fp.PURPLE, ms=6)
-ax.annotate(f"stake {f_mid:.1%} every toss: {mu(f_mid, p):+.4f}", (f_mid, mu(f_mid, p)), xytext=(10, 6), textcoords="offset points", color=fp.PURPLE)
-ax.annotate(
-    f"alternate {f_a:.0%} and {f_b:.0%}: {mu_alt:+.4f}", (f_mid, mu_alt),
-    xytext=(-10, -4), textcoords="offset points", ha="right", va="top", color=fp.AMBER,
+#| label: fig-plans
+#| fig-cap: "The gambler in the middle under three strategies, when a 60% coin and a 45% coin are tossed in turn. Each line is drawn at the strategy's average pace. The axis is a log scale, and everyone starts with $1."
+n = np.arange(0, 201, 2)
+plans = (
+    ("20% on the 60% coin, nothing on the 45% coin", mu(0.2, 0.6) / 2, fp.PURPLE),
+    ("5% on both coins", (mu(0.05, 0.6) + mu(0.05, 0.45)) / 2, fp.TEAL),
+    ("20% on both coins", (mu(0.2, 0.6) + mu(0.2, 0.45)) / 2, fp.AMBER),
 )
-ax.plot([f_c], [0], "o", color=fp.AMBER, ms=5, mfc="white")
-ax.annotate(f"critical fraction {f_c:.3f}", (f_c, 0), xytext=(8, 5), textcoords="offset points", color=fp.MUTED)
-ax.set_xlim(0, 0.6)
-ax.set_ylim(-0.09, 0.03)
-ax.set_xlabel("fraction of the fortune staked each toss, $f$")
-ax.set_ylabel("growth per toss, $\\mu(f)$")
+fig, ax = plt.subplots(figsize=(7.4, 3.4))
+ax.set_yscale("log")
+for _, rate, color in plans:
+    ax.plot(n, np.exp(n * rate), color=color, lw=2)
+    ax.text(204, np.exp(200 * rate), f"\\${np.exp(200 * rate):.2f}", color=color, va="center")
+ax.axhline(1, color=fp.RULE, lw=1, zorder=0)
+ax.set_xlim(0, 222)
+ax.set_ylim(0.09, 12)
+ax.set_xticks([0, 50, 100, 150, 200])
+ax.set_yticks([0.1, 0.2, 0.5, 1, 2, 5, 10], ["\\$0.10", "\\$0.20", "\\$0.50", "\\$1", "\\$2", "\\$5", "\\$10"])
+ax.minorticks_off()
+ax.set_xlabel("tosses, half with each coin")
 fig.tight_layout()
+for (name, rate, color), above in zip(plans, (True, True, False)):
+    (x0, y0), (x1, y1) = ax.transData.transform([(50, np.exp(50 * rate)), (150, np.exp(150 * rate))])
+    ax.annotate(name, (100, np.exp(100 * rate)), xytext=(0, 5 if above else -6), textcoords="offset points", color=color,
+                ha="center", va="bottom" if above else "top", rotation=np.degrees(np.arctan2(y1 - y0, x1 - x0)), rotation_mode="anchor")
 plt.show()
 ```
 
-The steady gambler wins because the game never changed. When the game itself changes from play to play, the lesson turns over.
+### A strategy grows at the average of its bets' growth rates
 
-## When the game changes from play to play, stake each play's own Kelly fraction
+Behind each of these results there are two growth rates, one for each coin. Take the first strategy. A 20% stake on the 60% coin has a growth rate of 0.02014, and a stake of nothing has a growth rate of 0. Half of the tosses are of each kind. So per toss this strategy grows at the average of the two, $(0.02014 + 0)/2 = 0.01007$. @tbl-rates does the same for all three.
 
-So far the stakes moved while the game stood still. Often it is the other way round: the game changes, and the question is whether the stake should change with it. Say play $k$ offers a coin that lands heads with chance $p_k$, at odds $o_k$, and you learn both before you stake. As long as neither the games nor your stakes depend on how earlier plays turned out, the log factors stay independent, with means $\mu_k = \mu(f_k; p_k, o_k)$. Kolmogorov's law applies as long as one fixed cap on the odds, and another under 1 on the stakes, hold on every play, since $\sigma$ grows with both: the fortune grows at the average of these means.
+| Strategy | Growth rate of its bets on the 60% coin | Growth rate of its bets on the 45% coin | Average of the two |
+|---|:-:|:-:|:-:|
+| 20% and nothing | +0.02014 | 0 | +0.01007 |
+| 5% on both | +0.00876 | −0.00626 | +0.00125 |
+| 20% on both | +0.02014 | −0.04068 | −0.01027 |
 
-Each mean depends only on its own play's stake. To make the average as large as possible, make every term as large as possible, which means staking $f_k = f^*(p_k, o_k)$, the Kelly fraction of the game in front of you. Kelly's rule is *myopic*: it looks only at the play in front of it. Here that costs nothing, because a stake on one play changes nothing about any other play's mean, so no plan that looks ahead can do better.
+: The growth rates behind the three strategies. {#tbl-rates}
 
-Take two coins in turn, each paying even money on heads and taking no bets on tails, so neither can be backed the other way: on odd plays a coin that lands heads 60% of the time, on even plays one that lands heads 45% of the time. Each play's own Kelly fraction stakes 20% on the first coin and nothing on the second, so the fortune grows at half the first coin's rate, 0.0101 per play, doubling about every $\log 2/0.0101 \approx 69$ plays.
+Check the averages against the dollars in @tbl-plans. Growing at 0.01007 per toss for 200 tosses turns \$1 into $e^{200 \times 0.01007} = 7.49$ dollars, which agrees. The other two rows give $e^{200 \times 0.00125} = 1.28$ and $e^{200 \times (-0.01027)} = 0.13$, and they agree too.
 
-A gambler who stakes the same fraction $f$ on every play, whichever coin is up, grows at the average of the two curves, $\tfrac12\bigl[\mu(f; 0.6, 2) + \mu(f; 0.45, 2)\bigr]$. Because $\mu(f; p, o)$ is a straight-line function of $p$, averaging two coins' curves at the same odds gives the curve of the average coin, here one that lands heads 52.5% of the time. So the best single fraction is that coin's Kelly fraction, `{python} R.f(f_one, 2)`, and it grows the fortune at only `{python} R.f(mu_one, 5)` per play, eight times slower. The Kelly gambler's own average stake, 10%, does worse still when staked on every play: it sits just past that coin's critical fraction of `{python} R.f(f_one_c, 4)`, so the fortune shrinks, if only very slowly. Staking the first coin's 20% on every play shrinks it at `{python} R.f(-mu_both_20, 4)` per play. The best stake for one play in two ruins a gambler who stakes it on every play.
+**A strategy's growth rate is the average of the growth rates of its bets.**
 
-```{python}
-#| label: fig-games
-#| fig-cap: "Two coins paying even money on heads, taken in turn: one lands heads 60% of the time, the other 45%. Staking each play's own Kelly fraction, 20% on the first and nothing on the second, grows at 0.0101 per play. One fraction for both coins grows at the average of the two curves, which is the curve of a 52.5% coin: at best 0.00125 per play, staking 5%, and the fortune shrinks past about 10%, where the thick curve crosses zero. The first coin's 20%, staked on both, shrinks it at 0.0103 per play."
-fs = np.linspace(0, 0.42, 421)
-avg_curve = (K.coin_growth(fs, p_good) + K.coin_growth(fs, p_bad)) / 2
-fig, ax = plt.subplots(figsize=(7, 3.8))
-ax.axhline(0, color=fp.RULE, lw=1)
-l60, = ax.plot(fs, K.coin_growth(fs, p_good), color=fp.PURPLE, lw=1.6, label="60% coin")
-l45, = ax.plot(fs, K.coin_growth(fs, p_bad), color=fp.AMBER, lw=1.6, label="45% coin")
-lav, = ax.plot(fs, avg_curve, color=fp.TEAL, lw=2.6, label="one fraction for both coins: the average curve")
-lkp = ax.axhline(mu_per_play, color=fp.INK, lw=1, ls=":", label=f"staking each play's own Kelly fraction: {mu_per_play:+.4f}")
-ax.plot([0.2], [mu(0.2, p_good)], "o", color=fp.PURPLE, ms=5)
-ax.plot([f_one], [mu_one], "o", color=fp.TEAL, ms=6)
-ax.annotate(
-    f"best: {f_one:.0%}, {mu_one:+.5f}", (f_one, mu_one), xytext=(0.115, 0.0042), textcoords="data",
-    va="center", color=fp.TEAL, arrowprops=dict(arrowstyle="-", color=fp.TEAL, lw=0.8, shrinkA=2, shrinkB=4),
-)
-ax.plot([0.2], [mu_both_20], "o", color=fp.TEAL, ms=6, mfc="white")
-ax.annotate(
-    f"20% on both: {mu_both_20:+.4f}".replace("-", "\u2212"), (0.2, mu_both_20),
-    xytext=(8, 6), textcoords="offset points", color=fp.TEAL,
-)
-ax.legend(handles=[l60, l45, lav, lkp], loc="lower left", frameon=False)
-ax.set_xlim(0, 0.42)
-ax.set_ylim(-0.08, 0.03)
-ax.set_xlabel("fraction of the fortune staked, $f$")
-ax.set_ylabel("growth per play")
-fig.tight_layout()
-plt.show()
-```
+### The same rule when every toss is a different bet
 
-So steady stakes suit a steady game, and a changing game needs changing stakes: on each play, the Kelly fraction of that play. Part 8 bets this way, with a machine-learning model supplying each $p_k$.
+Suppose that no two tosses are alike. Then each toss needs its own letters, with a small $k$ to say which toss we mean. At toss $k$ the chance of a win is $p_k$, and the chance of a loss is $q_k = 1 - p_k$. The odds are $o_k$, and you stake $f_k$. As in Part 1, $V_k$ is the factor of toss $k$, the number that multiplies your money, and $W_k = \log V_k$ is its log factor.
 
-## Kelly's rule holds play by play, as long as the plays ignore the past
+Say that toss 7 is the 40% coin at odds of 3, and that you stake 10%. Then $p_7 = 0.4$, $q_7 = 0.6$, $o_7 = 3$ and $f_7 = 0.1$. @tbl-general shows toss 7 in numbers, and any toss $k$ in letters.
 
-A fortune's fate comes down to one random number per play, the log factor $W_k$, and to where the average of their means settles. On a bet that repeats, the log factors are iid and the fortune grows at the single rate $\mu(f)$, which peaks at $f^*(p, o) = (po - 1)/(o - 1)$ and turns negative past $f_c$. When the plays differ, the log factors stop sharing a distribution but stay independent, and the fortune grows at the average of their means. The best stake is then each play's own Kelly fraction, a stake past a play's critical fraction is a cost that the other plays must cover, and on a steady game, steady stakes beat shaky ones with the same average.
+| | Toss 7, a win | Toss 7, a loss | Toss $k$, a win | Toss $k$, a loss |
+|------------------|:-------------:|:-------------:|:--------------------------:|:-------------------:|
+| Chance | 0.4 | 0.6 | $p_k$ | $q_k$ |
+| Factor, $V_k$ | 1.2 | 0.9 | $1 + (o_k - 1) f_k$ | $1 - f_k$ |
+| Log factor, $W_k$ | +0.1823 | −0.1054 | $\log\bigl(1 + (o_k - 1) f_k\bigr)$ | $\log(1 - f_k)$ |
 
-Every step leaned on independence: stakes and games settled before each play, without looking at how earlier plays turned out. A gambler who stakes a larger fraction after a win, or who estimates the coin's chance from the tosses so far, as Part 4's plug-in learner does, makes each stake depend on the past, and the log factors are no longer independent. Breiman's theorems cover such strategies too, comparing each with Kelly through the ratio of their fortunes: a strategy that keeps betting differently from Kelly falls behind it by a factor that grows without limit. Those proofs need tools for limits of random quantities, and Part 1's all-in gambler shows why care is needed: their fortune goes to zero with probability 1, so the average of its limit is 0, while the average of the fortune climbs to infinity. The average of the limit is not the limit of the average. Part 3 asks when the two can part ways like that, and finds the inequality that still holds when they do: the one Breiman needs to show that no strategy can expect to end up ahead of Kelly.
+: One toss before it lands, in numbers and in letters. {#tbl-general}
 
-Averages. Of. Means. Decide. Stake. Kelly. Each. Play. Mind. The. Brink.
+The growth rate of a bet is the mean of its log factor, as in Part 1. For the bet at toss $k$ we write it $\mu_k$. It is each log factor times its chance, added up:
+
+$$
+\mu_k = p_k \log\bigl(1 + (o_k - 1) f_k\bigr) + q_k \log(1 - f_k) .
+$$
+
+At toss 7 it is $0.4 \times 0.1823 + 0.6 \times (-0.1054) = 0.0097$.
+
+Now play $n$ tosses. There are two averages, and it helps to keep them apart.
+
+- **What happened to you.** This is the average of your log factors, the average step of Part 1:
+
+  $$
+  \bar W_n = \frac{W_1 + W_2 + \cdots + W_n}{n} .
+  $$
+
+  You know it only after the coins have landed, and it depends on your luck.
+- **What your strategy was worth.** This is the average of the growth rates of your bets:
+
+  $$
+  \bar\mu_n = \frac{\mu_1 + \mu_2 + \cdots + \mu_n}{n} .
+  $$
+
+  There is no luck in it. You can work it out from the chances, the odds and the stakes, before any coin is tossed. It has an $n$ because it can change as new bets come along.
+
+In Part 1 every bet was the same, so $\bar\mu_n$ was always $\mu(f)$, and the law of large numbers said that $\bar W_n$ closes in on it. The law also covers bets that change. With probability 1, the gap between $\bar W_n$ and $\bar\mu_n$ closes to 0. In the long run good and bad luck cancel, and you get what your strategy was worth. This needs two things:
+
+- The tosses are **independent**: how one lands does not change the chances of another. And you do not choose your stakes by looking at how earlier tosses landed.
+- No toss can swing your money too far. It is enough that your stakes stay below some limit under 100%, such as 90%, and that the odds stay below some limit too.^[This is Kolmogorov's version of the law of large numbers [@williams1991, chap. 12]. It asks for independent tosses, and for variances of the log factors that all stay below one fixed number.]
+
+### So make every bet as good as it can be
+
+How do you make an average as large as possible? Make every number in it as large as possible. Your stake $f_k$ appears in $\mu_k$, the growth rate of that one bet, and in no other growth rate. So choose $f_k$ to make $\mu_k$ as large as it can be. That is the question we have already answered, for one bet at a time. The best stake at toss $k$ is
+
+$$
+f_k^* = \frac{p_k o_k - 1}{o_k - 1} ,
+$$
+
+or nothing, if that bet has no edge.
+
+This makes life easy. You do not need to know which bets are coming, and you do not need to remember how the last ones turned out. Look at the bet in front of you, work out its best stake, and bet that. We will call a gambler who does this at every toss a **Kelly gambler**.
+
+### A stake past the brink has to be paid for by the other tosses
+
+What about the brink? In Part 1 every toss was the same bet. A stake past the brink gave every toss a growth rate below 0, and your money shrank toward 0. When the stakes vary, only the average counts.
+
+Take the 60% coin again, and switch between two stakes: 20% on one toss, 45% on the next, then 20% again, and so on. A stake of 45% is past the brink of 38.9%, and its growth rate is −0.0162. The growth rate of a 20% stake is 0.0201. The average of the two is
+
+$$
+\frac{0.0201 - 0.0162}{2} = 0.0020 .
+$$
+
+This is above 0, so your money still grows. But it grows ten times more slowly than at a steady 20%. Now switch between 20% and 60%. A stake of 60% has a growth rate of −0.0845, so the average drops to $(0.0201 - 0.0845)/2 = -0.0322$. That is below 0, and your money shrinks away.
+
+**A stake past the brink loses growth, and the other tosses have to earn it back.**
+
+## What to do: edge over profit, one bet at a time
+
+Here is the whole recipe. For each bet, work out what a dollar brings back on average, $po$. If that is 1 or less, leave the bet alone. If it is more than 1, the part above 1 is your edge. Divide it by the profit on a winning dollar, and stake that share of your money. Then do the same for the next bet. Do not stake much more than that. By about twice the best stake the growth is gone, and on a strong favourite it goes sooner.
+
+Our argument left out one kind of gambler: the one who looks at how the earlier tosses came out, and then chooses the next stake. Real gamblers do this all the time. They bet more after a win, or double up after a loss, or watch the coin for a while and guess its chance from the tosses so far. Could one of them leave a Kelly gambler further and further behind? Leo Breiman, whose 1961 paper this series follows, proved that nobody can.
+
+His proof has to deal with a puzzle that we met at the start of Part 1. There a crowd of gamblers bet everything on every toss of the 60% coin. After ten tosses only 0.6% of them still hold any money, and yet the mean of their money has grown from \$1 to \$6.19. The longer they play, the fewer of them hold anything, and the larger the mean gets. In the long run every one of them is broke, and the mean grows without limit. How can a mean grow while everyone it counts goes broke? Part 3 is about that question.
+
+::: {.callout-note collapse="true"}
+## The letters of this part, in one table
+
+The letters of Part 1 keep their meaning. A small $k$, or a number in its place, says which toss we mean: $p_3$ is the chance of a win at toss 3. A small $n$ says how many tosses went into an average.
+
+| Letter | What it stands for | On the 40% coin at odds of 3 |
+|:-:|---|---|
+| $o$, $o_k$ | the odds: what a winning dollar brings back, your own dollar included | 3 |
+| $po - 1$ | your edge: what a dollar earns on average | 0.2 |
+| $o - 1$ | the profit on a winning dollar | 2 |
+| $1/o$ | the break-even chance, above which you have an edge | 1/3 |
+| $\mu(f)$ | the growth rate of the stake $f$ | $\mu(0.1) = 0.0097$ |
+| $f^*$, $f_k^*$ | the best stake, or Kelly fraction: edge over profit | 0.1 |
+| $f_c$ | the brink, or critical fraction, where the growth rate falls back to 0 | 0.204 |
+| $p_k$, $q_k$, $f_k$ | the chance of a win, the chance of a loss, and your stake at toss $k$ | 0.4, 0.6 and your choice |
+| $V_k$, $W_k$ | the factor and the log factor of toss $k$ | |
+| $\mu_k$ | the growth rate of the bet at toss $k$, which is the mean of $W_k$ | |
+| $\bar W_n$ | the average of your first $n$ log factors: what happened to you | |
+| $\bar\mu_n$ | the average growth rate of your first $n$ bets: what your strategy was worth | |
+:::
+
+Edge. Over. Profit. Never. Double. It. Give. Every. Bet. Its. Own. Stake.
 
 {{< series-nav bottom >}}
 
@@ -656,24 +835,24 @@ Averages. Of. Means. Decide. Stake. Kelly. Each. Play. Mind. The. Brink.
 
 ```{python}
 #| include: false
-# Cover: the post's main claim, the band of fractions that grow the fortune at even money.
+# Cover: the post's main claim, two coins with one edge and two different best stakes.
 fig, ax = plt.subplots(figsize=(1200 / 140, 630 / 140))
-ps = np.linspace(0.5, 0.999, 500)
-fst = 2 * ps - 1
-fcs = np.array([K.coin_critical(x) if x > 0.5 else 0.0 for x in ps])
-ax.fill_between(ps, 0, fcs, color=fp.PURPLE, alpha=0.12, lw=0)
-ax.fill_between(ps, fcs, 1, color=fp.AMBER, alpha=0.12, lw=0)
-ax.plot(ps, fst, color=fp.PURPLE, lw=2.5)
-ax.plot(ps, fcs, color=fp.AMBER, lw=2.5)
-ax.text(0.86, 0.6, "the best: $f^* = p - q$", color=fp.PURPLE, ha="center", rotation=30, fontsize=12)
-ax.text(0.645, 0.64, "the brink: $f_c$", color=fp.AMBER, ha="center", rotation=58, fontsize=12)
-ax.text(0.85, 0.22, "the fortune grows", color=fp.PURPLE, ha="center", fontsize=12)
-ax.text(0.6, 0.85, "the fortune shrinks", color=fp.AMBER, ha="center", fontsize=12)
-ax.set_xlim(0.5, 1)
-ax.set_ylim(0, 1)
-ax.set_xlabel("chance of heads, $p$", fontsize=11)
-ax.set_ylabel("fraction of the fortune staked", fontsize=11)
-fig.suptitle("A coin at even money: the bet, the best and the brink", fontsize=14, fontweight="bold")
+fs = np.linspace(0, 0.5, 501)
+ax.axhline(0, color=fp.RULE, lw=1)
+for p, o, best, brink_, color in ((P60, O60, BEST60, BRINK60, fp.PURPLE), (P40, O40, BEST40, BRINK40, fp.TEAL)):
+    ax.plot(fs, K.coin_growth_at_odds(fs, p, o), color=color, lw=2.5)
+    ax.plot([best], [mu(best, p, o)], "o", color=color, ms=8)
+    ax.plot([brink_], [0], "o", color=color, ms=8, mfc="white", mew=2)
+ax.text(0.235, 0.0245, "lands heads 60%, \\$1 returns \\$2:\nbest stake 20%", color=fp.PURPLE, va="center", fontsize=12)
+ax.text(0.012, 0.0215, "lands heads 40%, \\$1 returns \\$3:\nbest stake 10%", color=fp.TEAL, va="center", fontsize=12)
+ax.annotate("brink", (BRINK60, 0), xytext=(9, 6), textcoords="offset points", color=fp.PURPLE, fontsize=12)
+ax.annotate("brink", (BRINK40, 0), xytext=(-9, -16), textcoords="offset points", color=fp.TEAL, fontsize=12, ha="right")
+ax.set_xlim(0, 0.5)
+ax.set_ylim(-0.04, 0.032)
+ax.set_xticks(np.arange(0, 0.51, 0.1), [f"{t:.0%}" for t in np.arange(0, 0.51, 0.1)])
+ax.set_xlabel("stake, as a share of your money", fontsize=11)
+ax.set_ylabel("growth per toss", fontsize=11)
+fig.suptitle("Two coins with the same edge, and two different best stakes", fontsize=14, fontweight="bold")
 fig.tight_layout()
 fp.save_cover(fig, ".")
 ```

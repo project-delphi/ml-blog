@@ -483,6 +483,15 @@ Branch: `post/favorable-games`. Nothing is merged; nothing is committed yet unle
       `check_part1.mjs` now tests each of them.
     - Words kept apart from here on: an *average* comes from results that happened, a *mean*
       from results that could happen; the *stake* is the fraction f, the *bet* is the dollars.
+    - **Part 2 (done 2026-12-18).** It teaches three ideas: stake your edge divided by the
+      profit on a winning dollar, twice the best stake is about the brink because the cost of
+      the swings is a square, and bets that change each get their own best stake. Dropped: the
+      expansion in the stake, the concave envelope and the general game. "Why twice?" is now
+      shown on two coins in one table (gain, growth rate, cost), and the lab names its dots.
+    - The audit listed 63 places and 15 errors, again past every earlier check. The worst:
+      "works best when the best stake is small" (it needs a small edge *and* a small stake:
+      a strong favourite's brink comes at 1.5 times its best stake), a cut described as a
+      share kept, and a closing claim that the stakes "may not depend" on earlier tosses.
 
 ## Scope moves (my calls while drafting Part 3; Ravi can overrule at B)
 
