@@ -30,9 +30,10 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
 - [ ] **Checkpoint B:** Ravi reads Parts 1–7, the landing page and the edition
 - [x] Part 9 `favorable-games-sp500`: one review round (7/8), all points worked in; checks 340/340, lab
       14,262/14,262, rendered. A second reader for the changed sections comes with Part 10's review
-- [ ] Part 10 `favorable-games-spy-leaps`: design in `notes/part10-design.md`, numbers in
-      `cache/leaps.json` (made by `favgames/runs/leaps_years.py`, 15 s, pipeline venv). Next: tests, the
-      draft, the lab, the checks, the render, the review
+- [ ] Part 10 `favorable-games-spy-leaps`: written, checks 344/344, lab 10,976/10,976, 19 tests. Design in
+      `notes/part10-design.md`, numbers in `cache/leaps.json` (made by `favgames/runs/leaps_years.py`, 3 s,
+      pipeline venv). Next: the review (round 1, with a second look at Part 9), the fixes, the commit
+- [ ] Render all parts once more, one at a time, so that their navigation shows Part 10
 
 The main claim, the same sentence on the landing page, in Part 1 and in Part 7: *no way of betting has
 more than a small chance of ending up far ahead of the Kelly gambler* (a small lead is for sale).
@@ -101,6 +102,8 @@ side material in closed boxes. A visible "Try it yourself" box on a *new* case, 
 - **Part 9:** *stocks* (the fund), *savings account*, *edge*, *usual move*, *extra* (of a day), *bag* of days,
   *hill, top, left side, brink*, *full/half stake*, *saver, holder, believer, doubter, careful doubter*,
   *worst fall*.
+- **Part 10:** *option*, *strike*, *a piece of the fund* (never a "share" of it), *long shot*, *the hole*, *hidden
+  loan*, *insurance*, *bag of years*, the *split* **λ** between savings, stocks and options.
 - **Exercises:** a *classmate* bets or makes a claim; a *friend* only takes the bets.
 - ε is the estimation error; entropy must not be written H(·).
 
@@ -160,3 +163,7 @@ side material in closed boxes. A visible "Try it yourself" box on a *new* case, 
 - A gambler in a test must be described so that a reader can rebuild them from the text alone.
 - Text about a random experiment quotes the seeded draw that its figure shows.
 - Before you blame the past, ask what luck alone would have done: draw the same bag again.
+- Test the claim that a part is built on with data of another shape, before you write. "Options are for people who
+  want more stocks than they can pay for" held for artificial, symmetric years and failed for real ones.
+- When the answer depends on something nobody can know, compare what each mistake costs.
+- A number taken from prices (expected dividends) is not the number that came true. Say which one it is.

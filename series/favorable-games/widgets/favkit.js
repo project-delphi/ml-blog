@@ -979,3 +979,43 @@ export function sp500Tiles(market, you, hill) {
     best: hill.top === market.stakes.length - 1 ? `${percent(best)} or more` : percent(best),
   };
 }
+
+// --- 18 years with options (Part 10's lab) ------------------------------------------------------
+// leaps-lab.json holds 12 games. "1-100" buys in January, with a strike of 100% of the fund's price.
+// Every game has one row for each year: what $1 became in the option, in stocks and in the savings
+// account. python/favgames/runs/leaps_years.py writes it.
+export function leapsGame(lab, month, strike) {
+  const rows = lab.games[`${month}-${strike}`];
+  return { rows, years: rows.map((_, i) => lab.first + i) };
+}
+
+// Once a year the share goes into the option, and the rest into "savings" or "stocks". The path holds
+// the log of your money: at the start, and after every year. It ends when you are broke.
+export function leapsPlay(game, { share, rest }) {
+  const path = [0];
+  let broke = null;
+  for (let i = 0; i < game.rows.length && !broke; i++) {
+    const [option, stocks, savings] = game.rows[i];
+    const factor = share * option + (1 - share) * (rest === "stocks" ? stocks : savings);
+    if (factor <= 0) broke = game.years[i];
+    path.push(broke ? -Infinity : path[i] + Math.log(factor));
+  }
+  const log = path[path.length - 1];
+  return { path, log, growth: log / game.rows.length, broke };
+}
+
+// The growth rate per year of every share in options, from 0% to 100%, and where the largest one stands.
+export function leapsHill(game, rest) {
+  const rates = Array.from({ length: 101 }, (_, i) => leapsPlay(game, { share: i / 100, rest }).growth);
+  return { rates, top: rates.indexOf(Math.max(...rates)) };
+}
+
+export function leapsTiles(game, you, hill) {
+  const lost = game.rows.filter(([option]) => option === 0).length;
+  return {
+    dollar: you.broke ? "nothing: you are broke" : fmtMoney(Math.exp(you.log)),
+    growth: you.broke ? "–" : (you.growth < -5e-4 ? "−" : "+") + Math.abs(you.growth).toFixed(3),
+    lost: `${lost} of ${game.rows.length}`,
+    best: `${hill.top}%`,
+  };
+}

@@ -72,6 +72,8 @@ HOLD, BET = "You hold", "Your own bet"
 TREES, SHARE = "Number of trees", "Your share of the full bet"
 # Part 9's sliders. The stake counts in percent.
 FROM, TO, MINE = "First year", "Last year", "Your stake"
+# Part 10's slider, in percent. The other controls of that lab are buttons.
+OPTIONS = "Your share in options"
 PARTS = {
     3: [
         *[
@@ -263,6 +265,36 @@ PARTS = {
         lab("one year, 2008, 700%", {FROM: 2008, TO: 2008, MINE: 700}),
         shot(".widget-container", "part9-lab-2008"),
     ],
+    10: [
+        *[
+            shot(f"#{i}", f"part10-{i}")
+            for i in (
+                "tbl-payoff",
+                "fig-januaries",
+                "fig-hole",
+                "tbl-longshots",
+                "tbl-build",
+                "tbl-lens",
+                "tbl-swing",
+                "tbl-split",
+                "tbl-mistake",
+                "tbl-test",
+            )
+        ],
+        shot(".callout-tip", "part10-try"),
+        lab("as it opens, January, 48%"),
+        shot(".widget-container", "part10-lab-start"),
+        lab("90%", {OPTIONS: 90}),
+        lab("100%", {OPTIONS: 100}),
+        shot(".widget-container", "part10-lab-hole"),
+        lab("48%, the rest in stocks", {OPTIONS: 48}, "stocks"),
+        shot(".widget-container", "part10-lab-stocks"),
+        lab("back to the savings account", {}, "the savings account"),
+        lab("strike 110%, January, 43%", {OPTIONS: 43}, "110%"),
+        shot(".widget-container", "part10-lab-110"),
+        lab("strike 110%, April, 43%", {}, "April"),
+        shot(".widget-container", "part10-lab-april"),
+    ],
 }
 
 # What stands inside a closed box gets its picture after the boxes have been opened.
@@ -270,6 +302,7 @@ IN_BOXES = {
     5: [shot("#tbl-leak", "part5-tbl-leak")],
     6: [shot("#fig-best", "part6-fig-best")],
     7: [shot("#tbl-hard", "part7-tbl-hard")],
+    10: [shot("#tbl-market", "part10-tbl-market")],
 }
 
 
