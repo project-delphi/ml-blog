@@ -576,10 +576,12 @@ c.holds(
     < 1e-6,
 )
 c.prose(
-    "in more than one of five the follower with <> grows more slowly than the gambler with 132.5%",
+    "In more than one of five of these pasts, the follower with <> grows more slowly than the gambler with 132.5%.",
     risk["average_stake"],
     about=True,
 )
+c.prose("So we draw pieces of the past: <> days in a row,", 63)
+c.holds("these pieces make 34 years", abs(len(days) // 63 * 63 / 252 - 34) < 0.3)
 c.holds("more than one of five", 0.2 < risk["slower_in"] < 0.25)
 
 # --- the test ----------------------------------------------------------------------------------------------------
@@ -683,13 +685,19 @@ c.prose(
     (1.6449 * lead.std() / lead.mean()) ** 2 / YEAR,
     about=True,
 )
+c.prose("In one year you gain <> on the holder on average.", lead.mean() * YEAR)
+c.prose("You hold <> times your money in stocks,", BEST)
+c.prose("So you have <> times your money more in stocks, and stocks have a usual move of <> a year.", BEST - 1, MOVE * math.sqrt(YEAR))  # fmt: skip
+c.prose(r"That makes $1.65 \times 0.186 = <>$.", lead.std() * math.sqrt(YEAR))
+c.holds(
+    "from the printed inputs",
+    round(1.65 * 0.186, 2) == 0.31 and round(0.049 / 0.31, 2) == 0.16,
+)
 c.prose(
-    "In one year you gain <> on the holder on average, and the usual distance from this mean is <>. "
-    "So the gain of one year is only <> times its usual move,",
-    lead.mean() * YEAR,
-    lead.std() * math.sqrt(YEAR),
+    "The mean gain is only <> times as large as that.",
     lead.mean() / lead.std() * math.sqrt(YEAR),
 )
+c.prose("and <> gives <>.", 0.16, 0.5 * (1 + math.erf(0.16 / math.sqrt(2))), about=True)
 rng = np.random.default_rng(9)
 sums = np.array([lead[rng.integers(0, len(lead), YEAR)].sum() for _ in range(40_000)])
 c.holds(
