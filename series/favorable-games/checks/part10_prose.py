@@ -10,6 +10,7 @@ The numbers under the lab are checked by widgets/check_part10.mjs.
 
 import json
 import math
+import re
 from types import SimpleNamespace
 
 import numpy as np
@@ -319,8 +320,23 @@ seller = {
     end: (end / 2 - 40) - max(end - 100, 0)
     for end in (num(x) for x in header("tbl-insurance")[1:])
 }
-c.prose("After a crash they are <> short.", -seller[50])
-c.prose("After a quiet year they keep <>.", seller[100])
+c.prose(
+    "If the fund jumps to <>, your half is worth <>, and after the loan you have <>. The real option pays <>.",
+    140,
+    140 / 2,
+    140 / 2 - 40,
+    140 - 100,
+)
+c.prose(
+    "After this crash they are <> short, and after this jump they are <> short. After a quiet year <> are left for them.",
+    -seller[50],
+    -seller[140],
+    seller[100],
+)
+c.holds(
+    "the seller is short in wild years on both sides, and the quiet years pay",
+    all(seller[end] < 0 for end in (50, 140)) and seller[100] > 0,
+)
 c.holds(
     "at the two ends of the small world the seller is even",
     seller[80] == seller[120] == 0,
@@ -381,6 +397,17 @@ for k, name in enumerate(same, 2):
         c.cell(f"tbl-same {row[0]}: {name}", 100 * factor, row[k])
     c.cell(f"tbl-same {name}: mean", 100 * second @ you, rows[3][k].strip("*"))
     c.cell(f"tbl-same {name}: rate", second @ np.log(you), rows[4][k].strip("*"))
+c.prose(
+    "The stocks bring <> of <>, and that is <>.", second @ world[:, 1] - 1, 50, 1.25
+)
+c.holds("2.5% of $50", math.isclose(50 * (second @ world[:, 1] - 1), 1.25))
+c.holds(
+    "a dollar in options with the second belief, and what $10 of them bring",
+    r"$0.45 \times 2.50 = 1.125$ dollars on average, so \$10 in options bring \$1.25 too."
+    in c.text
+    and math.isclose(second @ world[:, 2], 1.125)
+    and math.isclose(10 * (second @ world[:, 2] - 1), 1.25),
+)
 c.holds(
     "the option: better if the fund moves, worse if it stays",
     [x > y for x, y in zip(world @ same["options"], world @ same["stocks"])]
@@ -420,13 +447,26 @@ c.holds(
     all(means[e][1][2] == 0 for e in (0, 0.02, 0.03, 0.047, 0.05))
     and all(means[e][1][2] > 0 and means[e][1][0] == 0 for e in (0.06, 0.094, 0.12)),
 )
-c.prose("The options come in only in the last three rows, from <> on.", 0.06)
+c.prose("At <> all of it is there.", 0.03)
+c.holds("at 3% everything is in stocks", means[0.03][1].tolist() == [0, 1, 0])
+c.prose("Here they come in only at <>. Why so late?", 0.06)
+c.prose(
+    "In the old bag, with the option at <>, this begins at an edge of about <>. The careful gambler, who counts on <>, is not there yet.",
+    8,
+    0.06,
+    past / 2,
+)
+first = min(e for e in np.arange(0.047, 0.07, 0.001) if bag(e, years)[1][2] > 0)
+c.holds("the first edge with an option at $8 in the old bag", 0.055 <= first < 0.065)
+alone = [np.log(1 + f * (years / years.mean() * 1.03 - 1)).mean() for f in (1.0, 1.05)]
+c.holds("at 3% you already want more stocks than you can pay for", alone[1] > alone[0])
 c.prose("you get back only <> cents for your dollar.", 100 * means[0][0], about=True)
 c.prose(
-    "It costs <>, and without an edge it pays only <> on average. So <> would be the right price.",
+    "The option costs <>, but in these years it pays only <> on average. So <> would be the right price, and at <> you pay far too much.",
     8,
     8 * means[0][0],
     8 * means[0][0],
+    8,
 )
 c.prose("If you believe in an edge of <>, the mean has to be <>.", 0.02, 1.02)
 c.prose("The row with <> is the one for a careful gambler.", past / 2)
@@ -440,13 +480,6 @@ times = L.times_for_price(years, 1.0, 0.08)
 c.holds(f"about one and a half times as large ({times:.2f})", 1.42 < times < 1.55)
 wild = L.wilder(years, times)
 c.holds("in the wilder bag $8 is the right price", abs(bag(0, wild)[0] - 1) < 1e-3)
-c.prose(
-    "with an edge of <>. It puts <> into options, it leaves <> in the savings account",
-    past / 2,
-    bag(0.047, wild)[1][2],
-    bag(0.047, wild)[1][0],
-)
-c.holds("and it buys no stocks", bag(0.047, wild)[1][1] == 0)
 
 
 def rate_in(b, split):
@@ -476,21 +509,53 @@ c.prose(
     rate_in(years, np.array([0, 1, 0])),
     rate_in(years, five),
 )
-c.prose("But in January 2018 the option cost only <>.", 100 * january.cost[2018])
-cheap_split = best(
-    np.column_stack(
-        [
-            np.ones(len(years)),
-            years / years.mean() * 1.047,
-            call_of(years, january.cost[2018]),
-        ]
+
+
+def answer(b, price, edge=0.047):
+    """What the program on the page says for this bag of years and this price."""
+    moved = b / b.mean() * (1 + edge)
+    table = np.column_stack([np.ones(len(b)), moved, np.maximum(moved - 1, 0) / price])
+    return best(table, np.full(len(b), 1 / len(b)))
+
+
+RIGHT = 0.08 * means[0][0]  # the right price in the old bag, for a fund of $1
+at_right = answer(years, RIGHT)
+c.prose(
+    "Let the option cost <>, its right price, and ask the program again, with the same bag and the same edge of <>. Now it puts <> into options, and it leaves the other <> in the savings account.",
+    100 * RIGHT,
+    past / 2,
+    at_right[2],
+    at_right[0],
+)
+rows = c.table("tbl-price")
+for row, (b, price) in zip(rows, ((years, 0.08), (years, RIGHT), (wild, 0.08))):
+    own = np.maximum(b / b.mean() - 1, 0).mean()
+    c.cell(
+        f"tbl-price {row[0]} {row[2]}: the right price", 100 * own, row[1], about=True
+    )
+    c.cell(f"tbl-price {row[0]} {row[2]}: the price", 100 * price, row[2], about=True)
+    for k, share in enumerate(answer(b, price), 3):
+        c.cell(f"tbl-price {row[0]} {row[2]}: share {k}", share, row[k])
+c.holds("tbl-price has these three rows", len(rows) == 3)
+c.holds(
+    "the rule holds further out: near or below the right price there are options, far above it there are none",
+    all(answer(years, p / 100)[2] > 0 for p in (4, 5, 5.45, 6))
+    and all(answer(wild, p / 100)[2] > 0 for p in (5.45, 7, 8, 8.5))
+    and all(answer(years, p / 100)[2] == 0 for p in (8, 9, 10))
+    and all(answer(wild, p / 100)[2] == 0 for p in (9.5, 11)),
+)
+c.holds(
+    "and at the right price it holds for every edge of the program's list",
+    all(
+        answer(b, p, edge)[2] > 0
+        for b, p in ((years, RIGHT), (wild, 0.08))
+        for edge in (0.02, 0.03, 0.047, 0.06, 0.094, 0.12)
     ),
-    np.full(len(years), 1 / len(years)),
 )
 c.prose(
-    "For this price the program puts <> into options, even with the old bag and an edge of <>.",
-    cheap_split[2],
-    past / 2,
+    "In the wilder bag it still puts <> into options if they cost <>, a little more than the right price.",
+    answer(wild, 0.085)[2],
+    8.50,
 )
 SPLITS = {
     "100% in stocks": np.array([0, 1, 0]),
@@ -544,15 +609,16 @@ for what, (stocks_in, five_in, options_in) in (
         max(stocks_in[0] - five_in[0], options_in[1] - five_in[1])
         < min(options_in[1] - stocks_in[1], stocks_in[0] - options_in[0]) - 0.003,
     )
-together = np.concatenate([b / b.mean() * 1.047 for b in (years, wild)])
-pooled = np.column_stack(
-    [np.ones(len(together)), together, np.maximum(together - 1, 0) / 0.08]
+c.prose(
+    "For the three splits that is <>, <> and <>.",
+    *(np.mean(row) for row in printed),
 )
 c.holds(
-    "both bags poured together: everything in stocks",
-    "It puts everything into stocks, and buys no options." in c.text
-    and len(years) == len(wild)
-    and best(pooled, np.full(len(pooled), 1 / len(pooled))).tolist() == [0, 1, 0],
+    "the two best ones are nearly the same, and both bags poured together say it too",
+    abs(np.mean(stock_row) - np.mean(five_row)) < 0.0005
+    and np.mean(option_row) < np.mean(stock_row) - 0.01
+    and answer(np.concatenate([b / b.mean() for b in (years, wild)]), 0.08).tolist()
+    == [0, 1, 0],
 )
 worst = {
     name: (b / b.mean() * 1.047).min() - 1
@@ -576,35 +642,48 @@ c.holds(
     "12% is the share that comes closest",
     abs(0.047 / (call_of(wild).mean() - 1) - 0.12) < 0.005,
 )
-c.holds(
-    f"stocks lose more than half in two years out of 100 ({np.mean(slips < 0.5):.4f})",
-    "In two years out of 100, stocks lose more than half of their value" in c.text
-    and round(100 * np.mean(slips < 0.5)) == 2,
-)
-rest = slips >= 0.5
-c.holds(
-    "without these few years the stocks are the better bet again",
-    "If you leave them out, the stocks are the better bet again." in c.text
-    and np.log(twelve).mean() > np.log(slips).mean() + 0.005
-    and np.log(slips[rest]).mean() > np.log(twelve[rest]).mean() + 0.002,
+c.prose(
+    "with the edge of <> they bring you <>. In the second one you buy options. In this bag \\$1 in options becomes <> on average. So <> in options are enough:",
+    0.047,
+    100 * (slips.mean() - 1),
+    call_of(wild).mean(),
+    12,
 )
 c.prose(
-    "The bad year of the small world took <> of your stocks, and the worst one here takes <>.",
-    1 - world[0, 1],
-    -worst["new"],
+    r"they bring you $12 \times 0.397 = <>$ dollars. The other <> stay",
+    100 * (twelve.mean() - 1),
+    88,
+)
+c.holds("the printed product", math.isclose(12 * 0.397, 4.764))
+lead = np.log(twelve) - np.log(slips)
+bad = slips < world[0, 1]
+c.prose("Here it is the option, by <> a year.", lead.mean())
+c.prose("In the small world stocks never lost more than <>.", 1 - world[0, 1])
+c.holds(
+    "25% was the worst year of the small world",
+    world[0, 1] == world[:, 1].min() == 0.75,
+)
+c.prose(
+    "In this bag they lose more than that in <> years out of 100. These years bring the option a lead of <>.",
+    100 * bad.mean(),
+    lead[bad].sum() / len(lead),
     about=True,
 )
 c.prose(
-    "That is <> times as much. But in logs it counts <> times as much,",
-    0.65 / 0.25,
-    math.log(0.35) / math.log(0.75),
+    "In these years together the option falls <> behind.", -lead[~bad].sum() / len(lead)
+)
+c.holds("the two printed parts make up the lead", math.isclose(0.041 - 0.031, 0.010))
+c.prose("So <> bad years outweigh <> others.", 11, 89)
+c.holds(
+    "in most of the other years the option is behind",
+    np.mean(lead[~bad] < 0) > 0.6,
 )
 c.holds(
-    "the two logs",
-    r"$\log 0.75 = -0.29$ and $\log 0.35 = -1.05$" in c.text
-    and round(math.log(0.75), 2) == -0.29
-    and round(math.log(0.35), 2) == -1.05
-    and round(1.05 / 0.29, 1) == 3.6,
+    "the lead of the worst year",
+    r"you have \$88 and not \$35, and for this one year that is a lead of $\log(88/35) = 0.92$"
+    in c.text
+    and round(math.log(88 / 35), 2) == 0.92
+    and abs(lead.max() - 0.92) < 0.01,
 )
 five_percent_edge = np.array([0.30, 0.20, 0.50])
 c.holds(
@@ -736,9 +815,42 @@ c.prose(
     1 - test["holder", 1][0][k],
     about=True,
 )
-c.prose("In the four games they had to decide <> times.", doubter.size)
+# a low price after a quiet year: the same bag, but only the years that began after the quietest times
+before = days.extra.rolling(252).std().shift(252)
+ended = path / path.shift(252)
+known = before.notna() & ended.notna()
+quiet = ended[known & (before <= before[known].quantile(1 / 3))].to_numpy()
+quiet_price = 100 * np.maximum(quiet / quiet.mean() - 1, 0).mean()
 c.prose(
-    "The program bought no options for them in <> of these cases.", (doubter == 0).sum()
+    "Wasn't <> a good price? It is below the <> of our bag.",
+    100 * january.cost[2018],
+    100 * RIGHT,
+)
+c.prose(
+    "Take only the years that began after a quiet one (the quietest third of them), and the right price is <>.",
+    quiet_price,
+)
+for share in (0.1, 0.2, 0.25):
+    some = ended[known & (before <= before[known].quantile(share))].to_numpy()
+    c.holds(
+        f"another third would say the same ({share:.0%})",
+        100 * np.maximum(some / some.mean() - 1, 0).mean() < 4,
+    )
+c.holds(
+    "the year before 2018 had been the quietest of all",
+    before["2018-12-31"] == before[known].min()
+    or (before[known] < before["2018-12-31"]).mean() < 0.001,
+)
+every_bet = pd.concat([L.load_bets(1.0, m) for m in MONTHS])
+after = (every_bet.stocks / every_bet.savings).map(math.log)
+c.holds(
+    "low prices came before quiet years",
+    after[every_bet.cost < 0.06].std() < 0.5 * after[every_bet.cost > 0.09].std(),
+)
+c.prose(
+    "In the four games they had to decide <> times, and in <> of these cases the program bought no options for them.",
+    doubter.size,
+    (doubter == 0).sum(),
 )
 c.prose(
     "In the other <> it bought some, mostly when they cost less than <>.",
@@ -749,8 +861,7 @@ c.holds(
     f"mostly below $8: {(buys & (paid < 0.08)).sum()} of {buys.sum()}",
     (buys & (paid < 0.08)).sum() / buys.sum() > 0.7,
 )
-c.prose("On average the doubter had <> in options.", doubter.mean(), about=True)
-c.prose("The doubter had <> in options on average,", doubter.mean(), about=True)
+c.prose("On average the doubter had <> in options,", doubter.mean(), about=True)
 c.holds("at $8 the doubter buys none, and many options were cheaper", means[0.047][1][2] == 0 and (paid < 0.08).mean() > 0.4)  # fmt: skip
 ratio = {m: ends["doubter", m] / ends["holder", m] for m in MONTHS}
 c.holds(
@@ -874,6 +985,23 @@ for _ in range(2_000):
     worse.append(mine - theirs >= bound - 1e-12 and bound >= 0)
 c.holds("the proof: 2,000 bets with many prizes", all(worse))
 # Several bets at the same time: at the best split, the share of a bet is the mean of its part of the money.
+tops = best(world, believed, n=100)
+c.prose(
+    "take the best split for the chances of @tbl-split: <> in stocks and <> in options.",
+    *(100 * tops[1:]),
+)
+c.prose(
+    "If the fund ends at <>, you have <> from the stocks and <> from the options.",
+    125,
+    100 * tops[1] * world[2, 1],
+    100 * tops[2] * world[2, 2],
+)
+c.holds(
+    "the mean of the part is the share",
+    r"$0.55 \times \frac{25}{137.50} = 0.10$" in c.text
+    and math.isclose(believed[2] * 25 / 137.5, 0.10)
+    and math.isclose(believed[2] * 25 / 137.5, tops[2]),
+)
 for name, b, edge, price in (
     ("the wilder bag", wild, 0.047, 0.08),
     ("the old bag at $5.45", years, 0.047, january.cost[2018]),
@@ -1064,12 +1192,20 @@ c.holds(
 
 # --- the end ------------------------------------------------------------------------------------------------
 links = [part for part in c.raw.split("](../")[1:]]
-slugs = [part.split("/")[0] for part in links]
+slugs = [part.split("/")[0] for part in links if not part.startswith("../series/")]
+edition = REPO / "series/favorable-games/edition/index.qmd"
+c.holds(
+    "the edition is linked, and each of its five sections names the part that unpacks it",
+    "](../../series/favorable-games/edition/)" in c.raw
+    and len(re.findall(r"^## \d\. ", edition.read_text(), flags=re.M))
+    == edition.read_text().count("[Unpacked in [Part")
+    == 5,
+)
 c.holds(
     f"nine links to the other parts, and all of them exist ({len(slugs)})",
     len(slugs) == 9 and all((REPO / "posts" / s / "index.qmd").exists() for s in slugs),
 )
-c.prose("It has only <> pages.", 78 - 65 + 1)
+c.prose("It has only <> pages,", 78 - 65 + 1)
 c.holds("the closer has 10 words", "Bet. What. You. Know. Keep. Enough. To. Play. Again. Tomorrow." in c.text)  # fmt: skip
 
 c.finish()

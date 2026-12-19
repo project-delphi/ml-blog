@@ -28,8 +28,9 @@ average $1 became $1.75. Five times it became nothing. All the money every Janua
 3. **Several bets at the same time: for every outcome add up what all your bets bring, then the log, then the mean.**
    Breiman's game in full. A small world with three ends ($75, $100, $125, option $10) has exact best splits: savings
    100%, then 50/50, then stocks 100%, then 90/10, 80/20. Then 8,264 real years, 252 days in a row each, with the
-   edge that you believe in. **Buy an option only if you need its loan, or if its insurance is
-   worth its price.**
+   edge that you believe in. **Don't ask whether an option is cheap. Ask whether it costs more than its
+   right price, for the years that you expect.** At a price like $8, if you don't know how deep the crashes
+   will be, buy no options, or very few.
 
 ## What the data refuted
 
@@ -46,11 +47,45 @@ The first plan said "options are for people who want more stocks than they can p
 So the split depends on how often crashes come, and the post says so in the open text ("What if the years get
 wilder?"). At the mean price the option is too dear for the past's years: the insurance costs more than it paid.
 
-## Why the wilder bag wants options
+## The price against the right price
 
-Until the second review the rule was "if its insurance is cheap". That is wrong: in the wilder bag the option has
-its *right* price, and the program still puts 20% into it. Other bags that swing just as widely, each with the
-option at its right price and an edge of 4.7%:
+The rule went through three versions. "If its insurance is cheap" fell in the second review, because in the wilder
+bag the option has its *right* price and the program still puts 20% into it. "If you need its loan, or if its
+insurance is worth its price" fell in the third one: with an edge of 4.7% the best stake in stocks alone is 150%, so
+you need the loan, and the program still buys none at $8. What holds in both bags for every edge from 1 to 12%: at
+the right price the program buys some options. Above it, it pays more than the right price only for a large edge. The
+highest price at which it still buys, as a multiple of the right price:
+
+| Edge | 1% | 2% | 3% | 4% | 4.7% | 6% | 8% | 10% | 12% |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| real years | 1.01 | 1.07 | 1.12 | 1.23 | 1.30 | 1.44 | 1.66 | 1.89 | 2.11 |
+| wilder years | 1.00 | 1.02 | 1.06 | 1.10 | 1.12 | 1.17 | 1.30 | 1.44 | 1.57 |
+
+The $8 of the post are 1.44 times the right price of the real years, so there the options come in at 6%. The splits
+at an edge of 4.7%:
+
+| Bag (right price), edge 4.7% | Price | savings/stocks/options |
+|---|--:|---|
+| real years ($5.57) | $8.00 | 0/100/0 |
+| | $7.00 | 0/95/5 |
+| | $6.50 | 5/80/15 |
+| | $6.00 | 50/25/25 |
+| | $5.57 | 70/0/30 |
+| wilder years ($8.00) | $9.10 | 15/85/0 |
+| | $9.00 | 5% in options |
+| | $8.50 | 45/45/10 |
+| | $8.00 | 80/0/20 |
+| | $5.45 | 35% in options |
+
+The right price itself moves with the years that you expect. Take only the years that began after the quietest third
+of all years, and it is $3.66. So the $5.45 of January 2018, after the quietest year of all, was no bargain.
+
+Why the option wins in the wilder bag, year by year (12% in options against 100% in stocks, both bring $4.70): in the
+11% of the years in which stocks lose more than a quarter it gains 0.041 of growth, and in the other 89% it loses
+0.031.
+
+## Why the wilder bag wants options at their right price
+ Other bags that swing just as widely as the wilder one, each with the option at its right price and an edge of 4.7%:
 
 | The bag | Best split savings/stocks/options |
 |---|---|
