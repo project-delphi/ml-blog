@@ -36,11 +36,11 @@ def median(values, chances):
 
 # --- the introduction ----------------------------------------------------------------------------
 h = np.arange(1001)
-near = float(np.sum(binom.pmf(h, 1000, P)[np.abs(2 * (h + 1) / 1002 - 1.2) <= 0.04]))
+near = float(np.sum(binom.pmf(h, 1000, P)[np.abs(2 * (h + 1) / 1002 - 1.2) <= 0.03]))
 c.prose(
-    "After 1,000 tosses you usually stake between 16% and 24%, and that is close to Kelly's 20%."
+    "After 1,000 tosses you usually stake between 17% and 23%, and that is close to Kelly's 20%."
 )
-c.holds(f"usually: in {near:.0%} of all games", near > 0.75)
+c.holds(f"usually means about two games in three: {near:.0%}", 0.64 < near < 0.72)
 c.holds(
     "half a dollar, a quarter, an eighth ... never add up to more than one dollar",
     sum(0.5**j for j in range(1, 60)) <= 1,
@@ -84,13 +84,13 @@ def typical_kelly(n):
 
 
 c.prose(
-    r"For 10 tosses that is $10 \times 0.0201 = <>$, and the money is $e^{0.201} = <>$ dollars. So after 10 missed tosses, the gap in the middle game is <>.",
+    r"For 10 tosses that is $10 \times 0.0201 = <>$, and the money is $e^{0.201} = <>$ dollars. So after 10 missed tosses the typical gap is <>.",
     10 * BEST,
     math.exp(10 * BEST),
     typical_kelly(10),
 )
 c.prose(
-    "After 100 missed tosses the typical gap is <>,",
+    "After 100 missed tosses it is $e^{2.014} = <>$,",
     typical_kelly(100),
 )
 c.prose("and after 200 it is <>.", typical_kelly(200), about=True)
@@ -227,8 +227,13 @@ c.holds(
     "the fast sum never gets to 0.162",
     sums["fast"][-1] + 0.09 / 10**6 < 0.162 and abs(sums["fast"][-1] - 0.161) < 5e-4,
 )
-c.prose(r"about $0.16/(1.92\,k) = <>/k$", 0.16 / 1.92)
-c.prose("so the shortfall is about $<>/k^2$", 0.16 / 1.92)
+c.prose(
+    "The square of that is $0.16/k$, and divided by 1.92 it makes $<>/k$.", 0.16 / 1.92
+)
+c.prose(
+    "The square of that is $0.16/k^2$, and divided by 1.92 it makes $<>/k^2$.",
+    0.16 / 1.92,
+)
 c.holds(
     "both rules are right for large k",
     abs(shortfall(slow(10**5)) * 10**5 / (0.16 / 1.92) - 1) < 0.01
@@ -317,7 +322,7 @@ def split_stake(ahead):
 
 c.prose("because $1.2/0.8 = <>$", 1.2 / 0.8)
 c.prose("the heads gambler has $1.5^{10} = <>$ times as much", 1.5**10, about=True)
-c.prose(r"your stake is $\frac{58 - 1}{58 + 1} \times 20\% = <>$", split_stake(10))
+c.prose(r"so your stake is $\frac{57}{59} \times 20\% = <>$", split_stake(10))
 c.holds("the printed fraction gives the same", abs(57 / 59 * 0.2 - 0.193) < 5e-4)
 c.prose("they are typically twenty ahead, and then your stake is <>.", split_stake(20))
 for n, ahead in ((50, 10), (100, 20)):
@@ -326,12 +331,6 @@ for n, ahead in ((50, 10), (100, 20)):
         f"heads are typically {ahead} ahead after {n} tosses",
         median(2 * k - n, binom.pmf(k, n, P)) == ahead,
     )
-k = np.arange(1, 10**6 + 1)
-c.holds(
-    "the splitter is about a hundredth of a point off, and the learner needs more than 60 million tosses",
-    0.005 < 100 * (0.2 - split_stake(20)) < 0.015
-    and (0.98 / (0.2 - split_stake(20))) ** 2 > 60e6,
-)
 c.holds("the table's last lead", abs(split_lead(4) - kelly / you) < 1e-12)
 c.holds("the lead is always below 2", all(split_lead(d) < 2 for d in range(-60, 60)))
 c.prose(
@@ -407,16 +406,16 @@ for (toss, side, bet, cost_, money_, theirs, lead), played in zip(
     c.cell(f"tbl-learner-game {toss}: Kelly", kelly, theirs)
     c.cell(f"tbl-learner-game {toss}: lead", kelly / mine, lead)
     past += "H" if up else "T"
+tails_bet = P * math.log(2 / 3) + Q * math.log(4 / 3)
 c.prose(
-    "On the 60% coin that is a bad mistake, and it costs you <>.", shortfall(-1 / 3)
+    r"So the growth rate is $0.6 \log \frac23 + 0.4 \log \frac43 = <>$, and the shortfall is $<> + 0.128 = <>$.",
+    tails_bet,
+    BEST,
+    BEST - tails_bet,
 )
+c.holds("a bet of a third on tails", abs(growth(-1 / 3) - tails_bet) < 1e-12)
 c.holds("before toss 4: two heads in three tosses, guess 3/5", past[:3].count("H") == 2)
-c.prose(
-    "After eight tosses your shortfalls add up to <>, and Kelly is <> times as rich as you.",
-    spent,
-    kelly / mine,
-)
-c.holds("the printed shortfalls add up to 0.22", f"{printed_sum:.2f}" == "0.22")
+c.prose("After eight tosses Kelly is <> times as rich as you.", kelly / mine)
 
 typical, total = {}, {}
 for tosses, added, lead in c.table("tbl-learner"):
@@ -492,18 +491,38 @@ c.holds(
     "from about toss 50 on the rule is good",
     all(abs(cost(j - 1) * 2 * j - 1) < 0.04 for j in range(50, 400, 10)),
 )
-c.prose(
-    "So the fixed number is about $<>$.)",
-    total[10_000] - 0.5 * math.log(10_000),
-)
 c.holds(
-    "the fixed number is about -0.7 from 100 tosses on, and close to it at 10",
+    "the shortfalls add up to half of log n and a fixed number, about -0.7",
     all(abs(total[n] - 0.5 * math.log(n) + 0.7) < 0.1 for n in rows),
 )
+harmonic = np.cumsum(1 / np.arange(1, 2**16 + 1))
+c.holds(
+    "each time the number of terms doubles, the harmonic sum goes up by about 0.7",
+    all(
+        0.63 < harmonic[2 * n - 1] - harmonic[n - 1] < 0.7
+        for n in (4, 8, 16, 1024, 32768)
+    ),
+)
+c.holds(
+    "the harmonic sum is log n and a fixed number",
+    all(
+        abs(harmonic[n - 1] - math.log(n) - 0.577) < 0.06
+        for n in (10, 100, 1000, 60_000)
+    ),
+)
 c.prose(
-    r"$\frac12 \log n$ is <>, and @tbl-learner has <>.",
-    0.5 * math.log(1000),
+    "the shortfalls add up to <> on average, and $e^{2.75}$ is <>,",
     total[1000],
+    math.exp(2.75),
+)
+c.prose("but the typical gap is <>. The formula shows why.", typical[1000])
+c.prose("because the highest point is only $1/0.8 = <>$ times the typical gap", 1 / 0.8)
+c.holds(
+    "no game has a gap far above the typical one",
+    all(
+        math.exp(np.max(learner(n)[2])) / typical[n] < 1.28
+        for n in (1000, 10_000, 100_000)
+    ),
 )
 c.prose(
     r"the typical gap is about $<>\sqrt{n}$. Ten times",
@@ -528,9 +547,6 @@ later = [chance_below(100, 10**e) for e in (5, 6, 7)]
 c.holds(
     "with 100 in the place of 10 it shrinks too, only later",
     later[0] > 3 * later[1] > 9 * later[2],
-)
-c.prose(
-    r"the 0.96 is $4 \times 0.6 \times 0.4$ and the 1.92 is $8 \times 0.6 \times 0.4$"
 )
 c.holds(
     "the chances cancel",
@@ -674,148 +690,133 @@ c.holds(
 )
 
 # --- the helper and the interest ------------------------------------------------------------------
-u, v = 1.3 / 1.2, 0.7 / 0.8
-z = P * math.sqrt(u) + Q * math.sqrt(v)
-half = 1.2 * math.sqrt(u) / z - 1
-extra = 1 / z**2
-c.prose(
-    "A head multiplies the gap by <>, and a tail multiplies it by <>. Both",
-    1 / u,
-    1 / v,
+steps = np.arange(1, 7)
+lucky = float(np.sum(np.log((1 + slow(steps)) / 1.2)))
+c.holds(
+    "after six heads the slow gambler is three times as rich",
+    abs(math.exp(lucky) - 3) < 0.02,
 )
-c.prose(r"\quad <> = <> \times <> , \qquad", 1 / u, 1 / u / extra, extra)
-c.prose(r"\quad <> = <> \times <> .", 1 / v, 1 / v / extra, extra)
+c.prose("The log of 3 is <>.", math.log(3))
 c.prose(
-    "**The helper.** Where do the two numbers <> and <> come from?",
-    1 / u / extra,
-    1 / v / extra,
+    "all their shortfalls on the first 100,000 tosses together, which add up to <>.",
+    sums["slow"][99_999],
+)
+c.holds("the start is worth more", lucky > sums["slow"][99_999])
+
+
+def halfway(f):
+    """The stake halfway between this one and Kelly's."""
+    return (f + 0.2) / 2
+
+
+def interest(f, head):
+    """By how much the helper's square is larger than your number times Kelly's, as a factor."""
+    side = 1 if head else -1
+    return (1 + side * halfway(f)) ** 2 / ((1 + side * f) * (1 + side * 0.2))
+
+
+for (what, you_, kelly_, helper_, both, squared), side in zip(
+    c.table("tbl-interest"), (1, -1)
+):
+    c.cell(f"tbl-interest {what}: you", 1 + side * 0.3, you_)
+    c.cell(f"tbl-interest {what}: Kelly", 1 + side * 0.2, kelly_)
+    c.cell(f"tbl-interest {what}: the helper", 1 + side * 0.25, helper_)
+    c.cell(
+        f"tbl-interest {what}: you times Kelly",
+        (1 + side * 0.3) * (1 + side * 0.2),
+        both,
+    )
+    c.cell(f"tbl-interest {what}: the square", (1 + side * 0.25) ** 2, squared)
+    c.holds(
+        f"tbl-interest {what}: the printed numbers work out",
+        abs(num(you_) * num(kelly_) - num(both)) < 1e-9
+        and abs(num(helper_) ** 2 - num(squared)) < 1e-9
+        and abs((num(you_) + num(kelly_)) / 2 - num(helper_)) < 1e-9,
+    )
+c.prose(
+    "After a head it is larger by <>, and after a tail by <>.",
+    interest(0.3, True) - 1,
+    interest(0.3, False) - 1,
+)
+c.prose(
+    r"The helper has $1.25 \times 0.75 = <>$ dollars, and the square of that is <>.",
+    1.25 * 0.75,
+    (1.25 * 0.75) ** 2,
+)
+c.prose(
+    r"You have $1.3 \times 0.7 = <>$ dollars and Kelly has $1.2 \times 0.8 = <>$, and that makes $0.91 \times 0.96 = <>$.",
+    1.3 * 0.7,
+    1.2 * 0.8,
+    0.91 * 0.96,
+)
+c.prose(
+    r"The interest is $<> \times <> = <>$. And $0.8736 \times 1.0061$ is <>.",
+    interest(0.3, True),
+    interest(0.3, False),
+    interest(0.3, True) * interest(0.3, False),
+    0.8736 * 1.0061,
+)
+c.prose(
+    "Each toss multiplies it by at least <>.",
+    min(interest(0.3, True), interest(0.3, False)),
+)
+c.prose(
+    "Then the interest is <> after a head and <> after a tail.",
+    interest(0.22, True) - 1,
+    interest(0.22, False) - 1,
 )
 c.holds(
-    "the printed products are right to four decimals",
-    f"{0.9206 * 1.0027:.4f}" == "0.9231" and f"{1.1398 * 1.0027:.4f}" == "1.1429",
-)
-c.prose("and always stakes <>. That is almost exactly halfway", half)
-c.holds("almost exactly halfway between 30% and 20%", abs(half - 0.25) < 0.001)
-c.holds(
-    "one toss moves the log of the lead over the helper about half as far",
+    "about 25 times smaller",
     all(
-        0.45
-        < math.log(a / (1.2 if up else 0.8)) / math.log(b / (1.2 if up else 0.8))
-        < 0.55
-        for up, a, b in ((True, 1 + half, 1.3), (False, 1 - half, 0.7))
+        22 < (interest(0.3, s) - 1) / (interest(0.22, s) - 1) < 29
+        for s in (True, False)
     ),
 )
 
 
-def result(cell):
-    """The number after the last equals sign of a cell."""
-    return cell.split("=")[-1].strip(" $")
-
-
-helper, square, ours, quotient = c.table("tbl-interest")
-for side, to_helper, to_ours in (
-    (1, 1.2 / (1 + half), 1.2 / 1.3),
-    (2, 0.8 / (1 - half), 0.8 / 0.7),
-):
-    c.cell(f"tbl-interest {side}: helper", to_helper, result(helper[side]))
-    c.cell(f"tbl-interest {side}: square", to_helper**2, square[side])
-    c.cell(f"tbl-interest {side}: our gambler", to_ours, ours[side])
-    c.cell(f"tbl-interest {side}: quotient", to_ours / to_helper**2, quotient[side])
-    c.holds(
-        f"tbl-interest {side}: the printed numbers give the same quotient",
-        f"{num(ours[side]) / num(square[side]):.4f}" == quotient[side],
+def sure(f):
+    """The log of the interest, on the side of the coin that brings less of it."""
+    return min(
+        math.log(interest(f, s)) for s in (True, False) if abs(f) < 1 or (f > 0) == s
     )
-c.holds(
-    "the printed stake gives the printed numbers",
-    f"{1.2 / 1.25067:.5f}" == result(helper[1])
-    and f"{0.8 / 0.74933:.5f}" == result(helper[2]),
-)
-c.holds(
-    "the quotient is exactly the same after a head and after a tail",
-    abs((1.2 / 1.3) / (1.2 / (1 + half)) ** 2 - (0.8 / 0.7) / (0.8 / (1 - half)) ** 2)
-    < 1e-12,
-)
-c.prose("it makes the gap <> larger.", extra - 1)
-c.prose(
-    "After 1,000 tosses the interest has multiplied the gap by about <>,",
-    extra**1000,
-    about=True,
-)
-c.prose("and after 10,000 tosses by about 400 billion")
-c.holds(
-    "about 400 billion",
-    3.8e11 < extra**10_000 < 4.2e11 and 3.8e11 <= 1.00267**10_000 < 4.2e11,
-)
-c.prose(
-    "the interest of the 30% stake is <> per toss. That is half of its shortfall, <>,",
-    math.log(extra),
-    shortfall(0.3),
-)
-c.prose(r"is $0.6 \times 1.3/1.2 + 0.4 \times 0.7/0.8 = <>$", P * u + Q * v)
-c.prose(r"0.4 \times \sqrt{0.7/0.8} = <> ,", z)
-c.prose(
-    "That gives <> and <>, and now the mean is 1 again",
-    math.sqrt(u) / z,
-    math.sqrt(v) / z,
-)
-c.prose(
-    "because $1.25067/1.2 = <>$ and $0.74933/0.8 = <>$",
-    math.sqrt(u) / z,
-    math.sqrt(v) / z,
-)
-c.holds(
-    "the printed quotients of the helper",
-    f"{1.25067 / 1.2:.5f} {0.74933 / 0.8:.5f}" == "1.04222 0.93666",
-)
-c.prose("$1/0.998666^2 = <>$", extra)
 
 
-def leak(f, p=P):
-    a, b = (1 + f) / (2 * p), (1 - f) / (2 * (1 - p))
-    return -2 * math.log(p * math.sqrt(a) + (1 - p) * math.sqrt(b))
-
-
-cost_row, leak_row = c.table("tbl-leak")
+cost_row, sure_row = c.table("tbl-leak")
 for stake, printed, out in zip(
-    (0, 0.1, 0.3, 0.5, 0.9, 0.97, 1.0), cost_row[1:], leak_row[1:]
+    (0, 0.1, 0.3, 0.5, 0.9, 0.97, 1.0), cost_row[1:], sure_row[1:]
 ):
     if printed == "infinite":
         c.holds("only the bet of everything has an infinite shortfall", stake == 1.0)
     else:
         c.cell(f"tbl-leak {stake}: shortfall", shortfall(stake), printed)
-    c.cell(f"tbl-leak {stake}: interest", leak(stake), out)
+    c.cell(f"tbl-leak {stake}: sure interest", sure(stake), out)
+c.prose(
+    "But if a head comes up, the interest is only <>.", math.log(interest(1.0, True))
+)
 grid = [f for f in np.linspace(-0.999999, 0.999999, 200_001) if abs(f - 0.2) > 1e-4]
 c.holds(
-    "the interest is at least 0.33 times the shortfall, or 0.33 when the shortfall is above 1",
-    all(leak(f) >= 0.33 * min(shortfall(f), 1) for f in grid),
+    "the sure interest is at least 0.06 times the shortfall, or 0.06 when the shortfall is above 1",
+    all(sure(f) >= 0.06 * min(shortfall(f), 1) for f in grid),
 )
 c.holds(
-    "near 20% the interest is about half the shortfall",
+    "close to 20% the sure interest is about a third of the shortfall",
     all(
-        0.45 < leak(f) / shortfall(f) < 0.55
-        for f in (0.0, 0.1, 0.15, 0.19, 0.21, 0.3, 0.4)
+        0.28 < sure(f) / shortfall(f) < 0.38 for f in (0.1, 0.15, 0.19, 0.21, 0.25, 0.3)
     ),
 )
 c.holds(
     "far from 20% it is a smaller part",
-    leak(0.99) / shortfall(0.99) < leak(0.9) / shortfall(0.9) < 0.45,
+    sure(0.9) / shortfall(0.9) < sure(0.5) / shortfall(0.5) < 0.25,
 )
-c.holds("every stake but Kelly's brings interest", all(leak(f) > 0 for f in grid))
 c.holds(
-    "1 and 3: the square of the mean is 4, the mean of the squares 5",
-    ((1 + 3) / 2) ** 2 == 4 and (1 + 9) / 2 == 5,
+    "every stake but Kelly's brings interest on both sides",
+    all(sure(f) > 0 for f in grid),
 )
 
 
-def halfway(strategy):
-    """The halfway gambler of a strategy."""
-
-    def new(past):
-        f = strategy(past)
-        a, b = (1 + f) / 1.2, (1 - f) / 0.8
-        return 1.2 * math.sqrt(a) / (P * math.sqrt(a) + Q * math.sqrt(b)) - 1
-
-    return new
+def helper_of(strategy):
+    """The gambler who always stakes halfway between this one and Kelly."""
+    return lambda past: halfway(strategy(past))
 
 
 draw = random.Random(5)
@@ -833,36 +834,51 @@ def ratio(strategy, past):
     return money(strategy, past) / money(kelly_for(0.6), past)
 
 
+def all_interest(strategy, past):
+    return math.prod(
+        interest(strategy(past[:j]), past[j] == "H") for j in range(len(past))
+    )
+
+
 c.holds(
-    "strategies that look back: the lead is the lead over the helper squared, times all the interest",
+    "the helper's money squared is your money times Kelly's times all the interest, "
+    "in every game, also for strategies that look back",
     all(
         abs(
-            ratio(s, w)
-            / (
-                ratio(halfway(s), w) ** 2
-                * math.exp(-sum(leak(s(w[:j])) for j in range(len(w))))
-            )
+            money(helper_of(s), w) ** 2
+            / (money(s, w) * money(kelly_for(0.6), w) * all_interest(s, w))
             - 1
         )
         < 1e-9
+        for s in [*made_up, lambda past: 0.3]
+        for w, _ in ways(6)
+    ),
+)
+c.holds(
+    "the same line with ratios to Kelly",
+    all(
+        abs(ratio(helper_of(s), w) ** 2 / (ratio(s, w) * all_interest(s, w)) - 1) < 1e-9
         for s in made_up
         for w, _ in ways(6)
     ),
 )
 
 # --- a finite sum --------------------------------------------------------------------------------
-c.prose(r"These games alone add nearly $0.1 \times 70 = <>$ to the mean.", 0.1 * 70)
-c.prose("So the other games must pull it down by nearly <>.", 0.1 * 70 - 5)
+c.holds("one game in ten with a log of 100 lifts the mean by 10", 0.1 * 100 == 10)
 c.prose(
-    r"wait until the log is above 700 in place of 70, and $0.01 \times 700$ is 7 again"
+    r"the log of the gap is $\log \frac{1}{10} = <>$. So even such a game pulls with only <>.",
+    math.log(0.1),
+    math.log(10),
+)
+c.prose(
+    r"Then wait until the log is above 1,000, and $0.01 \times 1{,}000$ is <> again.",
+    0.01 * 1000,
 )
 c.prose(
     "Then the gap is $1/3$, and its log is $<>$. So this game pulls with <>.",
     math.log(1 / 3),
     math.log(3),
 )
-c.holds("0.1 x 70 is more than 5 + 1", 0.1 * 70 > 5 + 1)
-c.holds("700 does the same for one game in a hundred", round(700 * 0.01, 9) == 7)
 pulls, sums_ok = [], True
 for s in [*made_up, kelly_for(1.0 - 1e-9), kelly_for(0.5), laplace]:
     logs = [(p, -math.log(ratio(s, w)), w) for w, p in ways(8)]
