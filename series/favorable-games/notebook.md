@@ -44,6 +44,14 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
       (`next-steps.md` section 4). It works, and no post has to run again
 - [x] Afterwards: `make lint`, `make spell`, `make check-posts` and a last `run_all.sh` all pass (2026-12-19)
 - [ ] **Checkpoint C:** Ravi reads Parts 8–10. Then the word to push (`next-steps.md` section 4)
+- [x] Random variables in the style of Berkeley's Stat 20 notes (Ravi, 2026-12-19: "I just want to understand
+      the distributional property of each in the series, and noted in stat20 style"). Part 1 now teaches a random
+      variable, its distribution table, $\mathbb{E}$, Var and SD, and the rules for sums. Every part ends with an
+      open box, "The random variables of this part, and how each one is distributed" (`@tbl-rv`). Each number in
+      a box is in that part's `partN_prose.py`
+- [x] The edition has two downloads, `breiman-1961.pdf` and `breiman-1961.qmd` (Ravi, 2026-12-19).
+      `make edition-downloads` builds both from `edition/index.qmd`; run it after every edit to that file. The
+      PDF needs TinyTeX. Both files are committed, so a project render needs no LaTeX
 
 The main claim, the same sentence on the landing page, in Part 1 and in Part 7: *no way of betting has
 more than a small chance of ending up far ahead of the Kelly gambler* (a small lead is for sale).
@@ -115,6 +123,10 @@ side material in closed boxes. A visible "Try it yourself" box on a *new* case, 
 - **Part 10:** *option*, *strike*, *a piece of the fund* (never a "share" of it), *long shot*, *the hole*, *hidden
   loan*, *insurance*, *bag of years*, the *split* **λ** between savings, stocks and options.
 - **Exercises:** a *classmate* bets or makes a claim; a *friend* only takes the bets.
+- **Random variables (all parts):** *random variable*, *distribution* (values with their chances), $P(X = x)$,
+  $\mathbb{E}[X]$, $\operatorname{Var}[X]$, $\operatorname{SD}[X]$, $\sim$ "is distributed as"; *the miss* = value
+  minus mean; the standard deviation is also the *usual distance*, read as *give or take*; *independent*;
+  a *shift* and a *stretch*. A new random variable goes into its part's `@tbl-rv` with values, chances, mean and SD.
 - ε is the estimation error; entropy must not be written H(·).
 
 ## Facts for the parts still to come

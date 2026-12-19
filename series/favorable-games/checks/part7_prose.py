@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 from favgames import dp
 from prosecheck import Checker, num
-from scipy.stats import binom
+from scipy.stats import binom, norm
 
 c = Checker("favorable-games-sawtooth")
 EDITION = (Path(__file__).resolve().parents[1] / "edition/index.qmd").read_text()
@@ -1016,4 +1016,48 @@ c.prose("$\\phi_3(0.3) = <>$", dp.phi(P, 3, F(3, 10)))
 c.prose("$\\phi_3^*(0.5) = <>$", dp.phi_star(P, 3, F(1, 2)))
 closer = re.search(r"\n((?:[A-Z][a-z']*\. ?){8,12})\n", c.raw)
 c.holds("the closer has 8 to 12 words", closer is not None)
+
+
+# --- tbl-rv: the random variables and their distributions (2026-12-19) ---------------------------
+def _mean_sd(values, chances):
+    mean = sum(v * w for v, w in zip(values, chances))
+    return mean, math.sqrt(sum(v * v * w for v, w in zip(values, chances)) - mean**2)
+
+
+_best = _mean_sd([1000, 0], [0.648, 0.352])
+c.cell("tbl-rv: best strategy, mean money", _best[0], "648")
+c.cell("tbl-rv: best strategy, sd", _best[1], "478", about=True)
+_kelly_money = [500 * 1.2 ** (3 - t) * 0.8**t for t in range(4)]
+_kelly_chances = [binom(3, 0.4).pmf(t) for t in range(4)]
+for money, chance, printed_money, printed_chance in zip(
+    _kelly_money,
+    _kelly_chances,
+    ("864", "576", "384", "256"),
+    ("0.216", "0.432", "0.288", "0.064"),
+):
+    c.cell(f"tbl-rv: Kelly holds {printed_money}", money, printed_money)
+    c.cell(f"tbl-rv: ... with chance {printed_chance}", chance, printed_chance)
+c.cell(
+    "tbl-rv: Kelly, mean money",
+    _mean_sd(_kelly_money, _kelly_chances)[0],
+    "562",
+    about=True,
+)
+c.cell(
+    "tbl-rv: Kelly, sd", _mean_sd(_kelly_money, _kelly_chances)[1], "187", about=True
+)
+c.cell("tbl-rv: mean tails in 100 tosses", binom(100, 0.4).mean(), "40")
+c.cell("tbl-rv: sd of the tails in 100 tosses", binom(100, 0.4).std(), "4.9")
+c.cell(
+    "Kelly's chance is the chance of at most 43 tails",
+    binom(100, 0.4).cdf(43),
+    "76.3%",
+)
+c.cell(
+    "the best chance: at most 49 tails, and half of 50",
+    binom(100, 0.4).cdf(49) + 0.5 * binom(100, 0.4).pmf(50),
+    "97.8%",
+)
+c.cell("the normal curve below the mean plus two sd", norm.cdf(2), "98%", about=True)
+
 c.finish()

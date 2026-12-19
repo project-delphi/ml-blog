@@ -1002,4 +1002,59 @@ closer = next(line for line in c.raw.splitlines() if line.startswith("Guess. Bet
 c.holds("the closer has 8 to 12 words", 8 <= len(closer.split()) <= 12)
 c.holds("nothing happens 'in the mean'", "in the mean" not in c.text)
 
+
+# --- tbl-rv: the random variables and their distributions (2026-12-19) ---------------------------
+def two_values(first, second):
+    """Mean and standard deviation of a variable that is `first` after a head and `second` after a tail."""
+    mean = 0.6 * first + 0.4 * second
+    return mean, math.sqrt(0.6 * first**2 + 0.4 * second**2 - mean**2)
+
+
+gap_factor = two_values(1.2 / 1.3, 0.8 / 0.7)
+c.cell("tbl-rv: mean of the gap's factor", gap_factor[0], "1.011")
+c.cell("tbl-rv: sd of the gap's factor", gap_factor[1], "0.108")
+gap_step = two_values(math.log(1.2 / 1.3), math.log(0.8 / 0.7))
+c.cell("tbl-rv: mean step of the log gap", gap_step[0], "0.0054")
+c.holds("... and it is the shortfall", abs(gap_step[0] - shortfall(0.3)) < 1e-12)
+c.cell("tbl-rv: sd of the step", gap_step[1], "0.105")
+c.cell("tbl-rv: log gap after 100 tosses, mean", 100 * gap_step[0], "0.54")
+c.cell("tbl-rv: log gap after 100 tosses, sd", 10 * gap_step[1], "1.05")
+c.cell("log gap after 10,000 tosses, mean", 10_000 * gap_step[0], "54", about=True)
+c.cell("log gap after 10,000 tosses, sd", 100 * gap_step[1], "10", about=True)
+c.holds(
+    "growth and luck are level after about 380 tosses",
+    370 < (gap_step[1] / gap_step[0]) ** 2 < 390,
+)
+c.holds(
+    "many 30% gamblers are ahead of Kelly after 100 tosses, and nobody after 10,000",
+    norm.cdf(-100 * gap_step[0] / (10 * gap_step[1])) > 0.25
+    and norm.cdf(-10_000 * gap_step[0] / (100 * gap_step[1])) < 1e-6,
+)
+for h, t in ((6, 2), (60, 40), (0, 8), (5, 5)):
+    together = 0.5 * 1.2**h * 0.8**t + 0.5 * 0.8**h * 1.2**t
+    c.holds(
+        f"the splitter's gap after {h} heads and {t} tails is 2/(1 + (2/3)^(h-t)), below 2",
+        abs(1.2**h * 0.8**t / together - 2 / (1 + (2 / 3) ** (h - t))) < 1e-9
+        and 1.2**h * 0.8**t / together < 2,
+    )
+c.cell("the splitter's gap after 6 heads and 2 tails", 2 / (1 + (2 / 3) ** 4), "1.670")
+for n, guess, guess_sd, stake, stake_sd in (
+    (100, "0.598", "0.048", "19.6%", "9.6%"),
+    (10_000, None, None, "20.0%", "1.0%"),
+):
+    guesses = [(h + 1) / (n + 2) for h in range(n + 1)]
+    chances = binom(n, 0.6).pmf(range(n + 1))
+    mean = float(sum(g * w for g, w in zip(guesses, chances)))
+    sd = math.sqrt(float(sum(g * g * w for g, w in zip(guesses, chances))) - mean**2)
+    c.holds(
+        f"guess after {n} tosses: the formulas for mean and sd",
+        abs(mean - (0.6 * n + 1) / (n + 2)) < 1e-9
+        and abs(sd - math.sqrt(0.24 * n) / (n + 2)) < 1e-9,
+    )
+    if guess:
+        c.cell(f"tbl-rv: mean guess after {n} tosses", mean, guess)
+        c.cell(f"tbl-rv: sd of the guess after {n} tosses", sd, guess_sd)
+    c.cell(f"mean stake after {n} tosses", 2 * mean - 1, stake)
+    c.cell(f"sd of the stake after {n} tosses", 2 * sd, stake_sd)
+
 c.finish()

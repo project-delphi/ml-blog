@@ -847,4 +847,38 @@ c.holds("100% loses next to nothing there", above(0.85, 0.03) - above(1, 0.03) <
 closer = next(line for line in c.raw.splitlines() if line.startswith("If. You. Can't."))
 c.holds("the closer has 8 to 12 words", 8 <= len(closer.split()) <= 12)
 c.holds("nothing happens 'in the mean'", "in the mean" not in c.text)
+# --- tbl-rv: the random variables and their distributions (2026-12-19) ---------------------------
+c.cell("tbl-rv: slips in the bag", len(extra), "8516")
+c.cell("tbl-rv: the smallest slip", extra.min(), "-10.9%")
+c.cell("tbl-rv: the largest slip", extra.max(), "14.5%")
+c.cell("tbl-rv: mean of a day", EDGE, "0.037%")
+c.cell("tbl-rv: sd of a day", MOVE, "1.17%")
+coin_mean = 0.516 * 0.0117 - 0.484 * 0.0117
+coin_sd = math.sqrt(0.0117**2 - coin_mean**2)
+c.cell("tbl-rv: mean of the coin", coin_mean, "0.037%")
+c.cell("tbl-rv: sd of the coin", coin_sd, "1.17%")
+c.cell("tbl-rv: mean of a year", EDGE_Y, "9.3%")
+c.cell("tbl-rv: sd of a year", MOVE_Y, "18.6%")
+c.cell(
+    "tbl-rv: sd of a decade's edge, by the square-root rule",
+    MOVE_Y / math.sqrt(10),
+    "5.9%",
+)
+c.cell("the same from the printed 18.6%", 0.186 / math.sqrt(10), "5.9%")
+c.holds(
+    "the thousand drawn decades have that spread",
+    abs(np.std(decades["edges"]) - MOVE_Y / math.sqrt(10)) < 0.004,
+)
+c.cell("the mean edge of the drawn decades", float(np.mean(decades["edges"])), "9.3%")
+far = int(np.sum(np.abs(extra - EDGE) > 3 * MOVE))
+c.cell("days more than three usual moves from the mean", far, "127")
+c.cell(
+    "a bell curve would have",
+    len(extra) * math.erfc(3 / math.sqrt(2)),
+    "23",
+    about=True,
+)
+c.cell("the coin's best stake, 270%", EDGE / MOVE**2, "2.7")
+c.cell("the bag's best stake", BEST, "265%")
+
 c.finish()

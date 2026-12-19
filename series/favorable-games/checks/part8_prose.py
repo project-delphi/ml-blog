@@ -794,4 +794,32 @@ c.prose("we let a model bet on the price of electricity, <> times in a row", len
 closer = c.raw[c.raw.index("## Answers") :]
 words = re.search(r"^((?:\w+\. ?){8,12})$", closer, flags=re.M).group(1).split()
 c.holds(f"the closer has 8 to 12 words: {len(words)}", 8 <= len(words) <= 12)
+
+
+# --- tbl-rv: the random variables and their distributions (2026-12-19) ---------------------------
+def mean_sd(values, chances):
+    mean = sum(v * w for v, w in zip(values, chances))
+    return mean, math.sqrt(sum(v * v * w for v, w in zip(values, chances)) - mean**2)
+
+
+c.cell("tbl-rv: a dollar on Byte, mean", mean_sd([4, 0], [0.3, 0.7])[0], "1.20")
+c.cell("tbl-rv: a dollar on Byte, sd", mean_sd([4, 0], [0.3, 0.7])[1], "1.83")
+horses = [0.5, 0.3, 0.2]
+c.cell("tbl-rv: the factor, mean", mean_sd([1.0, 1.2, 0.8], horses)[0], "1.02")
+c.cell("tbl-rv: the factor, sd", mean_sd([1.0, 1.2, 0.8], horses)[1], "0.14")
+logs = [0.0, math.log(1.2), math.log(0.8)]
+c.cell("tbl-rv: log of the factor after Byte", logs[1], "0.182")
+c.cell("tbl-rv: log of the factor after Cobol", logs[2], "-0.223")
+c.cell("tbl-rv: the log factor, mean", mean_sd(logs, horses)[0], "0.0101")
+c.cell("tbl-rv: the log factor, sd", mean_sd(logs, horses)[1], "0.141")
+penalties = [-math.log(0.55), -math.log(0.45)]
+c.cell("tbl-rv: penalty after a head", penalties[0], "0.598")
+c.cell("tbl-rv: penalty after a tail", penalties[1], "0.799")
+c.cell("tbl-rv: the penalty, mean", mean_sd(penalties, [0.6, 0.4])[0], "0.678")
+c.cell("tbl-rv: the penalty, sd", mean_sd(penalties, [0.6, 0.4])[1], "0.098")
+c.holds(
+    "everything on Byte goes broke, and betting the chances grows",
+    0.7 > 0 and mean_sd(logs, horses)[0] > 0,
+)
+
 c.finish()

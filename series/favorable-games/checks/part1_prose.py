@@ -308,6 +308,84 @@ holds(
     middle(0.2, 275, 225) < 1 < middle(0.2, 276, 224),
 )
 
+# --- random variables and their distributions (2026-12-19) ----------------------------------------------------------
+say("tbl-dist: chance of three heads", 0.6**3, 0.216, 1e-9)
+say("tbl-dist: chance of a tail in three", 1 - 0.6**3, 0.784, 1e-9)
+say("mean of the all-in money after 3 tosses", 0 * 0.784 + 8 * 0.216, 1.728, 1e-9)
+say("the crowd does the same sum", (216 * 8 + 784 * 0) / 1000, 1.728, 1e-9)
+say("weight at $0 after ten tosses", 1 - 0.6**10, 0.994, 0.0005)
+say("weight at $1,024 after ten tosses", 0.6**10, 0.006, 0.0005)
+say("balance point after ten tosses", 1024 * 0.6**10, 6.19, 0.005)
+say("two tosses: mean", 4 * 0.36, 1.44, 1e-9)
+say("log of the mean factor", ln(1.02), 0.0198, 0.00005)
+holds("the log of the mean is more than the mean of the log", ln(1.02) > mu(0.1))
+say("tbl-spread: mean of the misses", 0.6 * 0.4 + 0.4 * (-0.6), 0, 1e-12)
+say("variance of one toss", 0.6 * 0.4**2 + 0.4 * 0.6**2, 0.24, 1e-9)
+say("sd of one toss", math.sqrt(0.24), 0.490, 0.0005)
+say("sd of a fair toss", math.sqrt(0.25), 0.5, 1e-9)
+say("sd of a 90% toss", math.sqrt(0.09), 0.3, 1e-9)
+holds(
+    "no coin has a larger sd than the fair one",
+    all(x * (1 - x) <= 0.25 for x in np.arange(0, 1.001, 0.001)),
+)
+say("variance of the heads in 100 tosses", binom(100, p).var(), 24, 1e-9)
+say("sd of the heads in 100 tosses", binom(100, p).std(), 4.9, 0.05)
+say(
+    "share with 56 to 64 heads, %",
+    100 * (binom(100, p).cdf(64) - binom(100, p).cdf(55)),
+    64,
+    0.5,
+)
+two = binom(2, p)
+for h, quoted in ((0, 0.16), (1, 0.48), (2, 0.36)):
+    say(f"two tosses: chance of {h} heads", two.pmf(h), quoted, 1e-9)
+say("two tosses: mean", two.mean(), 1.2, 1e-9)
+say(
+    "two tosses: variance by hand",
+    0.16 * 1.44 + 0.48 * 0.04 + 0.36 * 0.64,
+    0.48,
+    1e-9,
+)
+say("two tosses: variance", two.var(), 0.48, 1e-9)
+# tbl-rv, at f = 0.2 and n = 100
+sd_w = math.sqrt(p * q) * (ln(1.2) - ln(0.8))
+say("tbl-rv: mean of V", 1 + (p - q) * 0.2, 1.04, 1e-9)
+say("tbl-rv: sd of V", 2 * 0.2 * math.sqrt(p * q), 0.196, 0.0005)
+say(
+    "tbl-rv: sd of V from its two values",
+    math.sqrt(p * 1.2**2 + q * 0.8**2 - 1.04**2),
+    0.196,
+    0.0005,
+)
+say("tbl-rv: sd of W", sd_w, 0.199, 0.0005)
+say(
+    "tbl-rv: sd of W from its two values",
+    math.sqrt(p * ln(1.2) ** 2 + q * ln(0.8) ** 2 - mu(0.2) ** 2),
+    0.199,
+    0.0005,
+)
+say("tbl-rv: sd of the average step", sd_w / 10, 0.0199, 0.00005)
+say("tbl-rv: mean of the log of the fortune", 100 * mu(0.2), 2.01, 0.005)
+say("tbl-rv: sd of the log of the fortune", 10 * sd_w, 1.99, 0.005)
+heads = np.arange(101)
+fortune = 1.2**heads * 0.8 ** (100 - heads)
+chance = binom(100, p).pmf(heads)
+mean_fortune = float((fortune * chance).sum())
+say("tbl-rv: mean fortune", mean_fortune, 50.50, 0.006)
+say(
+    "tbl-rv: sd of the fortune",
+    math.sqrt(float((fortune**2 * chance).sum()) - mean_fortune**2),
+    285,
+    0.5,
+)
+say("the middle gambler holds e^2.01", middle(0.2), 7.49, 0.005)
+say(
+    "gamblers in 100 below the mean fortune",
+    100 * float(chance[fortune < mean_fortune].sum()),
+    82,
+    0.5,
+)
+
 # --- the close ----------------------------------------------------------------------------------------------------
 holds(
     "a fair coin: every stake shrinks your money",

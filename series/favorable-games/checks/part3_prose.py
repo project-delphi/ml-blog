@@ -521,4 +521,51 @@ for sentence in (
 ):
     c.prose(sentence)
 
+
+# --- tbl-rv: the ratio to Kelly as a random variable (2026-12-19) ------------------------------------------------------
+def spread(values, chances):
+    """Mean and standard deviation of a distribution."""
+    mean = sum(v * w for v, w in zip(values, chances))
+    return mean, math.sqrt(sum(v * v * w for v, w in zip(values, chances)) - mean**2)
+
+
+c.cell("tbl-rv: one toss at 50%, mean", spread([1.25, 0.625], [0.6, 0.4])[0], "1")
+c.cell("tbl-rv: one toss at 50%, sd", spread([1.25, 0.625], [0.6, 0.4])[1], "0.306")
+c.cell("tbl-rv: sd per unit of distance from Kelly", 1 / (2 * math.sqrt(0.24)), "1.021")
+for stake in (0.0, 0.1, 0.2, 0.35, 0.5, 1.0):
+    one = spread([(1 + stake) / 1.2, (1 - stake) / 0.8], [0.6, 0.4])
+    c.holds(
+        f"one toss at {stake}: mean 1, sd 1.021 times the distance from 20%",
+        abs(one[0] - 1) < 1e-12
+        and abs(one[1] - abs(stake - 0.2) / (2 * math.sqrt(0.24))) < 1e-9,
+    )
+for tosses, printed in ((1, "0.82"), (3, "1.9"), (10, "12.8")):
+    allin = spread([(5 / 3) ** tosses, 0], [0.6**tosses, 1 - 0.6**tosses])
+    c.cell(f"tbl-rv: all-in after {tosses} tosses, sd", allin[1], printed)
+    c.cell(
+        f"tbl-rv: all-in after {tosses} tosses, sd by formula",
+        math.sqrt((5 / 3) ** tosses - 1),
+        printed,
+    )
+    c.holds(f"all-in after {tosses} tosses: mean 1", abs(allin[0] - 1) < 1e-12)
+c.cell("tbl-rv: all-in ratio after ten heads", (5 / 3) ** 10, "165.4")
+c.cell("tbl-rv: chance of ten heads", 0.6**10, "0.006")
+ten = [1.25**h * 0.625 ** (10 - h) for h in range(11)]
+ten_chances = [binom(10, 0.6).pmf(h) for h in range(11)]
+c.holds(
+    "steady 50% after ten tosses: mean 1", abs(spread(ten, ten_chances)[0] - 1) < 1e-9
+)
+c.cell("tbl-rv: steady 50% after ten tosses, sd", spread(ten, ten_chances)[1], "1.20")
+c.cell("the middle of the 50% gamblers after ten tosses", 1.25**6 * 0.625**4, "0.58")
+c.holds(
+    "6 heads is the middle of ten tosses",
+    binom(10, 0.6).cdf(5) < 0.5 <= binom(10, 0.6).cdf(6),
+)
+c.cell(
+    "gamblers in 100 behind Kelly after ten tosses at 50%",
+    100 * sum(w for v, w in zip(ten, ten_chances) if v < 1),
+    "62",
+    about=True,
+)
+
 c.finish()

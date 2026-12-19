@@ -1208,4 +1208,45 @@ c.holds(
 c.prose("It has only <> pages,", 78 - 65 + 1)
 c.holds("the closer has 10 words", "Bet. What. You. Know. Keep. Enough. To. Play. Again. Tomorrow." in c.text)  # fmt: skip
 
+
+# --- tbl-rv: the random variables and their distributions (2026-12-19) ---------------------------
+def mean_sd(values, chances):
+    mean = sum(v * w for v, w in zip(values, chances))
+    return mean, math.sqrt(sum(v * v * w for v, w in zip(values, chances)) - mean**2)
+
+
+c.cell("tbl-rv: slips", len(january), "18")
+c.cell("tbl-rv: slips that say $0", int((january.option == 0).sum()), "5")
+c.cell("tbl-rv: the largest option slip", january.option.max(), "4.29")
+c.cell("tbl-rv: mean of the option's dollar", january.option.mean(), "1.75")
+c.cell("tbl-rv: sd of the option's dollar", january.option.std(ddof=0), "1.34")
+c.cell("tbl-rv: the smallest stocks slip", january.stocks.min(), "0.66")
+c.cell("tbl-rv: the largest stocks slip", january.stocks.max(), "1.32")
+c.cell("tbl-rv: mean of the stocks' dollar", january.stocks.mean(), "1.13")
+c.cell("tbl-rv: sd of the stocks' dollar", january.stocks.std(ddof=0), "0.17")
+world = [0.25, 0.20, 0.55]
+world_stocks, world_options = [0.75, 1.0, 1.25], [0.0, 0.0, 2.5]
+c.cell("tbl-rv: small world, stocks, mean", mean_sd(world_stocks, world)[0], "1.075")
+c.cell("tbl-rv: small world, stocks, sd", mean_sd(world_stocks, world)[1], "0.21")
+c.cell("tbl-rv: small world, options, mean", mean_sd(world_options, world)[0], "1.375")
+c.cell("tbl-rv: small world, options, sd", mean_sd(world_options, world)[1], "1.24")
+world_factor = [0.2 + 0.7 * s + 0.1 * o for s, o in zip(world_stocks, world_options)]
+for value, printed in zip(world_factor, ("0.725", "0.90", "1.325")):
+    c.cell(f"tbl-rv: the factor {printed}", value, printed)
+c.cell("tbl-rv: the factor, mean", mean_sd(world_factor, world)[0], "1.09")
+c.cell("the means add", 0.2 * 1 + 0.7 * 1.075 + 0.1 * 1.375, "1.09")
+c.cell("tbl-rv: the factor, sd", mean_sd(world_factor, world)[1], "0.27")
+c.cell(
+    "the sd if stocks and options were independent",
+    math.hypot(
+        0.7 * mean_sd(world_stocks, world)[1], 0.1 * mean_sd(world_options, world)[1]
+    ),
+    "0.19",
+)
+c.cell("the square root of 18", math.sqrt(18), "4.24")
+c.cell("sd of the mean of 18 slips", january.option.std(ddof=0) / math.sqrt(18), "0.32")
+c.cell("the same from the printed numbers", 1.34 / 4.24, "0.32")
+c.cell("years of days in the big bag", 8516 / 252, "34", about=True)
+c.holds("the big bag has one year for nearly every day", 8516 - 252 == 8264)
+
 c.finish()

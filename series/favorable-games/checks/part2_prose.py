@@ -479,5 +479,40 @@ for sentence in (
 ):
     appears(sentence)
 
+
+# --- tbl-rv: the random variables and their distributions (2026-12-19) ----------------------------------------------
+def two_point(win, loss, chance):
+    """Mean and standard deviation of a variable with two values."""
+    mean = chance * win + (1 - chance) * loss
+    return mean, math.sqrt(chance * win**2 + (1 - chance) * loss**2 - mean**2)
+
+
+say("tbl-rv: mean of the dollar, 40% coin", two_point(3, 0, 0.4)[0], 1.20, 1e-9)
+say("tbl-rv: sd of the dollar, 40% coin", two_point(3, 0, 0.4)[1], 1.47, 0.005)
+say("tbl-rv: sd of the dollar by formula", 3 * math.sqrt(0.24), 1.47, 0.005)
+say("the dollar on the 60% coin: mean", two_point(2, 0, 0.6)[0], 1.20, 1e-9)
+say("the dollar on the 60% coin: sd", two_point(2, 0, 0.6)[1], 0.98, 0.005)
+say("tbl-rv: mean of V", two_point(1.2, 0.9, 0.4)[0], 1.02, 1e-9)
+say("tbl-rv: sd of V", two_point(1.2, 0.9, 0.4)[1], 0.147, 0.0005)
+say("tbl-rv: sd of V by formula", 3 * 0.1 * math.sqrt(0.24), 0.147, 0.0005)
+say("tbl-rv: mean of W", two_point(ln(1.2), ln(0.9), 0.4)[0], 0.0097, 0.00005)
+say("tbl-rv: sd of W", two_point(ln(1.2), ln(0.9), 0.4)[1], 0.141, 0.0005)
+say(
+    "tbl-rv: sd of W by formula",
+    math.sqrt(0.24) * (ln(1.2) - ln(0.9)),
+    0.141,
+    0.0005,
+)
+sd_20 = two_point(ln(1.2), ln(0.8), 0.6)[1]
+say("sd of a log factor at 20% on the 60% coin", sd_20, 0.199, 0.0005)
+say(
+    "mean of the average step over 200 tosses",
+    two_point(ln(1.2), ln(0.8), 0.6)[0] / 2,
+    0.0101,
+    0.00005,
+)
+say("its sd, exactly", math.sqrt(100 * sd_20**2) / 200, 0.0099, 0.00005)
+say("its sd, from the printed 0.199", math.sqrt(100 * 0.199**2) / 200, 0.0099, 0.00006)
+
 print(f"\n{sum(rows)}/{len(rows)} checks passed")
 raise SystemExit(0 if all(rows) else 1)

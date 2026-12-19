@@ -800,4 +800,86 @@ c.holds(
     "the closer has 8 to 12 one-word sentences",
     closer is not None and 8 <= len(closer.group(1).split()) <= 12,
 )
+
+
+# --- tbl-rv: the random variables and their distributions (2026-12-19) ---------------------------
+def race_lengths(goal=1e6, last=20_000):
+    """Exact chances of every length of Kelly's race on the 60% coin, and the mean overshoot."""
+    up, down, far = math.log(1.2), math.log(0.8), math.log(goal)
+    racing, chances, over = {0: 1.0}, [0.0] * (last + 1), 0.0
+    for n in range(1, last + 1):
+        still = {}
+        for heads, weight in racing.items():
+            for h, w in ((heads + 1, 0.6 * weight), (heads, 0.4 * weight)):
+                log_money = h * up + (n - h) * down
+                if log_money >= far - 1e-12:
+                    chances[n] += w
+                    over += w * (log_money - far)
+                else:
+                    still[h] = still.get(h, 0.0) + w
+        racing = still
+        if sum(racing.values()) < 1e-13:
+            break
+    return chances, over
+
+
+def doubling_lengths(last=4_000):
+    """Exact chances of every number of plays that one doubling takes in the two-thirds game."""
+    behind, chances = {0: 1.0}, [0.0] * (last + 1)
+    for n in range(1, last + 1):
+        still = {}
+        for level, weight in behind.items():
+            if level == 0:
+                chances[n] += weight * 2 / 3
+            else:
+                still[level + 1] = still.get(level + 1, 0.0) + weight * 2 / 3
+            still[level - 1] = still.get(level - 1, 0.0) + weight / 3
+        behind = still
+    return chances
+
+
+def mean_sd(chances):
+    mean = sum(n * w for n, w in enumerate(chances))
+    return mean, math.sqrt(sum(n * n * w for n, w in enumerate(chances)) - mean**2)
+
+
+def when(chances, share):
+    total = 0.0
+    for n, w in enumerate(chances):
+        total += w
+        if total >= share:
+            return n
+
+
+c.cell("tbl-rv: sd of one play, in doublings", math.sqrt(1 - (1 / 3) ** 2), "0.943")
+one = doubling_lengths()
+for plays, printed in ((1, "0.667"), (3, "0.148"), (5, "0.066"), (7, "0.037")):
+    c.cell(f"tbl-rv: chance that a doubling takes {plays} plays", one[plays], printed)
+c.holds(
+    "a doubling never takes an even number of plays", all(w == 0 for w in one[0::2])
+)
+c.cell("tbl-rv: mean plays for a doubling", mean_sd(one)[0], "3", about=True)
+c.cell("tbl-rv: sd of the plays for a doubling", mean_sd(one)[1], "4.9")
+c.cell("variance of the plays for a doubling", mean_sd(one)[1] ** 2, "24", about=True)
+c.cell(
+    "tbl-rv: sd of the plays for ten doublings", math.sqrt(10) * mean_sd(one)[1], "15.5"
+)
+lengths, overshoot = race_lengths()
+c.holds("the race: the chances add up to 1", abs(sum(lengths) - 1) < 1e-9)
+c.cell("tbl-rv: mean length of the race", mean_sd(lengths)[0], "690.27")
+c.cell("tbl-rv: sd of the length", mean_sd(lengths)[1], "259", about=True)
+c.cell(
+    "tbl-rv: the shortest race", next(n for n, w in enumerate(lengths) if w > 0), "76"
+)
+c.holds("76 heads in a row reach the goal, and 75 do not", 1.2**75 < 1e6 <= 1.2**76)
+c.cell("tbl-rv: half of the races are over after", when(lengths, 0.5), "643")
+c.cell("tbl-rv: one race in ten is over after", when(lengths, 0.1), "405")
+c.cell("tbl-rv: nine in ten are over after", when(lengths, 0.9), "1035")
+c.cell("tbl-rv: mean overshoot", overshoot, "0.0835")
+c.cell("luck after 690 tosses", 0.199 * math.sqrt(690), "5.2")
+c.holds(
+    "... is the distance of about 260 tosses",
+    255 < 0.199 * math.sqrt(690) / 0.0201 < 265,
+)
+
 c.finish()

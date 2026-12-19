@@ -458,4 +458,21 @@ c.holds(
     8 <= len(c.raw.split("Fold. Trees.")[1].split("\n")[0].split()) + 2 <= 12,
 )
 
+# --- tbl-rv: the random variables and their distributions (2026-12-19) ---------------------------
+for m, printed in enumerate(("54.4%", "25.0%", "11.5%", "5.2%", "2.3%")):
+    c.cell(f"tbl-rv: exactly {m} climbs", exact[m] - exact[m + 1], printed)
+c.cell("tbl-rv: 5 climbs or more", exact[5], "1.6%")
+c.cell("tbl-rv: mean number of climbs", sum(exact[1:]), "0.82")
+c.holds(
+    "the chances of 13 climbs or more are too small to change that mean",
+    exact[12] < 1e-5,
+)
+c.holds(
+    "every chance of m climbs or more is below the fair coin's (1/2)^m",
+    all(exact[m] < 0.5**m for m in range(1, 13)),
+)
+c.cell(
+    "mean of the heads before the first tail", sum(0.5**m for m in range(1, 200)), "1"
+)
+
 c.finish()
