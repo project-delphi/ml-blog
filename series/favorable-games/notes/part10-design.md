@@ -20,14 +20,15 @@ average $1 became $1.75. Five times it became nothing. All the money every Janua
 1. **However large the prize, the best stake is never larger than the chance of winning.** The hill over 18 slips has
    its top at 48% and a hole at 100%. Long shots with a chance of 10%: 1, 5.3, 9.1, 9.9, 10%. Twice the stake wins
    twice as much, whatever the prize, so the prize can't pay for the nine losses. The proof for any list of prizes is
-   Part 8's "the truth has the smallest log-loss". 18 slips are a bad teacher (11% to 81%).
+   Part 8's "the truth has the smallest log-loss". In letters: p − (1 − p)/(o − 1). 18 slips are a bad teacher
+   (9% to 81%, from 200,000 draws; the 11% of the first draft came from one seed).
 2. **An option is stocks with a hidden loan** (two ends, $120 or $80, half a piece and $40 of debt, so it costs $10),
    and it is the friend's coin of Part 1. The price never asks for the chance: it tells you how wild the Market thinks
    the year will be, and your edge you have to bring yourself. A real option has an insurance on top.
 3. **Several bets at the same time: for every outcome add up what all your bets bring, then the log, then the mean.**
    Breiman's game in full. A small world with three ends ($75, $100, $125, option $10) has exact best splits: savings
    100%, then 50/50, then stocks 100%, then 90/10, 80/20. Then 8,264 real years, 252 days in a row each, with the
-   edge that you believe in. **Buy an option only if you need its loan or its insurance.**
+   edge that you believe in. **Buy an option only if you need its loan, or if its insurance is cheap.**
 
 ## What the data refuted
 
@@ -44,18 +45,27 @@ The first plan said "options are for people who want more stocks than they can p
 So the split depends on how often crashes come, and the post says so in the open text ("What if the years get
 wilder?"). At the mean price the option is too dear for the past's years: the insurance costs more than it paid.
 
-The careful gambler's answer, 0%, rests on what a mistake costs (edge 4.7%, growth a year against the savings
+The careful gambler's answer, "none, or very few", rests on what a mistake costs (edge 4.7%, growth a year against the savings
 account): 100% stocks grow by 0.034 in the bag of real years and by 0.020 in the wilder one; 80/0/20 by −0.004 and
-0.035. So stocks are the smaller mistake. An edge of 2% is the limit: in the wilder bag stocks then lose 0.006.
+0.035. So stocks are the smaller mistake (0.015 against 0.038). 95/5 gets 0.029 and 0.024, as good as none. It does
+not rest on "there is a loan in every option": 20% in options with 80% in savings is no loan at all. An edge of 2% is the limit: in the wilder bag stocks then lose 0.006.
 
-Dividends: the fund paid 1.9% a year in the 18 years, and the savings account 1.4%. (The 1.3% of the first draft
+That holds at $8. The price decides: with an edge of 4.7% the program buys options in the real bag at $7.00 (5%),
+$6.50 (15%), $6.00 (25%, and 50% stay in savings) and $5.45 (30%, the rest in savings). Seven of the 18 Januaries
+were below $7. So the doubter bought options mostly when they were cheap, and the takeaway names the price.
+
+The bag of real years moves 16.2% a year, and Part 9's single days make 18.6%: many falls are made good within the
+year. With years of single days the option pays $7.36 without an edge, not $5.57. The box "Days and years" says so.
+
+Dividends: the fund paid 1.9% a year in the 18 years, and the savings account 1.3%; in the bag 1.8% and 2.6%. (The 1.3% of the first draft
 were the dividends that put–call parity implies against Treasury bills, and not what the fund paid.)
 
 ## The test
 
 Each January (April, July, October) the program gets the years so far and that day's price. Believer: the whole edge;
 doubter: half of it. $1 becomes 25.37/10.19/13.67/36.72 and 8.03/6.73/7.08/11.47; holder 6.58/6.68/8.07/9.12. One
-history is one game: in 2000, 2001 and 2002 every option at the money would have ended at nothing.
+history is one game: a believer who starts in January 2000, with options for $10 (our guess), puts 90, 80 and 15% into
+them, all three end at nothing, and one cent is left in January 2003 (with $8 or $12: less than five cents).
 
 ## The lab
 

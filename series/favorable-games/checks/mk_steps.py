@@ -276,7 +276,9 @@ PARTS = {
                 "tbl-build",
                 "tbl-lens",
                 "tbl-swing",
+                "tbl-insurance",
                 "tbl-split",
+                "tbl-same",
                 "tbl-mistake",
                 "tbl-test",
             )

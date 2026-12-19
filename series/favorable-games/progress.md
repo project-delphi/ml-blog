@@ -579,6 +579,24 @@ Branch: `post/favorable-games`. Nothing is merged; nothing is committed yet unle
       review (7/6/7), then large parts were written again. It opens with the horse race, as announced
       to Ravi. Its one rule: *your average step is the Market's log-loss minus your log-loss*. The Market
       of the electricity bets is our own small program, and the post says so.
+    - **Part 9 (done 2026-12-18), `favorable-games-sp500`, "Testing Breiman Against Wall Street".** 34
+      years as a bag of days. The past is a bad teacher of the edge and a good teacher of the risk. *If you
+      can't see the top of the hill, stay on its left side. If you don't know your edge, don't borrow.* One
+      review (7/8). Its worst finding: a gambler of the test could not be rebuilt from the page. Yahoo's
+      prices stay out of git; the post reads a derived daily series. The GARCH Market of the plan is gone: a
+      mean over the last 21 days does the same job and fits into three lines.
+    - **Part 10 (done 2026-12-18), `favorable-games-spy-leaps`, "Asymmetric Bets With SPY LEAPS".** Design in
+      `notes/part10-design.md`.
+      - *Left out of the plan:* the SVI fits and the Breeden–Litzenberger densities. A closed box reads the
+        Market's chances from the difference of two neighbouring prices.
+      - *Changed claim:* the plan said that options are for people who want more stocks than they can pay
+        for. Real years refuted it as a general rule. The post says: *buy an option only if you need its
+        loan, or if its insurance is cheap*, and it shows what each mistake costs.
+      - *First review (7/8):* the first half was clear, the way to the answer wasn't. The answer had rested on
+        "there is a loan in every option", against the post's own result that 20% in options and 100% in
+        stocks are the same bet, and it had forgotten the option's price. The last third was written again.
+      - *The option prices* come from a public file whose origin nobody documents. The post says so, and
+        only the 216 derived rows are committed.
 
 ## Scope moves (my calls while drafting Part 3; Ravi can overrule at B)
 

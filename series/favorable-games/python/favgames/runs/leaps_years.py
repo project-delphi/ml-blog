@@ -210,24 +210,86 @@ def play_the_test(days, bets, offers):
     return out
 
 
-def dividends(days, close, january):
-    """What the fund paid in a year: stocks with their dividends, divided by the price alone."""
+def paid_out(days, close):
+    """Dividends and interest a year: in the 18 years of the options, and in all years of the bag.
+
+    The dividends are what stocks with their dividends made, divided by the price alone.
+    """
+    out = {}
     starts = L.first_days(days.index, 1)
-    price = close[starts[1:]].to_numpy() / close[starts[:-1]].to_numpy()
-    return float((january.stocks.to_numpy() / price - 1).mean())
+    everything = [close.index[close.index < days.index[0]][-1], days.index[-1]]
+    for name, cuts in (("options", starts), ("bag", everything)):
+        part = days[(days.index > cuts[0]) & (days.index <= cuts[-1])]
+        count = len(part) / S.PER_YEAR
+        stocks, savings = (1 + part.bill + part.extra).prod(), (1 + part.bill).prod()
+        price = close[cuts[-1]] / close[cuts[0]]
+        out[name] = {
+            "dividends": (stocks / price) ** (1 / count) - 1,
+            "interest": savings ** (1 / count) - 1,
+        }
+    return out
 
 
-def slips_again(bets, times=2_000, seed=10):
+def years_of_single_days(days, times=200_000, seed=10):
+    """A year made of 252 days that are drawn one by one, as Part 9 does it."""
+    rng = np.random.default_rng(seed)
+    factor = ((1 + days.bill + days.extra) / (1 + days.bill)).to_numpy()
+    years = np.concatenate(
+        [
+            rng.choice(factor, (5_000, S.PER_YEAR)).prod(axis=1)
+            for _ in range(times // 5_000)
+        ]
+    )
+    past = L.years_of(days).mean() - 1
+    out = {
+        "usual_move": years.std(),
+        "option": float(np.maximum(L.with_edge(years, 0) - 1, 0).mean()),
+    }
+    for name, edge in (("half", past / 2), ("0.03", 0.03)):
+        stocks = L.with_edge(years, edge)
+        out[name] = L.best_split(stocks, np.maximum(stocks - 1, 0) / L.PRICE, 1.0)
+    return out
+
+
+def believer_from_2000(days, three, yearly, price=0.10):
+    """Nobody sells us the option prices of 2000 to 2002. Say that each option cost $10 of $100."""
+    splits, edges, dollar = [], [], 1.0
+    for year, row in three["years"].items():
+        day = days.index[days.index.year == year][0]
+        savings = 1 + float(yearly[yearly.index <= day].iloc[-1])
+        offer = SimpleNamespace(
+            day=day,
+            strike=1.0,
+            ask=price,
+            savings=savings,
+            forward=savings - row["dividends"],
+        )
+        in_stocks, in_options = L.decide(days, offer, 1.0)
+        splits.append((in_stocks, in_options))
+        edges.append(L.years_of(days[days.index < day]).mean() - 1)
+        # the option ended at nothing, so only stocks and savings are left
+        dollar *= (1 - in_stocks - in_options) * row["savings"] + in_stocks * row[
+            "stocks"
+        ]
+    return {"price": price, "splits": splits, "edges": edges, "dollar": dollar}
+
+
+def slips_again(bets, times=200_000, seed=10):
     """Draw 18 slips from the 18 slips, again and again: which stake is the best one each time?"""
     rng = np.random.default_rng(seed)
     option, savings = bets.option.to_numpy(), bets.savings.to_numpy()
     with np.errstate(divide="ignore"):
         logs = np.log(np.outer(1 - SHARES, savings) + np.outer(SHARES, option))
-    best = [
-        SHARES[np.argmax(logs[:, rng.integers(0, len(bets), len(bets))].mean(axis=1))]
-        for _ in range(times)
-    ]
-    return np.quantile(best, [0.025, 0.5, 0.975])
+    broke = np.isneginf(logs)  # a stake of 100% meets an option that ends at nothing
+    logs = np.where(broke, 0, logs)
+    best, n = [], len(bets)
+    for _ in range(times // 5_000):
+        drawn = rng.multinomial(
+            n, np.full(n, 1 / n), size=5_000
+        ).T  # how often each slip came
+        rates = np.where(broke.astype(int) @ drawn > 0, -np.inf, logs @ drawn)
+        best.append(SHARES[rates.argmax(axis=0)])
+    return np.quantile(np.concatenate(best), [0.025, 0.5, 0.975])
 
 
 def three_bad_years(days, close, january):
@@ -244,6 +306,8 @@ def three_bad_years(days, close, january):
             "stocks": (1 + part.bill + part.extra).prod(),
             "savings": (1 + part.bill).prod(),
         }
+        price = close[following] / close[start]
+        rows[year]["dividends"] = rows[year]["stocks"] / price - 1
     frame = pd.DataFrame(rows).T
     # three more slips for the bag of the 18 Januaries: every option ended at nothing
     option = np.r_[january.option, np.zeros(3)]
@@ -330,6 +394,7 @@ def main():
     january = L.load_bets()
     years = L.years_of(days)
     times = L.times_for_price(years, 1.0, L.PRICE)
+    three = three_bad_years(days, close, january)
     result = {
         "january": hindsight(january),
         "games": {
@@ -346,8 +411,7 @@ def main():
             for y in range(L.FIRST, L.LAST + 1)
         },
         "mean_cost": january.cost.mean(),
-        "mean_interest": january.savings.mean() - 1,
-        "mean_dividends": dividends(days, close, january),
+        "paid_out": paid_out(days, close),
         "bag": beliefs(years),
         "wilder_bag": {"times": times, **beliefs(L.wilder(years, times))},
         "test": play_the_test(days, bets, offers),
@@ -356,7 +420,12 @@ def main():
             for y in range(L.FIRST, L.LAST + 1)
         },
         "edge_since_2008": days["2008":].extra.mean() * S.PER_YEAR,
-        "three_bad_years": three_bad_years(days, close, january),
+        "three_bad_years": three,
+        "from_2000": {
+            str(price): believer_from_2000(days, three, yearly, price)
+            for price in (0.08, 0.10, 0.12)
+        },
+        "single_days": years_of_single_days(days),
         "slips_again": slips_again(january),
         "lever": lever(close),
         "prices_of_2013": prices_of_2013(offers),

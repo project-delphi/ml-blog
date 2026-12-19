@@ -28,12 +28,13 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
       `posts/<slug>/index.qmd`, not a draft in a scratchpad
 - [x] Part 8 `favorable-games-boosted-trees`: two review rounds (7/6/7, then 8/7), all points worked in
 - [ ] **Checkpoint B:** Ravi reads Parts 1–7, the landing page and the edition
-- [x] Part 9 `favorable-games-sp500`: one review round (7/8), all points worked in; checks 340/340, lab
-      14,262/14,262, rendered. A second reader for the changed sections comes with Part 10's review
-- [ ] Part 10 `favorable-games-spy-leaps`: written, checks 344/344, lab 10,976/10,976, 19 tests. Design in
-      `notes/part10-design.md`, numbers in `cache/leaps.json` (made by `favgames/runs/leaps_years.py`, 3 s,
-      pipeline venv). Next: the review (round 1, with a second look at Part 9), the fixes, the commit
-- [ ] Render all parts once more, one at a time, so that their navigation shows Part 10
+- [x] Part 9 `favorable-games-sp500`: one review round (7/8), all points worked in; then three passages made
+      clearer after Part 10's reviewer had read it too. Checks 348/348, lab 14,262/14,262
+- [ ] Part 10 `favorable-games-spy-leaps`: commit `83ab7fbb`, then one review round (7/8) worked in: the last third
+      is new (what a mistake costs, the believer of 2000, "loan or cheap insurance"). Checks 423/423, lab
+      10,976/10,976, 19 tests, page clean. A second review is running: work it in, render, commit
+- [ ] Afterwards: the links between the parts (`Next`/`Previous`), `make check-posts`, then the report to Ravi
+      (Checkpoints B and C)
 
 The main claim, the same sentence on the landing page, in Part 1 and in Part 7: *no way of betting has
 more than a small chance of ending up far ahead of the Kelly gambler* (a small lead is for sale).
