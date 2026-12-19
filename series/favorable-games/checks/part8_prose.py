@@ -89,6 +89,12 @@ c.holds(
     "the $10 on Ada are worth it: without them the growth rate is lower",
     growth(pocket + np.array([0, 20, 0])) < growth((50, 30, 20)),
 )
+c.prose(
+    "If you kept these \\$10 in your pocket, the growth rate would be <> and not <>.",
+    0.3 * log(1.3) + 0.7 * log(0.9),
+    growth((50, 30, 20)),
+)
+c.holds("no cut: the break-even chances add up to 1", abs((1 / ODDS).sum() - 1) < 1e-12)
 
 # one dollar more
 c.holds(
@@ -210,11 +216,18 @@ for q, mark, loss in zip(said, marks[1:], says, strict=True):
     c.cell(f"tbl-closer {q:.0%}: log-loss", loss, mark.strip("*"))
 c.prose("The Market's log-loss is <>. {#tbl-closer}", says[0])
 c.holds(
-    "the last line is 0.6931 minus the log-loss, up to the last digit",
-    all(
-        abs(0.6931 - num(m.strip("*")) - num(r.strip("*"))) < 0.000101
+    "the last line is 0.6931 minus the log-loss, and only 70% is off by one",
+    [
+        round(0.6931 - num(m.strip("*")) - num(r.strip("*")), 4)
         for m, r in zip(marks[1:], rates[1:])
-    ),
+    ]
+    == [0, 0, 0, 0, -0.0001, 0],
+)
+c.prose(
+    r"has the log-loss $0.6 \times <> + 0.4 \times <> = <>$.",
+    -log(0.55),
+    -log(0.45),
+    says[1],
 )
 c.prose("In the long run nobody gets below <> on this coin.", min(says))
 c.holds("the truth has the smallest log-loss", says.index(min(says)) == 2)
@@ -240,15 +253,9 @@ c.holds(
     "40% is twice Kelly's stake, and just past the brink",
     0.385 < brink < 0.4 == 2 * 0.2,
 )
-c.prose(
-    "A model that says 70% has a shortfall of $<> - <> = <>$ per toss.",
-    says[4],
-    says[2],
-    says[4] - says[2],
-)
 c.holds(
-    "which is the truth's growth rate minus its own",
-    abs((says[4] - says[2]) - (earns[2] - earns[4])) < 1e-12,
+    "wrong by ten points, like the Market, and it loses to the Market",
+    earns[4] < 0 and abs(0.70 - 0.60) - abs(0.60 - 0.50) < 1e-12,
 )
 
 # === the electricity bets ==================================================================
@@ -331,8 +338,10 @@ c.holds(f"long runs: {runs.mean():.1f} half-hours on average", runs.mean() > 5)
 c.prose("it pays odds of $1/0.8 = <>$ on UP and $1/0.2 = <>$ on DOWN", 1 / 0.8, 1 / 0.2)
 usual = -same.mean() * log(same.mean()) - (1 - same.mean()) * log(1 - same.mean())
 c.prose(
-    "If this person puts <> on their side every time, their log-loss is <>.",
+    "If this person puts <> on their side every time, the penalty is <> when they are right and <> when they are wrong. That makes a log-loss of <>.",
     same.mean(),
+    -log(same.mean()),
+    -log(1 - round(same.mean(), 3)),  # worked out from the printed 85.9%
     usual,
 )
 c.prose("it is a serious opponent: its log-loss is <>.", log_loss(M))
@@ -420,7 +429,7 @@ c.holds(
 c.holds(
     "the log-loss is smallest with 70 trees",
     min(sizes, key=lambda k: of[k]["log_loss"]) == 70
-    and "The best number of trees is about 70." in c.text,
+    and "In hindsight, the best number of trees is about 70." in c.text,
 )
 c.holds(
     "with every number of trees it is right more often than the Market",
@@ -575,7 +584,7 @@ c.holds(
     f"the 1,000 trees fall for 14 months ({fell:.1f}), to 10^{path[1000][low] / log(10):.0f}, and then climb",
     13.5 < fell < 14.6
     and path[1000][-1] > path[1000][low] + 100
-    and "With 1,000 trees your money falls for 14 months, and then it climbs."
+    and "the money of the model with 1,000 trees falls for 14 months, and then it climbs."
     in c.text,
 )
 c.holds(
@@ -739,7 +748,7 @@ def with_a_cut(q, cut):
 text = c.raw[c.raw.index("## When the Market takes a cut") :]
 shares_, rates_ = (
     re.search(rf"^\| {name}.*$", text, flags=re.M).group(0).strip("|").split("|")[1:]
-    for name in ("You bet in", "Your average step")
+    for name in ("Half-hours in which you bet", "Your average step")
 )
 for cut, how_often, rate in zip(
     (0, 0.01, 0.02, 0.05, 0.1), shares_, rates_, strict=True
