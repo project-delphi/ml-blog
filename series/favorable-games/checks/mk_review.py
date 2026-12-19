@@ -49,6 +49,10 @@ def page(slug):
                 kept.append(
                     f"**[INTERACTIVE LAB {labs} stands here. The files lab*.png show it.]**\n"
                 )
+            elif re.search(r"^playLab\(", block, flags=re.M):
+                kept.append(
+                    "**[THE PLAY LAB stands here. The files play-*.png show it.]**\n"
+                )
             continue
         if block.startswith("``` {.python .cell-code}") and "plt." in block:
             continue

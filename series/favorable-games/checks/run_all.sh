@@ -22,6 +22,12 @@ done) &
 done) &
 (cd $F && nice -n 10 "$PY" -m pytest -q python/tests >"$LOGS/pytest.log" 2>&1
   echo $? >"$LOGS/pytest.code") &
+# The play labs under the tables of random variables, and the tables themselves, for all
+# fourteen posts at once. The tables are read from the frozen records.
+(nice -n 10 node $F/widgets/check_play.mjs >"$LOGS/play.log" 2>&1
+  echo $? >"$LOGS/play.code"
+  nice -n 10 "$PY" $F/checks/rv_tables.py >"$LOGS/tables.log" 2>&1
+  echo $? >"$LOGS/tables.code") &
 wait
 
 BAD=0
@@ -36,4 +42,6 @@ for n in "${PARTS[@]}"; do
   report "part $n, lab" "lab$n"
 done
 report "tests" pytest
+report "play labs" play
+report "tables of random variables" tables
 exit $BAD

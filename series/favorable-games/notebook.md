@@ -68,6 +68,18 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
       no leave to redistribute). Checks: `many_horses_prose.py`, `the_cut_prose.py`, `companion_claims.py`
       (the last one runs the posts' cells). They are Python only, with no R tabs, no lab and no student review
 
+- [ ] **The play pass (Ravi, 2026-12-19, in progress):** "add in a table with every random variable introduced
+      in each of the posts, noting its mean, variance and distribution. Also some interactivity, where the user has
+      controls for f, p, o, commission and such, and then we see with a play button what happens with simulations,
+      and also has values of variables change. You might want to use three.js where it helps." My reading (not
+      confirmed): (1) every `@tbl-rv` gets a **Variance** column between the mean and the SD; (2) one page,
+      `series/favorable-games/variables/`, gathers every part's table, written by `checks/mk_variables.py` from
+      the posts; (3) a **play lab** under each `@tbl-rv`, "the table, live": sliders, Play / One toss / New
+      coins, 100 gamblers' paths, and the table's rows with the value in your game now, the mean, the variance,
+      the SD, and the hundred's own average and variance. Model in `widgets/playkit.js` (pure, checked by
+      `widgets/check_play.mjs`), drawing in `widgets/playlab.js`, one short OJS cell per post. Parts 1 and 2
+      also get a 3D view (stake × tosses × total growth). State of this pass: see "Play pass log" at the end.
+
 The main claim, the same sentence on the landing page, in Part 1 and in Part 7: *no way of betting has
 more than a small chance of ending up far ahead of the Kelly gambler* (a small lead is for sale).
 
@@ -148,11 +160,21 @@ side material in closed boxes. A visible "Try it yourself" box on a *new* case, 
   it took, or a statistic worked out from data ($y_d$, $\overline{w}_n$, $\overline{y}$, $s$, $\overline{d}$,
   the learner's $g$). Greek is a fixed number ($\mu$, $\sigma$, $\gamma$, the book $\beta$). Part 7's ticket count and sorted chances are
   fixed, so they are $\kappa$ and $\pi_1, \pi_2, \dots$ (Breiman has $K$ and $P_i$).
-- **Three named random variables (Ravi, 2026-12-19):** $Z_n = S_n/S_0$ is the *multiple*; $L_n = \log Z_n =
-  W_1 + \cdots + W_n$ is the *total growth* (so Part 8's penalty is $Q_k$, not $L_k$); $\mathrm{M}_n = \mu(2G_n - 1)$
-  is *capital mu*, a growth rate that is random because its stake is (Part 5's learner). $\mu$ is always the
+- **Two named random variables (Ravi, 2026-12-19):** $Z_n = S_n/S_0$ is the *multiple*; $L_n = \log Z_n =
+  W_1 + \cdots + W_n$ is the *total growth* (so Part 8's penalty is $Q_k$, not $L_k$). $\mu$ is always the
   mean of one step, never the total. Its argument is the stake $f$ (or the split); $p$ and $o$ are arguments
-  that we leave out.
+  that we leave out. **No capital mu.** Part 5's learner has a growth rate that is random because its stake is,
+  and it is written as what it is, $\mu(2G_n - 1)$: the mean of the learner's next log factor $W_{n+1}$, worked
+  out when the stake is chosen. Ravi: "Does M make sense for mu? … I mean W or something else is representing
+  Mu?" $M$ is the number of climbs in Part 4, and $W_k$, $\overline{W}_n$ are the variables whose mean is $\mu$.
+- **The general case first (Ravi, 2026-12-19):** "throughout use p and q and (p-q) instead of 0.6, 0.4, 0.2. As
+  illustrations, we can use those numbers." "The general case should come first. More so for the Random Variable
+  tables." Every `@tbl-rv` cell gives the formula in letters ($p$, $q$, $f^* = p - q$; $p_i$, $o_i$, $f_i$, $b$ for
+  horses; $\overline{y}$, $s$ for the bag), then `<br>` and the numbers of the post's example ("On the 60% coin:
+  …"). The box's opening lines name the letters and the example. Useful forms: Kelly's factors are $2p$ and $2q$;
+  one toss of the ratio to Kelly has the variance $(f - f^*)^2/(4pq)$; one doubling takes $1/(p - q)$ plays with
+  the variance $4pq/(p - q)^3$. `rv_tables.py` tries each formula on a grid of coins. Open: whether the body
+  sections should also lead with the general case (they go tiny case, rule, formula, as approved earlier).
 - **Companion posts:** the *cut* (never "vig" after the first mention), the *book* $\beta$ = the Market's chances
   added up, the *reserve* $b$ = the share in your pocket, a horse is *let in*, a bet to *win* and to *place*,
   an *order of arrival*, the *commission* $c$, *return* $X$ = factor minus 1, *risk aversion* $\gamma$, a *hedge*.
@@ -221,3 +243,29 @@ side material in closed boxes. A visible "Try it yourself" box on a *new* case, 
   only the case in the text. Both wrong rules of Part 10 were right for the case in the text.
 - A cause is tested by taking it away: give the wild days the edge of the others, and the follower of Part 9 wins.
 - A number taken from prices (expected dividends) is not the number that came true. Say which one it is.
+
+## Play pass log
+
+- **What exists (2026-12-19).** Every `@tbl-rv` of the fourteen posts (Parts 1–10, four companions) has a
+  Variance column, and its second column gives the values and their chances as equations (Ravi: "For value and
+  chances, can you provide equation for all the random variables?"). Under each table stands the box
+  `[]{#play-lab}` "Press play": a callout, not a `##` section, so the letters box and the closer keep their place.
+  It holds two OJS cells (`import {playLab}` and `playLab("partN")`; Part 9 passes its `market`) and three to six
+  numbered steps with seeded numbers.
+- **Files.** `widgets/playkit.js` (pure model: `PLAY.part1` … `PLAY.part10`, `horses`, `cut`, `overlap`,
+  `meanvar`), `widgets/playlab.js` (drawing, own CSS, test hook `root.fgPlay`), `widgets/check_play.mjs` (every
+  formula against 20,000 simulated gamblers, every slider corner, every sentence of the fourteen boxes),
+  `checks/rv_tables.py` (each row has a symbol, words and an equation; Var = SD²; writes and checks
+  `series/favorable-games/variables/index.qmd`, the page with all fourteen tables), `checks/steps-play.json`
+  (browser steps for any post: maths typeset, no wide table, lab present, five steps, a sweep).
+  `run_all.sh` runs the play check and the table check too.
+- **Seeds.** Gambler g uses `mulberry32(seed + 7919 g)`, seed 1961. Part 4 uses 1963: on 1961, 54 of 100 reach
+  twice Kelly, above the bound of 50 on the chance. A slider change keeps the coins.
+- **Layout.** MathJax 4 breaks inline maths at any top-level sign, so a formula in a narrow cell breaks in odd
+  places. A formula wrapped in braces, `${...}$`, never breaks. The second column of every `@tbl-rv` is braced,
+  and long equations are split by hand with `<br>`. Fractions inside `P(...)` use a slash.
+- **Letters that the equations added.** $j$ counts things in place (halvings in Part 6, wins in Many Horses:
+  $m$ was taken, it is the mean number of plays in Part 6 and the number of climbs in Part 4, and $b$ is the
+  reserve). "Final ratio" stands for the limit: Part 3 keeps the limit sign inside its Fatou box.
+- **Reviews.** Ravi asked for one deep review per post and a connecting review (2026-12-19). Briefs and reports
+  are in the session's scratchpad, not in the repo. `mk_review.py` marks the play lab's place in `page.md`.

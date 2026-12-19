@@ -1202,8 +1202,11 @@ c.holds(
     == 5,
 )
 c.holds(
-    f"nine links to the other parts, and all of them exist ({len(slugs)})",
-    len(slugs) == 9 and all((REPO / "posts" / s / "index.qmd").exists() for s in slugs),
+    f"all nine other parts are linked, Part 1 once more for its play lab, and all exist ({len(slugs)})",
+    len(set(slugs)) == 9
+    and len(slugs) == 10
+    and slugs.count("favorable-games-wealthy-friend") == 2
+    and all((REPO / "posts" / s / "index.qmd").exists() for s in slugs),
 )
 c.prose("It has only <> pages,", 78 - 65 + 1)
 c.holds("the closer has 10 words", "Bet. What. You. Know. Keep. Enough. To. Play. Again. Tomorrow." in c.text)  # fmt: skip

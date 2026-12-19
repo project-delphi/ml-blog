@@ -677,7 +677,7 @@ g = Rc.GOLDEN_P
 q = 1 - g
 rung = Rc.golden_rung()
 c.prose(
-    r"$p = (1 + \sqrt5)/4 = <>$. Kelly stakes $2p - 1 = <>$ of their money. A head multiplies the money by <>, and a tail multiplies it by <>.",
+    r"$p = (1 + \sqrt5)/4 = <>$. Kelly stakes $p - q = <>$ of their money. A head multiplies the money by <>, and a tail multiplies it by <>.",
     g,
     2 * g - 1,
     2 * g,

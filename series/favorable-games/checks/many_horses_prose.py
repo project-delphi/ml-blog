@@ -204,25 +204,50 @@ rv = c.table("tbl-rv")
 c.cell(
     "tbl-rv: SD of the count of Byte in 100",
     math.sqrt(21),
+    rv[1][4].split("<br>")[1].split()[0],
+)
+c.cell(
+    "tbl-rv: variance of the count of Byte in 100",
+    21,
     rv[1][3].split("<br>")[1].split()[0],
 )
-c.cell("tbl-rv: mean of a dollar on Byte", 0.3 * 3.8, rv[3][2])
-c.cell("tbl-rv: SD of a dollar on Byte", 3.8 * math.sqrt(0.21), rv[3][3])
-c.cell("tbl-rv: mean of a dollar on Ada", 0.5 * 1.95, rv[4][2])
-c.cell("tbl-rv: SD of a dollar on Ada", 1.95 * 0.5, rv[4][3])
+
+
+def pair(cell):
+    """The two illustrations under a formula: "$p_i o_i$ <br> 1.14 and 0.975"."""
+    first, second = cell.split("<br>")[-1].split(" and ")
+    return first.strip(), second.strip()
+
+
+c.holds(
+    "tbl-rv gives the general case first: P(I = i) = p_i, P(D_i = o_i) = p_i",
+    "P(I = i) = p_i" in rv[0][1]
+    and "P(D_i = o_i) = p_i" in rv[3][1]
+    and "P(V_k = f_i\\,o_i + b) = p_i" in rv[4][1],
+)
+c.cell("tbl-rv: mean of a dollar on Byte", 0.3 * 3.8, pair(rv[3][2])[0])
+c.cell("tbl-rv: variance of a dollar on Byte", 3.8**2 * 0.21, pair(rv[3][3])[0])
+c.cell("tbl-rv: SD of a dollar on Byte", 3.8 * math.sqrt(0.21), pair(rv[3][4])[0])
+c.cell("tbl-rv: mean of a dollar on Ada", 0.5 * 1.95, pair(rv[3][2])[1])
+c.cell("tbl-rv: variance of a dollar on Ada", (1.95 * 0.5) ** 2, pair(rv[3][3])[1])
+c.cell("tbl-rv: SD of a dollar on Ada", 1.95 * 0.5, pair(rv[3][4])[1])
 factors = np.array(
     [reserve + stakes[0] * ODDS[0], reserve + stakes[1] * ODDS[1], reserve]
 )
 mean_v = float(P @ factors)
-c.cell("tbl-rv: mean factor", mean_v, rv[5][2])
-c.cell(
-    "tbl-rv: SD of the factor", math.sqrt(float(P @ (factors - mean_v) ** 2)), rv[5][3]
+c.prose(
+    "With the best split: <> with chance 0.5, <> with chance 0.3, and <> with chance 0.2 | <> | <> | <> |",
+    *factors,
+    mean_v,
+    float(P @ (factors - mean_v) ** 2),
+    math.sqrt(float(P @ (factors - mean_v) ** 2)),
 )
 logs = np.log(factors)
 c.prose(
-    "$<>$ with chance 0.5, $<>$ with chance 0.3, and $<>$ with chance 0.2 | <>, the growth rate | <> |",
+    "With the best split: ${<>}$ with chance 0.5, ${<>}$ with chance 0.3, and ${<>}$ with chance 0.2 | the growth rate <br> <> | <> | <> |",
     *logs,
     g_best,
+    float(P @ (logs - g_best) ** 2),
     math.sqrt(float(P @ (logs - g_best) ** 2)),
 )
 sd_w = math.sqrt(float(P @ (logs - g_best) ** 2))

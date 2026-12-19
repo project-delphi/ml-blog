@@ -100,19 +100,37 @@ c.holds("the cut more than halves the stake", best(0.54, 1.91) < best(0.54, 2) /
 rv = c.table("tbl-rv")
 root = sqrt(0.55 * 0.45)
 c.prose("times $\\sqrt{0.55 \\times 0.45} = <>$", root)
-for row, o in zip(rv[:2], (2.0, 1.91), strict=True):
-    c.cell(f"tbl-rv dollar at {o}: mean", 0.55 * o, row[2])
-    c.cell(f"tbl-rv dollar at {o}: SD", o * root, row[3])
+
+
+def pair(cell):
+    """The two illustrations under a formula: "$po$ <br> 1.10 and 1.05"."""
+    first, second = cell.split("<br>")[-1].split(" and ")
+    return first.strip(), second.strip()
+
+
+c.holds("tbl-rv has one row for the dollar and one for the log factor", len(rv) == 2)
+c.holds(
+    "tbl-rv gives the general case first: P(D = o) = p, and the best stake in letters",
+    "P(D = o) = p" in rv[0][1] and "f^* = (po - 1)/(o - 1)" in rv[1][0],
+)
 stats = []
-for row, o in zip(rv[2:], (2.0, 1.91), strict=True):
+for k, o in enumerate((2.0, 1.91)):
+    c.cell(f"tbl-rv dollar at {o}: mean", 0.55 * o, pair(rv[0][2])[k])
+    c.cell(f"tbl-rv dollar at {o}: variance", (o * root) ** 2, pair(rv[0][3])[k])
+    c.cell(f"tbl-rv dollar at {o}: SD", o * root, pair(rv[0][4])[k])
     f = best(0.55, o)
     up, down = log(1 + (o - 1) * f), log(1 - f)
     c.holds(
         f"tbl-rv log factor at {o}: the two values",
-        f"+{up:.4f}" in row[1] and f"-{-down:.4f}" in row[1],
+        f"+{up:.4f}" in rv[1][1] and f"-{-down:.4f}" in rv[1][1],
     )
-    c.cell(f"tbl-rv log factor at {o}: mean", growth(f, 0.55, o), row[2])
-    c.cell(f"tbl-rv log factor at {o}: SD", (up - down) * root, row[3])
+    c.cell(f"tbl-rv log factor at {o}: mean", growth(f, 0.55, o), pair(rv[1][2])[k])
+    c.cell(
+        f"tbl-rv log factor at {o}: variance",
+        ((up - down) * root) ** 2,
+        pair(rv[1][3])[k],
+    )
+    c.cell(f"tbl-rv log factor at {o}: SD", (up - down) * root, pair(rv[1][4])[k])
     stats.append((growth(f, 0.55, o), (up - down) * root))
 c.prose(
     "falls by <>, and its standard deviation by <>",

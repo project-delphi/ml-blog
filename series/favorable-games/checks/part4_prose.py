@@ -474,5 +474,55 @@ c.holds(
 c.cell(
     "mean of the heads before the first tail", sum(0.5**m for m in range(1, 200)), "1"
 )
+# The variances of the same table. E[M^2] is the sum of (2m - 1) P(M >= m).
+mean_m = sum(exact[1:])
+c.cell(
+    "tbl-rv: variance of the number of climbs",
+    sum((2 * m - 1) * exact[m] for m in range(1, len(exact))) - mean_m**2,
+    "1.40",
+)
+c.prose(r"${<>\,x^2 (f - 0.2)^2}$ on the 60% coin |", 1 / 2.4 + 1 / 1.6)
+c.holds(
+    "the next ratio: mean x and variance 1.042 x^2 (f - 0.2)^2, at every stake",
+    all(
+        abs(0.6 * (1 + f) / 1.2 + 0.4 * (1 - f) / 0.8 - 1) < 1e-12
+        and abs(
+            0.6 * ((1 + f) / 1.2) ** 2
+            + 0.4 * ((1 - f) / 0.8) ** 2
+            - 1
+            - (1 / 2.4 + 1 / 1.6) * (f - 0.2) ** 2
+        )
+        < 1e-12
+        for f in (0, 0.1, 0.2, 0.3, 0.5, 0.9, 1)
+    ),
+)
+c.prose(
+    "The all-in-once gambler: $q/p$, which is <> on the 60% coin",
+    0.6 * (5 / 3) ** 2 - 1,
+)
+frozen_at = {1.0: 1.0}  # the ratio of a steady 50%, frozen once it is 2 or more
+for _ in range(10):
+    after = {}
+    for ratio, chance in frozen_at.items():
+        moves = (
+            ((ratio, 1.0),)
+            if ratio >= 2
+            else ((ratio * 1.25, 0.6), (ratio * 0.625, 0.4))
+        )
+        for value, share in moves:
+            after[value] = after.get(value, 0) + chance * share
+    frozen_at = after
+mean_frozen = sum(v * p for v, p in frozen_at.items())
+c.holds("tbl-rv: the frozen ratio has the mean 1", abs(mean_frozen - 1) < 1e-12)
+c.cell(
+    "tbl-rv: variance of the frozen ratio",
+    sum((v - 1) ** 2 * p for v, p in frozen_at.items()),
+    "0.77",
+)
+c.prose(
+    "${P(F_{10} \\ge 2) = <>}$ <br> ${P(F_{10} < 2) = <>}$",
+    sum(p for v, p in frozen_at.items() if v >= 2),
+    sum(p for v, p in frozen_at.items() if v < 2),
+)
 
 c.finish()
