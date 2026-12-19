@@ -567,6 +567,23 @@ c.prose(
     about=True,
 )
 c.holds("the printed fraction gives 179%", round(1.325 * 1.549 / 1.144, 2) == 1.79)
+c.prose(
+    "With <> on average, the follower has more stocks than the gambler with 132.5%.",
+    risk["average_stake"],
+    about=True,
+)
+# the reason, and its limit: the same edge on every day, and an edge that grows like the square of the wildness
+stakes = S.follow_wildness(days, risk["average_stake"])
+wildness = 1 / stakes
+even, steep = np.ones(len(days)), wildness**2
+c.holds(
+    "with the same edge every day the follower gets more of it",
+    (stakes * even).mean() > 1.3 * (HALF * even).mean(),
+)
+c.holds(
+    "with a much larger edge on the wild days they get less",
+    (stakes * steep).mean() < (HALF * steep).mean(),
+)
 c.holds(
     "the same risk",
     abs(

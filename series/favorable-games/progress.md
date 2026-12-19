@@ -591,10 +591,16 @@ Branch: `post/favorable-games`. Nothing is merged; nothing is committed yet unle
         Market's chances from the difference of two neighbouring prices.
       - *Changed claim:* the plan said that options are for people who want more stocks than they can pay
         for. Real years refuted it as a general rule. The post says: *buy an option only if you need its
-        loan, or if its insurance is cheap*, and it shows what each mistake costs.
+        loan, or if its insurance is worth its price*, and it shows what each mistake costs.
       - *First review (7/8):* the first half was clear, the way to the answer wasn't. The answer had rested on
         "there is a loan in every option", against the post's own result that 20% in options and 100% in
         stocks are the same bet, and it had forgotten the option's price. The last third was written again.
+      - *Second review (7/8):* the rule had said "if its insurance is cheap", and the post's own program
+        refuted it: it buys options at their right price too, if the years hold rare and very deep
+        crashes. Tested by changing one property of the bag at a time (table in the design note). The
+        passage now compares two bets that bring the same on average, as the small world does, and shows
+        that two years out of 100 decide between them. New lesson: **a sentence that gives a cause
+        needs its own test**, as much as one that compares.
       - *The option prices* come from a public file whose origin nobody documents. The post says so, and
         only the 216 derived rows are committed.
 

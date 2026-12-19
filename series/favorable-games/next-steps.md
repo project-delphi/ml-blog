@@ -137,8 +137,8 @@ the text, then claims about the lab.
 | 6 | `favorable-games-race` | 7/6 | 265 | 15,250 |
 | 7 | `favorable-games-sawtooth` | 8/7 | 553 | 67,411 |
 | 8 | `favorable-games-boosted-trees` | 8/7, second round | 349 | 2,700 |
-| 9 | `favorable-games-sp500` | 7/8 | 348 | 14,262 |
-| 10 | `favorable-games-spy-leaps` | see `notebook.md` | see there | 10,976 |
+| 9 | `favorable-games-sp500` | 7/8 | 351 | 14,262 |
+| 10 | `favorable-games-spy-leaps` | 7/8, second round | 485 | 10,976 |
 
 Also in the series folder: the landing page `index.qmd`, the map `README.md`, and the edition
 `edition/`, a modern Quarto transcription of Breiman (1961), still a draft. `notes/pdf-fidelity.md`
@@ -176,6 +176,10 @@ Done ahead of time (2026-12-19): `README.md` is written, `ENVIRONMENTS.md` has t
 venv has pinned packages, and the status table in `progress.md` is up to date. The change to the shared
 `widget-kit/stage.js` is safe for the other 3D posts: it adds an option that only Part 2 passes.
 
+0. Merge `origin/main` into the branch first. On 2026-12-19 no file had been changed on both sides. But git
+   refuses the merge while this checkout holds uncommitted copies of files that the merge would change. The
+   post, its `_freeze/` record and its page under `gamblers-fortune-three-ways` were byte for byte the ones on
+   `main` (PR #349). They belong to another session, so ask Ravi before you discard them.
 1. Run `make check` (lint, spelling, tests, check-posts) and
    `series/favorable-games/checks/run_all.sh` (every number, every lab, the tests of the package).
 2. Do the project render through the `render-verify` agent (`make render`). It needs exit

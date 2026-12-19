@@ -28,7 +28,8 @@ average $1 became $1.75. Five times it became nothing. All the money every Janua
 3. **Several bets at the same time: for every outcome add up what all your bets bring, then the log, then the mean.**
    Breiman's game in full. A small world with three ends ($75, $100, $125, option $10) has exact best splits: savings
    100%, then 50/50, then stocks 100%, then 90/10, 80/20. Then 8,264 real years, 252 days in a row each, with the
-   edge that you believe in. **Buy an option only if you need its loan, or if its insurance is cheap.**
+   edge that you believe in. **Buy an option only if you need its loan, or if its insurance is
+   worth its price.**
 
 ## What the data refuted
 
@@ -45,6 +46,27 @@ The first plan said "options are for people who want more stocks than they can p
 So the split depends on how often crashes come, and the post says so in the open text ("What if the years get
 wilder?"). At the mean price the option is too dear for the past's years: the insurance costs more than it paid.
 
+## Why the wilder bag wants options
+
+Until the second review the rule was "if its insurance is cheap". That is wrong: in the wilder bag the option has
+its *right* price, and the program still puts 20% into it. Other bags that swing just as widely, each with the
+option at its right price and an edge of 4.7%:
+
+| The bag | Best split savings/stocks/options |
+|---|---|
+| the wilder bag (right price $8.00) | 80/0/20 |
+| a bell curve in logs with the same spread (right price $9.47) | 20/80/0 |
+| the wilder bag with its ups and downs exchanged | 25/75/0 |
+| small worlds with three ends, at any width | never an option |
+
+So it is the rare, deep crashes, and not the width alone. The test in the post: stocks lose more than half in 1.9% of
+the wilder bag's years. With them the option bet grows by 0.0302 and stocks by 0.0201, without them it is 0.0333
+against 0.0365. Both bags poured together: 100% stocks. The program buys its first options when the wilder bag
+has a chance of 60% (5% in options), and 10% at a chance of 75%.
+
+No bag can tell you how often a year like 1931–32 comes (−62% with dividends, Shiller's monthly averages), because
+34 years hold none. That is why the answer is "none, or very few", and not a number.
+
 The careful gambler's answer, "none, or very few", rests on what a mistake costs (edge 4.7%, growth a year against the savings
 account): 100% stocks grow by 0.034 in the bag of real years and by 0.020 in the wilder one; 80/0/20 by −0.004 and
 0.035. So stocks are the smaller mistake (0.015 against 0.038). 95/5 gets 0.029 and 0.024, as good as none. It does
@@ -55,7 +77,7 @@ $6.50 (15%), $6.00 (25%, and 50% stay in savings) and $5.45 (30%, the rest in sa
 were below $7. So the doubter bought options mostly when they were cheap, and the takeaway names the price.
 
 The bag of real years moves 16.2% a year, and Part 9's single days make 18.6%: many falls are made good within the
-year. With years of single days the option pays $7.36 without an edge, not $5.57. The box "Days and years" says so.
+year. With years of single days the option pays $7.36 without an edge, not $5.57. The box about the numbers says so.
 
 Dividends: the fund paid 1.9% a year in the 18 years, and the savings account 1.3%; in the bag 1.8% and 2.6%. (The 1.3% of the first draft
 were the dividends that put–call parity implies against Treasury bills, and not what the fund paid.)

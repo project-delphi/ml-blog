@@ -279,6 +279,7 @@ PARTS = {
                 "tbl-insurance",
                 "tbl-split",
                 "tbl-same",
+                "tbl-crash",
                 "tbl-mistake",
                 "tbl-test",
             )
