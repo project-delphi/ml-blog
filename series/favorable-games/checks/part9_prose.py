@@ -554,23 +554,53 @@ c.holds(
 )
 risk = found["same_risk"]
 c.prose(
-    "at <> in place of <>. But their ride was much calmer. The usual move of their own money was <> a day, and for the other gambler it was <>.",
+    "The money of the follower grew a little more slowly, at <> in place of <>.",
     S.play(follow, days).mean() * YEAR,
     rate(HALF),
+)
+# the edge that a gambler gets in a year: the stake of each day times what stocks brought on it
+c.prose(
+    r"But the other gambler got $1.325 \times 9.3\% = <>$ a year out of the edge, and the follower only <>.",
+    HALF * days.extra.mean() * YEAR,
+    (follow * days.extra).mean() * YEAR,
+)
+c.holds("the printed product gives 12.3%", round(1.325 * 9.3, 1) == 12.3)
+c.prose(
+    "But the follower's ride was much calmer. The usual move of their own money was <> a day, and for the other gambler it was <>.",
     (follow * days.extra).std(),
     HALF * MOVE,
 )
+more = S.follow_wildness(days, risk["average_stake"])
 c.prose(
-    r"With $132.5\% \times \frac{1.549}{1.144} = <>$ on average, their money moves as far as the other gambler's. And then it would have grown *faster*, at <>.",
+    r"With $132.5\% \times \frac{1.549}{1.144} = <>$ on average, their money moves as far as the other gambler's. Now they get <> a year out of the edge, and their money would have grown *faster*, at <>.",
     risk["average_stake"],
+    (more * days.extra).mean() * YEAR,
     risk["growth"],
     about=True,
 )
 c.holds("the printed fraction gives 179%", round(1.325 * 1.549 / 1.144, 2) == 1.79)
-c.prose(
-    "With <> on average, the follower has more stocks than the gambler with 132.5%.",
-    risk["average_stake"],
-    about=True,
+# the cause that the text gives, tested by taking it away: the days after the wildest months with the edge of the others
+month = days.extra.rolling(21).std().shift(1)
+seen = month.notna()
+fifth = pd.qcut(month[seen], 5, labels=False)
+on = days[seen]
+by_fifth = on.extra.groupby(fifth).mean()
+c.holds(
+    "the days after a wild month had the largest edge, and on them the follower holds the fewest stocks",
+    by_fifth.idxmax() == 4 and follow[seen].groupby(fifth).mean().idxmin() == 4,
+)
+tamed = on.copy()
+tamed.loc[fifth == 4, "extra"] += on.extra[fifth != 4].mean() - by_fifth[4]
+
+
+def growth_of(stake, table):
+    return YEAR * np.log(1 + table.bill + stake * table.extra).mean()
+
+
+c.holds(
+    "with the edge of the other days on these days, the follower grows faster even without a larger stake",
+    growth_of(follow[seen], on) < growth_of(HALF, on) - 0.005
+    and growth_of(follow[seen], tamed) > growth_of(HALF, tamed) + 0.001,
 )
 # the reason, and its limit: the same edge on every day, and an edge that grows like the square of the wildness
 stakes = S.follow_wildness(days, risk["average_stake"])
