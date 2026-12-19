@@ -28,28 +28,29 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
       `posts/<slug>/index.qmd`, not a draft in a scratchpad
 - [x] Part 8 `favorable-games-boosted-trees`: two review rounds (7/6/7, then 8/7), all points worked in
 - [ ] **Checkpoint B:** Ravi reads Parts 1–7, the landing page and the edition
-- [x] Part 9 `favorable-games-sp500`: one review round (7/8), all points worked in; then four passages made
-      clearer after Part 10's reviewers had read it too. Checks 351/351, lab 14,262/14,262
-- [ ] Part 10 `favorable-games-spy-leaps`: commit `83ab7fbb`, then two review rounds (7/8 both times) worked in. After the
-      second one the rule is *loan, or insurance that is worth its price* (it was "cheap", and the post's own
-      program refuted that), and a table shows why: two bets with the same average, and two years out of 100
-      decide between them. Checks 485/485, lab 10,976/10,976, page clean. A third review, of only the passages
-      from "And an insurance on top" to "So how much?", is running: work it in, render, commit
+- [x] Part 9 `favorable-games-sp500`: one review round (7/8), all points worked in; then five passages made
+      clearer after Part 10's reviewers had read it too. Checks 356/356, lab 14,262/14,262
+- [x] Part 10 `favorable-games-spy-leaps`: three review rounds (7/8 each time), all points worked in. The rule is now
+      *don't ask whether an option is cheap, ask whether it costs more than its right price, for the years that you
+      expect*. Both earlier rules ("you need its loan", "its insurance is cheap") were refuted by the post's own
+      program. Checks 551/551, lab 10,976/10,976, page clean
+- [x] The edition and the three-ways post are on the landing page (Ravi, 2026-12-19); Parts 1 and 10 link to the
+      edition
 - [x] Fresh read of Parts 2–9 and the landing page from top to bottom (2026-12-19): nothing to change. The
       links between the parts work, and all numbers, labs and tests pass (`checks/run_all.sh`)
 - [x] Every worked-out number in the prose of all ten parts was traced (2026-12-19): a checker holds it, or it
       was recomputed by hand. No wrong one was found
 - [x] Shipping rehearsed on copies of the branch outside this checkout, as drafts and published
       (`next-steps.md` section 4). It works, and no post has to run again
-- [ ] Afterwards: `make check-posts`, a last `run_all.sh` (both passed for everything on 2026-12-19, before the
-      third review), then the report to Ravi (Checkpoints B and C)
+- [x] Afterwards: `make lint`, `make spell`, `make check-posts` and a last `run_all.sh` all pass (2026-12-19)
+- [ ] **Checkpoint C:** Ravi reads Parts 8–10. Then the word to push (`next-steps.md` section 4)
 
 The main claim, the same sentence on the landing page, in Part 1 and in Part 7: *no way of betting has
 more than a small chance of ending up far ahead of the Kelly gambler* (a small lead is for sale).
 
-**Waiting on Ravi:** the rights to publish the 1961 transcription (the repository is public,
-so ask *before the push*; the draft flag hides nothing); the Checkpoint B read. Defaults in use until Ravi says otherwise: the horse
-race opens Part 8; proofs sit in closed boxes; the modern edition stays unpublished.
+**Waiting on Ravi:** the read of the ten parts (Checkpoints B and C), and the word to push. The edition goes
+out with the series (Ravi, 2026-12-19); it is public from the push on, because the draft flag hides nothing.
+Defaults in use until Ravi says otherwise: the horse race opens Part 8; proofs sit in closed boxes.
 
 ## Rules that are easy to break
 
@@ -175,4 +176,7 @@ side material in closed boxes. A visible "Try it yourself" box on a *new* case, 
 - Test the claim that a part is built on with data of another shape, before you write. "Options are for people who
   want more stocks than they can pay for" held for artificial, symmetric years and failed for real ones.
 - When the answer depends on something nobody can know, compare what each mistake costs.
+- Before you print a rule, let the post's program answer a whole grid of cases (every edge, every price), and not
+  only the case in the text. Both wrong rules of Part 10 were right for the case in the text.
+- A cause is tested by taking it away: give the wild days the edge of the others, and the follower of Part 9 wins.
 - A number taken from prices (expected dividends) is not the number that came true. Say which one it is.

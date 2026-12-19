@@ -137,23 +137,22 @@ the text, then claims about the lab.
 | 6 | `favorable-games-race` | 7/6 | 265 | 15,250 |
 | 7 | `favorable-games-sawtooth` | 8/7 | 553 | 67,411 |
 | 8 | `favorable-games-boosted-trees` | 8/7, second round | 349 | 2,700 |
-| 9 | `favorable-games-sp500` | 7/8 | 351 | 14,262 |
-| 10 | `favorable-games-spy-leaps` | 7/8, second round | 485 | 10,976 |
+| 9 | `favorable-games-sp500` | 7/8 | 356 | 14,262 |
+| 10 | `favorable-games-spy-leaps` | 7/8, third round | 551 | 10,976 |
 
 Also in the series folder: the landing page `index.qmd`, the map `README.md`, and the edition
-`edition/`, a modern Quarto transcription of Breiman (1961), still a draft. `notes/pdf-fidelity.md`
-maps its pages and lists the errata.
+`edition/`, Breiman's paper of 1961 set anew for the screen, still a draft. `notes/pdf-fidelity.md`
+maps its pages and lists the errata. The landing page lists the edition and the three-ways post below
+the ten parts, and Parts 1 and 10 link to the edition (Ravi, 2026-12-19: it "should be in the series. As
+well as the additional post being noted").
 
 ### Waiting on Ravi
 
 1. **Checkpoints B and C: read the ten parts and the landing page.** Part 1's style is approved.
-2. **Edition rights.** The NYPL renewal files show no renewal for the 1961 volume, so it is
-   likely US public domain. Ravi confirms **before the branch is pushed**. A draft flag is no
-   protection: the repository is public, a draft on this blog renders in full at its own address
-   (`draft-mode: unlinked`), and the landing page links to it. Without the OK, leave the edition out:
-   make the PR branch from `main` as one commit, without `series/favorable-games/edition/` and its
-   folder under `docs/series/`, and cut the landing page's paragraph that begins "The paper itself still
-   reads well". Nothing else links to it. The paper PDF stays git-ignored either way.
+2. **The edition goes out with the series** (Ravi, 2026-12-19). Know what that means: the repository is
+   public and a draft on this blog renders in full at its own address (`draft-mode: unlinked`), so the
+   text of 1961 is public **from the push on**. The NYPL renewal files show no renewal for the volume, so
+   it is likely US public domain; other countries can differ. The paper PDF stays git-ignored.
 3. **Two defaults, in use until Ravi says otherwise:** the horse race opens Part 8, and proofs sit
    in closed boxes with a worked example in the open text.
 4. **The word to push, open a PR, and merge.**
@@ -199,11 +198,12 @@ all ten are in the listing (Part 1 on top), the search, the sitemap and the feed
 4. Commit with `docs/` and `_freeze/` on the branch, then open a PR with a real description.
    - Review `series/favorable-games/python`, the widgets and scripts with
      `/code-review high`, and the prose with `/code-review low`.
-   - **Merge only on Ravi's say-so.** Flag the edition if its rights are still open.
+   - **Merge only on Ravi's say-so.** Say in the PR that the text of the 1961 paper goes public with it.
    - After the merge, stop this repo's preview servers, matched by working directory.
 5. Un-drafting: delete the line `draft: true` in the ten posts, set `status: published` in `parts.yml`, run
    `make freeze-realign SLUG=<slug>` for each of the ten, and do another project render. On 2026-12-19 all ten
-   records took the splice on a copy of the branch, so no code has to run again. The landing page has no
+   records took the splice on a copy of the branch, so no code has to run again. Delete the line in
+   `edition/index.qmd` too; it runs no code and has no freeze. The landing page has no
    draft flag: it goes live with the first merge. Part 1's link in the three-ways post comes back then
    (section 2).
 

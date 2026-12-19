@@ -598,11 +598,24 @@ Branch: `post/favorable-games`. Nothing is merged; nothing is committed yet unle
       - *Second review (7/8):* the rule had said "if its insurance is cheap", and the post's own program
         refuted it: it buys options at their right price too, if the years hold rare and very deep
         crashes. Tested by changing one property of the bag at a time (table in the design note). The
-        passage now compares two bets that bring the same on average, as the small world does, and shows
-        that two years out of 100 decide between them. New lesson: **a sentence that gives a cause
-        needs its own test**, as much as one that compares.
+        passage now compares two bets that bring the same on average, as the small world does. New lesson:
+        **a sentence that gives a cause needs its own test**, as much as one that compares.
+      - *Third review (7/8), of the new passages:* every number was right, and the rule was still wrong. "If you
+        need its loan" fails at an edge of 4.7%: you want 150% in stocks, so you need the loan, and the program
+        buys no option at $8. The rule is now *don't ask whether an option is cheap, ask whether it costs more
+        than its right price, for the years that you expect*, with a new table (one bag at two prices, then the
+        wilder bag). "Two years out of 100 decide everything" was too narrow as well: the post now adds up the
+        lead of the 11 bad years (+0.041) and of the 89 others (−0.031). A price of $5.45 looked like a
+        bargain, so the post says what it was: after a quiet year the right price is $3.66.
       - *The option prices* come from a public file whose origin nobody documents. The post says so, and
         only the 216 derived rows are committed.
+
+19. **The edition is in the series, and the companion post is noted** (Ravi, 2026-12-19: "The faithful redo of
+    the original 1961 paper, it should be in the series. As well as the additional post being noted."). The landing
+    page has the ten parts, then "The paper itself" with the edition, then "One more post" with the three-ways post.
+    Part 1 links the paper's title to the edition, and Part 10 ends with a link to it. Both stay out of `parts.yml`,
+    because the navigation counts its entries ("Part 3 of 10"). This settles the question of the rights as far as
+    Ravi is concerned; the likely US public domain is our own finding, not a lawyer's.
 
 ## Scope moves (my calls while drafting Part 3; Ravi can overrule at B)
 
@@ -685,4 +698,4 @@ The numbering is the ten-part one of decision 11. Facts about the edition, from 
 - Candidate #12 (p. 66, "that" for "as") is kept as printed.
 - The scan prints #7's subscript as I_{2n}, and α has a fourth meaning. Both are noted in `pdf-fidelity.md`.
 - Chrome: 528 formulas with no errors, no stray TeX, no broken anchors, 12 footnotes, both figures load.
-- Uncertain readings were kept as the child typeset them: a comma (or semicolon) after "Fatou's lemma" on p. 73, the hyphen in "semi-martingale", and the funding footnote attached at the p. 65 marker. The 1961 volume shows no copyright renewal in the renewals filed 1988–90 (NYPL `cce-renewals` TSVs: no Berkeley Symposium volume, Neyman, Breiman, or any UC Press claimant at all), so it is likely US public domain; Ravi confirms before it publishes.
+- Uncertain readings were kept as the child typeset them: a comma (or semicolon) after "Fatou's lemma" on p. 73, the hyphen in "semi-martingale", and the funding footnote attached at the p. 65 marker. The 1961 volume shows no copyright renewal in the renewals filed 1988–90 (NYPL `cce-renewals` TSVs: no Berkeley Symposium volume, Neyman, Breiman, or any UC Press claimant at all), so it is likely US public domain. Ravi wants it in the series (decision 19).
