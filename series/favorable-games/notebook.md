@@ -143,7 +143,17 @@ side material in closed boxes. A visible "Try it yourself" box on a *new* case, 
   minus mean; the standard deviation is also the *usual distance*, read as *give or take*; *independent*;
   a *shift* and a *stretch*. A new random variable goes into its part's `@tbl-rv` with a symbol, what it is in
   words, its values, chances, mean and SD.
-- **Companion posts:** the *cut* (never "vig" after the first mention), the *book* $B$ = the Market's chances
+- **Capital or small (all posts; Ravi, 2026-12-19):** a capital letter is a random variable, something chance has
+  not decided yet ($Y_d$, $\overline{W}_n$, $G_n$). The same letter written small is a known number: a value
+  it took, or a statistic worked out from data ($y_d$, $\overline{w}_n$, $\overline{y}$, $s$, $\overline{d}$,
+  the learner's $g$). Greek is a fixed number ($\mu$, $\sigma$, $\gamma$, the book $\beta$). Part 7's ticket count and sorted chances are
+  fixed, so they are $\kappa$ and $\pi_1, \pi_2, \dots$ (Breiman has $K$ and $P_i$).
+- **Three named random variables (Ravi, 2026-12-19):** $Z_n = S_n/S_0$ is the *multiple*; $L_n = \log Z_n =
+  W_1 + \cdots + W_n$ is the *total growth* (so Part 8's penalty is $Q_k$, not $L_k$); $\mathrm{M}_n = \mu(2G_n - 1)$
+  is *capital mu*, a growth rate that is random because its stake is (Part 5's learner). $\mu$ is always the
+  mean of one step, never the total. Its argument is the stake $f$ (or the split); $p$ and $o$ are arguments
+  that we leave out.
+- **Companion posts:** the *cut* (never "vig" after the first mention), the *book* $\beta$ = the Market's chances
   added up, the *reserve* $b$ = the share in your pocket, a horse is *let in*, a bet to *win* and to *place*,
   an *order of arrival*, the *commission* $c$, *return* $X$ = factor minus 1, *risk aversion* $\gamma$, a *hedge*.
 - ε is the estimation error; entropy must not be written H(·).

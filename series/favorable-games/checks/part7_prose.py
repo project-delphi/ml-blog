@@ -176,7 +176,9 @@ c.prose(
 )
 c.prose("A program adds up their chances, and the sum is <>.", by_tickets(500, 10))
 c.prose(
-    "For $n = 3$ and $\\xi = 0.3$ we get $2^3 \\times 0.3 = <>$, so $K = <>$.", 2.4, 2
+    "For $n = 3$ and $\\xi = 0.3$ we get $2^3 \\times 0.3 = <>$, so $\\kappa = <>$.",
+    2.4,
+    2,
 )
 c.prose("it gives $\\phi_3(0.3) = 0.216 + 0.144 = <>$.", by_trying(300, 3))
 sizes = sorted(

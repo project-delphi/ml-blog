@@ -1057,4 +1057,32 @@ for n, guess, guess_sd, stake, stake_sd in (
     c.cell(f"mean stake after {n} tosses", 2 * mean - 1, stake)
     c.cell(f"sd of the stake after {n} tosses", 2 * sd, stake_sd)
 
+# --- capital mu: the learner's random growth rate (2026-12-19) -----------------------------------
+c.prose(r"took the value $\mu(-1/3) = <>$", growth(-1 / 3))
+for n, mean_, sd_, short_ in (
+    (100, "0.0153", "0.0070", "0.0049"),
+    (1000, "0.0196", "0.0007", "0.0005"),
+):
+    pmf, stake, _ = learner(n)
+    rates = np.array([growth(f) for f in stake])
+    mean = float(np.sum(pmf * rates))
+    sd = math.sqrt(float(np.sum(pmf * rates**2)) - mean**2)
+    c.cell(f"capital mu after {n} tosses: mean", mean, mean_)
+    c.cell(f"capital mu after {n} tosses: sd", sd, sd_)
+    c.cell(f"capital mu after {n} tosses: mean shortfall", growth(0.2) - mean, short_)
+    c.holds(
+        f"capital mu after {n} tosses is never above the best growth rate",
+        rates.max() <= growth(0.2) + 1e-12,
+    )
+    c.holds(
+        f"... and its mean shortfall is the cost of toss {n}",
+        abs(growth(0.2) - mean - cost(n)) < 1e-12,
+    )
+for label in (
+    "0.0153 after 100 tosses",
+    "0.0070 after 100 tosses",
+    "0.0153 on average after 100 tosses",
+):
+    c.holds(f"the page says {label}", label in c.text)
+
 c.finish()
