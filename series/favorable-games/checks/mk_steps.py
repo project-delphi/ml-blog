@@ -70,6 +70,8 @@ LEFT, HEADS = "Tosses left", "The coin lands heads"
 HOLD, BET = "You hold", "Your own bet"
 # Part 8's sliders. The first one counts the steps: 0 is 10 trees, 5 is 100, 11 is 1,000, 13 is 3,000.
 TREES, SHARE = "Number of trees", "Your share of the full bet"
+# Part 9's sliders. The stake counts in percent.
+FROM, TO, MINE = "First year", "Last year", "Your stake"
 PARTS = {
     3: [
         *[
@@ -127,6 +129,7 @@ PARTS = {
                 "tbl-sums",
                 "tbl-blocks",
                 "tbl-splitter",
+                "tbl-interest",
                 "tbl-learner-game",
                 "tbl-learner",
                 "tbl-all",
@@ -227,11 +230,44 @@ PARTS = {
         shot(".widget-container", "part8-lab-10"),
         lab("a share of 0", {SHARE: 0}),
     ],
+    9: [
+        *[
+            shot(f"#{i}", f"part9-{i}")
+            for i in (
+                "fig-history",
+                "tbl-loan",
+                "fig-hill",
+                "fig-decades",
+                "tbl-decades",
+                "tbl-forty",
+                "tbl-belief",
+                "fig-moves",
+                "tbl-wild",
+                "tbl-crashes",
+                "tbl-test",
+            )
+        ],
+        shot(".callout-tip", "part9-try"),
+        lab("as it opens, all years and 265%"),
+        shot(".widget-container", "part9-lab-start"),
+        lab("1993 to 1999, 630%", {TO: 1999, MINE: 630}),
+        shot(".widget-container", "part9-lab-1999"),
+        lab("2000 to 2009, still 630%", {TO: 2009, FROM: 2000}),
+        shot(".widget-container", "part9-lab-2009"),
+        lab(
+            "all years, 135%, less when it is wild",
+            {TO: 2026, FROM: 1993, MINE: 135},
+            "less when it is wild",
+        ),
+        shot(".widget-container", "part9-lab-wild"),
+        lab("one year, 2008, 700%", {FROM: 2008, TO: 2008, MINE: 700}),
+        shot(".widget-container", "part9-lab-2008"),
+    ],
 }
 
 # What stands inside a closed box gets its picture after the boxes have been opened.
 IN_BOXES = {
-    5: [shot(f"#{i}", f"part5-{i}") for i in ("tbl-interest", "tbl-leak")],
+    5: [shot("#tbl-leak", "part5-tbl-leak")],
     6: [shot("#fig-best", "part6-fig-best")],
     7: [shot("#tbl-hard", "part7-tbl-hard")],
 }

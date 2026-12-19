@@ -15,7 +15,8 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
 - [x] Part 3 `favorable-games-fatou`, two review rounds, ratings 8/7/7
 - [x] Part 4 `favorable-games-martingales`, commit `4923eed9`, two review rounds, 7/6/7 before the
       last fixes
-- [x] Part 5 `favorable-games-magnitude`, two review rounds, 7/6/7 before the last rewrite
+- [x] Part 5 `favorable-games-magnitude`, three review rounds, 7/7 before the last fixes ("Why good luck
+      can't save you" is new, with the *helper* who stakes the middle)
 - [x] Part 6 `favorable-games-race`, one review round, 7/7/8 before the fixes
 - [x] Part 7 `favorable-games-sawtooth`, one review round, 7/7/8 before the fixes; its last third
       was written again afterwards
@@ -25,12 +26,13 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
 - [x] The series round (decision 18): all points of that report worked into Parts 1–7, and all seven
       parts and the landing page rendered again. **The posts are the source of truth now**: edit
       `posts/<slug>/index.qmd`, not a draft in a scratchpad
-- [x] Part 8 `favorable-games-boosted-trees`: one review round (7/6/7), then rewritten in large parts
+- [x] Part 8 `favorable-games-boosted-trees`: two review rounds (7/6/7, then 8/7), all points worked in
 - [ ] **Checkpoint B:** Ravi reads Parts 1–7, the landing page and the edition
-- [ ] Part 9 `favorable-games-sp500`: data, module, tests and `notes/part9-design.md` done; write it.
-      It gets the sentence on the rough ride: on the 60% coin the chance is 46% that Kelly's money is
-      at some time down to half of the start (23%: a quarter)
-- [ ] Part 10 `favorable-games-options`: design, pipeline, draft
+- [x] Part 9 `favorable-games-sp500`: one review round (7/8), all points worked in; checks 340/340, lab
+      14,262/14,262, rendered. A second reader for the changed sections comes with Part 10's review
+- [ ] Part 10 `favorable-games-spy-leaps`: design in `notes/part10-design.md`, numbers in
+      `cache/leaps.json` (made by `favgames/runs/leaps_years.py`, 15 s, pipeline venv). Next: tests, the
+      draft, the lab, the checks, the render, the review
 
 The main claim, the same sentence on the landing page, in Part 1 and in Part 7: *no way of betting has
 more than a small chance of ending up far ahead of the Kelly gambler* (a small lead is for sale).
@@ -96,6 +98,9 @@ side material in closed boxes. A visible "Try it yourself" box on a *new* case, 
 - **Part 6:** the *two-thirds game* (Hayes), *distance covered*, *floor*, *wasted* distance.
 - **Part 7:** *lottery ticket*, *stepping stones*, *the bell*.
 - **Part 8:** *the Market*, *log-loss*, *a share of the full bet*.
+- **Part 9:** *stocks* (the fund), *savings account*, *edge*, *usual move*, *extra* (of a day), *bag* of days,
+  *hill, top, left side, brink*, *full/half stake*, *saver, holder, believer, doubter, careful doubter*,
+  *worst fall*.
 - **Exercises:** a *classmate* bets or makes a claim; a *friend* only takes the bets.
 - ε is the estimation error; entropy must not be written H(·).
 
@@ -121,6 +126,9 @@ side material in closed boxes. A visible "Try it yourself" box on a *new* case, 
   Ada, Byte, Cobol. 27,263 bets on ELEC2: Market 86.4% right, log-loss 0.3348; 100 trees 87.5%, 0.3038,
   +0.0310; 1,000 trees 86.7%, 0.3695, −0.0347, and +0.0252 with half of the bet. A share κ of the full
   bet is the average of the two forecasts with the weights κ and 1 − κ.
+
+- **Part 9:** 8,516 days, 1993-02-01 to 2026-11-30: edge 9.3% a year, usual move 18.6%, top of the hill
+  265%, growth 0.1505 (stocks only 0.1011, savings 0.0252). Best stakes by decade 630, none, 585, 295%.
 
 ## Lessons, so that no one learns them twice
 
@@ -149,3 +157,6 @@ side material in closed boxes. A visible "Try it yourself" box on a *new* case, 
 - A loop variable in a printed program can hide a name that a later figure needs. Run all cells with
   `run_cells.py` before a render.
 - A wide pipe table wraps a formula unless its column gets wider dashes.
+- A gambler in a test must be described so that a reader can rebuild them from the text alone.
+- Text about a random experiment quotes the seeded draw that its figure shows.
+- Before you blame the past, ask what luck alone would have done: draw the same bag again.

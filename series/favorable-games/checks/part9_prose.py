@@ -1,0 +1,795 @@
+"""Recompute the numbers that Part 9 writes by hand.
+
+.venv-favorable-games/bin/python series/favorable-games/checks/part9_prose.py [-v]
+
+Nearly all of them are worked out here from cache/sp500-days.csv.gz, which has one row per
+trading day. The test with costs and the redrawn pasts come from favgames.sp500 and from
+cache/sp500.json, which favgames.runs.sp500_days writes.
+"""
+
+import json
+import math
+from datetime import date
+
+import numpy as np
+import pandas as pd
+from favgames import sp500 as S
+from favgames.paths import CACHE
+from prosecheck import Checker, num
+
+c = Checker("favorable-games-sp500")
+days = S.load()
+found = json.loads((CACHE / "sp500.json").read_text())
+extra, bill = days.extra.to_numpy(), days.bill.to_numpy()
+fund = days.extra + days.bill
+EDGE, MOVE = extra.mean(), extra.std()
+COIN = math.sqrt(
+    np.mean(extra**2)
+)  # the move of the coin with this edge and this spread
+YEAR = 252
+EDGE_Y, MOVE_Y = EDGE * YEAR, MOVE * math.sqrt(YEAR)
+VARIANCE_Y = MOVE_Y**2
+BEST = S.best_stake(days)
+
+
+def dollar(stake, part=days):
+    return math.exp(S.play(stake, part).sum())
+
+
+def rate(stake, part=days):
+    return S.growth(stake, part)
+
+
+def fall(stake, part=days):
+    return S.worst_fall(S.play(stake, part))
+
+
+# --- the gambler of January 2000 -----------------------------------------------------------------
+before, after = days[:"1999"], days["2000":]
+c.holds(
+    "January 3, 2000 is the first trading day",
+    str(after.index[0].date()) == "2000-01-03",
+)
+c.prose("It tries every stake on each of the <> days of those seven years", len(before))
+best_before = S.best_stake(before)
+c.prose("Its answer is <> of what you own.", best_before)
+c.prose(r"for every dollar of your own, borrow <> more", best_before - 1)
+c.prose(
+    r"With that stake, \$1 would have become <> in the seven years.",
+    dollar(best_before, before),
+    about=True,
+)
+c.prose(
+    r"At the end of the year you have <>.",
+    1000 * dollar(best_before, days["2000":"2000"]),
+    about=True,
+)
+c.prose(
+    "On October 9, 2002, you have <> cents.",
+    100_000 * dollar(best_before, days["2000":"2002-10-09"]),
+    about=True,
+)
+c.holds(
+    "99.9% of the money",
+    0.9985 < 1 - dollar(best_before, days["2000":"2002-10-09"]) < 0.9995,
+)
+c.prose(
+    "At the end everything has to pass a test: <> years",
+    round(len(after) / YEAR),
+    about=True,
+)
+
+# --- a day is a toss -------------------------------------------------------------------------------
+c.holds("until November 30, 2026", str(days.index[-1].date()) == "2026-11-30")
+c.prose("Those are <> trading days, a little less than 34 years", len(days))
+c.holds("a little less than 34 years", 33.5 < len(days) / YEAR < 34)
+c.prose(r"Stocks won by far: <> against <>.", dollar(1), dollar(0))
+
+
+def crash(a, b, stake=1.0):
+    logs = pd.Series(S.play(stake, days), index=days.index)
+    return -math.expm1(logs[a:b].iloc[1:].sum())
+
+
+CRASHES = [
+    ("2000-03-24", "2002-10-09"),
+    ("2007-10-09", "2009-03-09"),
+    ("2020-02-19", "2020-03-23"),
+    ("2022-01-03", "2022-10-12"),
+]
+money = (1 + fund).cumprod()
+for a, b in CRASHES:
+    window = money[a:b]
+    c.holds(
+        f"{a} to {b}: from the top to the bottom",
+        money[:b].idxmax() == window.index[0] and window.idxmin() == window.index[-1],
+    )
+c.prose(
+    "From March 2000 to October 2002 stocks lost <> of their value, and from October 2007 to March 2009 they lost <>.",
+    crash(*CRASHES[0]),
+    crash(*CRASHES[1]),
+    about=True,
+)
+c.prose("On average this is <> a day.", EDGE)
+c.prose(
+    "your edge is <> cents a day. In a year of 252 days that adds up to <>.",
+    10_000 * EDGE,
+    EDGE_Y,
+)
+c.prose(
+    r"the standard deviation, is <> a day. That is <> for your \$100.", MOVE, 100 * MOVE
+)
+c.prose("The move is <> times as large.", MOVE / EDGE, about=True)
+c.holds(
+    "four days out of five move less than the usual move",
+    0.78 < (np.abs(extra) < MOVE).mean() < 0.82
+    and "Four days out of five move less" in c.text,
+)
+wildest = np.sort(extra**2)[-len(extra) // 20 :]
+c.holds(
+    "a few wild days count a lot: one day in twenty makes more than half of the variance",
+    wildest.sum() > 0.5 * np.sum(extra**2),
+)
+
+# --- a stake of more than 100% ---------------------------------------------------------------------
+for row in c.table("tbl-loan"):
+    words = row[0].split()
+    change = num(words[-1]) * (1 if words[0] == "up" else -1)
+    c.cell(f"tbl-loan {row[0]}: stocks", 200 * (1 + change), row[1])
+    c.cell(f"tbl-loan {row[0]}: own", 200 * (1 + change) - 100, row[3])
+    c.cell(f"tbl-loan {row[0]}: moved", 2 * change, row[4])
+c.prose(
+    r"In the evening you have <> in stocks, and you own <>. That is a stake of <>, and not 200% any more. "
+    r"So in the evening you sell stocks for <> and pay back \$2 of the loan. Then you have <> in stocks, twice your \$98.",
+    198,
+    98,
+    round(198 / 98, 2),
+    2,
+    2 * 98,
+)
+c.holds("after the good day you buy: the stake has fallen", 202 / 102 < 2)
+c.prose(r"That leaves <>.", 2 * 0.01 - 0.0001)
+c.prose(
+    r"On this day stocks brought <> *more* than the savings account.", 0.01 - 0.0001
+)
+c.prose(r"$0.01\% + 2 \times 0.99\% = <>$", 0.0001 + 2 * 0.0099)
+c.prose(r"0.516 \times 1.17\% - 0.484 \times 1.17\% = <>", EDGE)
+heads = 0.5 + EDGE / COIN / 2
+c.prose("For that it has to land heads <> of the time", heads)
+c.prose(
+    r"the chance of heads minus the chance of tails: $<> - <> = <>$.",
+    heads,
+    1 - heads,
+    2 * heads - 1,
+)
+c.prose(r"you should *risk* <> on every toss", 3.20)
+c.holds("3.2% of $100", abs(100 * (2 * heads - 1) - 3.16) < 0.005)
+c.prose(r"You need $3.20/1.17 = <>$ times \$100.", 3.20 / 1.17)
+c.holds("the exact stake is 2.7 too", round((2 * heads - 1) / COIN, 1) == 2.7)
+c.holds("the 3.2% are 0.037/1.17", round(0.037 / 1.17, 3) == 0.032)
+c.prose("In a year the edge is 252 times as large, and that makes <>.", EDGE_Y)
+c.prose(r"so for a year it is $\sqrt{252} \times 1.17\% = <>$", MOVE_Y)
+c.prose(r"the best stake stays what it was: $0.093/0.186^2 = <>$.", 0.093 / 0.186**2)
+c.prose(
+    "On March 16, 2020, stocks fell by <> in one day. On October 13, 2008, they rose by <>.",
+    -fund["2020-03-16"],
+    fund["2008-10-13"],
+)
+c.holds(
+    "the worst and the best day",
+    fund.idxmin().date() == date(2020, 3, 16)
+    and fund.idxmax().date() == date(2008, 10, 13),
+)
+c.prose("Think of a bag with <> slips of paper", len(days))
+c.prose("The bag says <>, and the coin said 270%.", BEST)
+c.holds("the coin says 270%", round((2 * heads - 1) / COIN, 2) == 2.70)
+c.prose(
+    "the growth rate is <> per year. That multiplies your money by $e^{0.1011} = <>$ in a year, so you earn <>.",
+    rate(1),
+    math.exp(0.1011),
+    math.expm1(0.1011),
+)
+c.prose("At the top it is <>, and you earn <>.", rate(BEST), math.expm1(rate(BEST)))
+c.prose(
+    "And at a stake of <> you are back where you would be with the savings account.",
+    2 * BEST,
+)
+c.holds("at 530% you grow like the savings account", abs(rate(5.3) - rate(0)) < 0.004)
+c.prose(
+    "stands even further to the right, at <>. There the growth rate is <>, and the money shrinks.",
+    best_before,
+    rate(best_before),
+)
+c.prose(r"With a stake of 265%, \$1 would have become <>.", dollar(BEST), about=True)
+c.prose(r"Should you borrow <> for every \$100 that you own?", 100 * (BEST - 1))
+
+# --- four bags ---------------------------------------------------------------------------------------
+for row in c.table("tbl-decades"):
+    years = [int(w) for w in row[0].split() if w.isdigit() and len(w) == 4]
+    part = days[str(years[0]) : str(years[1])] if years else days
+    c.cell(f"tbl-decades {row[0]}: edge", part.extra.mean() * YEAR, row[1])
+    c.cell(f"tbl-decades {row[0]}: move", part.extra.std() * math.sqrt(YEAR), row[2])
+    c.cell(f"tbl-decades {row[0]}: best", S.best_stake(part), row[3])
+c.holds(
+    "the first bag and the last one hold only seven years",
+    [len(days[a:b]) // YEAR for a, b in (("1993", "1999"), ("2020", "2026"))] == [6, 6],
+)
+c.prose("Draw <> slips from it, as many as ten years have days", 10 * YEAR)
+decades = found["decades"]
+low, high = decades["edge_range"]
+c.prose("The edge of the bag is <>.", EDGE_Y)
+c.prose(
+    "the decades that come out of it show you anything from <> to <>.",
+    low,
+    high,
+    about=True,
+)
+PERIODS = (("1993", "1999"), ("2000", "2009"), ("2010", "2019"), ("2020", "2026"))
+real_edges = [days.extra[a:b].mean() * YEAR for a, b in PERIODS]
+real_moves = [days.extra[a:b].std() * math.sqrt(YEAR) for a, b in PERIODS]
+c.holds(
+    "our four real edges all lie in this range", all(low < e < high for e in real_edges)
+)
+c.prose(
+    "Luck alone can make the edges of two decades as different as <> and <>.",
+    max(real_edges),
+    min(real_edges),
+    about=True,
+)
+c.holds(
+    "decades as far apart as 16% and -1% do come out of one bag",
+    np.mean(np.array(decades["edges"]) >= max(real_edges)) > 0.05
+    and np.mean(np.array(decades["edges"]) <= min(real_edges)) > 0.03,
+)
+c.prose(
+    "In 95% of our thousand decades it lies between <> and <>,",
+    *decades["move_range"],
+    about=True,
+)
+c.prose(
+    "it goes from <> to <> and back to <>. So the risk really did change",
+    real_moves[0],
+    real_moves[1],
+    real_moves[2],
+)
+bag = np.random.default_rng(99)
+seven = extra[bag.integers(0, len(extra), (4000, len(before)))]
+seven_moves = np.sqrt((seven**2).mean(axis=1) * YEAR)
+c.holds(
+    "not even seven years from the bag are as quiet as 1993 to 1999, or ten as wild as 2000 to 2009",
+    np.mean(seven_moves <= real_moves[0]) < 0.001
+    and real_moves[1] > 1.1 * decades["move_range"][1],
+)
+all_years = found["redrawn"]
+c.prose(
+    "Draw 34 years from the bag, a thousand times, and ask the program for the best stake each time. "
+    "Then 95% of its answers lie between <> and <>.",
+    all_years["low"],
+    all_years["high"],
+)
+
+# --- one year is worth six tosses ----------------------------------------------------------------------
+c.prose("So the edge is only <> of the move.", EDGE / MOVE, about=True)
+c.prose(r"40 times 3.7 cents make <>.", 40 * 0.037)
+c.prose(
+    r"so after 40 days the usual move is $\sqrt{40} \times 1.17 = <>$ dollars",
+    math.sqrt(40) * 1.17,
+)
+c.holds("$1.48 is a fifth of $7.40", abs(1.48 / 7.40 - 0.2) < 1e-12)
+table = c.table("tbl-forty")
+for row, (edge, move) in zip(
+    table,
+    ((0.2, 1.0), (100 * EDGE, 100 * MOVE), (4000 * EDGE, 1.17 * math.sqrt(40))),
+    strict=True,
+):
+    c.cell(f"tbl-forty {row[0]}: edge", edge, row[1])
+    c.cell(f"tbl-forty {row[0]}: move", move, row[2])
+    c.cell(f"tbl-forty {row[0]}: ratio", edge / move, row[3])
+PER_TOSS = (0.2 / (EDGE / MOVE)) ** 2
+c.holds("40 days are one toss", round(PER_TOSS) == 40)
+c.holds("a year is worth about six tosses", 6 <= YEAR / PER_TOSS < 6.5)
+c.prose(
+    "The seven wonderful years before 2000 were worth <> tosses.",
+    len(before) / PER_TOSS,
+    about=True,
+)
+c.prose(
+    r"the number of heads is usually $\sqrt{44 \times 0.6 \times 0.4} = <>$ away from the middle. That is <> of 44.",
+    math.sqrt(44 * 0.24),
+    math.sqrt(44 * 0.24) / 44,
+    about=True,
+)
+c.prose("So a 60% coin will often show you <> heads, or only <>.", 0.67, 0.53)
+c.prose(
+    "If you believe in the 67%, you stake <> of your money and not <>.",
+    2 * 0.67 - 1,
+    0.2,
+)
+c.prose(
+    "In a year stocks usually end up <> percentage points away from the middle.",
+    100 * MOVE_Y,
+)
+c.prose(
+    r"Over seven years that makes $\sqrt{7} \times 18.6 = <>$ points in all. "
+    r"Share them out over the seven years, and you are <> points off for every year.",
+    math.sqrt(7) * 18.6,
+    18.6 / math.sqrt(7),
+    about=True,
+)
+c.holds("49 over 7 is 7", 49 / 7 == 7)
+c.prose("Then seven years will often show you an edge of <>, or one of <>.", 0.16, 0.02)
+c.holds("9.3 plus and minus 7.0", round(9.3 + 7.0) == 16 and round(9.3 - 7.0) == 2)
+c.prose("They showed <>.", before.extra.mean() * YEAR)
+off = abs(before.extra.mean() * YEAR - EDGE_Y) / (
+    MOVE_Y / math.sqrt(len(before) / YEAR)
+)
+c.holds("as far off as it usually is", 0.8 < off < 1.1)
+c.prose("which is <> points", 0.93)
+c.holds("the tenth of the edge", round(100 * EDGE_Y / 10, 2) == 0.93)
+c.prose("It is 0.93 if $\\sqrt{n}$ is <>. So $n$ is <> years.", 18.6 / 0.93, 400)
+c.holds("New York's stock exchange dates from 1792", 2026 - 1792 < 250)
+c.prose(
+    "We have 34 years, and they are worth <> tosses.", len(days) / PER_TOSS, about=True
+)
+c.prose(
+    "Two economists collected the prices of <> stock markets, from the 1920s to 1996, and the American market grew faster than all the others",
+    39,
+)
+
+# --- what a wrong belief costs ---------------------------------------------------------------------------
+
+
+def moved(edge):
+    return days.assign(extra=days.extra - EDGE + edge / YEAR)
+
+
+def above(stake, edge):
+    part = moved(edge)
+    return rate(stake, part) - rate(0, part)
+
+
+for row in c.table("tbl-belief"):
+    edge = EDGE_Y if "past" in row[0] else num(row[0])
+    c.cell(f"tbl-belief {row[0]}: best", S.best_stake(moved(edge)), row[1])
+    for stake, cell in zip((BEST, BEST / 2, 1), row[2:], strict=True):
+        c.cell(f"tbl-belief {row[0]}, stake {stake}", above(stake, edge), cell)
+c.prose(
+    "the full stake is the best one, with <> a year. The half stake still earns <>. That is three quarters.",
+    above(BEST, EDGE_Y),
+    above(BEST / 2, EDGE_Y),
+)
+c.holds(
+    "three quarters", abs(above(BEST / 2, EDGE_Y) / above(BEST, EDGE_Y) - 0.75) < 0.01
+)
+c.holds(
+    "at 6% half earns more than the full stake",
+    above(BEST / 2, 0.06) > above(BEST, 0.06),
+)
+c.holds(
+    "at 3% the full stake loses to the savings account, half wins a little",
+    above(BEST, 0.03) < 0 < above(BEST / 2, 0.03) < 0.02,
+)
+c.holds(
+    "at 3%, a stake of 100% beats the savings account by a little more than half of 265%",
+    above(BEST / 2, 0.03) < above(1, 0.03) < above(BEST / 2, 0.03) + 0.01,
+)
+c.holds(
+    "half the edge, half the stake",
+    abs(S.best_stake(moved(EDGE_Y / 2)) - BEST / 2) < 0.03,
+)
+c.holds(
+    "the best stake lost 96% from March 2000 to March 2009",
+    round(crash("2000-03-24", "2009-03-09", BEST), 2) == 0.96,
+)
+c.prose(
+    "you would have lost <> of your money, from March 2000 to March 2009.",
+    fall(BEST),
+    about=True,
+)
+
+
+typical = found["typical_worst_fall"]
+c.prose("Then your worst fall is typically about <>.", typical[str(BEST)], about=True)
+c.prose(
+    "and your worst fall is typically about <>.", typical[str(BEST / 2)], about=True
+)
+c.holds(
+    "half the stake: every move of your money is half as large", BEST / 2 / BEST == 0.5
+)
+
+# --- the risk ----------------------------------------------------------------------------------------------
+wild = S.wildness(days)
+group = pd.qcut(wild, 5, labels=False)
+rows = c.table("tbl-wild")
+moves = []
+for g, row in enumerate(rows):
+    part, inside = days.extra[group == g], wild[group == g]
+    limits = [num(w) for w in row[0].split() if w.endswith("%")]
+    if g == 0 or g == 4:
+        c.cell(
+            f"tbl-wild group {g}: limit",
+            inside.max() if g == 0 else inside.min(),
+            f"{100 * limits[0]:.2f}%",
+        )
+    else:
+        c.cell(f"tbl-wild group {g}: from", inside.min(), f"{100 * limits[0]:.2f}%")
+        c.cell(f"tbl-wild group {g}: to", inside.max(), f"{100 * limits[1]:.2f}%")
+    c.cell(f"tbl-wild group {g}: next day", part.std(), row[1])
+    words = row[2].split()
+    c.cell(
+        f"tbl-wild group {g}: edge",
+        part.mean() * YEAR,
+        words[0].rstrip(","),
+        about=True,
+    )
+    c.cell(
+        f"tbl-wild group {g}: error",
+        part.std() / math.sqrt(len(part)) * YEAR * 100,
+        words[-1],
+        about=True,
+    )
+    moves.append(part.std())
+c.prose("Each group has <> days.", (group == 0).sum())
+c.prose(
+    "After a quiet month the next day moves by <>, and after a wild one by <>. That is three times as much.",
+    moves[0],
+    moves[4],
+    about=True,
+)
+c.holds("three times as much", 3 <= moves[4] / moves[0] < 3.5)
+edges = [
+    (
+        days.extra[group == g].mean() * YEAR,
+        days.extra[group == g].std() / math.sqrt((group == g).sum()) * YEAR,
+    )
+    for g in range(5)
+]
+c.holds(
+    "no two groups can be told apart by their edges",
+    all(abs(a - b) < 2 * math.hypot(x, y) for a, x in edges for b, y in edges),
+)
+quiet, wildest_group = edges[0], edges[4]
+c.prose(
+    "15% against 4%. The difference is <> points, give or take <>.",
+    100 * (wildest_group[0] - quiet[0]),
+    100 * math.hypot(quiet[1], wildest_group[1]),
+    about=True,
+)
+c.prose(
+    "After one month your guess for the edge of a year is usually about <> points off",
+    100 * MOVE_Y / math.sqrt(21 / YEAR),
+    about=True,
+)
+big = (days.extra.abs() > 0.03).to_numpy()
+soon = np.array([big[i + 1 : i + 6].any() for i in range(len(big) - 5)])
+c.holds(
+    "a wild day rarely comes alone",
+    soon[big[:-5]].mean() > 0.5 > 5 * soon[~big[:-5]].mean(),
+)
+by_year = days.extra.groupby(days.index.year).std()
+c.holds(
+    "1995 and 2017 were quiet years", set(by_year.nsmallest(4).index) >= {1995, 2017}
+)
+by_month = days.extra.groupby(days.index.to_period("M")).std()
+c.holds(
+    "October 2008 and March 2020 were the wildest months, and April 2025 was wild too",
+    {str(p) for p in by_month.nlargest(3).index} >= {"2008-10", "2020-03"}
+    and "2025-04" in {str(p) for p in by_month.nlargest(8).index},
+)
+
+# --- following the risk ---------------------------------------------------------------------------------------
+HALF = BEST / 2
+follow = S.follow_wildness(days, HALF)
+c.prose(
+    "We choose the stakes so that they are <> on average, which is half of 265%.", HALF
+)
+c.prose(
+    "In the wild October of 2008 the stake went down to <>, and in the quiet October of 2017 it went up to <>.",
+    follow[21:].min(),
+    follow.max(),
+    about=True,
+)
+c.prose(
+    "American stocks fell by 20.5% in a single day. Meet such a day with a stake of 478%, and you lose <> of your money.",
+    4.78 * 0.205,
+    about=True,
+)
+inverse = 1 / days.extra.rolling(21).std()
+knows = (HALF * inverse / inverse.mean()).fillna(0)
+c.prose(
+    "Then the growth rate is <> and not <>, and that is too good to be true.",
+    S.play(knows, days).mean() * YEAR,
+    S.play(follow, days).mean() * YEAR,
+)
+c.holds(
+    "the months of the largest and the smallest stake",
+    str(follow.idxmax())[:7] == "2017-10"
+    and str(follow[21:].idxmin())[:7] == "2008-10",
+)
+for row, stake in zip(c.table("tbl-crashes"), (1.0, HALF, follow), strict=True):
+    for (a, b), cell in zip(CRASHES, row[1:5], strict=True):
+        c.cell(f"tbl-crashes {row[0]}, {a[:4]}", -crash(a, b, stake), cell, about=True)
+    c.cell(
+        f"tbl-crashes {row[0]}: growth",
+        rate(1.0)
+        if np.isscalar(stake) and stake == 1
+        else S.play(stake, days).mean() * YEAR,
+        row[5],
+    )
+losses = {
+    k: [crash(a, b, s) for a, b in CRASHES]
+    for k, s in (("one", 1.0), ("fixed", HALF), ("follow", follow))
+}
+c.holds(
+    "the follower lost less in every crash",
+    all(x < y for x, y in zip(losses["follow"], losses["fixed"])),
+)
+c.holds(
+    "less than with no loan in all four, in the first one only by a hair",
+    all(x < y for x, y in zip(losses["follow"], losses["one"]))
+    and losses["one"][0] - losses["follow"][0] < 0.01
+    and all(y - x > 0.02 for x, y in list(zip(losses["follow"], losses["one"]))[1:]),
+)
+c.prose(
+    "On February 19, the day of the top, their stake was <>.",
+    follow["2020-02-19"],
+    about=True,
+)
+c.prose(
+    "it was down to <>. So this day cost them less than 3% of their money. It cost the gambler with 132.5% more than <>.",
+    follow["2020-03-16"],
+    0.14,
+    about=True,
+)
+c.holds("less than 3%", 0.02 < -follow["2020-03-16"] * days.extra["2020-03-16"] < 0.03)
+c.holds("more than 14%", 0.14 < -HALF * days.extra["2020-03-16"] < 0.15)
+c.holds(
+    "every wild day of that crash made the next stake smaller",
+    all(
+        follow.iloc[i + 1] < follow.iloc[i]
+        for i in range(len(days))
+        if "2020-02-19" <= str(days.index[i].date()) <= "2020-03-13"
+        and abs(extra[i]) > 0.02
+    ),
+)
+risk = found["same_risk"]
+c.prose(
+    "at <> in place of <>. But their ride was much calmer. The usual move of their own money was <> a day, and for the other gambler it was <>.",
+    S.play(follow, days).mean() * YEAR,
+    rate(HALF),
+    (follow * days.extra).std(),
+    HALF * MOVE,
+)
+c.prose(
+    r"With $132.5\% \times \frac{1.549}{1.144} = <>$ on average, their money moves as far as the other gambler's. And then it would have grown *faster*, at <>.",
+    risk["average_stake"],
+    risk["growth"],
+    about=True,
+)
+c.holds("the printed fraction gives 179%", round(1.325 * 1.549 / 1.144, 2) == 1.79)
+c.holds(
+    "the same risk",
+    abs(
+        (S.follow_wildness(days, risk["average_stake"]) * days.extra).std()
+        - HALF * MOVE
+    )
+    < 1e-6,
+)
+c.prose(
+    "in more than one of five the follower with <> grows more slowly than the gambler with 132.5%",
+    risk["average_stake"],
+    about=True,
+)
+c.holds("more than one of five", 0.2 < risk["slower_in"] < 0.25)
+
+# --- the test ----------------------------------------------------------------------------------------------------
+asked = S.learned(days)
+rules = {
+    "The saver": pd.Series(0.0, index=days.index),
+    "The holder": pd.Series(1.0, index=days.index),
+    "The believer": asked,
+    "The doubter": asked / 2,
+    "The careful doubter": S.follow_so_far(days, asked / 2),
+}
+ends = {}
+for row in c.table("tbl-test"):
+    for start, at in (("2000", 1), ("2003", 3)):
+        logs = S.play(rules[row[0]][start:], days[start:], S.LOAN, S.TRADE)
+        ends[row[0], start] = math.exp(logs.sum())
+        c.cell(f"tbl-test {row[0]} from {start}", ends[row[0], start], row[at])
+        c.cell(
+            f"tbl-test {row[0]} from {start}: worst fall",
+            S.worst_fall(logs),
+            row[at + 1],
+            about=True,
+        )
+c.holds(
+    "January 2, 2003 is the first trading day",
+    str(days["2003":].index[0].date()) == "2003-01-02",
+)
+c.prose(
+    r"After 27 years the believer has <>. On the way they lost <> of their money.",
+    ends["The believer", "2000"],
+    0.98,
+    about=True,
+)
+c.prose(
+    "never asked the program again. By October 2002 they had lost <>.",
+    1 - np.exp(S.play(6.30, days["2000":"2002-10-09"]).sum()),
+    about=True,
+)
+c.holds(
+    "the saver did better", ends["The saver", "2000"] > ends["The believer", "2000"]
+)
+c.prose(
+    "And this time the believer wins by far, with <>.", ends["The believer", "2003"]
+)
+c.prose(
+    "It said <> in January 2001, <> a year later, and <> in January 2003.",
+    asked["2001-01-02"],
+    asked["2002-01-02"],
+    asked["2003-01-02"],
+)
+c.prose(
+    "the results of the believer differ by a factor of <>.",
+    ends["The believer", "2003"] / ends["The believer", "2000"],
+    about=True,
+)
+c.prose("it was worth <> tosses of a coin", len(after) / PER_TOSS, about=True)
+c.holds(
+    "the doubter ends behind the holder both times",
+    all(ends["The doubter", s] < ends["The holder", s] for s in ("2000", "2003")),
+)
+c.prose("In January 2000 half of 630% was <>,", asked["2000-01-03"] / 2)
+c.holds(
+    "half of the program's stake was still behind the top of the hill of all years",
+    asked["2000-01-03"] / 2 > BEST,
+)
+falls = {
+    (who, s): S.worst_fall(S.play(rules[who][s:], days[s:], S.LOAN, S.TRADE))
+    for who in ("The doubter", "The careful doubter")
+    for s in ("2000", "2003")
+}
+c.holds(
+    "the careful doubter's ride was calmer both times",
+    all(
+        falls["The careful doubter", s] < falls["The doubter", s] - 0.05
+        for s in ("2000", "2003")
+    ),
+)
+c.holds(
+    "once a little richer than the doubter, once poorer",
+    0 < ends["The careful doubter", "2000"] - ends["The doubter", "2000"] < 0.1
+    and ends["The careful doubter", "2003"] < ends["The doubter", "2003"],
+)
+lead = S.play(BEST, days) - S.play(1.0, days)
+
+
+def ahead(years):
+    return 0.5 * (
+        1 + math.erf(lead.mean() * math.sqrt(years * YEAR) / lead.std() / math.sqrt(2))
+    )
+
+
+c.prose(
+    "After one year it is <>, after ten years <>, and after 34 years <>.",
+    ahead(1),
+    ahead(10),
+    ahead(34),
+    about=True,
+)
+c.prose(
+    "To be 95% sure, you have to play for <> years.",
+    (1.6449 * lead.std() / lead.mean()) ** 2 / YEAR,
+    about=True,
+)
+c.prose(
+    "In one year you gain <> on the holder on average, and the usual distance from this mean is <>. "
+    "So the gain of one year is only <> times its usual move,",
+    lead.mean() * YEAR,
+    lead.std() * math.sqrt(YEAR),
+    lead.mean() / lead.std() * math.sqrt(YEAR),
+)
+rng = np.random.default_rng(9)
+sums = np.array([lead[rng.integers(0, len(lead), YEAR)].sum() for _ in range(40_000)])
+c.holds(
+    "the bell is right for one year, the bag says the same",
+    abs((sums > 0).mean() - ahead(1)) < 0.012,
+)
+c.prose("And a life of 80 years is only about <> tosses long.", 500)
+c.holds("80 years", 490 < 80 * YEAR / PER_TOSS < 515)
+
+# --- the left side of the hill -------------------------------------------------------------------------------------
+c.holds(
+    "near the top it is flat",
+    rate(BEST) - min(rate(BEST - 0.5), rate(BEST + 0.5)) < 0.006,
+)
+c.holds(
+    "behind the brink even the savings account is better",
+    all(rate(s) < rate(0) for s in np.arange(5.35, 8.5, 0.05)),
+)
+c.prose("The variance of a year is $0.186^2 = <>$", 0.186**2)
+c.holds("the variance is 0.035", round(VARIANCE_Y, 3) in (0.034, 0.035))
+c.prose("The growth rate is <> in both places.", rate(BEST - 1))
+c.holds(
+    "the same 100 points to the right",
+    round(rate(BEST + 1), 2) == round(rate(BEST - 1), 2) == 0.13,
+)
+c.prose(r"This makes <>. Is it far enough to the left?", HALF)
+c.prose("With an edge of 3% the best stake is <>,", S.best_stake(moved(0.03)))
+c.prose(r"With every edge above <> the holder is on the left side.", 0.035)
+calm = S.play(0.6, days)
+c.prose(
+    "your worst fall in these 34 years would have been <> and not <>. Your growth rate would have been <> and not <>.",
+    S.worst_fall(calm),
+    fall(1.0),
+    calm.mean() * YEAR,
+    rate(1),
+    about=True,
+)
+c.holds("the variance of a year is about 3.5%", abs(VARIANCE_Y - 0.035) < 0.001)
+c.holds(
+    "at an edge of 4% a stake of 100% is on the left, at 3% on the right",
+    S.best_stake(moved(0.04)) > 1 > S.best_stake(moved(0.03)),
+)
+c.holds("the 630% of 2000 needs an edge of more than 20%", 6.3 * VARIANCE_Y > 0.2)
+
+# --- the boxes -----------------------------------------------------------------------------------------------------------
+grid = np.round(np.arange(0, 5.001, 0.05), 2)
+costly = [S.play(f, days, S.LOAN, S.TRADE).mean() * YEAR for f in grid]
+k = int(np.argmax(costly))
+c.prose(
+    "moves from 265% to <>, and its height falls from <> to <>.",
+    grid[k],
+    rate(BEST),
+    costly[k],
+)
+c.holds(
+    "a stake of 100% costs nothing",
+    abs(S.play(1.0, days, S.LOAN, S.TRADE).sum() - S.play(1.0, days).sum()) < 1e-9,
+)
+c.prose(
+    "For a stake of 100% it gives $0.025 + 0.093 - 0.0346/2 = <>$, as in the program.",
+    0.025 + 0.093 - 0.0346 / 2,
+)
+c.holds(
+    "the variance with one more digit",
+    round(days.extra.var() * YEAR, 4) in (0.0344, 0.0345, 0.0346),
+)
+c.holds("the interest is 0.025", round(rate(0), 3) == 0.025)
+c.holds(
+    "the formula is close to the program",
+    all(
+        abs(rate(0) + f * EDGE_Y - f * f * VARIANCE_Y / 2 - rate(f)) < 0.004
+        for f in np.arange(0, 4.01, 0.1)
+    ),
+)
+
+# --- the exercises ---------------------------------------------------------------------------------------------------------
+c.prose(
+    r"The variance is $0.2 \times 0.2 = <>$. So the best stake is $0.04/0.04 = 1$, which is <>. With half of the edge it is $0.02/0.04 = <>$",
+    0.04,
+    1.0,
+    0.5,
+)
+c.prose(
+    r"With 100% you have <> left. With 265% you lose $2.65 \times 20.5\% = <>$, so <> are left.",
+    79.50,
+    2.65 * 0.205,
+    45.70,
+)
+c.holds("what is left of $100", abs(100 * (1 - round(2.65 * 0.205, 3)) - 45.70) < 1e-9)
+c.prose("That is a stake of $1/0.205 = <>$, or <>.", 1 / 0.205, round(1 / 0.205, 2))
+c.prose(r"You want 0.2, so $\sqrt{n} = <>$, and $n = <>$.", 0.2 / 0.02, 100)
+c.prose(
+    r"the edge that you see is usually $20/\sqrt{5} = <>$ points away from the true one",
+    20 / math.sqrt(5),
+)
+c.prose("The best stake would be $0.03/0.035 = <>$, or about <>.", 0.03 / 0.035, 0.85)
+c.holds("the program says 85% too", S.best_stake(moved(0.03)) == 0.85)
+c.holds("100% loses next to nothing there", above(0.85, 0.03) - above(1, 0.03) < 0.0005)
+
+closer = next(line for line in c.raw.splitlines() if line.startswith("If. You. Can't."))
+c.holds("the closer has 8 to 12 words", 8 <= len(closer.split()) <= 12)
+c.holds("nothing happens 'in the mean'", "in the mean" not in c.text)
+c.finish()

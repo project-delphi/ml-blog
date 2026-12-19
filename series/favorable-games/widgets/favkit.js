@@ -892,3 +892,90 @@ export function untilItLeaves(points, low, high) {
   }
   return inside;
 }
+
+// --- the stock market as a game (Part 9's lab) --------------------------------------------------
+// sp500-lab.json holds two numbers for every trading day: what stocks brought more than the
+// savings account (extra, in units of 1e-5) and the interest of that day (bill, in units of 1e-7).
+// python/favgames/runs/sp500_days.py writes it. A year has 252 trading days.
+export function sp500Read(raw) {
+  const extra = raw.extra.map((v) => v / 1e5), bill = raw.bill.map((v) => v / 1e7);
+  // Twice as wild, half the stake: the weight of a day is 1 divided by the usual move of the 21
+  // days before it, and the weights have the mean 1. The first 21 days have no past and weight 0.
+  const LOOK_BACK = 21, weight = extra.map(() => 0);
+  let total = 0;
+  for (let i = LOOK_BACK; i < extra.length; i++) {
+    const month = extra.slice(i - LOOK_BACK, i);
+    const mean = month.reduce((a, b) => a + b, 0) / LOOK_BACK;
+    weight[i] = 1 / Math.sqrt(month.reduce((a, b) => a + (b - mean) ** 2, 0) / (LOOK_BACK - 1));
+    total += weight[i];
+  }
+  const scale = (extra.length - LOOK_BACK) / total;
+  return {
+    extra, bill,
+    weight: weight.map((w) => w * scale),
+    years: raw.year_starts.map((_, i) => raw.first_year + i),
+    starts: raw.year_starts,
+    stakes: raw.stakes,
+  };
+}
+
+// The days from the beginning of one year to the end of another: [first day, day after the last].
+export function sp500Range(market, from, to) {
+  const after = market.starts[to - market.years[0] + 1];
+  return [market.starts[from - market.years[0]], after === undefined ? market.extra.length : after];
+}
+
+// Play these years with $1. The path holds the log of your money after every fifth day.
+export function sp500Play(market, { from, to, stake, follow = false }) {
+  const [first, end] = sp500Range(market, from, to);
+  const path = [[0, 0]];
+  let log = 0, high = 0, deepest = 0, broke = null;
+  for (let i = first; i < end; i++) {
+    const factor = 1 + market.bill[i] + (follow ? stake * market.weight[i] : stake) * market.extra[i];
+    if (factor <= 0) {
+      broke = market.years[market.starts.filter((s) => s <= i).length - 1];
+      log = deepest = -Infinity;
+      path.push([i - first + 1, log]);
+      break;
+    }
+    log += Math.log(factor);
+    high = Math.max(high, log);
+    deepest = Math.min(deepest, log - high);
+    if ((i - first + 1) % 5 === 0 || i === end - 1) path.push([i - first + 1, log]);
+  }
+  return { path, days: end - first, log, growth: (252 * log) / (end - first), fall: 1 - Math.exp(deepest), broke };
+}
+
+// The growth rate per year of every stake in these years, and where the largest one stands.
+export function sp500Hill(market, { from, to, follow = false }) {
+  const [first, end] = sp500Range(market, from, to);
+  const rates = market.stakes.map((stake) => {
+    let log = 0;
+    for (let i = first; i < end; i++) {
+      const factor = 1 + market.bill[i] + (follow ? stake * market.weight[i] : stake) * market.extra[i];
+      if (factor <= 0) return -Infinity;
+      log += Math.log(factor);
+    }
+    return (252 * log) / (end - first);
+  });
+  return { rates, top: rates.indexOf(Math.max(...rates)) };
+}
+
+// "$12,345", "$161", "$30.47", "$0.15", "$0.00073"
+export function fmtMoney(x) {
+  if (x >= 100) return "$" + Math.round(x).toLocaleString("en-US");
+  if (x >= 0.1) return "$" + x.toFixed(2);
+  if (x < 1e-7) return "next to nothing";
+  return "$" + x.toFixed(Math.ceil(-Math.log10(x)) + 1);
+}
+
+export function sp500Tiles(market, you, hill) {
+  const percent = (v) => `${Math.round(100 * v)}%`;
+  const best = market.stakes[hill.top];
+  return {
+    dollar: you.broke ? "nothing: you are broke" : fmtMoney(Math.exp(you.log)),
+    growth: you.broke ? "–" : (you.growth < -5e-4 ? "−" : "+") + Math.abs(you.growth).toFixed(3),
+    fall: you.fall > 0.995 && you.fall < 1 ? ">99%" : percent(you.fall),
+    best: hill.top === market.stakes.length - 1 ? `${percent(best)} or more` : percent(best),
+  };
+}
