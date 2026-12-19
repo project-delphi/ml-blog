@@ -37,14 +37,18 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
       from "And an insurance on top" to "So how much?", is running: work it in, render, commit
 - [x] Fresh read of Parts 2–9 and the landing page from top to bottom (2026-12-19): nothing to change. The
       links between the parts work, and all numbers, labs and tests pass (`checks/run_all.sh`)
+- [x] Every worked-out number in the prose of all ten parts was traced (2026-12-19): a checker holds it, or it
+      was recomputed by hand. No wrong one was found
+- [x] Shipping rehearsed on copies of the branch outside this checkout, as drafts and published
+      (`next-steps.md` section 4). It works, and no post has to run again
 - [ ] Afterwards: `make check-posts`, a last `run_all.sh` (both passed for everything on 2026-12-19, before the
       third review), then the report to Ravi (Checkpoints B and C)
 
 The main claim, the same sentence on the landing page, in Part 1 and in Part 7: *no way of betting has
 more than a small chance of ending up far ahead of the Kelly gambler* (a small lead is for sale).
 
-**Waiting on Ravi:** the rights to publish the 1961 transcription (don't push without
-flagging it); the Checkpoint B read. Defaults in use until Ravi says otherwise: the horse
+**Waiting on Ravi:** the rights to publish the 1961 transcription (the repository is public,
+so ask *before the push*; the draft flag hides nothing); the Checkpoint B read. Defaults in use until Ravi says otherwise: the horse
 race opens Part 8; proofs sit in closed boxes; the modern edition stays unpublished.
 
 ## Rules that are easy to break

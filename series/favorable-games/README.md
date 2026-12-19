@@ -20,7 +20,7 @@ everything that the posts share.
 | `checks/partN_prose.py` | Every number that a post writes by hand, computed again |
 | `checks/run_part.sh`, `run_all.sh`, `page_shots.sh` | All checks and the render of one part; the checks of all parts; a page in a real browser, with pictures |
 | `R/` | The R environment, and the tests that R and Python agree |
-| `edition/` | A modern transcription of the paper. It stays a draft until the rights are confirmed |
+| `edition/` | A modern transcription of the paper. It must not be pushed before the rights are confirmed |
 | `notes/` | The design of each part, and what was cut |
 | `notebook.md` | State of the work, fixed vocabulary, lessons. **Start here** |
 | `next-steps.md`, `progress.md` | What remains, and the log of decisions with their reasons |

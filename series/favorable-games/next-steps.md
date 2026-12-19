@@ -148,8 +148,12 @@ maps its pages and lists the errata.
 
 1. **Checkpoints B and C: read the ten parts and the landing page.** Part 1's style is approved.
 2. **Edition rights.** The NYPL renewal files show no renewal for the 1961 volume, so it is
-   likely US public domain. Ravi confirms before the edition is un-drafted or pushed. The paper PDF
-   stays git-ignored either way.
+   likely US public domain. Ravi confirms **before the branch is pushed**. A draft flag is no
+   protection: the repository is public, a draft on this blog renders in full at its own address
+   (`draft-mode: unlinked`), and the landing page links to it. Without the OK, leave the edition out:
+   make the PR branch from `main` as one commit, without `series/favorable-games/edition/` and its
+   folder under `docs/series/`, and cut the landing page's paragraph that begins "The paper itself still
+   reads well". Nothing else links to it. The paper PDF stays git-ignored either way.
 3. **Two defaults, in use until Ravi says otherwise:** the horse race opens Part 8, and proofs sit
    in closed boxes with a worked example in the open text.
 4. **The word to push, open a PR, and merge.**
@@ -176,7 +180,12 @@ Done ahead of time (2026-12-19): `README.md` is written, `ENVIRONMENTS.md` has t
 venv has pinned packages, and the status table in `progress.md` is up to date. The change to the shared
 `widget-kit/stage.js` is safe for the other 3D posts: it adds an option that only Part 2 passes.
 
-0. Merge `origin/main` into the branch first. On 2026-12-19 no file had been changed on both sides. But git
+The whole-site render was rehearsed on two copies of the branch, with `main` merged in, once with the parts
+as drafts and once published. Both took under three minutes and ended with exit 0. Nothing was deleted,
+`docs/site_libs/` did not change, and no post was executed. As drafts the parts are in no listing. Published,
+all ten are in the listing (Part 1 on top), the search, the sitemap and the feed.
+
+0. Merge `origin/main` into the branch first. On 2026-12-19 it merged without a conflict on a copy. But git
    refuses the merge while this checkout holds uncommitted copies of files that the merge would change. The
    post, its `_freeze/` record and its page under `gamblers-fortune-three-ways` were byte for byte the ones on
    `main` (PR #349). They belong to another session, so ask Ravi before you discard them.
@@ -192,8 +201,10 @@ venv has pinned packages, and the status table in `progress.md` is up to date. T
      `/code-review high`, and the prose with `/code-review low`.
    - **Merge only on Ravi's say-so.** Flag the edition if its rights are still open.
    - After the merge, stop this repo's preview servers, matched by working directory.
-5. Un-drafting needs `draft: true` removed from the parts and the landing page, `status: published` in
-   `parts.yml`, and another project render. Part 1's link in the three-ways post comes back then
+5. Un-drafting: delete the line `draft: true` in the ten posts, set `status: published` in `parts.yml`, run
+   `make freeze-realign SLUG=<slug>` for each of the ten, and do another project render. On 2026-12-19 all ten
+   records took the splice on a copy of the branch, so no code has to run again. The landing page has no
+   draft flag: it goes live with the first merge. Part 1's link in the three-ways post comes back then
    (section 2).
 
 ## 5. Tools that survive a reset
