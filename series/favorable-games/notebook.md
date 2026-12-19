@@ -52,6 +52,21 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
 - [x] The edition has two downloads, `breiman-1961.pdf` and `breiman-1961.qmd` (Ravi, 2026-12-19).
       `make edition-downloads` builds both from `edition/index.qmd`; run it after every edit to that file. The
       PDF needs TinyTeX. Both files are committed, so a project render needs no LaTeX
+- [x] Every row of a `@tbl-rv` starts with a symbol and then says in words what it is (Ravi, 2026-12-19: "every
+      random variable should [have] a suitable symbol (with appropriate subscripts or arguments) and a word
+      explanation"). New letters: $D$ = what a dollar on a bet brings back, $I$ = the winner, $L_k$ = the penalty,
+      $U_k$ = UP or not, $Y_d$ = the extra of day $d$, $C_d$ = the coin that looks like the market, $M$ = the
+      number of climbs, $F_n$ = the frozen ratio. Part 3 keeps the limit sign inside the Fatou box, so its last
+      row says "in the long run"
+- [x] An average is drawn with a full bar, `\overline{W}_n` and `\overline{\mu}_n`, never `\bar` (Ravi,
+      2026-12-19: "it looks weird, not really like the average symbol")
+- [x] Four companion posts with real odds (Ravi, 2026-12-19), all `draft: true`, listed on the landing page under
+      "More posts" in reading order: `kelly-many-horses`, `kelly-where-the-cut-hides`, `kelly-overlapping-bets`,
+      `kelly-and-mean-variance`. Their numbers come from `cache/betting-{hk,tennis,golf}.json` and
+      `cache/options-spread.json`, which `favgames/runs/betting_tables.py` and `options_spread.py` write from
+      `data/betting/` (not committed: no licence on the Hong Kong collection, and the tennis and golf sites give
+      no leave to redistribute). Checks: `many_horses_prose.py`, `the_cut_prose.py`, `companion_claims.py`
+      (the last one runs the posts' cells). They are Python only, with no R tabs, no lab and no student review
 
 The main claim, the same sentence on the landing page, in Part 1 and in Part 7: *no way of betting has
 more than a small chance of ending up far ahead of the Kelly gambler* (a small lead is for sale).
@@ -126,7 +141,11 @@ side material in closed boxes. A visible "Try it yourself" box on a *new* case, 
 - **Random variables (all parts):** *random variable*, *distribution* (values with their chances), $P(X = x)$,
   $\mathbb{E}[X]$, $\operatorname{Var}[X]$, $\operatorname{SD}[X]$, $\sim$ "is distributed as"; *the miss* = value
   minus mean; the standard deviation is also the *usual distance*, read as *give or take*; *independent*;
-  a *shift* and a *stretch*. A new random variable goes into its part's `@tbl-rv` with values, chances, mean and SD.
+  a *shift* and a *stretch*. A new random variable goes into its part's `@tbl-rv` with a symbol, what it is in
+  words, its values, chances, mean and SD.
+- **Companion posts:** the *cut* (never "vig" after the first mention), the *book* $B$ = the Market's chances
+  added up, the *reserve* $b$ = the share in your pocket, a horse is *let in*, a bet to *win* and to *place*,
+  an *order of arrival*, the *commission* $c$, *return* $X$ = factor minus 1, *risk aversion* $\gamma$, a *hedge*.
 - ε is the estimation error; entropy must not be written H(·).
 
 ## Facts for the parts still to come
