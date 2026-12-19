@@ -28,7 +28,8 @@ This comes before Part 7. Rewrite Parts 1 to 6 and the landing page in reading o
   solves new cases. Recall quizzes passed every draft that Ravi found unclear.
 - Keep the notation (decisions 9 and 15), re-run each part's checkers, and commit per part.
 - **Progress:** Part 1 is done, reviewed, and approved in style by Ravi ("looks decent, keep
-  going in this style", 2026-12-18). Parts 2 to 9 and the landing page are done too, and the reviews are worked in. Part 10 is written and in review.
+  going in this style", 2026-12-18). Parts 2 to 10 and the landing page
+  are done too, and the reviews are worked in.
   `notebook.md` has the live checklist, the commands and the facts for the next parts.
 
 ## 1. Where things stand
@@ -38,7 +39,7 @@ This comes before Part 7. Rewrite Parts 1 to 6 and the landing page in reading o
   - `aa134107` holds Parts 1–4 and the series folder. It also holds the draft edition, the
     shared `widget-kit/stage.js` change, the `.gitignore` carve-outs, the two categories and
     the cover entries.
-  - The commit after it holds Part 5 (`progress.md` decision 16).
+  - The commits after it hold the other parts and the clarity pass, one part at a time.
   - **Left uncommitted on purpose:**
     - The three-ways post's edits after its merge (section 2, "Edited after the merge"):
       its `index.qmd`, `_freeze/` and `docs/posts/` output, `checks/steps-three-ways.json`
@@ -50,8 +51,8 @@ This comes before Part 7. Rewrite Parts 1 to 6 and the landing page in reading o
 - **Environments:**
   - `.venv-favorable-games`, with the kernel `favorable-games-blog`, renders every part and
     the three-ways post.
-  - `.venv-favorable-games-pipeline` is a side venv with no kernel, for LightGBM, CatBoost,
-    arch and yfinance.
+  - `.venv-favorable-games-pipeline` is a side venv with no kernel, for the data of Parts 8 and
+    10. `python/requirements-pipeline.txt` pins it.
   - `.renv-favorable-games` is the R environment, built with
     `CONDA_SUBDIR=osx-arm64 ~/miniconda3/bin/conda`.
 - **Preview** is a static server on `docs/`: `cd docs && ../.venv/bin/python -m http.server 8000`.
@@ -122,127 +123,86 @@ post:
 
 ## 3. The series
 
-### Numbering
+All ten parts are written, reviewed and committed as drafts. Ratings are the last reviewer's, for
+clarity and ease, from *before* the fixes that the review led to. Checks: hand-written numbers in
+the text, then claims about the lab.
 
-Decision 11 inserted a new Part 2. Older notes, file names and the Phase status table in
-`progress.md` still use the nine-part numbering in places:
-- `checks/part4_prose.py` was the scratchpad's `check_part3_prose.py` and checks the
-  martingales part.
-- The widget checkers `widgets/check_part*.mjs` may also carry the old numbers. Read each
-  docstring before trusting a name.
+| # | Slug | Last review | Numbers | Lab |
+|---|---|---|--:|--:|
+| 1 | `favorable-games-wealthy-friend` | 9/8, style approved by Ravi | 157 | 18,304 |
+| 2 | `favorable-games-fractions` | 9/8 | 203 | 73 |
+| 3 | `favorable-games-fatou` | 8/7 | 240 | 28,091 |
+| 4 | `favorable-games-martingales` | 7/6 | 171 | 7,966 |
+| 5 | `favorable-games-magnitude` | 7/7, third round | 480 | 439,437 |
+| 6 | `favorable-games-race` | 7/6 | 265 | 15,250 |
+| 7 | `favorable-games-sawtooth` | 8/7 | 553 | 67,411 |
+| 8 | `favorable-games-boosted-trees` | 8/7, second round | 349 | 2,700 |
+| 9 | `favorable-games-sp500` | 7/8 | 348 | 14,262 |
+| 10 | `favorable-games-spy-leaps` | see `notebook.md` | see there | 10,976 |
 
-| # | Slug | State | Next |
-|---|---|---|---|
-| 1 | `favorable-games-wealthy-friend` | Drafted and rendered. 5 review rounds, quiz 13/13. Prose checker `checks/part1_prose.py` 134/134. `check_part1.mjs` 18,300/18,300. P_j renamed π_j (decision 15). About 6,400 words, over the 6,000 target. | Checkpoint B |
-| 2 | `favorable-games-fractions` | Drafted. 3 review rounds at 8/7/7. `checks/part2_prose.py` prints the numbers for a side-by-side read. | Checkpoint B; two open items (below) |
-| 3 | `favorable-games-fatou` | Drafted. 5 review rounds, plateau at 7. Prose checker 45,230/45,230 at the time; its script is not in `checks/`. | Checkpoint B |
-| 4 | `favorable-games-martingales` | Drafted. Prose checker 7,259/7,259; run `checks/part4_prose.py <post> <breiman text> <mansuy text>`. | Checkpoint B |
-| 5 | `-magnitude` | Written and rendered (decision 16). 5 review rounds, quiz 13/13, plateau at 7–8. `checks/part5_prose.py` 100/100; `widgets/check_part5.mjs` 6,057/6,057. About 5,700 words. | Checkpoint B |
-| 6 | `-race` | Written and rendered (decision 17). 2 review rounds at 8/7/8. `checks/part6_prose.py` 167/167; `widgets/check_part6.mjs` 6,329/6,329. About 6,200 words. | Clarity pass, then Checkpoint B |
-| 7 | `-sawtooth` | Not started. `dp.py` exists, and errata 7, 9 and 10 are confirmed by test. | After the clarity pass |
-| 8 | `-boosted-trees` | Not started. Needs the ELEC2 pipeline. | Phase 3 |
-| 9 | `-sp500` | Not started. Needs the market pipeline. | Phase 3 |
-| 10 | `-spy-leaps` | Not started. Needs the options pipeline. Seed note: `notes/part10-seed-cash-rule.md`. | Phase 3 |
-
-Also in the series folder:
-- the landing page `series/favorable-games/index.qmd`;
-- the edition `series/favorable-games/edition/`, a modern Quarto transcription of Breiman
-  (1961), still a draft. `notes/pdf-fidelity.md` maps its pages and lists the errata.
+Also in the series folder: the landing page `index.qmd`, the map `README.md`, and the edition
+`edition/`, a modern Quarto transcription of Breiman (1961), still a draft. `notes/pdf-fidelity.md`
+maps its pages and lists the errata.
 
 ### Waiting on Ravi
 
-1. **Checkpoint B: read Parts 1–5, the landing page and the edition.** Flags to raise:
-   - Part 1 runs over its word target.
-   - Part 3's heaviest stretch, from fact 3 through the two boxes, scored ease 6, and
-     reviewers twice read its closer as a glitch.
-   - Part 2's two open items:
-     - the Market's cut c sits beside the c in f_c in the widget (my recommendation: leave
-       it);
-     - reviewers called the recap of Part 1's notation redundant (it stays, as the place
-       where the scheme is laid out).
-   - Part 5 (decision 16):
-     - its title changed to "When Shortfalls Add Up";
-     - its proof half is the slowest read (ease about 5);
-     - every reviewer read its closer as a glitch;
-     - Corollary 1 is one footnote;
-     - its h (a head count) clashes with Part 4's h (a node).
+1. **Checkpoints B and C: read the ten parts and the landing page.** Part 1's style is approved.
 2. **Edition rights.** The NYPL renewal files show no renewal for the 1961 volume, so it is
-   likely US public domain. Ravi confirms before the edition is un-drafted. The paper PDF
+   likely US public domain. Ravi confirms before the edition is un-drafted or pushed. The paper PDF
    stays git-ignored either way.
-3. **The go-ahead for Part 5: taken.** Ravi's "let's follow through" (2026-12-17) was read
-   as the go-ahead, and Part 5 is written. Overrule this if the message meant something else.
-4. **The work-in-progress commits: made, on the same reading.** They are local, on this
-   branch, and not pushed (section 1).
+3. **Two defaults, in use until Ravi says otherwise:** the horse race opens Part 8, and proofs sit
+   in closed boxes with a worked example in the open text.
+4. **The word to push, open a PR, and merge.**
 
-### Writing Parts 6–10
+### The rules that every part follows
 
-The concepts and widgets for each part are in the original plan's series map. Every part
-gets the following:
-- **Prose:**
-  - Register A (decision 1): claim headings, a purpose sentence and an on-ramp.
-  - A one-word-sentence closer, then References.
-  - Every symbol defined at first use, with subscripts kept (decision 9).
-  - `{{< series-nav top >}}` and `{{< series-nav bottom >}}`.
-  - Errata in collapsed "A misprint in the 1961 printing" callouts.
-- **Notation (decisions 9 and 15):**
-  - Capital letters for random quantities, Greek for fixed ones; bar means an average,
-    hat an estimate, star the best.
-  - Breiman's odds: a winning dollar comes back as o dollars.
-  - m_j is the chance the odds imply; π_j is the true chance that bet j wins.
-  - δ_k is taken, so Part 8 should write ε for estimation error.
-  - Parts 5 and 7 must not write entropy as H(·), because H_k is the toss.
-  - Part 7's θ(a) is reserved.
-- **Code:**
-  - Widgets use favkit.js plus a node sweep that asserts every number the prose quotes,
-    across the whole control grid.
-  - R tabs run live in Parts 1–7.
-  - A prose checker goes in `checks/`.
-- **Review:** the student-review loop (at most 5 rounds), then STYLE.md's three
-  cross-artifact checks.
-- **Leftovers from Phase 1:**
-  - the arena simulation (`sim.py`), which Part 5 turned out not to need (decision 16);
-  - the even-money value iteration at two grid sizes, needed by Part 6.
-- **Phase 3 pipelines** (Parts 8–10) follow the plan's data section:
-  - Heavy dependencies go in the side venv.
-  - Long runs go under `caffeinate -i -s`.
-  - Raw Yahoo prices and raw option rows stay git-ignored.
-  - Leakage asserts run in pytest.
-  - **Checkpoint C:** Ravi previews Parts 8–10.
+They hold for later edits too. The fixed vocabulary is in `notebook.md`.
+
+- **Prose:** Register A (decision 1). Claim headings, an on-ramp, one new idea in each paragraph, a
+  closer of one-word sentences, then References. Every symbol is defined at first use and keeps its
+  subscripts (decision 9).
+- **Notation (decisions 9 and 15):** capital letters for random quantities, Greek for fixed ones; a
+  bar means an average, a hat an estimate, a star the best. Breiman's odds: a winning dollar comes
+  back as o dollars. ε is the estimation error. Entropy is never H(·), because H_k is the toss.
+- **Numbers:** every hand-written number is in `checks/partN_prose.py`, and every claim about a lab in
+  `widgets/check_partN.mjs`. Sentences that compare, rank or advise get a test of their own.
+- **Data:** raw Yahoo prices and raw option rows stay git-ignored. No gambler sees the future, and the
+  tests check that.
+- **Review:** one independent reviewer plays the reader, then STYLE.md's three cross-artifact checks.
 
 ## 4. Shipping (when Ravi asks)
 
-1. `catboost_info/` is gone (deleted 2026-12-18, with Ravi's yes).
-2. Bring `progress.md`'s Phase status table to the ten-part numbering. Write the
-   `series/favorable-games/README.md` that the plan called for; the folder has none.
-3. Check that the shared `widget-kit/stage.js` change leaves the other 3D posts working.
-4. Run `make check` (lint, spelling, tests, check-posts). Run pytest with
-   `.venv-favorable-games/bin/python -m pytest series/favorable-games/python/tests -q`,
-   then the node sweeps in `series/favorable-games/widgets/`.
-5. Re-run every prose checker in `checks/`:
-   `PYTHONPATH=series/favorable-games/python .venv-favorable-games/bin/python series/favorable-games/checks/<name>.py`.
-6. Do the project render through the `render-verify` agent (`make render`). It needs exit
+Done ahead of time (2026-12-19): `README.md` is written, `ENVIRONMENTS.md` has the recipes, the pipeline
+venv has pinned packages, and the status table in `progress.md` is up to date. The change to the shared
+`widget-kit/stage.js` is safe for the other 3D posts: it adds an option that only Part 2 passes.
+
+1. Run `make check` (lint, spelling, tests, check-posts) and
+   `series/favorable-games/checks/run_all.sh` (every number, every lab, the tests of the package).
+2. Do the project render through the `render-verify` agent (`make render`). It needs exit
    0, a clean `docs/` deletion check, and no churn in `docs/site_libs/`. Drafts must be
    absent from the listing, search and sitemap.
-7. Run `git diff --stat`, then
+3. Run `git diff --stat`, then
    `git diff -- . ':(exclude)docs' ':(exclude)_freeze'`.
-8. Commit with `docs/` and `_freeze/` on the branch, then open a PR with a real description.
+4. Commit with `docs/` and `_freeze/` on the branch, then open a PR with a real description.
    - Review `series/favorable-games/python`, the widgets and scripts with
      `/code-review high`, and the prose with `/code-review low`.
-   - **Merge only on Ravi's say-so.**
+   - **Merge only on Ravi's say-so.** Flag the edition if its rights are still open.
    - After the merge, stop this repo's preview servers, matched by working directory.
+5. Un-drafting needs `draft: true` removed from the parts and the landing page, `status: published` in
+   `parts.yml`, and another project render. Part 1's link in the three-ways post comes back then
+   (section 2).
 
 ## 5. Tools that survive a reset
 
-- `checks/` (copied out of the session scratchpad on 2026-12-17; paths are repo-relative):
-  - `part1_prose.py`, `part5_prose.py` and `three_ways_prose.py` assert every
-    hand-written number against the post's text.
-  - `part2_prose.py` prints the numbers for a side-by-side read.
-  - `part4_prose.py` takes three paths as arguments.
-  - `cdp.mjs` drives headless Chrome:
-    1. Start Chrome with
-       `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --remote-debugging-port=9338 --user-data-dir=<tmp> about:blank &`.
-    2. Run `node series/favorable-games/checks/cdp.mjs 9338 http://localhost:8000/posts/<slug>/ series/favorable-games/checks/steps-<name>.json`.
-    3. Kill Chrome afterwards. A headless Chrome kept for many runs once stopped running
-       the page's OJS cells, with a clean console. A fresh `--user-data-dir` fixed it.
-- The review transcripts and hidden quiz keys are still only in the session scratchpad,
-  which a reboot clears. They are disposable: a new review round writes new ones.
+All of them are in `checks/`, with the usage in their first lines.
+
+- `run_part.sh <N> <slug>`: numbers, lab, spelling, lint and the render of one part. `run_all.sh`: the
+  numbers and labs of all parts and the tests of the package, without a render.
+- `page_shots.sh <steps> <url>`: opens a page in headless Chrome, looks for broken formulas, references
+  and pictures, moves the lab, and takes pictures. `mk_steps.py <N>` writes the steps of a part.
+- `prosecheck.py`: what the numbers checks are built on.
+- `mk_review.py`: the folder and the brief for a reviewer who plays the reader (`review_brief.md`).
+- `serve_docs.py <folder> <port>`: a static server that can take the fifty requests of one page.
+
+The review reports are only in the session scratchpad, which a reboot clears. What they led to is in
+the posts and in `progress.md`.

@@ -110,7 +110,9 @@ def write_lab(lab, market, bets):
         "right": [[round(r, 6) for r in v["right"]] for v in lab.values()],
         "weeks": [[[round(s, 2) for s in w] for w in v["weeks"]] for v in lab.values()],
     }
-    (WIDGETS / "elec-lab.json").write_text(json.dumps(out, separators=(",", ":")))
+    (WIDGETS / "elec-lab.json").write_text(
+        json.dumps(out, separators=(",", ":")) + "\n"
+    )
 
 
 def main():
@@ -206,7 +208,7 @@ def main():
         },
     }
     write_lab(lab, out["market"], out["bets"])
-    (CACHE / "elec-bets.json").write_text(json.dumps(out, separators=(",", ":")))
+    (CACHE / "elec-bets.json").write_text(json.dumps(out, separators=(",", ":")) + "\n")
     for k, s in sizes.items():
         print(
             f"{k:5d} trees: right {s['right']:.4f}  log-loss {s['log_loss']:.4f}  growth {s['growth']:+.4f} [{s['interval'][0]:+.4f}, {s['interval'][1]:+.4f}]  chosen share {mixes[k]['shares'][0]:.2f} to {mixes[k]['shares'][-1]:.2f}: {mixes[k]['growth']:+.4f}"

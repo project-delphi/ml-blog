@@ -444,31 +444,53 @@ Re-render all four posts when you bump this venv.
 
 ## The Favorable Games posts share one venv, one R environment and one package
 
-`gamblers-fortune-three-ways` pins the kernel **`favorable-games-blog`** over
-`.venv-favorable-games`, the venv the Favorable Games series will share. Its helpers
-live in `series/favorable-games/python/`, in the `favgames` package, which the venv
-installs editable so that posts write `from favgames import ...` with no `sys.path`
-line. So far `main` carries only the modules that post imports: `favgames.plot` (figure
-style and cover), `favgames.report` (numbers and tables in prose) and `favgames.rbridge`
-(the R tab).
+The ten parts (`favorable-games-*`) and the standalone post
+`gamblers-fortune-three-ways` pin the kernel **`favorable-games-blog`** over
+`.venv-favorable-games`. Their shared assets live outside `posts/`, in
+`series/favorable-games/` (its `README.md` maps the folder): the `favgames` package,
+which the venv installs editable so that posts write `from favgames import ...` with no
+`sys.path` line; the labs' models; the checks; the cache; and the data.
 
 ```bash
 uv venv .venv-favorable-games --python 3.12
 uv pip install --python .venv-favorable-games/bin/python \
-  -r posts/gamblers-fortune-three-ways/requirements.txt
+  -r posts/favorable-games-spy-leaps/requirements.txt
 uv pip install --python .venv-favorable-games/bin/python -e series/favorable-games/python
 .venv-favorable-games/bin/python -m ipykernel install --user --name favorable-games-blog
 CONDA_SUBDIR=osx-arm64 ~/miniconda3/bin/conda env create -y \
   -p .renv-favorable-games -f series/favorable-games/R/environment.yml
 ```
 
+That is all a render needs: every part reads results that are committed in `cache/`.
+Rebuilding them is a separate, deliberate step, because it overwrites the numbers that
+the posts quote. Parts 8 and 10 need packages that no render should carry, so they have a
+second venv, with no kernel:
+
+```bash
+uv venv .venv-favorable-games-pipeline --python 3.12
+uv pip install --python .venv-favorable-games-pipeline/bin/python \
+  -r series/favorable-games/python/requirements-pipeline.txt
+uv pip install --python .venv-favorable-games-pipeline/bin/python -e series/favorable-games/python
+caffeinate -i .venv-favorable-games/bin/python -m favgames.runs.race_best          # Part 6
+.venv-favorable-games-pipeline/bin/python -m favgames.runs.elec_bets               # Part 8
+.venv-favorable-games-pipeline/bin/python -m favgames.runs.fetch_sp500             # Part 9
+.venv-favorable-games/bin/python -m favgames.runs.sp500_days
+.venv-favorable-games-pipeline/bin/python -m favgames.runs.fetch_options           # Part 10
+.venv-favorable-games-pipeline/bin/python -m favgames.runs.leaps_years
+```
+
+- **LightGBM needs `libomp` on a Mac** (`brew install libomp`).
+- **Some downloads stay out of git**: Yahoo's prices, and the file with the option prices.
+  `series/favorable-games/README.md` says why. The series that the posts read are derived
+  from them and committed.
+- **Run one check script per part**: `series/favorable-games/checks/run_part.sh <N> <slug>`
+  computes every hand-written number again, tests the lab, and renders the post.
 - **Install `favgames` editable.** `favgames.paths` finds the repository from the
   package's own location, and `favgames.rbridge` runs R from
   `.renv-favorable-games/bin/Rscript` at the repository root. Under a non-editable
   install neither is found.
-- **The R tab runs real R** (R 4.5, base R only) through `favgames.rbridge`.
-  `R/install.R` adds CRAN packages that later parts of the series need; this post does
-  not need them.
+- **The R tabs run real R** (R 4.5, base R only) through `favgames.rbridge`. The tests
+  also need `jsonlite` and `testthat`, which `R/environment.yml` installs.
 
 ## The AlphaTensor posts run no Python and share one model
 
