@@ -535,12 +535,12 @@ c.holds(
     and all(y - x > 0.02 for x, y in list(zip(losses["follow"], losses["one"]))[1:]),
 )
 c.prose(
-    "On February 19, the day of the top, their stake was <>.",
+    "On February 19, the day of the top, the follower's stake was <>.",
     follow["2020-02-19"],
     about=True,
 )
 c.prose(
-    "it was down to <>. So this day cost them less than 3% of their money. It cost the gambler with 132.5% more than <>.",
+    "it was down to <>. So this day cost the follower less than 3% of their money. It cost the steady gambler more than <>.",
     follow["2020-03-16"],
     0.14,
     about=True,
@@ -562,23 +562,70 @@ c.prose(
     S.play(follow, days).mean() * YEAR,
     rate(HALF),
 )
-# the edge that a gambler gets in a year: the stake of each day times what stocks brought on it
-c.prose(
-    r"But the other gambler got $1.325 \times 9.3\% = <>$ a year out of the edge, and the follower only <>.",
-    HALF * days.extra.mean() * YEAR,
-    (follow * days.extra).mean() * YEAR,
-)
-c.holds("the printed product gives 12.3%", round(1.325 * 9.3, 1) == 12.3)
-c.prose(
-    "But the follower's ride was much calmer. The usual move of their own money was <> a day, and for the other gambler it was <>.",
-    (follow * days.extra).std(),
-    HALF * MOVE,
-)
 more = S.follow_wildness(days, risk["average_stake"])
+INTEREST = bill.mean() * YEAR
+c.holds("the interest is 0.025 a year", round(INTEREST, 3) == 0.025)
+accounts = c.table("tbl-follower-accounts")
+for row, books, stake, average in zip(
+    c.table("tbl-follower"),
+    accounts,
+    (HALF, follow, more),
+    (HALF, HALF, risk["average_stake"]),
+    strict=True,
+):
+    who = row[0]
+    c.holds(f"tbl-follower {who}: the same gambler in both tables", books[0] == who)
+    own = stake * days.extra
+    grows = S.play(stake, days).mean() * YEAR
+    takes = own.mean() * YEAR
+    drag = 0.5 * own.std() ** 2 * YEAR
+    c.cell(f"tbl-follower {who}: stake on average", average, row[1], about=True)
+    c.cell(f"tbl-follower {who}: usual move", own.std(), row[2])
+    c.cell(f"tbl-follower {who}: growth", grows, row[3])
+    c.cell(f"tbl-follower-accounts {who}: interest", INTEREST, books[1])
+    c.cell(f"tbl-follower-accounts {who}: the edge brings in", takes, books[2])
+    c.cell(f"tbl-follower-accounts {who}: the drag", drag, books[3])
+    c.cell(f"tbl-follower-accounts {who}: growth", grows, books[4])
+    c.holds(
+        f"tbl-follower-accounts {who}: the printed row adds up",
+        round(num(books[1]) + num(books[2]) - num(books[3]), 3) == num(books[4]),
+    )
+    c.holds(
+        f"tbl-follower-accounts {who}: the formula is within 0.0005 of the program",
+        abs(INTEREST + takes - drag - grows) < 0.0005,
+    )
+steady_books, follower_books, more_books = accounts
 c.prose(
-    r"With $132.5\% \times \frac{1.549}{1.144} = <>$ on average, their money moves as far as the other gambler's. Now they get <> a year out of the edge, and their money would have grown *faster*, at <>.",
-    risk["average_stake"],
+    r"so for them this is the stake times the edge of a year, $1.325 \times 0.093 = <>$.",
+    HALF * days.extra.mean() * YEAR,
+)
+c.holds("the printed product gives 0.123", round(1.325 * 0.093, 3) == 0.123)
+c.prose(
+    r"For the steady gambler it is $\frac12 \times 0.01549^2 \times 252 = <>$.",
+    0.5 * 0.01549**2 * 252,
+)
+c.prose(
+    r"For the follower it is $\frac12 \times 0.01144^2 \times 252 = <>$.",
+    0.5 * 0.01144**2 * 252,
+)
+c.prose(
+    "The follower gets <> less out of the edge. But their drag is smaller by <>, about half of the steady gambler's. So their growth rate is lower by only <>.",
+    num(steady_books[2]) - num(follower_books[2]),
+    num(steady_books[3]) - num(follower_books[3]),
+    num(steady_books[4]) - num(follower_books[4]),
+)
+c.holds(
+    "the follower's drag is about half of the steady gambler's",
+    0.45 < num(follower_books[3]) / num(steady_books[3]) < 0.6,
+)
+c.prose(
+    "and gets <> out of the edge in place of <>.",
     (more * days.extra).mean() * YEAR,
+    HALF * days.extra.mean() * YEAR,
+)
+c.prose(
+    r"That makes $132.5\% \times \frac{1.549}{1.144} = <>$ on average, and now their money moves as far in a day as the steady gambler's. With the same risk, the follower's money would have grown *faster*, at <>.",
+    risk["average_stake"],
     risk["growth"],
     about=True,
 )
@@ -627,13 +674,14 @@ c.holds(
     < 1e-6,
 )
 c.prose(
-    "In more than one of five of these pasts, the follower with <> grows more slowly than the gambler with 132.5%.",
+    "In nearly four in five of these pasts, the follower with <> grows faster than the steady gambler. In more than one in five, they grow more slowly.",
     risk["average_stake"],
     about=True,
 )
+c.holds("nearly four in five", 0.75 < 1 - risk["slower_in"] < 0.8)
 c.prose("So we draw pieces of the past: <> days in a row,", 63)
 c.holds("these pieces make 34 years", abs(len(days) // 63 * 63 / 252 - 34) < 0.3)
-c.holds("more than one of five", 0.2 < risk["slower_in"] < 0.25)
+c.holds("more than one in five", 0.2 < risk["slower_in"] < 0.25)
 
 # --- the test ----------------------------------------------------------------------------------------------------
 asked = S.learned(days)

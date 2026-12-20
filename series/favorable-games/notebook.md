@@ -308,15 +308,27 @@ side material in closed boxes. A visible "Try it yourself" box on a *new* case, 
   and 10 have a table of letters. (7) Part 5 defines the typical gap as the gap of the game in the middle, and
   has a row for the learner's gap. (8) The mean-variance post keeps the mean of the square and names the swap.
   Part 2's letters table lists the $d$ and $x$ of its closed box.
-- **Still open from the reviews.** (4) $d$ still has several meanings across the series (the edge in Part 2's
-  closed box, a distance in Part 5, the doublings in Part 6's lab, a day in Part 9, a slip in Part 10), and
-  Part 6 keeps $t$ and $m$ as mean numbers of plays. Each post's letters table says so, but no letter was
-  renamed. (6) Length and crowded paragraphs: the general case added words, and Parts 1, 5, 8, 9 and 10 were
-  already the long ones. Part 10 got its review's plan: a fourth step in the intro, the heading "Is the option
-  worth its price?" over the second half, "So how much?" and "Try it in the lab" as sections of their own, and
-  the cuts that the report named (both bags equally likely, the \$8.50, the \$3.66, the believer's three
-  splits, the parenthesis on a large edge). Not done, because each rewrites a passage that Ravi has read:
-  Part 5's "Why good luck can't save you" (the report wants the proof cut and split, about 900 words), Part 5's
-  "A growth rate that is random", Part 9's follower (three paragraphs into one small table), Part 1's run of
-  new letters as a table, and Part 8's coin paragraph in three. The lab boxes' opening lines were not cut. The sixteen reports, with the briefs that produced
+- **The larger rewrites (Ravi, 2026-12-20: "do everything you suggested").** Part 5: "Why good luck can't save
+  you" asks about the 30% gambler from the start, shows the line of one toss and the line of ratios, and names
+  the interest. Its second half has its own heading, "Why a finite sum does only finite damage", and opens with
+  the plan. "Stakes that close in on 20%" is in the first proof box. "A growth rate that is random" is two short
+  paragraphs, `@tbl-learner-game` has a column "Your guess before it", and the rest is a bullet under `@tbl-rv`.
+  Part 9: the follower's money is `@tbl-follower` (stake, usual move, growth rate), and a closed box,
+  "The follower's accounts", adds up interest, edge and drag (`@tbl-follower-accounts`). The gambler with 132.5%
+  every day is the *steady gambler*. Part 1: the run of new letters is `@tbl-names`. Part 8: the coin paragraph
+  has its bridge (the Market's log-loss settles at 0.6931, the average step at the difference), and the stake
+  has a paragraph of its own.
+- **One letter, one meaning.** Part 2's closed box uses $f^*$ and $x = 2f^*$ (no $d$). Part 5's first distance is
+  written $f - f^*$, so $d$ is only the distance to the helper's number. Part 6 writes $m_{14}$, $m_{20}$ and
+  $m_{\text{step}}$ for its mean numbers of plays (no $t$), and its letters table has the lab's $d$. Part 9
+  counts days with $k$: $Y_k$, $V_k$, $C_k$, in the lab too (`playkit.js`). Part 10 keeps $d_i$ and
+  $\overline{d}$, which are values of $D$.
+- **The lab boxes open with two short paragraphs** in thirteen posts (Part 1 keeps the long form, because it
+  explains the lab). The tiles get a sentence where the steps use them. No checker reads these lines.
+- **Crowded paragraphs.** 21 paragraph breaks in nine posts, at sentences that start a new thought. No sentence
+  changed. `scratchpad/g/longpars.py` listed them. What is left over 130 words is a footnote or a bullet.
+- **Still heavy (Ravi, 2026-12-20).** The parts have 5,750 to 9,390 words in the open, and 600 to 2,800 more in
+  closed boxes. Ravi: "It feels heavy, I'd like it read well in self contained well illustrated and clear
+  sections … each section to be parsed in say 30 minutes at a time." See "The split into pages" below.
+  The sixteen reports, with the briefs that produced
   them, are in `notes/reviews-2026-12-19/`. Each lists its findings with the first words of the paragraph.

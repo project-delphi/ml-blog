@@ -224,7 +224,7 @@ c.holds(
     == [0, 0, 0, 0, -0.0001, 0],
 )
 c.prose(
-    r"has the log-loss $0.6 \times <> + 0.4 \times <> = <>$, and its stake",
+    r"has the log-loss $0.6 \times <> + 0.4 \times <> = <>$. So its growth rate",
     -log(0.55),
     -log(0.45),
     says[1],
@@ -246,7 +246,13 @@ c.holds(
     and "A model that says 55% earns three quarters of what the truth would earn."
     in c.text,
 )
-c.prose(r"its stake is $0.55 - 0.45 = <>\%$", 10)
+c.prose(r"the stake is $0.55 - 0.45 = <>\%$", 10)
+c.prose(r"Its penalty is $-\log \frac12 = <>$ for a head and for a tail", math.log(2))
+c.prose(
+    r"So its growth rate is $0.693 - 0.678 = <>$.",
+    math.log(2) + 0.6 * math.log(0.55) + 0.4 * math.log(0.45),
+)
+c.holds("the printed difference gives 0.015", round(0.693 - 0.678, 3) == 0.015)
 # the brink: where the growth rate of the 60% coin is back at 0 (Part 1)
 brink = brentq(lambda f: 0.6 * log(1 + f) + 0.4 * log(1 - f), 0.3, 0.5)
 c.holds(

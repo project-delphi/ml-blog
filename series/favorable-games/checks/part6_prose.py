@@ -684,7 +684,11 @@ c.prose(
     2 * q,
 )
 c.holds("0.382 = 1/1.618^2", abs(2 * q - (2 * g) ** -2) < 1e-12)
-c.prose(r"So $m = 1 + <> \times 3m$, and this gives $m = <>$.", q, rung)
+c.prose(
+    r"So $m_{\text{step}} = 1 + <> \times 3\,m_{\text{step}}$, and this gives $m_{\text{step}} = <>$.",
+    q,
+    rung,
+)
 c.holds(
     "that is the rung",
     abs(rung - (1 + q * 3 * rung)) < 1e-12

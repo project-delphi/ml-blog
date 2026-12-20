@@ -381,12 +381,16 @@ def learner(n):
 
 
 past, mine, kelly, spent, printed_sum = "", 1.0, 1.0, 0.0, 0.0
-for (toss, side, bet, cost_, money_, theirs, lead), played in zip(
+for (toss, guess_, bet, side, cost_, money_, theirs, lead), played in zip(
     c.table("tbl-learner-game"), c.table("tbl-splitter")[1:]
 ):
     c.holds(
         f"tbl-learner-game {toss}: the same toss",
         (toss, side) == (played[0], played[1]),
+    )
+    c.holds(
+        f"tbl-learner-game {toss}: the guess is {guess_}",
+        guess_ == f"{past.count('H') + 1}/{len(past) + 2}",
     )
     f = 2 * (past.count("H") + 1) / (len(past) + 2) - 1
     what = (
@@ -691,18 +695,14 @@ c.holds(
 )
 
 # --- the helper and the interest ------------------------------------------------------------------
-steps = np.arange(1, 7)
-lucky = float(np.sum(np.log((1 + slow(steps)) / 1.2)))
-c.holds(
-    "after six heads the slow gambler is three times as rich",
-    abs(math.exp(lucky) - 3) < 0.02,
-)
-c.prose("The log of 3 is <>.", math.log(3))
 c.prose(
-    "all their shortfalls on the first 100,000 tosses together, which add up to <>.",
-    sums["slow"][99_999],
+    r"$$ 1.25 \times 1.25 \;=\; 1.30 \times 1.20 \times <> , $$",
+    1.25 * 1.25 / (1.30 * 1.20),
 )
-c.holds("the start is worth more", lucky > sums["slow"][99_999])
+c.prose(
+    r"after a tail $0.75 \times 0.75 = 0.70 \times 0.80 \times <>$.",
+    0.75 * 0.75 / (0.70 * 0.80),
+)
 
 
 def halfway(f):
@@ -763,8 +763,8 @@ c.prose(
 )
 c.prose(
     "Then the interest is <> after a head and <> after a tail.",
-    interest(0.22, True) - 1,
-    interest(0.22, False) - 1,
+    interest(0.22, True),
+    interest(0.22, False),
 )
 c.holds(
     "about 25 times smaller",
@@ -867,18 +867,13 @@ c.holds(
 # --- a finite sum --------------------------------------------------------------------------------
 c.holds("one game in ten with a log of 100 lifts the mean by 10", 0.1 * 100 == 10)
 c.prose(
-    r"the log of the gap is $\log \frac{1}{10} = <>$. So even such a game pulls with only <>.",
-    math.log(0.1),
-    math.log(10),
+    r"Then the log of the gap is $\log \frac13 = <>$, so this game pulls with <>.",
+    math.log(1 / 3),
+    math.log(3),
 )
 c.prose(
     r"Then wait until the log is above 1,000, and $0.01 \times 1{,}000$ is <> again.",
     0.01 * 1000,
-)
-c.prose(
-    "Then the gap is $1/3$, and its log is $<>$. So this game pulls with <>.",
-    math.log(1 / 3),
-    math.log(3),
 )
 pulls, sums_ok = [], True
 for s in [*made_up, kelly_for(1.0 - 1e-9), kelly_for(0.5), laplace]:

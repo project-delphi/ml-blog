@@ -943,9 +943,9 @@ export const PLAY = {
         uniform: true,
         track: "L",
         rows: [
-          { key: "Y", tex: "Y_d", words: "the extra of this day", kind: "round", values: y },
-          { key: "V", tex: "V_d", words: "the factor of this day: 1 + interest + f × extra", kind: "round", values: v },
-          { key: "W", tex: "\\log V_d", words: "the log factor of this day", kind: "round", values: w },
+          { key: "Y", tex: "Y_k", words: "the extra of this day", kind: "round", values: y },
+          { key: "V", tex: "V_k", words: "the factor of this day: 1 + interest + f × extra", kind: "round", values: v },
+          { key: "W", tex: "\\log V_k", words: "the log factor of this day", kind: "round", values: w },
           { key: "sum", tex: "Y_1 + \\cdots + Y_n", words: "the extras so far, added up", kind: "sum", values: y },
           { key: "L", tex: "L_n", words: "your total growth: the log of your multiple", kind: "sum", values: w, deep: true },
           { key: "S", tex: "S_n", words: "your fortune, starting from $1", kind: "product", values: v, unit: "$" },
