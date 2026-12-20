@@ -24,7 +24,7 @@ REPO = HERE.parents[2]
 PAGE = REPO / "series/favorable-games/variables/index.qmd"
 
 POSTS = [
-    ("favorable-games-wealthy-friend", "Part 1"),
+    ("favorable-games-press-play", "Part 1"),
     ("favorable-games-fractions", "Part 2"),
     ("favorable-games-fatou", "Part 3"),
     ("favorable-games-martingales", "Part 4"),

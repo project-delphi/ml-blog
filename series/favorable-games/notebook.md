@@ -28,6 +28,8 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
       `posts/<slug>/index.qmd`, not a draft in a scratchpad
 - [x] Part 8 `favorable-games-boosted-trees`: two review rounds (7/6/7, then 8/7), all points worked in
 - [ ] **Checkpoint B:** Ravi reads Parts 1–7, the landing page and the edition
+- [ ] **The split into pages** (2026-12-20): Part 1 is the pilot, in five pages. Ravi's read of it decides
+      the format for Parts 2 to 10. See "The split into pages" at the end of this file
 - [x] Part 9 `favorable-games-sp500`: one review round (7/8), all points worked in; then five passages made
       clearer after Part 10's reviewers had read it too. Checks 356/356, lab 14,262/14,262
 - [x] Part 10 `favorable-games-spy-leaps`: three review rounds (7/8 each time), all points worked in. The rule is now
@@ -332,3 +334,82 @@ side material in closed boxes. A visible "Try it yourself" box on a *new* case, 
   sections … each section to be parsed in say 30 minutes at a time." See "The split into pages" below.
   The sixteen reports, with the briefs that produced
   them, are in `notes/reviews-2026-12-19/`. Each lists its findings with the first words of the paragraph.
+
+## The split into pages
+
+Ravi, 2026-12-20: the series "feels heavy", and each section should be "parsed in say 30 minutes at a time",
+"self contained well illustrated and clear". Then: "let's do it. Important to do it well and have the
+concepts super clear with wonderful pedagogy." The ten parts stay, as chapters. Each is cut into pages,
+numbered Part 1.1, 1.2 and so on, so that every "Part 3 showed" in the series stays true. **Part 1 is the
+pilot, and it is the only part that is cut so far.** Ravi has not read it yet. Parts 2 to 10 wait for his
+word on the format.
+
+**Part 1, in five pages** (words from `scripts/wordcount.py`: the body, then the boxes with the captions,
+open and closed, then the total):
+
+| Page | Slug | Title | Body | Boxes | Total |
+|---|---|---|---|---|---|
+| 1.1 | `favorable-games-wealthy-friend` | My Infinitely Wealthy Friend, the Market | 2,781 | 345 | 3,126 |
+| 1.2 | `favorable-games-growth-rate` | One Number for Every Stake | 1,921 | 408 | 2,329 |
+| 1.3 | `favorable-games-stake-your-edge` | Stake Your Edge | 1,413 | 414 | 1,827 |
+| 1.4 | `favorable-games-growth-beats-luck` | Growth Beats Luck, but It Takes Time | 1,737 | 649 | 2,386 |
+| 1.5 | `favorable-games-press-play` | Press Play | 636 | 2,125 | 2,761 |
+
+**The shape of a page.** Each line is there because a reviewer missed it.
+
+1. An opening that ties to the page before and asks this page's one question. A page is cut by idea, not by
+   length. Page 1.3 is the model: one hill, one top, one brink.
+2. A box "What you need from Parts …". It starts with one paragraph, "The game has not changed", and then
+   lists **only the facts that this page uses**, as the formulas it will use. A cold reader of page 1.3 was
+   stopped because the box gave $W_k$, which the page never used, and left out $e^{n\mu(f)}$, which the page
+   runs on. The box ends with a link to the table of letters (`#letters` on the lab page).
+3. The body, in the pattern Ravi approved.
+4. "Part N.M in three sentences."
+5. "Try it yourself" on the part's exercise coin (70% in Part 1), with closed answers. Where a lab is on
+   the page, the last lab step sends the reader to the exercise, and the answers say what the lab shows.
+6. One line that points to the next page. The conclusion of a part goes on its **last** page. Page 1.4 closed
+   Part 1 a page early, and two reviewers took page 1.5 for an appendix.
+
+**The last page of a part is its lab.** It holds the table of random variables (`_rv-table.qmd`), the play
+lab under `{#play-lab}`, the conclusion of the part ("What to do"), the part in one line per page, the
+closed table of letters under `#letters`, and the one-word closer. Its lab steps are stock text. One
+sentence asks the reader to guess before reading on.
+
+**Plumbing.**
+
+- `parts.yml` has one entry per page, `part: 1.1`. `series-nav.lua` prints "Part 1 of 10 in Favorable
+  Games, page 2 of 5" for such an entry, and counts whole parts for the others. `parts.ejs` puts a part's
+  pages under one line on the landing page. The extension is shared with three other series, which have
+  no dotted parts.
+- `widgets/coinlab.js` is Part 1's lab "One coin, a hundred gamblers" as a module. `coinLab({curve:
+  false})` on page 1.1 hides the growth curve, which that page has not met yet.
+- `checks/part1_prose.py` reads the five pages as one text. `rv_tables.py` reads Part 1's table from
+  `favorable-games-press-play`. `run_part.sh 1 <slug>` works for each of the five slugs.
+- `checks/page_steps.py <slug>` writes the browser steps for a page that has no table of random variables:
+  maths, cross-references, widths, the two lines of navigation, every image, every lab at its defaults and
+  with each slider at its far end, and a picture of the cover, each figure and each lab.
+- Each new post folder needs its own `requirements.txt`, and its own cover drawn in its last cell.
+- Thirteen posts still link to `../favorable-games-wealthy-friend/#play-lab`. Page 1.1 keeps that anchor on
+  a line that sends the reader on to page 1.5. Change each link when its post is next rendered.
+
+**The review of the pilot** (`notes/reviews-2026-12-20/`): one reader went through the five pages in order,
+and two read pages 1.3 and 1.4 cold. They recomputed every number and found none wrong. What they found,
+and what was done:
+
+- Page 1.4 was two sittings. Done: the route to $\sigma(f)$ now goes through the count of heads, which the
+  page already has, and the stretch-and-shift rule is a footnote. The closed box on the log of the fortune
+  is gone, because the lab page says it. "What to do" moved to page 1.5.
+- "Level" had no chance attached. Done: about one gambler in six is still behind at 97 tosses, and one in
+  77 after 500.
+- The lab on page 1.3 repeated the lesson of page 1.1. Done: its steps now read the new panel (the dot on
+  the hill), and its last step sets up the exercise.
+- The pair argument "proved too much". Done: the same six heads and four tails at 20% stand beside 50%.
+- Not done: the reviewer would drop $Z_n$ from Part 1 and turn the six lab steps into questions with
+  closed answers. Both are stock across the series. The covers of pages 1.1 to 1.4 repeat a figure of
+  their page, which is by design, since a cover shows the claim of its page.
+- The sequence reader's times before the fixes: 40 to 45 minutes for 1.1, 30 to 35 for 1.2, 20 to 25 for
+  1.3, 45 for 1.4, 40 for 1.5. Page 1.1 is still the longest. Nobody has timed the pages after the fixes.
+
+**For Parts 2 to 10, if Ravi keeps the format:** two or three story pages and a lab page each. Cut by idea.
+Write the "What you need" box last, from what the page uses. Give the cold-reader test to the page that
+leans most on the pages before it. Commit one part at a time.

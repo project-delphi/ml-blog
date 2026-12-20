@@ -1,0 +1,308 @@
+---
+title: "Favorable Games, Part 1.2: One Number for Every Stake"
+subtitle: "How fast does a stake make your money grow, per toss? Logarithms turn the question into an average, and in a long game the average settles at one number: the growth rate."
+description: "A stake multiplies your money at every toss, and products are hard to average. Take logs, and the product becomes a sum. In a long game the average step of that sum settles at one number, the growth rate of the stake. It is the mean of one toss's log factor, and it decides whether your money grows without limit or shrinks to nothing."
+author: "Ravi Kalia"
+date: "2026-12-16"
+order: 1.2
+draft: true
+categories: [Favorable Games, Mathematics, Statistics]
+image: "./cover.png"
+tags: [kelly-criterion, breiman, growth-rate, logarithms, law-of-large-numbers, gambling]
+jupyter: favorable-games-blog
+series-dir: ../../series/favorable-games
+bibliography: ../../series/favorable-games/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![One Number for Every Stake](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import random
+
+import matplotlib.pyplot as plt
+import numpy as np
+from scipy.stats import binom
+
+from favgames import kelly as K
+from favgames import plot as fp
+from favgames import rbridge
+
+fp.setup()
+random.seed(1961)
+
+# the 60% coin
+p, q = 0.6, 0.4
+f_star = K.coin_kelly(p)
+mu_star = K.coin_growth_star(p)
+f_c = K.coin_critical(p)
+```
+
+[Part 1.1](../favorable-games-wealthy-friend/) ended with a program that tried six stakes on our coin. For the gambler in the middle, a stake of 20% came out best. A stake of 40% lost money, on a coin that wins six tosses in ten.
+
+But the program answered for 100 tosses, and for six stakes. For 1,000 tosses every dollar amount in it would change. We would like a number that describes the stake itself, however long you play: how fast the money grows *per toss*. This page finds that number.
+
+::: {.callout-note}
+## What you need from Part 1.1
+
+The game has not changed. A coin lands heads with chance $p$ and tails with chance $q = 1 - p$, and our coin has $p = 0.6$. At every toss you stake the fraction $f$ of the money that you hold, at even money. So a head multiplies your money by $1 + f$, and a tail multiplies it by $1 - f$.
+
+This page uses two more things.
+
+- **The gambler in the middle.** Line up a crowd of gamblers from poorest to richest, and take the one halfway along. That gambler throws a share $p$ of heads. We follow them, and not the average, because a few lucky gamblers can carry an average.
+- **The mean.** A random variable is a number that chance decides, and it gets a capital letter. Its mean, $\mathbb{E}[X]$, is each of its values times the chance of that value, added up.
+
+This page brings in five letters, and it names each one when it comes. Later, if you forget one, look in [the table of letters](../favorable-games-press-play/#letters) on Part 1.5.
+:::
+
+## At a stake of 10%, the gambler in the middle gains 1.5% a toss
+
+Take the stake of 10% first. The gambler in the middle throws 60% heads, which is 6 heads and 4 tails for every ten tosses. Together those ten tosses multiply the money by
+
+$$
+1.1^6 \times 0.9^4 = 1.1623 .
+$$
+
+Ten tosses add about 16%. What does one toss add? We need the number that gives 1.1623 when it is multiplied by itself ten times. That is the tenth root of 1.1623, which is 1.0152. So the money grows by about 1.5% per toss.
+
+That is the gambler in the middle. What about everyone else? There is a famous law that covers every gambler, the law of large numbers, and we will get to it soon. But it is a law about *averages*. To take an average you add things up, and our money comes from multiplying. Logarithms fix that.
+
+## Logs turn multiplying into adding
+
+You have probably met $\log_2$ in a course on algorithms, where it counts doublings: $\log_2 8 = 3$, because $8 = 2 \times 2 \times 2$. In this series $\log$ always means the *natural* logarithm, which uses the number $e = 2.718\ldots$ in place of 2, because that makes the calculus easier. In Python it is `math.log`, and on a calculator it is the "ln" key. We need three facts about it:
+
+- $\log(a \times b) = \log a + \log b$. Multiplying numbers adds their logs.
+- $\log 1 = 0$. A number above 1 has a positive log, and a number below 1 has a negative log.
+- $e^{\log x} = x$. Raising $e$ to the log brings the number back.
+
+So where a head *multiplies* your money by 1.1, it *adds* $\log 1.1 = 0.09531$ to the log of your money. A tail adds $\log 0.9 = -0.10536$. @tbl-logs follows one gambler through five tosses at this stake: heads, tails, tails, heads, tails. They are the five tosses of Part 1.1, with a column for the logs and a running total.
+
+| Toss | Result | Factor | Money | Log of the factor | Total of the logs |
+|:-:|:-:|:-:|:-:|:-:|:-:|
+| 1 | heads | 1.1 | 1.100 | +0.09531 | +0.09531 |
+| 2 | tails | 0.9 | 0.990 | −0.10536 | −0.01005 |
+| 3 | tails | 0.9 | 0.891 | −0.10536 | −0.11541 |
+| 4 | heads | 1.1 | 0.980 | +0.09531 | −0.02010 |
+| 5 | tails | 0.9 | 0.882 | −0.10536 | −0.12546 |
+
+: Five tosses at a stake of 10%. The factors multiply to the money, and the logs of the factors add up to the log of the money. {#tbl-logs}
+
+Check the last row: $e^{-0.12546} = 0.882$, the money after five tosses. The total is below 0 because the money is below the \$1 it started from.
+
+Let's name the columns. The whole series uses these five letters.
+
+| Letter | Its name | Where it is in @tbl-logs |
+|:-:|:--|:--|
+| $S_n$ | your **fortune**: the money that you hold after $n$ tosses | the column "Money" |
+| $V_k$ | the **factor** of toss $k$: the number by which it multiplies your fortune | the column "Factor" |
+| $W_k = \log V_k$ | the **log factor** of toss $k$ | the column "Log of the factor" |
+| $Z_n = S_n / S_0$ | your **multiple**: how many times you have multiplied your starting money | the column "Money" again, because you started with \$1 |
+| $L_n = \log Z_n$ | your **total growth** | the column "Total of the logs" |
+
+: Five letters for the columns of @tbl-logs. {#tbl-names}
+
+The small number beside a letter counts tosses. We write $k$ for any one toss, and $n$ for the number of tosses so far. So $V_3$ is the factor of toss 3, which is 0.9 in the table, and $S_0$ is the money that you start with. All five letters are capitals, because they depend on the coin. ($S_0$ is the one exception. You know it before the first toss.)
+
+Three lines tie the letters together. First, the factors multiply to the fortune:
+
+$$
+S_n = S_0 \times V_1 \times V_2 \times \cdots \times V_n .
+$$
+
+Second, divide by $S_0$, and you get the multiple:
+
+$$
+Z_n = \frac{S_n}{S_0} = V_1 \times V_2 \times \cdots \times V_n .
+$$
+
+Third, take the log of this line. The log of a product is the sum of the logs, so the total growth is the sum of the log factors. (The L is for log.)^[This is equation (2.3) in Breiman's paper, and $W_k$ is his letter.]
+
+$$
+L_n = \log Z_n = W_1 + W_2 + \cdots + W_n .
+$$
+
+## In a long run, the average step settles down
+
+Think of the last column of @tbl-logs as a staircase. Each head is a step up of 0.09531, and each tail is a step down of 0.10536. After $n$ tosses the average step is
+
+$$
+\overline{W}_n = \frac{W_1 + W_2 + \cdots + W_n}{n} = \frac{L_n}{n} .
+$$
+
+A bar over a letter means an average. So the average step is the total growth, shared out over the tosses. After the five tosses in the table the average step is $-0.12546/5 = -0.02509$. That is a step down, because this gambler has thrown only two heads in five tosses. What happens in a longer run? The program follows one gambler for 100,000 tosses:
+
+```{python}
+#| label: settle
+#| code-fold: false
+import math
+import random
+
+random.seed(14)
+heads, total = 0, 0.0
+for n in range(1, 100_001):
+    if random.random() < 0.6:
+        heads, total = heads + 1, total + math.log(1.1)
+    else:
+        total = total + math.log(0.9)
+    if n in (10, 100, 1_000, 10_000, 100_000):
+        print(f"{n:>7,} tosses: {heads / n:6.2%} heads, average step {total / n:+.4f}")
+```
+
+The share of heads jumps about at first, and then it closes in on 60%. The **law of large numbers** says that this happens with probability 1: the share of heads closes in on the chance of heads, $p$. So in the long run a share $p$ of your steps are $\log(1 + f)$ and a share $q$ are $\log(1 - f)$, and your average step closes in on
+
+$$
+p \log(1 + f) + q \log(1 - f) .
+$$
+
+This number is the **growth rate** of the stake $f$. For the 10% stake on our coin, 60% of your steps are $+0.09531$ and 40% are $-0.10536$, and the growth rate is
+
+$$
+0.6 \times 0.09531 + 0.4 \times (-0.10536) = 0.01504 .
+$$
+
+We have met it before in another form. A step of 0.01504 in the log multiplies the money by $e^{0.01504} = 1.0152$, and that is the 1.5% per toss of the gambler in the middle.
+
+Was that one gambler's luck? @fig-settle follows twenty gamblers, each with coins of their own. After ten tosses their average steps lie anywhere between −0.025 and +0.095, and eight of the twenty have lost money so far. After 10,000 tosses all twenty lie between 0.0125 and 0.0169. They close in on the growth rate from both sides.
+
+```{python}
+#| label: fig-settle
+#| fig-cap: "The average step of twenty gamblers who stake 10% on the 60% coin, after 1 to 10,000 tosses. The amber line is the growth rate of this stake, 0.0150. The tosses are drawn on a log scale, so each gridline is ten times as many tosses as the one before."
+rng = np.random.default_rng(1961)
+heads_20 = rng.random((20, 10_000)) < 0.6
+steps_20 = np.where(heads_20, np.log(1.1), np.log(0.9))
+tosses = np.arange(1, 10_001)
+average_20 = steps_20.cumsum(axis=1) / tosses
+rate_10 = 0.6 * np.log(1.1) + 0.4 * np.log(0.9)
+# the numbers that the text quotes
+after_10, after_all = average_20[:, 9], average_20[:, -1]
+assert (round(after_10.min(), 3), round(after_10.max(), 3), int((after_10 < 0).sum())) == (-0.025, 0.095, 8)
+assert (round(after_all.min(), 4), round(after_all.max(), 4)) == (0.0125, 0.0169)
+fig, ax = plt.subplots(figsize=(7.4, 3.3))
+for path in average_20:
+    ax.plot(tosses, path, color=fp.PURPLE, lw=0.9, alpha=0.5)
+ax.axhline(rate_10, color=fp.AMBER, lw=2)
+ax.axhline(0, color=fp.INK, lw=1, ls="--")
+ax.text(11_500, rate_10, "0.0150", color=fp.AMBER, va="center")
+ax.set_xscale("log")
+ax.set_xlim(1, 10_000)
+ax.set_xticks([1, 10, 100, 1_000, 10_000], ["1", "10", "100", "1,000", "10,000"])
+ax.xaxis.grid(True, color=fp.RULE, lw=0.8)
+ax.set_axisbelow(True)
+ax.minorticks_off()
+ax.set_ylim(-0.11, 0.1)
+ax.set_xlabel("tosses so far")
+ax.set_ylabel("average step")
+fig.tight_layout()
+plt.show()
+```
+
+## One toss is enough to work out the growth rate
+
+You do not need 100,000 tosses to find the growth rate. Look at a single toss before it lands. The factor $V_k$ and the log factor $W_k$ are random variables, and @tbl-toss gives the distribution of each: its two values, their chances, and its mean.
+
+| | Heads, chance 0.6 | Tails, chance 0.4 | Mean |
+|---|:-:|:-:|:-:|
+| The factor, $V_k$ | 1.1 | 0.9 | 1.02 |
+| The log factor, $W_k$ | +0.09531 | −0.10536 | 0.01504 |
+
+: One toss of our coin before it lands, staking 10%. Each mean is the value on heads times $p$ plus the value on tails times $q$. Here those are 0.6 and 0.4. {#tbl-toss}
+
+The mean in the last row is the sum we have just worked out, each step times its chance. So **the growth rate of a stake is the mean of one toss's log factor.**
+
+Look at the order of the work. We took the log of each *value* first, and then the mean of the logs. The other order, the log of the mean, gives another number: $\log 1.02 = 0.0198$, which is more than 0.01504. The mean of a log is not the log of the mean.
+
+The first row of the table shows why the two differ, and why the average and the gambler in the middle part ways. The mean factor is $p(1 + f) + q(1 - f) = 1 + (p - q)f$: every dollar that you stake earns $p - q$ on average. Here it is $1 + 0.2 \times 0.1 = 1.02$. A coin does not know how rich its gambler is. So in a big crowd 60% of the money in the room grows by 10% at each toss and 40% of it shrinks by 10%, and the average fortune grows by 2% a toss.
+
+The gambler in the middle grows by only 1.5% a toss. The missing half a percent is the cost of swinging up and down. Win a share $f$ and then lose a share $f$, and you hold $(1 + f)(1 - f) = 1 - f^2$ of what you had. At a stake of 10% that is $1.1 \times 0.9 = 0.99$. The two changes cancel when you add them, but a fortune multiplies. The gambler in the middle has four such pairs in every ten tosses, and they cost about 4% in ten tosses. That is most of the gap.
+
+## The formula, for any coin and any stake
+
+Now collect what we have, for a coin that lands heads with chance $p$ and a stake of $f$. A head multiplies your fortune by $1 + f$ and a tail by $1 - f$. So the log factor is $\log(1 + f)$ with chance $p$ and $\log(1 - f)$ with chance $q$, and its mean is
+
+$$
+\mu(f) = \mathbb{E}[W_k] = p \log(1 + f) + q \log(1 - f) .
+$$
+
+The letter $\mu$ is the Greek m, pronounced "mew", and it is the usual letter for a mean. We write $\mu(f)$ because the growth rate depends on the stake $f$. The number in the brackets is called the *argument*: you put a stake in, and you get a growth rate out. The growth rate depends on the coin as well, through $p$. We leave the $p$ out, because the coin stays the same while we try one stake after another.
+
+Keep three things apart. The log factor $W_k$ is one step, and it is random. The total growth $L_n$ is the sum of $n$ steps, and it is random too. The growth rate $\mu(f)$ is the mean of one step. It is a fixed number, and that is why it has a small Greek letter.
+
+What does it say about the gambler in the middle? A share $p$ of that gambler's tosses are heads and a share $q$ are tails, so their average step is exactly $\mu(f)$. After $n$ tosses the steps add up to $n\,\mu(f)$. That is their total growth $L_n$, the log of their multiple, so raise $e$ to it:^[This holds when $pn$ is a whole number of heads. For other $n$ the gambler in the middle is within one head of it.]
+
+$$
+\text{the middle fortune after } n \text{ tosses} = S_0\, e^{n \mu(f)} .
+$$
+
+For the 10% stake, 100 tosses turn the middle gambler's \$1 into $e^{100 \times 0.01504} = e^{1.504} = 4.50$ dollars, as we found before. A thousand tosses turn it into $e^{15.04}$, about 3.4 million dollars.
+
+What does it say about you? With probability 1 your own average step closes in on $\mu(f)$ as well, whatever luck you start with. Your money need not match the middle gambler's, because luck can keep you ahead or behind for a long time. But the total of your log factors is $n$ times your average step, and that settles the long run:
+
+- if $\mu(f)$ is above 0, the total climbs without limit, and so does your fortune;
+- if $\mu(f)$ is below 0, the total falls without limit, and your fortune shrinks toward 0;
+- if two gamblers see the same tosses, the one whose stake has the larger growth rate ends up far ahead, because the gap between their totals keeps widening.
+
+**The best stake is the one with the largest growth rate.**
+
+## Part 1.2 in three sentences
+
+1. Logs turn the product of your factors into a sum, so your total growth $L_n$ is the sum of $n$ log factors.
+2. With probability 1 your average step closes in on the growth rate $\mu(f) = p \log(1 + f) + q \log(1 - f)$, which is the mean of one toss's log factor.
+3. If the growth rate is above 0 your fortune grows without limit, if it is below 0 your fortune shrinks toward 0, and the best stake is the one with the largest growth rate.
+
+::: {.callout-tip}
+## Try it yourself: the coin that lands heads 70% of the time, again
+
+1. You stake 10% on every toss. What is your growth rate?
+2. Starting from \$1, what does the gambler in the middle hold after 100 tosses?
+3. A classmate stakes 50%. They say: "A head multiplies my money by 1.5 and a tail by 0.5. The mean of that is $0.7 \times 1.5 + 0.3 \times 0.5 = 1.2$, so my money grows by 20% a toss." What grows by 20% a toss? And by how much does the money of the gambler in the middle grow?
+:::
+
+::: {.callout-note collapse="true"}
+## Answers
+
+1. $\mu(0.1) = 0.7 \log 1.1 + 0.3 \log 0.9 = 0.0667 - 0.0316 = 0.0351$.
+2. With one more digit the growth rate is 0.03511. After 100 tosses the steps add up to $100 \times 0.03511 = 3.511$, so the gambler in the middle holds $e^{3.511} = 33.5$ dollars.
+3. The average of a large crowd grows by 20% a toss. That is the mean factor, and a few lucky gamblers carry it. The gambler in the middle grows with the mean of the *log*: $\mu(0.5) = 0.7 \log 1.5 + 0.3 \log 0.5 = 0.2838 - 0.2079 = 0.0759$. A step of 0.0759 in the log multiplies the money by $e^{0.0759} = 1.079$, so the gambler in the middle gains 7.9% a toss, and not 20%.
+:::
+
+Next comes [Part 1.3](../favorable-games-stake-your-edge/). The growth rate is a curve with a top, and the top is the best stake.
+
+{{< series-nav bottom >}}
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| include: false
+# Cover: the claim of this page. The average step of every gambler closes in on the growth rate.
+fig, ax = plt.subplots(figsize=(1200 / 140, 630 / 140))
+for path in average_20:
+    ax.plot(tosses, path, color=fp.PURPLE, lw=1.1, alpha=0.5)
+ax.axhline(rate_10, color=fp.AMBER, lw=2.5)
+ax.axhline(0, color=fp.INK, lw=1, ls="--")
+ax.text(900, rate_10 + 0.012, "the growth rate of the stake", color=fp.AMBER, fontsize=12, ha="center")
+ax.set_xscale("log")
+ax.set_xlim(1, 10_000)
+ax.set_xticks([1, 10, 100, 1_000, 10_000], ["1", "10", "100", "1,000", "10,000"])
+ax.minorticks_off()
+ax.set_ylim(-0.11, 0.1)
+ax.set_xlabel("tosses so far", fontsize=11)
+ax.set_ylabel("average step in the log of the money", fontsize=11)
+fig.suptitle("Twenty gamblers, one stake: their average steps settle", fontsize=14, fontweight="bold")
+fig.tight_layout()
+fp.save_cover(fig, ".")
+```
