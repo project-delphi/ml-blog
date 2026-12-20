@@ -78,6 +78,9 @@ $X$ takes the value $x$. So $P(H_k = 1) = p$ says that toss $k$ is a head with c
   in squared units, dollars squared for a variable in dollars.
 - $\\operatorname{SD}$ is the **standard deviation**: the square root of the variance, and the
   usual distance from the mean. It is in the units of the variable itself.
+- $\\operatorname{binom}(n, h, p) = \\binom{n}{h}\\, p^h (1 - p)^{n-h}$ is the **binomial probability**:
+  the chance of exactly $h$ heads in $n$ tosses of a coin that lands heads with chance $p$.
+  Several tables use it, also for tails and for the wins of a horse.
 
 **How to read a letter.** A capital letter is a random variable, something that chance has not
 decided yet: $S_n$, $\\overline{W}_n$. The same letter written small is a known number, a value
@@ -344,10 +347,12 @@ def sentences(text):
 def localise(text, slug):
     """Cross-references work only inside their own post. Turn them into links to it."""
     url = f"../../../posts/{slug}/"
+    # Links to other posts first: the links made below already start at this page.
+    text = text.replace("](../", "](../../../posts/")
+    text = re.sub(r"(^|[.!?] )@tbl-rv", r"\1The table", text)
     text = text.replace("@tbl-rv", "the table")
     text = re.sub(r"@(tbl-[\w-]+)", rf"[a table of the post]({url}#\1)", text)
-    text = re.sub(r"@(fig-[\w-]+)", rf"[a figure of the post]({url}#\1)", text)
-    return text.replace("](../", "](../../../posts/")
+    return re.sub(r"@(fig-[\w-]+)", rf"[a figure of the post]({url}#\1)", text)
 
 
 def build():

@@ -269,3 +269,27 @@ side material in closed boxes. A visible "Try it yourself" box on a *new* case, 
   reserve). "Final ratio" stands for the limit: Part 3 keeps the limit sign inside its Fatou box.
 - **Reviews.** Ravi asked for one deep review per post and a connecting review (2026-12-19). Briefs and reports
   are in the session's scratchpad, not in the repo. `mk_review.py` marks the play lab's place in `page.md`.
+- **The binomial probability is a named function (Ravi, 2026-12-19).** Ravi on Part 1's table: improve "which
+  has the same chance", "make a function of n,h,p and note the function below as the binomial probability".
+  So $\operatorname{binom}(n, h, p) = \binom{n}{h} p^h (1 - p)^{n-h}$ is defined under Part 1's table, and every
+  table that needs it uses the name and says in one line under its caption what it is (Parts 3, 5, 7, Many
+  Horses; tails are `binom(n, t, q)`, a horse's wins `binom(n, j, p_i)`). A row never says "with the same chance".
+- **What the sixteen reviews found, and what was done (2026-12-19).** No reviewer found a wrong number in a
+  table or a body, apart from rounding. The errors were in sentences. Fixed: the promise of a capital Greek
+  letter for Part 5 (Parts 1, 2); "the same lab with the random variables of @tbl-rv" (false in most posts);
+  capitals for values that happened in lab steps; the mean-variance post's "long odds are not small bets"
+  (wrong: at Kelly's stake a win adds exactly the edge, so the misfit follows the edge, and the odds only decide
+  its sign); claims true only on the 60% coin or only from $500 (Parts 6, 7); "nobody gets far ahead" without
+  "more than a small chance" (landing page, mean-variance); two measures of the cut (the cut post now says which
+  it uses); $\lambda_i$ against $f_i$ (Many Horses now bridges); links on the variables page that left the site.
+- **Still open from the reviews.** (1) Every reviewer found the first column of `@tbl-rv` too narrow: labels of
+  six to twelve lines. (2) Cells that still have numbers or words only (Part 1 `S_n` variance, Part 3 row 3,
+  Part 5 rows 1, 2, 7, Part 8 `V_k` and `W_k`, Part 10 small-world rows, the overlap post). The reports give a
+  checked formula for each. (3) Part 4's table has no SD column. (4) $d$ has five meanings across the series, and
+  Part 6 uses $t$ and $m$ twice. (5) Parts 8, 9, 10 have no table of letters. (6) Clarity: the reviewers rate
+  ease of reading 5 to 7, mostly for crowded paragraphs, and Parts 1, 5, 8, 9, 10 run 6,200 to 8,500 open words
+  against the 4,200 to 5,600 of the pattern. (7) Part 5: "typical gap" is defined by the middle game by money,
+  and the learner's table prints the middle of the gaps (20.85 against 25.8 after 1,000 tosses). (8) Mean-variance
+  post: the bold rule says variance and the formula uses the mean of the square. The sixteen reports, with the
+  briefs that produced them, are in `notes/reviews-2026-12-19/`. Each lists its findings with the first words
+  of the paragraph, so they can be worked through one post at a time.

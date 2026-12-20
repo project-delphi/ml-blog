@@ -220,10 +220,11 @@ def pair(cell):
 
 
 c.holds(
-    "tbl-rv gives the general case first: P(I = i) = p_i, P(D_i = o_i) = p_i",
+    "tbl-rv gives the general case first: P(I = i) = p_i, P(D_i = o_i) = p_i, V_k = f_i o_i + b",
     "P(I = i) = p_i" in rv[0][1]
     and "P(D_i = o_i) = p_i" in rv[3][1]
-    and "P(V_k = f_i\\,o_i + b) = p_i" in rv[4][1],
+    and "V_k = f_i\\,o_i + b" in rv[4][1]
+    and "b + \\sum_i p_i f_i\\,o_i" in rv[4][2],
 )
 c.cell("tbl-rv: mean of a dollar on Byte", 0.3 * 3.8, pair(rv[3][2])[0])
 c.cell("tbl-rv: variance of a dollar on Byte", 3.8**2 * 0.21, pair(rv[3][3])[0])
@@ -236,7 +237,7 @@ factors = np.array(
 )
 mean_v = float(P @ factors)
 c.prose(
-    "With the best split: <> with chance 0.5, <> with chance 0.3, and <> with chance 0.2 | <> | <> | <> |",
+    r"With the best split: <> with chance 0.5, <> with chance 0.3, and <> with chance 0.2 | ${b + \sum_i p_i f_i\,o_i}$ <br> <> | <> | <> |",
     *factors,
     mean_v,
     float(P @ (factors - mean_v) ** 2),

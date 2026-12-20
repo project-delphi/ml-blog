@@ -804,8 +804,8 @@ c.holds(
     abs(S.play(1.0, days, S.LOAN, S.TRADE).sum() - S.play(1.0, days).sum()) < 1e-9,
 )
 c.prose(
-    "For a stake of 100% it gives $0.025 + 0.093 - 0.0346/2 = <>$, as in the program.",
-    0.025 + 0.093 - 0.0346 / 2,
+    "For a stake of 100% it gives $0.025 + 0.093 - 0.0344/2 = <>$, as in the program.",
+    0.025 + 0.093 - 0.0344 / 2,
 )
 c.holds(
     "the variance with one more digit",

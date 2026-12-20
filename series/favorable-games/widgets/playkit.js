@@ -608,7 +608,7 @@ export const PLAY = {
     controls: [
       { key: "p", label: "Chance of a win, p", short: "the chance, p", min: 0.05, max: 0.95, step: 0.01, value: 0.4, fmt: "x2" },
       { key: "o", label: "Odds, o", short: "the odds, o", min: 1.1, max: 6, step: 0.05, value: 3, fmt: "x2" },
-      { key: "c", label: "The friend's cut, c", short: "the cut, c", min: 0, max: 0.25, step: 0.01, value: 0, fmt: pct },
+      { key: "c", label: "The friend's cut", short: "the cut", min: 0, max: 0.25, step: 0.01, value: 0, fmt: pct },
       { key: "f", label: "Stake, f", short: "the stake, f", min: 0, max: 0.95, step: 0.01, value: 0.1, fmt: "x2" },
     ],
     odds: ({ o, c }) => oddsAfterCut(o, c),
