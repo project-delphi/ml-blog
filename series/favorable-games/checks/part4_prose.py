@@ -296,9 +296,11 @@ for climbs, times, chance in c.table("tbl-bounds"):
 c.prose("a climb multiplies the trader's ratio by at least $1/0.8 = <>$", 1 / 0.8)
 c.prose("by at least $1.25^2 = <>$", 1.25**2)
 c.prose(
-    "being <> times as rich as Kelly is at most $1/1.5625 = <>$", 1.5625, 1 / 1.25**2
+    "So the bound for two climbs is $1/1.5625 = 0.8^2 = <>$, and for three climbs it is $0.8^3 = <>$.",
+    1 / 1.25**2,
+    0.8**3,
 )
-c.prose("For three climbs it is $1/1.25^3 = <>$", 1 / 1.25**3)
+c.holds("... and 0.8 cubed is 1 over 1.25 cubed", abs(0.8**3 - 1 / 1.25**3) < 1e-12)
 
 
 def climb_chances(f, low, high, last, most=12):
@@ -566,7 +568,13 @@ def half(past):
 
 c.prose("and its ratio stays at <>.", 1.25**4)
 c.prose("Two heads at the start bring it to $1.25^2 = <>$, which is.", 1.25**2)
-c.prose("two more heads bring it only to $0.625 \\times 1.25^2 = <>$", 0.625 * 1.25**2)
+c.prose("two heads bring it only to $0.625 \\times 1.25^2 = <>$", 0.625 * 1.25**2)
+c.prose(
+    "the ratio is $1.25 \\times 0.625 = <>$, and one more head brings it only to <> as well",
+    1.25 * 0.625,
+    1.25 * 0.625 * 1.25,
+)
+c.prose("So every other way stays at <> or below.", 1.25)
 c.prose("and the chance is $0.6 \\times 0.6 = <>$", 0.36)
 c.prose("with a ratio of $1.25^3 = <>$ and a chance of $0.6^3 = <>$", 1.25**3, 0.6**3)
 c.prose("the ratio is back at $1.5625 \\times 0.625 = <>$", 1.5625 * 0.625)
@@ -638,8 +646,13 @@ c.prose(
     0.6 * math.log(1.1 / 1.2) + 0.4 * math.log(0.9 / 0.8),
 )
 c.prose(
-    "a gambler with 600 heads still holds <> times Kelly's money",
+    "After 1,000 tosses with 600 heads this gambler holds <> times Kelly's money.",
     (1.1 / 1.2) ** 600 * (0.9 / 0.8) ** 400,
+)
+c.prose("would hold $3 \\times 10^{-24}$ times Kelly's money after the same tosses")
+c.holds(
+    "... a stake of 50% after 600 heads and 400 tails",
+    round(1.25**600 * 0.625**400 / 1e-24) == 3,
 )
 c.prose("holds \\$4 against Kelly's \\$1.44, a ratio of <>", 4 / 1.44)
 c.prose(
@@ -648,6 +661,72 @@ c.prose(
     0.6**2,
     1 - 0.6**2,
     float(SIX**2 * Fraction(4) / Fraction(144, 100)),
+)
+
+# --- after the reader's review of the five pages (2026-12-20) ------------------------------------
+# Part 4.1: the folded number is the mean of the whole game
+ends_41 = {"HH": 1.25 / 1.2 * 2, "HT": 0.0, "TH": 0.625 / 1.2, "TT": 0.625 / 0.8}
+c.prose(
+    "the last number is $0.36 \\times <> + 0.24 \\times 0 + 0.24 \\times <> + 0.16 \\times <> = 1$",
+    ends_41["HH"],
+    ends_41["TH"],
+    ends_41["TT"],
+)
+c.holds(
+    "... and it is 1",
+    abs(0.36 * ends_41["HH"] + 0.24 * ends_41["TH"] + 0.16 * ends_41["TT"] - 1) < 1e-12,
+)
+c.prose("say the <> at the top", ends_41["HH"])
+
+# Part 4.2: the other six ways of the exercise never get above 1.25
+others = []
+for way in product("HT", repeat=3):
+    if way[:2] != ("H", "H"):
+        x, top = 1.0, 1.0
+        for toss in way:
+            x *= 1.25 if toss == "H" else 0.625
+            top = max(top, x)
+        others.append(top)
+c.holds("six other ways, none above 1.25", len(others) == 6 and max(others) == 1.25)
+
+# Part 4.5: the "or more" chances add up to the mean, and the row of M adds up to the climb table
+c.prose(
+    "For the rival of the table it is $<> + <> + <> + <> + <> + \\dots = <>$.",
+    exact[1],
+    exact[2],
+    exact[3],
+    exact[4],
+    exact[5],
+    sum(exact[1:]),
+)
+c.holds(
+    "the mean is the sum of the or-more chances",
+    abs(
+        sum(m * (exact[m] - exact[m + 1]) for m in range(1, 12))
+        + 12 * exact[12]
+        - sum(exact[1:])
+    )
+    < 1e-9,
+)
+c.prose("With the levels 0.5 and 1 that is $0.5/0.5 = <>$.", 0.5 / (1 - 0.5))
+c.prose(
+    "The chance of 4 or more is $<> + <> = <>$, so <>%.",
+    exact[4] - exact[5],
+    exact[5],
+    exact[4],
+    100 * exact[4],
+)
+c.prose(
+    "The chance of 1 or more is $1 - <> = <>$, so <>%.",
+    exact[0] - exact[1],
+    exact[1],
+    100 * exact[1],
+)
+c.prose("The chance of 5 climbs or more is <>%.", 100 * exact[5])
+c.prose("With the levels 0.5 and 1 that is $1/2^m$.")
+c.holds(
+    "the climb lab is on the lab page, and the story page points at it",
+    "{#climb-lab}" in c.raw and "favorable-games-press-play-4/#climb-lab" in c.raw,
 )
 
 c.finish()

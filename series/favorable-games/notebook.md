@@ -487,6 +487,9 @@ before it. Commit one part at a time.
   tree of Part 3.3 on page 4.1).
 - Old H3 sections become H2 on their page, and a long section gets two or three H2 headings that
   each state a claim.
+- A story page that runs long gives its lab to the lab page. The reader's report judged page 4.4 at 40
+  to 45 minutes, so the section with the climb lab moved to page 4.5 (`{#climb-lab}`), between the
+  table and the play lab, and page 4.4 points at it. A lab page may hold two labs.
 - After each part is cut, one reader agent reads its pages in order and writes a report to
   `notes/reviews-2026-12-20/split-partN-reader.md`. The reports for Parts 2 and 3 found five wrong
   statements between them (a summary that held only among bets with the same edge, a lab step that
