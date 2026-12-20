@@ -1,0 +1,239 @@
+---
+title: "Favorable Games, Part 6.5: A Guess That Is Nearly Right"
+subtitle: "Is Breiman's guess about the fastest strategy right for a coin at even money? A computer searches, and finds that it is wrong, but never by more than 0.13 of a toss. All that looking at the goal can save is four tosses in 690."
+description: "Is Breiman's guess about the fastest strategy right for a coin at even money? A computer improves a strategy one bet at a time, and finds that the guess is wrong on a coin that lands heads 60% of the time, but never by more than 0.13 of a toss. All that looking at the goal can save is four tosses in 690. As a theorem the guess is wrong, and as advice it is excellent."
+author: "Ravi Kalia"
+date: "2026-12-16"
+order: 6.5
+draft: true
+categories: [Favorable Games, Mathematics, Statistics]
+image: "./cover.png"
+tags: [kelly-criterion, breiman, dynamic-programming, policy-iteration, conjecture, probability]
+jupyter: favorable-games-blog
+series-dir: ../../series/favorable-games
+bibliography: ../../series/favorable-games/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![A Guess That Is Nearly Right](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import json
+
+import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.ticker import FuncFormatter
+
+from favgames import kelly as K
+from favgames import plot as fp
+from favgames import race as Rc
+from favgames import rbridge
+from favgames.paths import CACHE
+
+fp.setup()
+mu_star = K.coin_growth_star(0.6)
+best = json.loads((CACHE / "race-best.json").read_text())  # favgames.runs.race_best
+dollars = FuncFormatter(lambda v, _: rf"\${v:,.0f}")
+```
+
+[Part 6.4](../favorable-games-bet-to-the-goal/) tested Breiman's guess about the fastest strategy in the two-thirds game, and there it is wrong. A first bet of \$5 beats every threshold rule.
+
+But Breiman made his guess for a coin at even money. This page asks whether it is right for the 60% coin. Nothing comes out in whole dollars there, so a computer has to search. Then the page adds up what looking at the goal is worth.
+
+::: {.callout-note}
+## What you need from Parts 6.2 to 6.4
+
+The coin is still Part 1's. It lands heads with chance $p$, above one half, and tails with chance $q = 1 - p$, and it pays even money. The Kelly gambler stakes $f^* = p - q$ of their money on every toss, so a head multiplies it by $2p$ and a tail by $2q$. On the 60% coin Kelly stakes 20%, and those are 1.2 and 0.8 ([Part 1.3](../favorable-games-stake-your-edge/)). This page uses five more things.
+
+- **The floor** is the first item of the bill alone, $\log x/\mu^*$. On average, no strategy reaches the goal in fewer tosses. For \$1,000,000 on the 60% coin it is 686.13 tosses, and Kelly needs 690.27 ([Part 6.3](../favorable-games-the-floor/)).
+- **The bills of four gamblers.** In the race to \$1,000,000 Kelly pays 4.14 tosses on top of the floor, for the way past the goal. The splitter needs 724.69 tosses, the learner 818.76, and a gambler who always stakes 30% needs 944.80 ([Part 6.2](../favorable-games-the-bill/)).
+- **The bet to the goal** is the bet with which a win takes you exactly to the goal. From \$900,000 it is \$100,000, where Kelly bets \$180,000 ([Part 6.4](../favorable-games-bet-to-the-goal/)).
+- **A threshold rule** plays like Kelly below a certain share of the goal, the threshold $\xi_0$, and bets to the goal from there on. Breiman guessed that the fastest strategy is such a rule ([Part 6.4](../favorable-games-bet-to-the-goal/)).
+- **Stepping stones** are the amounts from which Kelly's own bets land exactly on the goal. In the two-thirds game a bet of \$5 beat every threshold rule, because it leaves you on a stepping stone after a loss ([Part 6.4](../favorable-games-bet-to-the-goal/)).
+
+The letters of Parts 1 to 5 are in their tables of letters, on [Part 1.5](../favorable-games-press-play/#letters), [Part 2.4](../favorable-games-press-play-2/#letters), [Part 3.5](../favorable-games-press-play-3/#letters), [Part 4.5](../favorable-games-press-play-4/#letters) and [Part 5.7](../favorable-games-press-play-5/#letters). The letters that Part 6 adds are in [the table of letters](../favorable-games-press-play-6/#letters) on Part 6.6.
+:::
+
+## On the 60% coin the guess is wrong too, but only a little
+
+Breiman's guess was about a coin at even money. So is it right for our 60% coin?
+
+Here nothing comes out in whole dollars, so we let a computer look for the fastest strategy. The next two sections show how it searches, and what it finds. In short, it finds the same thing again, on a smaller scale. The coin has its stepping stones too. One of them is at $1/(2p)$ of the goal, because from there Kelly's stake takes you exactly to the goal. On the 60% coin that is 83.3% of the goal, and $83.3\% \times 1.2 = 100\%$. From about 78% of the goal on, the fastest strategy bets to the goal, just as Breiman expected. Below that it stays near Kelly's 20%, but it stakes a little more or a little less when that takes it to a better place.
+
+So as far as a computer can tell, the guess is wrong for the 60% coin too. But it is only *a little* wrong. Wherever you start, the best threshold rule is never more than 0.13 of a toss slower than the fastest strategy.
+
+**As a theorem the guess is wrong. As advice it is excellent.**
+
+## A computer improves a strategy one bet at a time
+
+The computer works with 8,000 amounts of money, evenly spaced between 0 and the goal, and it only makes bets that lead from one of these amounts to another one. It begins with any strategy. Then it repeats two steps.
+
+1. Work out how long the race takes from each amount if you play the strategy that you have.
+2. Go through all the amounts, and try every bet. With the race times of step 1, a bet takes
+
+   $$
+   1 + 0.6 \times (\text{race time after a head}) + 0.4 \times (\text{race time after a tail})
+   $$
+
+   tosses on average. Keep the bet for which this number is smallest.
+
+Step 2 only changes a bet if that makes the race shorter. So the strategy gets better with every round. When nothing changes any more, no change of a bet can make it faster, and the computer stops. Computer scientists call this *policy iteration*.
+
+@fig-best shows the result next to the best threshold rule. (The best threshold rule is the one whose largest delay is smallest, if you look at all starting points from 5% of the goal up. Below 5% the computer plays like Kelly.)
+
+```{python}
+#| label: fig-best
+#| fig-cap: "The fastest strategy on the 60% coin, and the threshold rule that comes closest to it. The threshold rule stakes 20% up to 77% of the goal, and from there on it bets to the goal. Often several stakes are equally good, up to a thousandth of a toss. Then the line shows the one that is closest to 20%. The dotted lines mark two good places to stand: from there, one or two heads with a stake of 20% take you exactly to the goal."
+xi, stake = np.array(best["xi"]), np.array(best["stake"])
+threshold = best["fine"]["xi0"]
+fig, ax = plt.subplots(figsize=(7.4, 3.5))
+ax.plot(xi, stake, color=fp.PURPLE, lw=2)
+ax.plot(xi, np.where(xi < threshold, 0.2, 1 / xi - 1), color=fp.AMBER, lw=1.6, ls="--")
+ax.text(0.41, 0.228, "the fastest strategy", color=fp.PURPLE)
+ax.text(0.41, 0.172, "the best threshold rule", color=fp.AMBER, va="top")
+ax.annotate("from here on, both\nbet to the goal", (0.80, 0.25), xytext=(0.85, 0.262), color=fp.INK,
+            arrowprops=dict(arrowstyle="-", color=fp.MUTED))
+for heads, stone in (("one head", 1 / 1.2), ("two heads", 1 / 1.44)):
+    ax.axvline(stone, ymax=0.44, color=fp.MUTED, lw=1, ls=":")
+    ax.text(stone, 0.012, f" {heads} from\n the goal", color=fp.MUTED, fontsize=9)
+ax.set_xlim(0.4, 1)
+ax.set_ylim(0, 0.32)
+percent = FuncFormatter(lambda v, _: f"{v:.0%}")
+ax.xaxis.set_major_formatter(percent)
+ax.yaxis.set_major_formatter(percent)
+ax.set_xlabel("money, as a share of the goal")
+ax.set_ylabel("stake")
+fig.tight_layout()
+plt.show()
+```
+
+## The fastest strategy steers toward the stepping stones
+
+Look at the right side first. From about 78% of the goal on, the fastest strategy bets to the goal, just as Breiman expected. At 78% this bet is a stake of 28%, so it is even larger than Kelly's. It is worth it, because now one head is enough. With a stake of 20% you would need two.
+
+Below 78% the fastest strategy stays near Kelly's 20%, but its stake goes up to 23% and down to 16%. The reason is the same as with the \$5 on [Part 6.4](../favorable-games-bet-to-the-goal/). One stepping stone is at 83.3% of the goal, one head away from it. Another one is at 69.4%, two heads away. These are good places to stand, and the places between them are worse. Take 77%, for example. A stake of 20% does not get you to the goal from there, and the bet to the goal is a stake of 30%, which is a lot.
+
+So it pays to stay away from 77%. Now suppose that you hold 64% of the goal. If you stake 20%, a head takes you to $64\% \times 1.2 = 77\%$. The fastest strategy stakes 23%, and then a head takes you to 79%. It is only two percentage points more, but from there the rest of the race goes better.^[Measure each place by how many tosses the race takes from there, on average, above its floor. At 69.4% and at 83.3% of the goal that is less than 0.05 of a toss. At 77% it is 0.22, and at 79% it is 0.14.]
+
+How sure is this? The computer works with rounded bets, so it is a calculation and not a proof. But with 4,000 amounts in place of 8,000, the race times change by less than 0.002 of a toss.
+
+The 60% coin needs a computer. But there is a coin at even money on which you can check all of this with a pocket calculator. It is in the closed box.
+
+::: {.callout-note collapse="true"}
+## A coin for which you can check it by hand
+
+There is also a coin at even money on which every threshold rule can be beaten, and you can check it with a pocket calculator. All it takes is a coin on which one tail takes back a whole number of heads.
+
+Take a coin that lands heads with the chance $p = (1 + \sqrt5)/4 = 0.809$. Kelly stakes $p - q = 0.618$ of their money. A head multiplies the money by 1.618, and a tail multiplies it by 0.382. The second number is $1/1.618^2$. So one tail takes back exactly two heads.
+
+We measure the money in units of the goal, so the goal is 1. Let us call it one *step* if your money is multiplied by 1.618. How many tosses does a step take on average? Call this number $m_{\text{step}}$. The first toss always happens. If it is a tail, which has a chance of 0.191, you are two steps lower, and then you have three steps to go. So $m_{\text{step}} = 1 + 0.191 \times 3\,m_{\text{step}}$, and this gives $m_{\text{step}} = 2.34$.
+
+The stepping stones are the places from which Kelly lands exactly on 1. They are at 0.618 (one step), 0.382 (two steps), 0.236 (three steps), and so on.
+
+Start with 0.5225. **A threshold rule** can do five things, depending on its threshold.
+
+- **Threshold above 0.5, up to 0.5225.** You bet to the goal at once. A tail leaves 0.045. From there you take six steps, and they lead to 0.809. There you bet to the goal. If that fails, you are at 0.618, one step from the goal. Together that takes $1 + 0.191 \times (6m + 1 + 0.191\,m) = 3.96$ tosses.
+- **Threshold up to 0.691.** You take one step, to 0.845, and bet to the goal. If that fails, you are at 0.691, and you bet to the goal again. If that fails too, you are at 0.382, two steps from the goal. Together: $m + 1 + 0.191 \times (1 + 0.191 \times 2m) = 3.70$ tosses.
+- **Threshold up to 0.845.** You take one step, to 0.845, and bet to the goal. If that fails, you are at 0.691, and one more step takes you past the goal. Together: $m + 1 + 0.191\,m = 3.79$ tosses.
+- **Threshold above 0.845.** You take two steps, and you are past the goal. That is $2m = 4.68$ tosses.
+- **Threshold of 0.5 or less.** The first bet is the bet to the goal, as in the first line. But on the way up from 0.045 you come to exactly 0.5, and there this rule bets everything. A tail at that point ends the race for ever.
+
+**A better way.** Bet 0.2865 of the goal. (This is an amount, and not a share of your money.) A head takes you to 0.809, and from there you bet to the goal. If that fails, you are on the stepping stone at 0.618. A tail at the first toss leaves you on the stepping stone at 0.236, three steps from the goal. So the race takes
+
+$$
+1 + 0.809 \times (1 + 0.191\,m) + 0.191 \times 3m = 3.51 \text{ tosses,}
+$$
+
+and no threshold rule does it in fewer than 3.70. (The numbers are rounded. The exact starting point is $(5\sqrt5 - 7)/8$, and $m = 1 + 3/\sqrt5$.)
+:::
+
+## To look at the goal saves four tosses in 690
+
+@tbl-all puts everyone who has raced to \$1,000,000 in one list.
+
+| Strategy | Mean number of tosses | What it pays for |
+|:------|:-:|:-------|
+| the floor | 686.13 | Only the way to the goal. Nobody gets below this. |
+| the fastest strategy | 686.19 | The stakes near the goal that are not 20%. It never overshoots. |
+| the best threshold rule | 686.28 | The same, but it costs a little more. |
+| Kelly | 690.27 | The way past the goal. |
+| the splitter | 724.69 | Learning which of two coins it is. |
+| the learner | 818.76 | Learning the coin without any hint. |
+| always 30% | 944.80 | A shortfall on every toss. |
+
+: The race from \$1 to \$1,000,000 on the 60% coin. {#tbl-all}
+
+To look at the goal saves four tosses in 690. And it is enough to look at it late. Suppose that you play like Kelly, and that you hear the goal only when you hold half of it. From then on you play the fastest strategy. That costs you less than a hundredth of a toss. But at some point you have to know the goal. The Kelly gambler never has to. Whatever you wish for, a thousand dollars or a trillion, they are already running the right race, up to a few tosses.
+
+**On average, Kelly is the fastest way to everywhere, to within a few tosses.**
+
+## Part 6.5 in three sentences
+
+1. A computer finds the fastest strategy by changing one bet at a time, as long as some change makes the race shorter.
+2. On the 60% coin the fastest strategy bets to the goal from about 78% of the goal on, and below that it stays near Kelly's 20% but steers toward the stepping stones, so Breiman's guess is wrong there too.
+3. The guess is only a little wrong, because the best threshold rule is never more than 0.13 of a toss slower, and all that looking at the goal can save is four tosses in 690.
+
+::: {.callout-tip}
+## Try it yourself: stepping stones, and one step of the search
+
+These questions are about the 60% coin and a goal of \$1,000,000.
+
+1. Where are the three highest stepping stones, in dollars?
+2. You hold \$780,000. Which stake is the bet to the goal? And from \$800,000? From which amount on is the bet to the goal smaller than Kelly's bet?
+3. One step of the search. From some amount, bet A leads to a race time of 10 tosses after a head and 14 after a tail. Bet B leads to 9 tosses after a head and 16 after a tail. Which of the two does the computer keep?
+4. A classmate says: "So Breiman was wrong. A Kelly gambler should throw the 20% away and learn the fastest strategy." What would you answer?
+:::
+
+::: {.callout-note collapse="true"}
+## Answers
+
+1. One head with Kelly's stake multiplies the money by 1.2. So the highest stone is at $1{,}000{,}000/1.2 = 833{,}333$ dollars. Two heads multiply it by $1.2^2 = 1.44$, and three heads by $1.2^3 = 1.728$. So the next two are at $1{,}000{,}000/1.44 = 694{,}444$ and $1{,}000{,}000/1.728 = 578{,}704$ dollars.
+2. From \$780,000 you need \$220,000 more, and $220{,}000/780{,}000 = 28.2\%$. From \$800,000 you need \$200,000, which is 25%. The bet to the goal is Kelly's bet where 20% of your money is just what you need. That is on the stepping stone at \$833,333. Above it the bet to the goal is the smaller one.
+3. Bet A takes $1 + 0.6 \times 10 + 0.4 \times 14 = 12.6$ tosses on average, and bet B takes $1 + 0.6 \times 9 + 0.4 \times 16 = 12.8$. The computer keeps bet A. Bet B is better after a head, and it loses all the same, because a tail leaves it in a worse place.
+4. "As a theorem the guess is wrong. But look at what there is to win. Kelly needs 690.27 tosses, and the fastest strategy 686.19. That is four tosses, less than 1% of the race. And the fastest strategy has to know the goal. With Kelly's 20% you run nearly the fastest race to every goal at once."
+:::
+
+Next comes [Part 6.6](../favorable-games-press-play-6/), the lab of Part 6. It puts the random variables of these pages in one table, and then you run races of your own, play by play.
+
+{{< series-nav bottom >}}
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| include: false
+# Cover: the claim of this page. The fastest strategy next to Breiman's guess.
+fig, ax = plt.subplots(figsize=(1200 / 140, 630 / 140))
+ax.plot(xi, stake, color=fp.PURPLE, lw=3)
+ax.plot(xi, np.where(xi < threshold, 0.2, 1 / xi - 1), color=fp.AMBER, lw=2.2, ls="--")
+ax.text(0.41, 0.238, "the fastest strategy, found by a computer", color=fp.PURPLE, fontsize=12.5)
+ax.text(0.41, 0.168, "the best rule of the kind that Breiman guessed:\nKelly's 20%, and then the bet to the goal", color=fp.AMBER, va="top", fontsize=12.5)
+ax.annotate("from here on, both\nbet to the goal", (0.80, 0.25), xytext=(0.855, 0.268), color=fp.INK, fontsize=12,
+            arrowprops=dict(arrowstyle="-", color=fp.MUTED))
+for heads, stone in (("one head", 1 / 1.2), ("two heads", 1 / 1.44)):
+    ax.axvline(stone, ymax=0.4, color=fp.MUTED, lw=1, ls=":")
+    ax.text(stone, 0.012, f" {heads} from\n the goal", color=fp.MUTED, fontsize=10.5)
+ax.set_xlim(0.4, 1)
+ax.set_ylim(0, 0.32)
+ax.xaxis.set_major_formatter(percent)
+ax.yaxis.set_major_formatter(percent)
+ax.set_xlabel("your money, as a share of the goal, on the 60% coin", fontsize=11)
+ax.set_ylabel("stake", fontsize=11)
+fig.suptitle("Breiman's guess is nearly right: at most 0.13 of a toss too slow", fontsize=14, fontweight="bold")
+fig.tight_layout()
+fp.save_cover(fig, ".")
+```

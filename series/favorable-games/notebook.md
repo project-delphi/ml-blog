@@ -42,6 +42,22 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
       2. Every page N.M gets something to play with. Pages with a lab already have it. The others need a
          small one that fits the page's one idea (my reading: a slider or a play button on that page's own
          picture, not a second copy of the part's play lab).
+- [ ] **Third job, after the second pass** (Ravi, 2026-12-20: "After the planned work is done, can you add in
+      some examples of the wealth distribution over different values of n,p,o,f. Interactive, with button
+      options and the distribution properties, such as mean, median, mode, support, iqr, sd, variance,
+      coefficient of variation, kurtosis etc." and then "Not just S_n, also L_n, W_k, V_k, etc. This could
+      also inspire you to make tests for how good the process is doing, as in when to reject the underlying
+      assumed probabilities"). Two things:
+      1. A distribution explorer: pick the random variable ($V_k$, $W_k$, $L_n$, $S_n$ and the others of the
+         tables), set $n$, $p$, $o$, $f$ with buttons, see the distribution drawn and its properties listed
+         (mean, median, mode, support, IQR, SD, variance, coefficient of variation, skewness, kurtosis).
+         General case in letters first, as in the tables.
+      2. Tests of the assumed chances: given the tosses so far and the fortune so far, when should a gambler
+         stop believing the $p$ that the stakes were built on? Which test (a binomial tail, a likelihood
+         ratio that is itself a fortune) is open.
+      Where both go is mine to decide (Ravi, 2026-12-20: "You decide where to put it, and if it's needed in
+      more than on place."). My first thought, not yet tested against the pages: the explorer on each lab
+      page, set up for that part's random variables, and the tests with Part 5's learner and Part 8.
 - [x] Part 9 `favorable-games-sp500`: one review round (7/8), all points worked in; then five passages made
       clearer after Part 10's reviewers had read it too. Checks 356/356, lab 14,262/14,262
 - [x] Part 10 `favorable-games-spy-leaps`: three review rounds (7/8 each time), all points worked in. The rule is now
@@ -455,8 +471,9 @@ before it. Commit one part at a time.
 | 2 | 2.1 `favorable-games-fractions` (Edge Over Profit), 2.2 `favorable-games-the-brink` (Twice the Best Stake Is Too Much), 2.3 `favorable-games-one-bet-at-a-time` (One Bet at a Time), 2.4 `favorable-games-press-play-2` (Press Play: Any Odds, with a Cut) | `2dc00c45` |
 | 3 | 3.1 `favorable-games-fatou` (A Mean in Fewer and Fewer Hands), 3.2 `favorable-games-no-debt` (Without Debt, the Long Run Cannot Beat the Mean), 3.3 `favorable-games-fair-against-kelly` (Against Kelly, No Bet Is Better Than Fair), 3.4 `favorable-games-big-lead` (A Big Lead over Kelly Is Always Unlikely), 3.5 `favorable-games-press-play-3` (Press Play: Your Ratio to Kelly) | `e4a4d357` |
 | 4 | 4.1 `favorable-games-martingales` (Fold the Tree), 4.2 `favorable-games-freeze-a-lead` (Freeze a Lead), 4.3 `favorable-games-the-trader` (A Trader Who Buys Low and Sells High), 4.4 `favorable-games-ratio-settles` (So the Ratio Settles), 4.5 `favorable-games-press-play-4` (Press Play: Leads, Freezes and Climbs) | `797b4f1f` |
-| 5 | 5.1 `favorable-games-magnitude` (What One Toss Costs), 5.2 `favorable-games-shortfalls-add-up` (Add Up the Shortfalls), 5.3 `favorable-games-the-helper` (Why Good Luck Cannot Save You), 5.4 `favorable-games-the-splitter` (The Splitter: One of Two Coins), 5.5 `favorable-games-the-learner` (Learning the Coin from Nothing), 5.6 `favorable-games-endless-list` (A List Without End), 5.7 `favorable-games-press-play-5` (Press Play: The Gap and the Guess) | the commit after `2991e37c` |
-| 6 to 10 | not cut yet | |
+| 5 | 5.1 `favorable-games-magnitude` (What One Toss Costs), 5.2 `favorable-games-shortfalls-add-up` (Add Up the Shortfalls), 5.3 `favorable-games-the-helper` (Why Good Luck Cannot Save You), 5.4 `favorable-games-the-splitter` (The Splitter: One of Two Coins), 5.5 `favorable-games-the-learner` (Learning the Coin from Nothing), 5.6 `favorable-games-endless-list` (A List Without End), 5.7 `favorable-games-press-play-5` (Press Play: The Gap and the Guess) | `c5833a4c` |
+| 6 | 6.1 `favorable-games-race` (Time Is Distance Divided by Speed), 6.2 `favorable-games-the-bill` (The Bill of a Race), 6.3 `favorable-games-the-floor` (Nobody Beats Kelly by Ten Tosses), 6.4 `favorable-games-bet-to-the-goal` (The Bet to the Goal), 6.5 `favorable-games-nearly-right` (A Guess That Is Nearly Right), 6.6 `favorable-games-press-play-6` (Press Play: The Race to a Goal) | the commit after `c5833a4c` |
+| 7 to 10 | not cut yet | |
 
 **Conventions that Part 3 added.**
 
@@ -514,3 +531,25 @@ before it. Commit one part at a time.
   486 kB. Check the size of every cover after the render.
 - When a part is cut, render the lab page of the part before once more, so that its "Next" line names
   the new first page (4.5 now says "Next: Part 5.1").
+
+**Conventions that Part 6 added.**
+
+- The builders share two helpers from Part 6 on. One holds the slugs of every page, the boxes, the
+  line of letters and the links between pages. The other installs a cut part: it copies the pages,
+  and rewrites `parts.yml`, `rv_tables.py`, `cover_sources.yml`, the landing sentence and the
+  checker's `PAGES`.
+- `c.prose` finds the first match in the joined pages of a part. A new sentence (an exercise, an
+  answer) must not match the pattern of an older check, or the older check reads the wrong numbers.
+  Reword the new sentence.
+- Displayed arithmetic holds to the last printed digit. $3 \times 0.356 = 1.07$, not
+  $3 \times 0.36$. If a product needs a third digit to come out, print the third digit.
+- The bill lab stays on the story page that needs it (6.3), not on the lab page. The lab page has the
+  play lab only. `check_part6.mjs` reads the story page.
+- A label that sits over a dotted line gets a white box behind it (`bbox`), so the line does not run
+  through the words.
+- A cover that asserts simulated numbers must not depend on the order of the draw. Compare
+  `sorted(...)`.
+- Say "0.13 of a toss", not "an eighth of a toss", when the number comes from a search on a grid. The
+  words must not be more exact than the number.
+- The old part's computer search sat in a closed box. On 6.5 it is the body, with its figure, because
+  the page's claim rests on it.

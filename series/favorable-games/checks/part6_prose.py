@@ -20,7 +20,15 @@ from favgames import race as Rc
 from favgames.paths import CACHE
 from prosecheck import Checker, num
 
-c = Checker("favorable-games-race")
+PAGES = (
+    "favorable-games-race",
+    "favorable-games-the-bill",
+    "favorable-games-the-floor",
+    "favorable-games-bet-to-the-goal",
+    "favorable-games-nearly-right",
+    "favorable-games-press-play-6",
+)
+c = Checker(*PAGES)
 EDITION = (Path(__file__).resolve().parents[1] / "edition/index.qmd").read_text()
 log = math.log
 mu = float(K.coin_growth_star(0.6))
@@ -55,16 +63,18 @@ front = c.raw.split("---")[1]
 floor = Y / mu
 c.holds(
     "the front matter's race times",
-    "690 tosses" in front
-    and "there is no strategy whose mean is below 686" in front
-    and "no strategy has a mean below 686" in front,
+    "in 690 tosses" in front
+    and "needs 690 tosses on average" in front
+    and "no strategy has a mean below the floor of 686.13" in c.text,
 )
 c.holds(
     "690 and 686 are the rounded race times",
     round(race("Kelly").plays) == 690 and math.floor(floor) == 686,
 )
 c.holds(
-    "the learners arrive 34 and 128 tosses later", "34 and 128 tosses later" in front
+    "the learners arrive 34 and 128 tosses later",
+    "a fixed 34 tosses for the splitter" in c.text
+    and "## The learner's bill is 128 tosses longer than Kelly's" in c.raw,
 )
 c.holds(
     "34 and 128 are rounded",
@@ -592,7 +602,7 @@ c.holds(
     "8,000 and 4,000 amounts",
     fine["G"] == 8000
     and coarse["G"] == 4000
-    and "It works with 8,000 amounts of money" in c.text
+    and "The computer works with 8,000 amounts of money" in c.text
     and "with 4,000 amounts in place of 8,000" in c.text,
 )
 c.prose("The threshold rule stakes 20% up to <> of the goal", round(fine["xi0"], 2))
@@ -764,7 +774,7 @@ c.holds("the best threshold rule never overshoots", fine["xi0"] * 1.2 < 1)
 
 # --- try it yourself -----------------------------------------------------------------------
 mu75 = 0.75 * log(1.5) + 0.25 * log(0.5)
-c.prose(r"the growth rate is $\mu^* = <>$.", mu75)
+c.prose(r"and a tail by 0.5, and the growth rate is $\mu^* = <>$.", mu75)
 c.prose(
     r"$\log 1{,}000 = <>$, and the speed is <>. So the floor is $6.908/0.1308 = <>$ tosses.",
     log(1000),
@@ -778,7 +788,7 @@ c.prose(
 )
 c.prose(r"That is worth $0.693/0.1308 = <>$ tosses.", log(2) / mu75)
 c.prose(
-    r"The distance to \$50 is $\log_2 50 = <>$ doublings, and at a speed of 1/3 of a doubling per play the floor is $3 \times 5.64 = <>$ plays.",
+    r"The distance to \$50 is $\log_2 50 = <>$ doublings. At a speed of 1/3 of a doubling per play that gives $3 \times 5.64 = <>$ plays.",
     math.log2(50),
     3 * 5.64,
 )
@@ -884,6 +894,158 @@ c.cell("luck after 690 tosses", 0.199 * math.sqrt(690), "5.2")
 c.holds(
     "... is the distance of about 260 tosses",
     255 < 0.199 * math.sqrt(690) / 0.0201 < 265,
+)
+
+# --- the six pages (2026-12-20): the numbers of the new exercises ---------------------------
+# Part 6.1
+c.holds("a game with 3/4 and 1/4: m = 2 solves m = 1 + 2m/4", 2 == 1 + F(1, 4) * 2 * 2)
+c.prose(r"so it takes $10/\frac12 = <>$ plays on average.", 20)
+c.prose(
+    r"which is $\log_2(64/50) = <>$ doublings past the goal, and those cost $3 \times 0.356 = <>$ plays more.",
+    math.log2(64 / 50),
+    3 * math.log2(64 / 50),
+)
+mu70 = float(K.coin_growth_star(0.7))
+kelly70 = Rc.race(Rc.kelly(0.7), 0.7, Y)
+c.prose(r"On this coin Kelly stakes 40%, and the growth rate is $\mu^* = <>$.", mu70)
+c.prose(r"In this race Kelly's mean overshoot is <>.", kelly70.overshoot)
+c.prose(
+    r"so the distance divided by the speed is $13.8155/0.08228 = <>$ tosses.", Y / mu70
+)
+c.prose(
+    r"With the overshoot the distance is $13.8155 + 0.1587 = <>$, and the mean length of the race is $13.9742/0.08228 = <>$ tosses.",
+    Y + kelly70.overshoot,
+    kelly70.plays,
+)
+c.prose(
+    r"A race of 3,000 tosses is $3{,}000/690.27 = <>$ times as long as the mean. So the chance of such a race is at most $1/4.35 = <>$,",
+    3000 / race("Kelly").plays,
+    race("Kelly").plays / 3000,
+)
+c.holds(
+    "the three races of the cover and the figure",
+    "The three races in the figure take 483, 637 and 1,006 tosses." in c.text,
+)
+
+# Part 6.2
+ten, quarter = Rc.race(Rc.fixed(0.6, 0.1), 0.6, Y), Rc.race(Rc.fixed(0.6, 0.25), 0.6, Y)
+short10 = mu - float(K.coin_growth(0.1, 0.6))
+short25 = mu - float(K.coin_growth(0.25, 0.6))
+c.prose(
+    r"The shortfall of that stake is <>, and the race takes <> tosses on average.",
+    short10,
+    ten.plays,
+)
+c.prose(
+    r"The shortfalls add up to $921.43 \times 0.0050936 = <>$ on average. Divided by Kelly's speed that is $4.693/0.0201355 = <>$ tosses.",
+    ten.shortfall,
+    ten.shortfall / mu,
+)
+c.prose(
+    r"so the way past the goal costs $921.43 - 686.13 - 233.09 = <>$ tosses.",
+    ten.overshoot / mu,
+)
+c.prose(r"and the overshoot is always less than $\log 1.1 = <>$.", log(1.1))
+c.prose(
+    r"The shortfall of that stake is <>, and the way past the goal costs <> tosses.",
+    short25,
+    quarter.overshoot / mu,
+)
+c.prose(
+    r"and that is worth $t \times 0.001322/0.0201355 = <>\,t$ tosses.",
+    0.001322 / 0.0201355,
+)
+c.prose(r"and $0.93434\,t = <>$. So $t = <>$ tosses.", 686.13 + 5.01, quarter.plays)
+c.prose(r"The shortfalls cost $739.71 - 691.14 = <>$ of them.", quarter.shortfall / mu)
+c.prose(
+    r"is its growth rate, $0.0201355 - 0.0050936 = <>$, and that is three quarters of Kelly's speed.",
+    mu - short10,
+)
+c.holds(
+    "a 10% stake: three quarters of the speed, a third longer, 921 against 690",
+    abs((mu - short10) / mu - 0.75) < 0.01
+    and abs(ten.plays / race("Kelly").plays - 4 / 3) < 0.01
+    and (round(ten.plays), round(race("Kelly").plays)) == (921, 690)
+    and "921 tosses against 690" in c.text,
+)
+
+# Part 6.3
+steps = np.arange(1, 2_000_001)
+fast_sum = float(np.sum(mu - K.coin_growth(0.2 + 0.4 / steps, 0.6)))
+c.holds(
+    "the fast gambler's shortfalls add up to 0.161",
+    round(fast_sum, 3) == 0.161 and "add up to 0.161, however long they play" in c.text,
+)
+c.prose(r"It is $0.161/0.0201355 = <>$ tosses.", fast_sum / mu)
+c.prose(r"The growth rate of that stake is <>.", mu - short10)
+c.prose(
+    r"For this gambler that takes $2.3026/0.015042 = <>$ tosses, and for Kelly $2.3026/0.0201355 = <>$.",
+    log(10) / (mu - short10),
+    log(10) / mu,
+)
+c.prose(
+    r"So they fall back by another $153.1 - 114.4 = <>$ tosses with every zero.",
+    log(10) / (mu - short10) - log(10) / mu,
+)
+far = (
+    Rc.race(Rc.fixed(0.6, 0.1), 0.6, log(1e9)).plays
+    - Rc.race(Rc.kelly(0.6), 0.6, log(1e9)).plays
+)
+c.holds(
+    "three more zeros cost the 10% gambler three times 38.7 tosses",
+    abs((far - (ten.plays - race("Kelly").plays)) / 3 - 38.7) < 0.1,
+)
+
+# Part 6.4
+c.holds(
+    "goal 72 from 28: the bet of 10 leads to 48 or 18, and takes 13/3",
+    28 + 2 * 10 == 48
+    and 48 + 2 * 12 == 72
+    and 48 - 12 == 36
+    and 28 - 10 == 18
+    and 1 + F(2, 3) * (1 + F(1, 3) * 3) + F(1, 3) * 6 == F(13, 3),
+)
+c.prose(
+    r"= \frac{13}{3} = <>$ plays, where every threshold rule needs <> or more.",
+    13 / 3,
+    14 / 3,
+)
+c.holds(
+    "stepping stones for a goal of 100",
+    "At \\$50, \\$25 and \\$12.50." in c.raw
+    and (100 / 2, 100 / 4, 100 / 8) == (50, 25, 12.5),
+)
+
+# Part 6.5
+c.prose(
+    r"So the highest stone is at $1{,}000{,}000/1.2 = <>$ dollars.",
+    1e6 / 1.2,
+    about=True,
+)
+c.prose(
+    r"So the next two are at $1{,}000{,}000/1.44 = <>$ and $1{,}000{,}000/1.728 = <>$ dollars.",
+    1e6 / 1.44,
+    1e6 / 1.728,
+    about=True,
+)
+c.prose(r"and $220{,}000/780{,}000 = <>$.", 220 / 780)
+c.holds(
+    "from 800,000 the bet to the goal is 25%",
+    200_000 / 800_000 == 0.25 and "you need \\$200,000, which is 25%" in c.raw,
+)
+c.prose(
+    r"Bet A takes $1 + 0.6 \times 10 + 0.4 \times 14 = <>$ tosses on average, and bet B takes $1 + 0.6 \times 9 + 0.4 \times 16 = <>$.",
+    1 + 0.6 * 10 + 0.4 * 14,
+    1 + 0.6 * 9 + 0.4 * 16,
+)
+c.prose(
+    r"Kelly needs <> tosses, and the fastest strategy <>.",
+    race("Kelly").plays,
+    fine["plays_from_1e_6"],
+)
+c.holds(
+    "four tosses are less than 1% of the race",
+    (race("Kelly").plays - fine["plays_from_1e_6"]) / race("Kelly").plays < 0.01,
 )
 
 c.finish()

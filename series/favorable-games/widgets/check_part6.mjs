@@ -16,7 +16,7 @@ function ok(cond, what) {
 }
 const near = (a, b, tol) => Math.abs(a - b) <= tol;
 
-const post = readFileSync(new URL("../../../posts/favorable-games-race/index.qmd", import.meta.url), "utf8");
+const post = readFileSync(new URL("../../../posts/favorable-games-the-floor/index.qmd", import.meta.url), "utf8");
 const X_HI = Number(post.match(/const X_HI = (\d+);/)[1]); // the right end of the lab's axis
 
 const bills = new Map();
