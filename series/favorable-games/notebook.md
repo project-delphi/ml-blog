@@ -441,8 +441,24 @@ before it. Commit one part at a time.
 | Part | Pages | Commit |
 |---|---|---|
 | 1 | 1.1 `favorable-games-wealthy-friend`, 1.2 `favorable-games-growth-rate`, 1.3 `favorable-games-stake-your-edge`, 1.4 `favorable-games-growth-beats-luck`, 1.5 `favorable-games-press-play` | `f7c1c466` |
-| 2 | 2.1 `favorable-games-fractions` (Edge Over Profit), 2.2 `favorable-games-the-brink` (Twice the Best Stake Is Too Much), 2.3 `favorable-games-one-bet-at-a-time` (One Bet at a Time), 2.4 `favorable-games-press-play-2` (Press Play: Any Odds, with a Cut) | the commit after `f7c1c466` |
-| 3 to 10 | not cut yet | |
+| 2 | 2.1 `favorable-games-fractions` (Edge Over Profit), 2.2 `favorable-games-the-brink` (Twice the Best Stake Is Too Much), 2.3 `favorable-games-one-bet-at-a-time` (One Bet at a Time), 2.4 `favorable-games-press-play-2` (Press Play: Any Odds, with a Cut) | `2dc00c45` |
+| 3 | 3.1 `favorable-games-fatou` (A Mean in Fewer and Fewer Hands), 3.2 `favorable-games-no-debt` (Without Debt, the Long Run Cannot Beat the Mean), 3.3 `favorable-games-fair-against-kelly` (Against Kelly, No Bet Is Better Than Fair), 3.4 `favorable-games-big-lead` (A Big Lead over Kelly Is Always Unlikely), 3.5 `favorable-games-press-play-3` (Press Play: Your Ratio to Kelly) | the commit after `2dc00c45` |
+| 4 to 10 | not cut yet | |
 
-Part 3's page still says "Previous: Part 2" in its navigation until it is rendered again, which its own
-split does.
+**Conventions that Part 3 added.**
+
+- A lab that two pages use lives in its own module. Part 3's crowd lab is `widgets/crowdlab.js`
+  (`crowdLab({doubling, kind})`): page 3.1 shows the all-in crowd alone, and page 3.2 opens on the
+  doubling crowd with the switch. `checks/page_steps.py` counts it as a lab.
+- A figure that moved to another page takes its anchor with it. Part 3's tree (`#fig-tree`) is now on
+  page 3.3, so Part 4's link to `../favorable-games-fatou/#fig-tree` is stale until Part 4 is cut.
+  When a part is cut, grep the later parts for links to its anchors.
+- Every new page slug needs a `skip: true` entry in `scripts/cover_sources.yml`, because the cover is
+  drawn by the page's last cell.
+- A page that needs a function from an earlier page's program defines it again in its own cell (page
+  3.4 defines `chase`, `ride` and `ratios` for its figure). Asserts in that cell hold the numbers that
+  the prose quotes.
+- Part 3 has five pages, not the three first proposed: the debt and Fatou's lemma got a page of their
+  own (3.2), and so did Markov's bound (3.4).
+- A cover's labels must not sit on its lines. Look at every new cover and figure in the browser shots
+  before the commit (two covers of Part 3 needed a label moved or an axis renamed).

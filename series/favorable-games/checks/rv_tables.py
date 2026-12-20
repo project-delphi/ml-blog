@@ -26,7 +26,7 @@ PAGE = REPO / "series/favorable-games/variables/index.qmd"
 POSTS = [
     ("favorable-games-press-play", "Part 1"),
     ("favorable-games-press-play-2", "Part 2"),
-    ("favorable-games-fatou", "Part 3"),
+    ("favorable-games-press-play-3", "Part 3"),
     ("favorable-games-martingales", "Part 4"),
     ("favorable-games-magnitude", "Part 5"),
     ("favorable-games-race", "Part 6"),

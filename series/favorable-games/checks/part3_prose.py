@@ -5,13 +5,22 @@ The lab's numbers are checked by widgets/check_part3.mjs.
 
 import math
 import random
+import re
 from fractions import Fraction
 from itertools import product
 
 from prosecheck import Checker
 from scipy.stats import binom
 
-c = Checker("favorable-games-fatou")
+# Part 3 is five pages. A number may stand on any of them.
+PAGES = (
+    "favorable-games-fatou",
+    "favorable-games-no-debt",
+    "favorable-games-fair-against-kelly",
+    "favorable-games-big-lead",
+    "favorable-games-press-play-3",
+)
+c = Checker(*PAGES)
 HALF, FIFTH = Fraction(1, 2), Fraction(1, 5)
 SIX, FOUR = Fraction(6, 10), Fraction(4, 10)
 
@@ -568,6 +577,175 @@ c.cell(
     100 * sum(w for v, w in zip(ten, ten_chances) if v < 1),
     "62",
     about=True,
+)
+
+# --- the five pages: the sentences that each page added (2026-12-20) ------------------------------------
+# Part 3.1: the box, and the exercise on the 40% coin at odds of 3
+c.prose("the mean is $0.3 \\times 10 + 0.7 \\times 0 = <>$ dollars", 0.3 * 10)
+c.prose(
+    "After ten tosses of the 60% coin, <> of the crowd hold <> each and the rest hold nothing. The mean of their money is <>.",
+    0.6**10,
+    2**10,
+    1.2**10,
+)
+c.holds("... which is chance times value", abs(0.6**10 * 2**10 - 1.2**10) < 1e-12)
+c.prose(
+    "After two tosses $1{,}000 \\times 0.4^2 = <>$ gamblers hold money, and each has $2.5^2 = <>$ times as much as Kelly.",
+    1000 * 0.4**2,
+    2.5**2,
+)
+c.prose("The area of the block is $160 \\times 6.25 = <>$.", 160 * 6.25)
+c.prose("because $1{,}000 \\times 0.4^7 = <>$", 1000 * 0.4**7)
+c.holds("the 40% line runs out at the 8th toss", 1000 * FOUR**7 >= 1 > 1000 * FOUR**8)
+c.prose(
+    "So the line runs out at the <>th toss. On the 60% coin it took until the <>th.",
+    8,
+    14,
+)
+c.prose(
+    "After twenty tosses it rests on one gambler in <> million.",
+    0.4**-20 / 1e6,
+    about=True,
+)
+c.prose("and $0.4 \\times 2.5 = <>$, so the mean is 1 after every toss", 1)
+
+# Part 3.2: a limit on debt, and one big bet on the 40% coin
+c.prose("the gambler owes $1 + 2 + 4 + 8 + 16 + 32 = <>$ dollars", 2**6 - 1)
+c.prose(
+    "The next bet would be <>, and losing it would bring the debt to <>, which is over the limit.",
+    2**6,
+    2**6 - 1 + 2**6,
+)
+c.holds("... and five losses are not enough to be stuck", 31 + 32 <= 100 < 63 + 64)
+c.prose("The chance of six losses in a row is $1/64$.")
+c.holds(
+    "the mean of the long run under the limit is 0",
+    Fraction(63, 64) * 1 - Fraction(1, 64) * 63 == 0,
+)
+c.prose(
+    "the gambler holds <> against Kelly's <>, which is a ratio of <>",
+    3,
+    1.2,
+    3 / 1.2,
+)
+c.prose("The mean of the long run is $0.4 \\times 2.5 + 0.6 \\times 0 = <>$", 1)
+c.holds(
+    "all in once on the 40% coin at odds of 3: ratio 5/2 with chance 0.4, mean 1",
+    Fraction(3) / Fraction(12, 10) == Fraction(5, 2) and FOUR * Fraction(5, 2) == 1,
+)
+
+# Part 3.3: the tree and the growth rates of the exercise
+head, tail = Fraction(16, 10) / Fraction(12, 10), Fraction(7, 10) / Fraction(9, 10)
+c.prose(
+    "so the ratio becomes $1.333 \\times 3/1.2 = <>$",
+    float(head * 3 / Fraction(12, 10)),
+)
+c.prose(
+    "the ratio becomes $0.778/1.2 = <>$ after a head, and $0.778/0.9 = <>$ after a tail",
+    float(tail / Fraction(12, 10)),
+    float(tail / Fraction(9, 10)),
+)
+c.prose("The upper pair gives $0.4 \\times 3.333 + 0.6 \\times 0 = <>$.", float(head))
+c.prose(
+    "The lower pair gives $0.4 \\times 0.648 + 0.6 \\times 0.864 = <> + <> = <>$.",
+    float(FOUR * tail / Fraction(12, 10)),
+    float(SIX * tail / Fraction(9, 10)),
+    float(tail),
+)
+c.holds(
+    "the exercise's tree folds to 1, exactly",
+    FOUR * (FOUR * head * 3 / Fraction(12, 10))
+    + SIX * (FOUR * tail / Fraction(12, 10) + SIX * tail / Fraction(9, 10))
+    == 1,
+)
+mu_rival = 0.4 * math.log(1.6) + 0.6 * math.log(0.7)
+mu_kelly3 = 0.4 * math.log(1.2) + 0.6 * math.log(0.9)
+c.prose(
+    "The rival's growth rate is $0.4 \\log 1.6 + 0.6 \\log 0.7 = <> - <> = <>$.",
+    0.4 * math.log(1.6),
+    -0.6 * math.log(0.7),
+    mu_rival,
+)
+c.prose(
+    "Kelly's is $0.4 \\log 1.2 + 0.6 \\log 0.9 = <> - <> = <>$.",
+    0.4 * math.log(1.2),
+    -0.6 * math.log(0.9),
+    mu_kelly3,
+)
+c.prose(
+    "So the log of the ratio falls by $0.0260 + 0.0097 = <>$ a toss",
+    mu_kelly3 - mu_rival,
+)
+c.prose(
+    "holds $1.333^{40} \\times 0.778^{60} = <>$ times Kelly's money",
+    float(head) ** 40 * float(tail) ** 60,
+)
+c.holds(
+    "40 heads is the middle of 100 tosses of the 40% coin",
+    binom(100, 0.4).cdf(39) < 0.5 <= binom(100, 0.4).cdf(40),
+)
+
+
+def brink3(p=0.4, o=3):
+    left, right = 0.1, 1.0
+    for _ in range(60):
+        half = (left + right) / 2
+        if p * math.log(1 + (o - 1) * half) + (1 - p) * math.log(1 - half) > 0:
+            left = half
+        else:
+            right = half
+    return left
+
+
+c.prose("(A stake of 30% is past the brink of this coin, <>.", brink3())
+c.holds("... so the rival's own growth rate is below 0", mu_rival < 0 < mu_kelly3)
+
+# Part 3.4: the furthest lead of the two programs, and the exercise
+furthest = {}
+for strategy in (chase, ride):
+    furthest[strategy.__name__] = max(float(b) for _, _, b in play(strategy, 10))
+c.prose(
+    "The furthest that either of them gets is <> times Kelly's money.",
+    max(furthest.values()),
+)
+c.prose(
+    "For a lead of 6.25 the bound is $1/6.25 = <>$, and that is the all-in gambler's chance exactly.",
+    1 / 6.25,
+)
+c.holds(
+    "... 0.4 squared, and 2.5 squared",
+    FOUR**2 == Fraction(16, 100) == 1 / Fraction(5, 2) ** 2,
+)
+c.prose(
+    "A chance of 50% needs $1/r$ to be at least 0.5, so $r$ is <> or less.", 1 / 0.5
+)
+c.prose(
+    "The bound for a lead of 2.5 is $1/2.5 = <>$, so this gambler is on the bound too.",
+    1 / 2.5,
+)
+c.prose("The price is a chance of <> of losing everything at the first toss.", 0.6)
+for n in range(1, 6):
+    c.holds(
+        f"all-in after {n} tosses lies on the bound 1/r",
+        SIX**n == 1 / Fraction(5, 3) ** n,
+    )
+
+# every page keeps the sentences that the series quotes, and the lab page has the four rows
+c.holds(
+    "the table of Part 3 has four rows",
+    len(
+        re.findall(
+            r"^\| \$(?:V_k / V_k\^\*\$,|S_n/S_n\^\*\$ (?:for|in) )",
+            c.posts[4].read_text(),
+            flags=re.M,
+        )
+    )
+    == 4,
+)
+c.holds(
+    "the letters box and the play lab have their anchors on the lab page",
+    "{#letters .callout-note" in c.posts[4].read_text()
+    and "{#play-lab}" in c.posts[4].read_text(),
 )
 
 c.finish()
