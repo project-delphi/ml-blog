@@ -8,6 +8,7 @@ that the prose makes about the real numbers.
 """
 
 import json
+import math
 from math import log, sqrt
 
 from favgames.paths import CACHE
@@ -29,12 +30,15 @@ c.prose("comes back as $0.5 \\times 19 = <>$ dollars", 0.5 * 19)
 c.prose("the Market's chance of heads is $1/1.9 = <>$", 1 / 1.9)
 c.prose("Together they are <>.", 2 / 1.9)
 c.prose("The extra <> is one way to measure the cut", 2 / 1.9 - 1)
-c.prose("comes back as $1/1.053 = <>$ cents", 100 / (2 / 1.9), about=True)
+c.prose("Here that is $1/1.053$, or <> cents.", 100 / (2 / 1.9), about=True)
 c.prose("A book of 1.40 is a cut of <>, and not of 40%", 1 - 1 / 1.40, about=True)
 
 # --- the four places -----------------------------------------------------------------------
 c.prose("brings back $0.825/0.2 = <>$ dollars", 0.825 / 0.2)
-c.prose("the book comes out as $1/0.825 = <>$", 1 / 0.825)
+c.prose("and that is $1/0.825 = <>$", 1 / 0.825)
+c.holds(
+    "in a pool the cut is the club's share", abs(1 - 1 / (1 / 0.825) - 0.175) < 1e-12
+)
 c.holds("odds of 2 become 1.95 at a commission of 5%", abs(1 + 0.95 * 1 - 1.95) < 1e-12)
 c.holds(
     "at 1.1 you pay half a cent, at 20 you pay 95 cents",
@@ -51,7 +55,7 @@ c.holds(
 )
 
 # --- the growth table ----------------------------------------------------------------------
-c.prose("a book of $2/1.91 = <>$", 2 / 1.91)
+c.prose("Here the book is $2/1.91 = <>$, and the cut is <>.", 2 / 1.91, 1 - 1.91 / 2)
 rows = c.table("tbl-growth")
 for row, o in zip(rows, (2.0, 1.91), strict=True):
     f = best(0.55, o)
@@ -99,7 +103,33 @@ c.holds("the cut more than halves the stake", best(0.54, 1.91) < best(0.54, 2) /
 # --- the random variables ------------------------------------------------------------------
 rv = c.table("tbl-rv")
 root = sqrt(0.55 * 0.45)
-c.prose("times $\\sqrt{0.55 \\times 0.45} = <>$", root)
+c.prose("$\\sqrt{pq}$ is $\\sqrt{0.55 \\times 0.45} = <>$", root)
+for p_, o_ in ((0.55, 2.0), (0.55, 1.91), (0.3, 4.0), (0.7, 1.6)):
+    f_, q_ = best(p_, o_), 1 - p_
+    direct = p_ * math.log(1 + (o_ - 1) * f_) + q_ * math.log(1 - f_)
+    c.holds(
+        f"p = {p_}, o = {o_}: the best stake makes the factors po and qo/(o - 1)",
+        math.isclose(1 + (o_ - 1) * f_, p_ * o_)
+        and math.isclose(1 - f_, q_ * o_ / (o_ - 1)),
+    )
+    c.holds(
+        f"p = {p_}, o = {o_}: the growth rate is p log(po) + q log(qo/(o - 1))",
+        math.isclose(
+            direct, p_ * math.log(p_ * o_) + q_ * math.log(q_ * o_ / (o_ - 1))
+        ),
+    )
+    spread = math.sqrt(p_ * q_) * (math.log(1 + (o_ - 1) * f_) - math.log(1 - f_))
+    c.holds(
+        f"p = {p_}, o = {o_}: the SD of the log factor is sqrt(pq) log(p(o - 1)/q)",
+        math.isclose(spread, math.sqrt(p_ * q_) * math.log(p_ * (o_ - 1) / q_)),
+    )
+for p_, o_ in ((0.55, 2.0), (0.55, 1.91), (0.52, 2.0)):
+    f_, q_ = best(p_, o_), 1 - p_
+    direct = p_ * math.log(p_ * o_) + q_ * math.log(q_ * o_ / (o_ - 1))
+    c.holds(
+        f"p = {p_}, o = {o_}: for a small edge the growth rate is close to half the stake times the edge",
+        abs(0.5 * f_ * (p_ * o_ - 1) / direct - 1) < 0.02,
+    )
 
 
 def pair(cell):

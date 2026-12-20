@@ -63,6 +63,25 @@ holds(
     "Ada, Byte, Cobol has the chance 0.5 x 0.6 = 0.3", abs(toy[(0, 1, 2)] - 0.3) < 1e-12
 )
 holds("Byte places in four of the six rows", len(v["byte_place"]) == 4)
+chance = (0.5, 0.3, 0.2)
+holds(
+    "Harville in letters: first i and second j has the chance p_i p_j / (1 - p_i)",
+    all(
+        abs(toy[order] - chance[order[0]] * chance[order[1]] / (1 - chance[order[0]]))
+        < 1e-12
+        for order in toy
+    ),
+)
+var_win, var_place = 3.80**2 * 0.3 * 0.7, 1.60**2 * place_chance * (1 - place_chance)
+extra = 2 * 3.80 * 1.60 * 0.3 * (1 - place_chance)
+holds(
+    "the pair: the variance is the two variances plus 2 o_win o_place p_win (1 - p_place)",
+    abs(v["both_pay"][1] ** 2 - (var_win + var_place + extra)) < 1e-9,
+)
+holds(
+    "the pair: the mean is p_win o_win + p_place o_place",
+    abs(v["both_pay"][0] - (0.3 * 3.80 + place_chance * 1.60)) < 1e-12,
+)
 holds(
     "the place bet has an edge, and the win bet a larger one",
     1 < place_chance * 1.60 < 0.3 * 3.80,
@@ -258,6 +277,22 @@ holds(
     mean[1] > 0 > mean[0] and abs(mean[0] + 0.025) < 1e-12 and mean[2] < 0,
 )
 holds("Ada and Byte have a covariance far below 0", cov[0, 1] < -1)
+holds(
+    "two horses in one race: the covariance is minus the product of what a dollar on each brings back",
+    abs(cov[0, 1] + 0.975 * 1.14) < 1e-9 and "$-0.975 \\times 1.14 = -1.11$" in text,
+)
+holds(
+    "the formula stakes (po - 1)/(o^2 pq), and Kelly (po - 1)/(o - 1), in every row of the coins",
+    all(
+        abs(k - (p * o - 1) / (o - 1)) < 1e-9
+        and abs(mv - (p * o - 1) / (o * o * p * (1 - p))) < 1e-9
+        for (_, p, o), (_, (k, mv)) in zip(v["bets"], off)
+    ),
+)
+holds(
+    "the swap on the coin: variance 4pq f^2 and squared mean (p - q)^2 f^2 are 0.0384 and 0.0016",
+    abs(4 * 0.24 * 0.04 - 0.0384) < 1e-12 and abs(0.04 * 0.04 - 0.0016) < 1e-12,
+)
 holds(
     "the two rules agree to within a percentage point on every horse",
     np.abs(k_race - m_race).max() < 0.01,

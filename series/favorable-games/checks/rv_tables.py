@@ -63,6 +63,16 @@ toc: true
 
 <!-- Written by series/favorable-games/checks/rv_tables.py. Edit the posts, then run it with `write`. -->
 
+{{< include ../_rv-table.qmd >}}
+
+```{=html}
+<style>
+/* In a post the table sits in a callout, which sets smaller type. Here it does not, so the
+   type is set smaller by hand. Without this the widest tables run past the page. */
+[id^="tbl-rv"] table { font-size: 0.86em; }
+</style>
+```
+
 Every post of [Favorable Games](../) closes with a table of the random variables that it
 introduced. This page gathers the fourteen tables, so that you can look up a letter without
 remembering which part it came from. Under each table in its own post there is a lab, where the
@@ -130,6 +140,9 @@ def number(cell):
     text = re.sub(r"\$[^$]*\$", " ", cell.replace("\\$", "USD "))
     text = re.sub(r"\\([.,])", r"\1", text)  # the frozen record escapes a printed dot
     text = text.split("<br>")[-1]
+    text = text.replace(
+        "the 60% coin", "our coin"
+    )  # the name of the coin, not a number
     found = re.findall(r"(?<![\w.])(\d[\d,]*\.?\d*)\s*(%?)", text)
     if len(found) != 1:
         return None

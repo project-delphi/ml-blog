@@ -180,8 +180,8 @@ for row in c.table("tbl-longshots"):
     c.cell(f"tbl-longshots {row[0]}: best stake", L.long_shot(0.1, odds), row[2])
 c.prose("In the last row a dollar becomes <> on average.", 0.1 * 1_000_000)
 c.holds(
-    "the ceiling in letters: 0.1 - 0.9/(o - 1), for every row",
-    r"\frac{0.1\,o - 1}{o - 1} \;=\; \frac{0.1\,(o - 1) + 0.1 - 1}{o - 1} \;=\; 0.1 - \frac{0.9}{o - 1}"
+    "the ceiling in letters: p - q/(o - 1), and 0.1 - 0.9/(o - 1) for every row",
+    r"\frac{po - 1}{o - 1} \;=\; \frac{p\,(o - 1) + p - 1}{o - 1} \;=\; p - \frac{q}{o - 1}"
     in c.text
     and all(
         math.isclose(0.1 - 0.9 / (num(row[0]) - 1), L.long_shot(0.1, num(row[0])))
@@ -1245,6 +1245,41 @@ c.cell(
         0.7 * mean_sd(world_stocks, world)[1], 0.1 * mean_sd(world_options, world)[1]
     ),
     "0.19",
+)
+world_logs = [math.log(v) for v in world_factor]
+for value, printed in zip(world_logs, ("−0.322", "−0.105", "0.281")):
+    c.cell(f"tbl-rv: the log {printed}", value, printed.replace("−", "-"))
+c.holds("tbl-rv: the three logs are printed", "−0.322, −0.105 and 0.281" in c.raw)
+log_mean, log_sd = mean_sd(world_logs, world)
+c.cell("tbl-rv: the log factor, mean", log_mean, "0.053")
+c.cell("tbl-rv: the log factor, variance", log_sd**2, "0.069")
+c.cell("tbl-rv: the log factor, sd", log_sd, "0.26")
+c.cell("tbl-rv: the factor, variance", mean_sd(world_factor, world)[1] ** 2, "0.071")
+c.cell(
+    "tbl-rv: small world, stocks, variance",
+    mean_sd(world_stocks, world)[1] ** 2,
+    "0.044",
+)
+c.holds(
+    "the ceiling on the coin of Part 1: 0.6 - 0.4/1 = 0.2",
+    "$0.6 - 0.4/1 = 0.2$" in c.text and math.isclose(L.long_shot(0.6, 2), 0.2),
+)
+# An option on a fund that ends at 100 + a or 100 - a: half a piece and a loan of 50 - a/2.
+for a, times in ((10, 10), (20, 5), (40, 2.5)):
+    cost = 50 - (50 - a / 2)
+    c.holds(f"a = {a}: the option costs a/2", math.isclose(cost, a / 2))
+    for p in (0.45, 0.55, 0.6):
+        stocks_edge = p * (1 + a / 100) + (1 - p) * (1 - a / 100) - 1
+        option_edge = p * a / cost - 1
+        c.holds(
+            f"a = {a}, p = {p}: the option's edge is p - q, {times} times the stocks'",
+            math.isclose(option_edge, 2 * p - 1)
+            and math.isclose(option_edge, times * stocks_edge),
+        )
+c.holds(
+    "the three magnifications are in the post",
+    "ten times for the calm fund, five times for ours, and two and a half times for the wild one"
+    in c.text,
 )
 c.cell("the square root of 18", math.sqrt(18), "4.24")
 c.cell("sd of the mean of 18 slips", january.option.std(ddof=0) / math.sqrt(18), "0.32")

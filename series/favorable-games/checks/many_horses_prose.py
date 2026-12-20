@@ -51,7 +51,7 @@ def solver(p, o):
 
 # --- the multinomial ---------------------------------------------------------------------
 c.prose(
-    "That has the chance $0.5^5 \\times 0.3^3 \\times 0.2^2 = <>$",
+    "One order has the chance $0.5^5 \\times 0.3^3 \\times 0.2^2 = <>$",
     0.5**5 * 0.3**3 * 0.2**2,
 )
 orders = comb(10, 5) * comb(5, 3)
@@ -159,7 +159,7 @@ c.prose(
     *(1 / best),
     (1 / best).sum(),
 )
-c.prose("you get back $1/0.937 = <>$ dollars", 1 / (1 / best).sum())
+c.prose("Here that is $1/0.937 = <>$ dollars", 1 / (1 / best).sum())
 c.prose("That is <> for certain", 1 / (1 / best).sum() - 1)
 c.prose(
     "Your factors are <>, <> and <>, and the growth rate is <>, which is even better than the <> of the sure thing",
@@ -220,11 +220,13 @@ def pair(cell):
 
 
 c.holds(
-    "tbl-rv gives the general case first: P(I = i) = p_i, P(D_i = o_i) = p_i, V_k = f_i o_i + b",
+    "tbl-rv gives the general case first: P(I = i) = p_i, P(D_i = o_i) = p_i, P(V_k = v_i) = p_i",
     "P(I = i) = p_i" in rv[0][1]
     and "P(D_i = o_i) = p_i" in rv[3][1]
-    and "V_k = f_i\\,o_i + b" in rv[4][1]
-    and "b + \\sum_i p_i f_i\\,o_i" in rv[4][2],
+    and "P(V_k = v_i) = p_i" in rv[4][1]
+    and "v_i = f_i\\,o_i + b" in rv[4][1]
+    and "\\sum_i p_i\\,v_i" in rv[4][2]
+    and "\\mu = \\sum_i p_i \\log v_i" in rv[5][2],
 )
 c.cell("tbl-rv: mean of a dollar on Byte", 0.3 * 3.8, pair(rv[3][2])[0])
 c.cell("tbl-rv: variance of a dollar on Byte", 3.8**2 * 0.21, pair(rv[3][3])[0])
@@ -237,7 +239,7 @@ factors = np.array(
 )
 mean_v = float(P @ factors)
 c.prose(
-    r"With the best split: <> with chance 0.5, <> with chance 0.3, and <> with chance 0.2 | ${b + \sum_i p_i f_i\,o_i}$ <br> <> | <> | <> |",
+    r"With the best split: <> with chance 0.5, <> with chance 0.3, and <> with chance 0.2 | ${\sum_i p_i\,v_i}$ <br> <> | ${\sum_i p_i\,v_i^2}$ <br> ${{} - \mathbb{E}[V_k]^2}$ <br> <> | ${\sqrt{\operatorname{Var}[V_k]}}$ <br> <> |",
     *factors,
     mean_v,
     float(P @ (factors - mean_v) ** 2),
@@ -245,7 +247,7 @@ c.prose(
 )
 logs = np.log(factors)
 c.prose(
-    "With the best split: ${<>}$ with chance 0.5, ${<>}$ with chance 0.3, and ${<>}$ with chance 0.2 | the growth rate <br> <> | <> | <> |",
+    r"With the best split: ${<>}$ with chance 0.5, ${<>}$ with chance 0.3, and ${<>}$ with chance 0.2 | the growth rate <br> ${\mu = \sum_i p_i \log v_i}$ <br> <> | ${\sum_i p_i\,(\log v_i)^2}$ <br> ${{} - \mu^2}$ <br> <> | ${\sqrt{\operatorname{Var}[W_k]}}$ <br> <> |",
     *logs,
     g_best,
     float(P @ (logs - g_best) ** 2),

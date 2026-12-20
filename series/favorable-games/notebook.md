@@ -282,14 +282,36 @@ side material in closed boxes. A visible "Try it yourself" box on a *new* case, 
   its sign); claims true only on the 60% coin or only from $500 (Parts 6, 7); "nobody gets far ahead" without
   "more than a small chance" (landing page, mean-variance); two measures of the cut (the cut post now says which
   it uses); $\lambda_i$ against $f_i$ (Many Horses now bridges); links on the variables page that left the site.
-- **Still open from the reviews.** (1) Every reviewer found the first column of `@tbl-rv` too narrow: labels of
-  six to twelve lines. (2) Cells that still have numbers or words only (Part 1 `S_n` variance, Part 3 row 3,
-  Part 5 rows 1, 2, 7, Part 8 `V_k` and `W_k`, Part 10 small-world rows, the overlap post). The reports give a
-  checked formula for each. (3) Part 4's table has no SD column. (4) $d$ has five meanings across the series, and
-  Part 6 uses $t$ and $m$ twice. (5) Parts 8, 9, 10 have no table of letters. (6) Clarity: the reviewers rate
-  ease of reading 5 to 7, mostly for crowded paragraphs, and Parts 1, 5, 8, 9, 10 run 6,200 to 8,500 open words
-  against the 4,200 to 5,600 of the pattern. (7) Part 5: "typical gap" is defined by the middle game by money,
-  and the learner's table prints the middle of the gaps (20.85 against 25.8 after 1,000 tosses). (8) Mean-variance
-  post: the bold rule says variance and the formula uses the mean of the square. The sixteen reports, with the
-  briefs that produced them, are in `notes/reviews-2026-12-19/`. Each lists its findings with the first words
-  of the paragraph, so they can be worked through one post at a time.
+- **The general case leads in the bodies too (Ravi, 2026-12-20).** Asked whether the bodies should lead with
+  letters as the tables do, Ravi said: "lead with general case, the issues you found are good." So in all
+  fourteen posts every rule is stated in $p$, $q$, $f$, $o$, $f^*$, $\mu^*$ first, and the 60% coin (or the
+  post's race, bag or fund) follows as the illustration. Part 1 says so once: "This part states every rule with
+  $p$ and $q$ first", and calls the example "the 60% coin, or our coin". A table found by trying numbers
+  (`@tbl-longshots`, `@tbl-lens`, `@tbl-growth`) may keep its numbers, but the rule in letters stands before it.
+- **One style for every table of random variables.** `series/favorable-games/_rv-table.qmd` is a raw `<style>`
+  block scoped to `[id^="tbl-rv"] table`. Each post includes it on the line before the table's callout, and the
+  variables page includes it through `HEAD` in `rv_tables.py`. The narrow first column was not a matter of
+  column percentages: the site gives every cell 17px of padding on all sides, and the header words forced the
+  last two columns wide. The include cuts the padding and gives the first column 9rem. Every table must stay at
+  778px or less (`play_shots.sh` prints `width` and `col_widths`). A cell that pushes it wider is split by hand:
+  `<br>` and a continuation line `${{} - \dots}$`.
+- **Letters that the general case added.** $g$ is the model's chance of heads in Part 8 (as in Part 5), with the
+  stake $2g - 1$. $v_i$ is your factor in outcome $i$ (Part 10, Many Horses), and $v_r$ in row $r$ of the orders
+  (overlap post, with $P(r)$ for the chance of the row). $a$ is how far the fund moves in Part 10's world with
+  two ends: the option costs $a/2$ and magnifies the stocks' edge $100/a$ times. $p_{\text{win}}$,
+  $o_{\text{win}}$, $p_{\text{place}}$, $o_{\text{place}}$ are only in the pair's row of the overlap post.
+  The mean-variance post calls putting the variance in place of the mean of the square "the swap", and its bold
+  rule now says "half the mean of its square".
+- **Review items closed on 2026-12-20.** (1) The first column: the include above. (2) Cells with numbers or
+  words only: every cell that has a formula now shows it (Part 4 has "no formula" where there is none, Part 7
+  and the overlap post say "none" for a sequence and an order). (3) Part 4 has its SD column. (5) Parts 8, 9
+  and 10 have a table of letters. (7) Part 5 defines the typical gap as the gap of the game in the middle, and
+  has a row for the learner's gap. (8) The mean-variance post keeps the mean of the square and names the swap.
+  Part 2's letters table lists the $d$ and $x$ of its closed box.
+- **Still open from the reviews.** (4) $d$ still has several meanings across the series (the edge in Part 2's
+  closed box, a distance in Part 5, the doublings in Part 6's lab, a day in Part 9, a slip in Part 10), and
+  Part 6 keeps $t$ and $m$ as mean numbers of plays. Each post's letters table says so, but no letter was
+  renamed. (6) Length and crowded paragraphs: the general case added words, and Parts 1, 5, 8, 9 and 10 were
+  already the long ones. Part 10's second half ("A bag full of years" to "So how much?") still has no plan of
+  its own. The lab boxes' opening lines were not cut. The sixteen reports, with the briefs that produced
+  them, are in `notes/reviews-2026-12-19/`. Each lists its findings with the first words of the paragraph.
