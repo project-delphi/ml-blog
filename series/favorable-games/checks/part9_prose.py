@@ -155,9 +155,13 @@ c.prose(
 c.prose(r"$0.01\% + 2 \times 0.99\% = <>$", 0.0001 + 2 * 0.0099)
 c.prose(r"0.516 \times 1.17\% - 0.484 \times 1.17\% = <>", EDGE)
 heads = 0.5 + EDGE / COIN / 2
-c.prose("For that it has to land heads <> of the time", heads)
 c.prose(
-    r"the chance of heads minus the chance of tails: $<> - <> = <>$.",
+    "So $p - q$ is $0.037/1.17 = <>$, and the coin has to land heads <> of the time",
+    EDGE / COIN,
+    heads,
+)
+c.prose(
+    r"the chance of heads minus the chance of tails, $f^* = p - q$. Here that is $<> - <> = <>$.",
     heads,
     1 - heads,
     2 * heads - 1,
@@ -294,7 +298,7 @@ c.prose(
     about=True,
 )
 c.prose(
-    r"the number of heads is usually $\sqrt{44 \times 0.6 \times 0.4} = <>$ away from the middle. That is <> of 44.",
+    r"Here that is $\sqrt{44 \times 0.6 \times 0.4} = <>$. That is <> of 44.",
     math.sqrt(44 * 0.24),
     math.sqrt(44 * 0.24) / 44,
     about=True,

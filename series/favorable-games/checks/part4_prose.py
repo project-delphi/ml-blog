@@ -65,7 +65,7 @@ c.prose(
     r"the mean of the two is $0.45 \times 1.3 + 0.55 \times 0.7 = <>$",
     0.45 * 1.3 + 0.55 * 0.7,
 )
-c.prose(r"On a fair coin it gives $0.5 \times 1.3 + 0.5 \times 0.7 = <>$", 1)
+c.prose(r"On a fair coin it is $0.5 \times 1.3 + 0.5 \times 0.7 = <>$", 1)
 c.holds(
     "a bet without an edge never raises the mean, at any odds and stake",
     all(
@@ -481,7 +481,11 @@ c.cell(
     sum((2 * m - 1) * exact[m] for m in range(1, len(exact))) - mean_m**2,
     "1.40",
 )
-c.prose(r"${<>\,x^2 (f - 0.2)^2}$ on the 60% coin |", 1 / 2.4 + 1 / 1.6)
+c.prose(r"On the 60% coin: ${<>\,x^2 (f - 0.2)^2}$ |", 1 / 2.4 + 1 / 1.6)
+c.prose(
+    r"On the 60% coin: ${<>\,x\,\lvert f - 0.2 \rvert}$ |", (1 / 2.4 + 1 / 1.6) ** 0.5
+)
+c.prose(r"All-in-once: $\sqrt{q/p}$ <br> On the 60% coin: <> <br>", (0.4 / 0.6) ** 0.5)
 c.holds(
     "the next ratio: mean x and variance 1.042 x^2 (f - 0.2)^2, at every stake",
     all(
@@ -497,7 +501,7 @@ c.holds(
     ),
 )
 c.prose(
-    "The all-in-once gambler: $q/p$, which is <> on the 60% coin",
+    "All-in-once: $q/p$ <br> On the 60% coin: <> <br>",
     0.6 * (5 / 3) ** 2 - 1,
 )
 frozen_at = {1.0: 1.0}  # the ratio of a steady 50%, frozen once it is 2 or more

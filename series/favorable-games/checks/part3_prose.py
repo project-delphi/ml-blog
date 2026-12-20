@@ -34,8 +34,8 @@ def mean_factor(f, p, o=2):
 # --- the all-in gambler against Kelly --------------------------------------------------------
 c.prose("The mean of their money grows by <> at every toss, without end.", 0.6 * 2 - 1)
 c.prose("the mean of the all-in gambler grows by <> at every toss", 0.6 * 2 - 1)
-c.prose("The other is the Kelly gambler of Part 2, who stakes <>.", 0.2)
-c.prose("doubles the all-in gambler's money and multiplies Kelly's by <>", 1.2)
+c.prose("Our example is the 60% coin again, where Kelly stakes <>.", 0.2)
+c.prose("On the 60% coin Kelly's factor is <>, and each head multiplies the ratio", 1.2)
 c.prose("each head multiplies the ratio by $2/1.2 = <>$, which is $5/3$", 2 / 1.2)
 for n, chance, all_in, kelly, ratio, mean in c.table("tbl-allin"):
     n = int(n)
@@ -128,7 +128,7 @@ c.holds(
 
 # --- the all-in-once gambler, and the cap in the box ---------------------------------------------
 c.prose(
-    "If the first toss is a head, they hold <> against Kelly's <>, which is a ratio of $5/3$.",
+    "On the 60% coin the winners hold <> against Kelly's <>, a ratio of $5/3$",
     2,
     1.2,
 )
@@ -401,7 +401,9 @@ c.holds(
     ),
 )
 c.prose(
-    "After five tosses <> of them hold <> times as much as Kelly", 0.6**5, (5 / 3) ** 5
+    "After five tosses of the 60% coin, <> of them hold <> times as much as Kelly",
+    0.6**5,
+    (5 / 3) ** 5,
 )
 
 # --- Markov's inequality -------------------------------------------------------------------------
@@ -443,7 +445,7 @@ c.prose(
     about=True,
 )
 c.prose(
-    "So a chance of <> leaves room for a ratio of <> at most. With <> the most is <>, which is just what the all-in-once gambler gets. And with <> it is <>.",
+    "So a chance of <> needs $r$ to be <> or less. A chance of <> needs <> or less, which is just what the all-in-once gambler gets. And a chance of <> needs <> or less.",
     0.9,
     1 / 0.9,
     0.6,

@@ -145,7 +145,7 @@ c.holds(
 )
 c.holds("and that is 60%", sum(map(chance_of, first_toss)) == P)
 c.prose(
-    "But one of them is HTT, with a chance of only <>. For the same price you could have had THH, with a chance of <>.",
+    "On the 60% coin the two chances are <> and <>, and that is the whole difference",
     chance_of("HTT"),
     chance_of("THH"),
 )
@@ -558,11 +558,11 @@ c.holds(
     2**99 - sum(comb(100, i) for i in range(50)) == comb(100, 50) // 2,
 )
 c.prose(
-    "so usually about <> times in 100 tosses.",
+    "so about <> times in 100 tosses,",
     40,
 )
 c.prose(
-    "Here it is $\\sqrt{100 \\times 0.6 \\times 0.4} \\approx <>$ tails. So the coin brings <> tails, *give or take* <>.",
+    "and the standard deviation is $\\sqrt{100 \\times 0.6 \\times 0.4} \\approx <>$ tails. So the coin brings <> tails, *give or take* <>.",
     math.sqrt(100 * 0.24),
     40,
     math.sqrt(100 * 0.24),

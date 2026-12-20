@@ -113,7 +113,7 @@ c.holds(
 
 # the coin as a race
 c.prose(
-    "bet \\$<> of your \\$100 on heads and \\$<> on tails. Make the two heaps again. A heap of \\$<> on heads and \\$<> on tails always brings back \\$<>, so it is pocket money. What is left is a bet of \\$<> on heads.",
+    "You bet \\$<> on heads and \\$<> on tails. A heap of \\$<> on heads and \\$<> on tails always brings back \\$<>. What is left is a bet of \\$<> on heads.",
     60,
     40,
     40,
@@ -224,12 +224,12 @@ c.holds(
     == [0, 0, 0, 0, -0.0001, 0],
 )
 c.prose(
-    r"has the log-loss $0.6 \times <> + 0.4 \times <> = <>$.",
+    r"has the log-loss $0.6 \times <> + 0.4 \times <> = <>$, and its stake",
     -log(0.55),
     -log(0.45),
     says[1],
 )
-c.prose("In the long run nobody gets below <> on this coin.", min(says))
+c.prose("On this coin it is <>.", min(says))
 c.holds("the truth has the smallest log-loss", says.index(min(says)) == 2)
 for q, stake, rate, g in zip(said, stakes[1:], rates[1:], earns, strict=True):
     c.holds(
@@ -246,7 +246,7 @@ c.holds(
     and "A model that says 55% earns three quarters of what the truth would earn."
     in c.text,
 )
-c.prose(r"that is $0.55 - 0.45 = <>\%$", 10)
+c.prose(r"its stake is $0.55 - 0.45 = <>\%$", 10)
 # the brink: where the growth rate of the 60% coin is back at 0 (Part 1)
 brink = brentq(lambda f: 0.6 * log(1 + f) + 0.4 * log(1 - f), 0.3, 0.5)
 c.holds(
@@ -714,7 +714,7 @@ c.prose(
 )
 c.prose("you get back only \\$<>, whatever happens", 60 * up_pays)
 c.holds("the same from DOWN", abs(40 * down_pays - 60 * up_pays) < 1e-12)
-c.prose(r"your chance of UP has to be above $0.60 \times 1.05 = <>\%$", 63)
+c.prose(r"Here that is $0.60 \times 1.05 = <>\%$", 63)
 c.prose(
     r"above $0.40 \times 1.05 = <>\%$. That means a chance of UP below <>.", 42, 0.58
 )

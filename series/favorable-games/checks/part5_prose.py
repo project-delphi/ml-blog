@@ -84,9 +84,8 @@ def typical_kelly(n):
 
 
 c.prose(
-    r"For 10 tosses that is $10 \times 0.0201 = <>$, and the money is $e^{0.201} = <>$ dollars. So after 10 missed tosses the typical gap is <>.",
+    r"For 10 missed tosses the log is $10 \times 0.0201 = <>$, and the typical gap is $e^{0.201} = <>$.",
     10 * BEST,
-    math.exp(10 * BEST),
     typical_kelly(10),
 )
 c.prose(
@@ -111,7 +110,7 @@ c.prose(
 c.prose(r"0.6 \times (<>) + 0.4 \times <> = <> .", -0.0800, 0.1335, shortfall(0.3))
 c.holds("the printed sum is right", abs(0.6 * -0.0800 + 0.4 * 0.1335 - 0.0054) < 5.1e-5)
 c.prose(
-    "This gives <> for a stake of 20%, and <> for a stake of 30%. The difference is <>.",
+    "On our coin this gives <> for a stake of 20%, and <> for a stake of 30%. The difference is <>.",
     BEST,
     growth(0.3),
     shortfall(0.3),
@@ -320,7 +319,7 @@ def split_stake(ahead):
     return 0.2 * (1 - x) / (1 + x)
 
 
-c.prose("because $1.2/0.8 = <>$", 1.2 / 0.8)
+c.prose("On our coin that is $1.2/0.8 = <>$.", 1.2 / 0.8)
 c.prose("the heads gambler has $1.5^{10} = <>$ times as much", 1.5**10, about=True)
 c.prose(r"so your stake is $\frac{57}{59} \times 20\% = <>$", split_stake(10))
 c.holds("the printed fraction gives the same", abs(57 / 59 * 0.2 - 0.193) < 5e-4)
@@ -459,16 +458,18 @@ c.holds(
     abs(sum(cost(n) for n in range(200)) - np.sum(learner(200)[0] * learner(200)[2]))
     < 1e-10,
 )
-c.prose(r"$\sqrt{n \times 0.6 \times 0.4} = <>\sqrt{n}$", math.sqrt(0.24))
+c.prose("On the 60% coin that is $<>/\\sqrt{n}$: 4.9 points", math.sqrt(0.24))
 c.prose(
-    "the share of heads is usually about $<>/\\sqrt{n}$ away from 60%", math.sqrt(0.24)
-)
-c.prose(
-    "That is <> points after 100 tosses, and half a point after 10,000.",
+    "$0.49/\\sqrt{n}$: <> points after 100 tosses, and half a point after 10,000.",
     100 * 0.49 / 10,
 )
-c.prose("by about $<>/\\sqrt{n}$.", 2 * math.sqrt(0.24))
-c.prose("The square of $0.98/\\sqrt{n}$ is $<>/n$", 0.98**2)
+c.prose("On the 60% coin that is $<>/\\sqrt{n}$.", 2 * math.sqrt(0.24))
+c.prose("On the 60% coin the same sum reads $(<>/n)/1.92$", 0.98**2)
+c.holds(
+    "the general rule gives the same numbers: 2 sqrt(pq) and 8pq",
+    abs(2 * math.sqrt(0.24) - 0.98) < 5e-3 and abs(8 * 0.24 - 1.92) < 1e-12,
+)
+c.prose(r"the typical gap is about $<>\sqrt{n/(pq)}$, which is", 0.8 * 0.3989422804)
 c.holds("0.96/1.92 is one half", abs(0.96 / 1.92 - 0.5) < 1e-12)
 c.prose(
     r"toss 100 costs you about $\frac1{200}$, and toss 1,000 about $\frac1{2{,}000}$"
@@ -525,7 +526,7 @@ c.holds(
     ),
 )
 c.prose(
-    r"the typical gap is about $<>\sqrt{n}$. Ten times",
+    r"which is $<>\sqrt{n}$ on the 60% coin. Ten times",
     typical[100_000] / math.sqrt(100_000),
 )
 c.prose(r"about $\sqrt{10} = <>$ times as large", math.sqrt(10))
@@ -592,7 +593,7 @@ c.holds(
 )
 c.prose("Its highest point is <> divided by the standard deviation.", norm.pdf(0))
 c.prose(
-    r"a chance of about $0.399/(0.49\sqrt{n}) = <>/\sqrt{n}$, and the gap is never more than about $n$ times that, $<>\sqrt{n}$.",
+    r"a chance of about $0.399/(0.49\sqrt{n}) = <>/\sqrt{n}$, the gap is never more than about $<>\sqrt{n}$,",
     norm.pdf(0) / math.sqrt(0.24),
     norm.pdf(0) / math.sqrt(0.24),
 )

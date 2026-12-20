@@ -89,7 +89,7 @@ c.holds(
 )
 m = F(3)
 c.holds("m = 1 + 1/3 x 2m has the solution 3", m == 1 + F(1, 3) * 2 * m)
-c.prose("so $m = <>$.", 3)
+c.prose(r"and $m = 1/(\frac23 - \frac13) = <>$.", 3)
 c.prose(
     "To get from \\$1 to \\$1,024 you need ten doublings, and that race takes <> plays on average.",
     10 * m,
@@ -102,7 +102,7 @@ c.holds("ten doublings make 1,024", 2**10 == 1024)
 # --- past the goal -------------------------------------------------------------------------
 c.prose(r"$\log 1{,}000{,}000 = <>$", Y)
 c.prose(r"it would be $\log 1{,}000{,}000 - \log 100 = <>$.", Y - log(100))
-c.prose(r"the growth rate $\mu^* = <>$. This is the <> of Part 1", mu, mu)
+c.prose(r"On the 60% coin $\mu^* = <>$. This is the <> of Part 1", mu, mu)
 c.prose(r"\frac{13.8155}{0.0201355} = <> \text{ tosses.}", floor)
 c.prose(
     "and it is <> tosses. So <> tosses are missing.",
@@ -255,7 +255,7 @@ c.prose(
     944.80 * 0.005387,
 )
 c.prose("and you get the <> tosses of the table.", 5.09 / 0.0201355)
-c.prose("For our goal that is <>.", (Y + log(1.2)) / mu)
+c.prose("and for our goal that is <>.", (Y + log(1.2)) / mu)
 c.holds(
     '"a result very close to Wald\'s identity" is on p. 69 of the paper',
     "we use a result very close to Wald's identity" in EDITION,
@@ -263,7 +263,7 @@ c.holds(
 
 # --- nobody beats Kelly --------------------------------------------------------------------
 c.prose("the race to \\$1,000,000 takes at least <> tosses", floor)
-c.prose(r"$\log 1.2 = <>$", log(1.2))
+c.prose(r"\log 1.2 = <>$, and that is", log(1.2))
 c.prose(r"\frac{0.1823}{0.0201355} = <> \text{ tosses.}", log(1.2) / mu)
 c.holds(
     "never more than about 9",
@@ -281,7 +281,7 @@ c.prose("There Kelly is only <> tosses above the floor.", race("Kelly").plays - 
 # --- how late ------------------------------------------------------------------------------
 c.prose(r"$\log 2 = <>$ on average", log(2))
 c.prose(
-    "$0.693/0.0201355 = <>$ tosses. So the splitter arrives about <> tosses after Kelly",
+    "which is $0.693/0.0201355 = <>$ on our coin. So the splitter arrives about <> tosses after Kelly",
     0.693 / 0.0201355,
     later("splitter"),
     about=True,
@@ -332,7 +332,7 @@ longer = [
     for b in ("30%", "Kelly")
 ]
 c.prose(
-    "their race takes <> tosses more, and Kelly's only <>.",
+    "At 30% that is $2.3026/0.014749 = <>$ tosses more, and for Kelly only $2.3026/0.0201355 = <>$.",
     round(log(10) / (mu - short30)),
     round(log(10) / mu),
 )
@@ -612,7 +612,7 @@ c.prose(
     round(1 / 0.78 - 1, 2),
 )
 c.holds("from 78%, 20% needs two heads", 0.78 * 1.2 < 1 < 0.78 * 1.2**2)
-c.prose("One of them is at <> of the goal,", round(1 / 1.2, 3))
+c.prose("On the 60% coin that is <> of the goal,", round(1 / 1.2, 3))
 c.prose("One stepping stone is at <> of the goal, one head away", round(1 / 1.2, 3))
 c.prose("Another one is at <>, two heads away.", round(1 / 1.44, 3))
 c.prose(
