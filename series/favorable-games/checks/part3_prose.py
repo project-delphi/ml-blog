@@ -80,7 +80,15 @@ c.prose(
     216,
 )
 
-c.prose("Our line of 1,000 runs out of lucky gamblers at the <>th toss.", 14)
+c.prose(
+    "Our line of 1,000 runs out of lucky gamblers at about the <>th toss. By then the chances leave <> of a gambler.",
+    14,
+    1000 * 0.6**14,
+)
+c.holds(
+    "the lab rounds, so its gambler number 1 lasts one toss longer",
+    0.6**15 <= (1 - 0.5) / 1000 < 0.6**14,
+)
 c.holds(
     "1,000 gamblers: somebody is left after 13 tosses, nobody after 14",
     1000 * SIX**13 >= 1 > 1000 * SIX**14,
@@ -583,10 +591,14 @@ c.cell(
 # Part 3.1: the box, and the exercise on the 40% coin at odds of 3
 c.prose("the mean is $0.3 \\times 10 + 0.7 \\times 0 = <>$ dollars", 0.3 * 10)
 c.prose(
-    "After ten tosses of the 60% coin, <> of the crowd hold <> each and the rest hold nothing. The mean of their money is <>.",
+    "After one toss of the 60% coin the mean of their money is $0.6 \\times 2 = <>$ dollars",
+    0.6 * 2,
+)
+c.prose(
+    "After ten tosses it is <>, although <> of the crowd hold <> each and the rest hold nothing.",
+    1.2**10,
     0.6**10,
     2**10,
-    1.2**10,
 )
 c.holds("... which is chance times value", abs(0.6**10 * 2**10 - 1.2**10) < 1e-12)
 c.prose(
@@ -697,7 +709,9 @@ def brink3(p=0.4, o=3):
     return left
 
 
-c.prose("(A stake of 30% is past the brink of this coin, <>.", brink3())
+c.prose(
+    "called the stake where that starts the *brink*. On this coin it is <>.)", brink3()
+)
 c.holds("... so the rival's own growth rate is below 0", mu_rival < 0 < mu_kelly3)
 
 # Part 3.4: the furthest lead of the two programs, and the exercise
@@ -747,5 +761,36 @@ c.holds(
     "{#letters .callout-note" in c.posts[4].read_text()
     and "{#play-lab}" in c.posts[4].read_text(),
 )
+
+# --- after the reader review of the five pages (2026-12-20) ----------------------------------------------
+c.prose(
+    "The path climbs for nine tosses, to $(5/3)^9 = <>$ times Kelly's money.",
+    (5 / 3) ** 9,
+)
+c.prose(
+    "about <> gamblers who are 1 dollar ahead, against about <> who owe <> dollars each",
+    1000 - 1000 * 0.5**5,
+    1000 * 0.5**5,
+    2**5 - 1,
+    about=True,
+)
+c.prose(
+    "After one toss they are <> gamblers who owe 1 dollar and <> who are 1 dollar ahead.",
+    500,
+    500,
+)
+c.prose(
+    "That alone is a mean of $r \\times 1/r = <>$, which is all the mean there is.", 1
+)
+c.prose("The all-in gambler's ratio is <> or nothing.", 2.5**2)
+c.prose("which is <> at a stake of 50%", 1 + (0.5 - 0.2) ** 2 / (4 * 0.6 * 0.4))
+c.prose(
+    "What is left is the variance: $1.09375^{10} - 1 = <>$ after ten tosses.",
+    1.09375**10 - 1,
+)
+c.prose(
+    "the chance of being behind Kelly is <>", float(binom.cdf(6, 10, 0.6)), about=True
+)
+c.prose("a head multiplies Kelly's money by $1 + f^* = 2p$, because $q = 1 - p$")
 
 c.finish()

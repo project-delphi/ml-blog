@@ -31,6 +31,17 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
 - [ ] **The split into pages** (2026-12-20): Part 1 was the pilot, in five pages. Ravi approved the format
       ("So much better, keep going like this"), so every part is cut the same way, one commit each. See
       "The split into pages" at the end of this file. Its table "Progress of the split" says how far it is
+- [ ] **Second pass, after the split is done** (Ravi, 2026-12-20: "Let's put expressions and their limits as
+      number of tosses goes large in the prose. For example the mean and median in part 1. Do this for each
+      part. Add some interactivity in each decimal post. Clarity is vitally important. You can do this after
+      the first pass is done."). Two jobs, page by page, once every part is cut:
+      1. For each quantity a page follows over the tosses, write its expression in $n$ in the prose and say
+         what it does as $n$ grows. Part 1's pair is the model: the mean of the all-in crowd is $(2p)^n$ and
+         grows without limit, while the gambler in the middle holds $e^{n\mu(f)}$ and the chance of holding
+         anything is $p^n$, which shrinks to 0. General case in letters first, then the 60% coin.
+      2. Every page N.M gets something to play with. Pages with a lab already have it. The others need a
+         small one that fits the page's one idea (my reading: a slider or a play button on that page's own
+         picture, not a second copy of the part's play lab).
 - [x] Part 9 `favorable-games-sp500`: one review round (7/8), all points worked in; then five passages made
       clearer after Part 10's reviewers had read it too. Checks 356/356, lab 14,262/14,262
 - [x] Part 10 `favorable-games-spy-leaps`: three review rounds (7/8 each time), all points worked in. The rule is now
@@ -443,7 +454,7 @@ before it. Commit one part at a time.
 | 1 | 1.1 `favorable-games-wealthy-friend`, 1.2 `favorable-games-growth-rate`, 1.3 `favorable-games-stake-your-edge`, 1.4 `favorable-games-growth-beats-luck`, 1.5 `favorable-games-press-play` | `f7c1c466` |
 | 2 | 2.1 `favorable-games-fractions` (Edge Over Profit), 2.2 `favorable-games-the-brink` (Twice the Best Stake Is Too Much), 2.3 `favorable-games-one-bet-at-a-time` (One Bet at a Time), 2.4 `favorable-games-press-play-2` (Press Play: Any Odds, with a Cut) | `2dc00c45` |
 | 3 | 3.1 `favorable-games-fatou` (A Mean in Fewer and Fewer Hands), 3.2 `favorable-games-no-debt` (Without Debt, the Long Run Cannot Beat the Mean), 3.3 `favorable-games-fair-against-kelly` (Against Kelly, No Bet Is Better Than Fair), 3.4 `favorable-games-big-lead` (A Big Lead over Kelly Is Always Unlikely), 3.5 `favorable-games-press-play-3` (Press Play: Your Ratio to Kelly) | `e4a4d357` |
-| 4 | 4.1 `favorable-games-martingales` (Fold the Tree), 4.2 `favorable-games-freeze-a-lead` (Freeze a Lead), 4.3 `favorable-games-the-trader` (A Trader Who Buys Low and Sells High), 4.4 `favorable-games-ratio-settles` (So the Ratio Settles), 4.5 `favorable-games-press-play-4` (Press Play: Leads, Freezes and Climbs) | the commit after `e4a4d357` |
+| 4 | 4.1 `favorable-games-martingales` (Fold the Tree), 4.2 `favorable-games-freeze-a-lead` (Freeze a Lead), 4.3 `favorable-games-the-trader` (A Trader Who Buys Low and Sells High), 4.4 `favorable-games-ratio-settles` (So the Ratio Settles), 4.5 `favorable-games-press-play-4` (Press Play: Leads, Freezes and Climbs) | `797b4f1f` |
 | 5 to 10 | not cut yet | |
 
 **Conventions that Part 3 added.**

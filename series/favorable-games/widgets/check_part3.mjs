@@ -90,7 +90,7 @@ for (let n = 1; n <= NMAX; n++) {
 }
 // "Number 300 has 1.667 times Kelly's money after one toss, and 2.778 times after two."
 ok(["1.667", "2.778", "0", "0", "0"].every((v, i) => tiles("allin", i + 1, 300).mine === v), "gambler 300");
-// "nine tosses, and by then they hold 99.23 times Kelly's money. The tenth toss takes all of it."
+// "The path climbs for nine tosses, to (5/3)^9 = 99.23 times Kelly's money. The tenth toss takes all of it."
 const ten = K.crowdPath("allin", 10, LAST);
 ok(ten[9].toFixed(2) === "99.23" && Math.max(...ten) === ten[9] && ten.slice(10).every((v) => v === 0), "gambler 10");
 // "After five tosses about 31 gamblers owe $31 each, everybody else is $1 ahead, and the mean

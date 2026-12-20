@@ -232,6 +232,13 @@ const summary = (p, o, f) => P.betSummary(p, o, f);
   ok(L.below(100) === 92 && L.below(500) === 100, "part 3: 92 behind after 100, all after 500");
   ok(P.fmtFromLog(L.you("R", 500)) === "1.4 × 10⁻¹¹", "part 3: your ratio after 500");
   ok(prints(L.theory("R", 10).variance, "1.45") && Math.round(L.theory("R", 100).variance) === 7794, "part 3: the variance after 10 and 100");
+  // the one line that stays high belongs to gambler number 14
+  const ratios = L.sim.values[L.game.rows.findIndex((r) => r.key === "R")];
+  const highest = (n) => ratios.reduce((best, path, g) => (path[n] > ratios[best][n] ? g : best), 0) + 1;
+  ok(highest(100) === 14 && Math.round(Math.exp(ratios[13][100])) === 293, "part 3: gambler 14 has 293 times Kelly's money after 100");
+  ok(prints(L.crowd("R", 100).mean, "3.3"), "part 3: the hundred's average after 100 is 3.3");
+  ok(L.below(400) === 100 && prints(L.crowd("R", 400).mean, "0.00005"), "part 3: all behind by toss 400, with an average of about 0.00005");
+  ok(L.below(10) === 53, "part 3: 53 of the hundred are behind after ten tosses");
   // all in
   const A = lab("part3", { f: 1 });
   ok(A.tosses(1, 1)[0] === "tails" && A.you("R", 1) === -Infinity, "part 3, all in: your first toss is a tail and the ratio is 0");

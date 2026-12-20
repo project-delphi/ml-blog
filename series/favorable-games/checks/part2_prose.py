@@ -446,12 +446,12 @@ for (name, first, second, average), f in zip(table("tbl-rates"), (0.2, 0.05, 0.2
 
 # --- one toss in numbers and in letters ------------------------------------------------------------------
 chance, factor, log_factor = table("tbl-general")
-say("toss 7: chance of a win", 0.4, num(chance[1]), 1e-12)
-say("toss 7: chance of a loss", 0.6, num(chance[2]), 1e-12)
-cell("toss 7: factor of a win", 1 + (3 - 1) * 0.1, factor[1])
-cell("toss 7: factor of a loss", 1 - 0.1, factor[2])
-cell("toss 7: log factor of a win", ln(1.2), log_factor[1])
-cell("toss 7: log factor of a loss", ln(0.9), log_factor[2])
+say("toss 7: chance of a win", 0.4, num(chance[3]), 1e-12)
+say("toss 7: chance of a loss", 0.6, num(chance[4]), 1e-12)
+cell("toss 7: factor of a win", 1 + (3 - 1) * 0.1, factor[3])
+cell("toss 7: factor of a loss", 1 - 0.1, factor[4])
+cell("toss 7: log factor of a win", ln(1.2), log_factor[3])
+cell("toss 7: log factor of a loss", ln(0.9), log_factor[4])
 say("toss 7: growth rate", 0.4 * ln(1.2) + 0.6 * ln(0.9), 0.0097, 5e-5)
 say("toss 7: growth rate, as printed", 0.4 * 0.1823 + 0.6 * -0.1054, 0.0097, 5e-5)
 say("growth rate of 45%", mu(0.45, 0.6), -0.0162, 5e-5)
@@ -583,7 +583,10 @@ appears("the tiles read 25.0% for the best stake and 50.0% for the brink")
 # Part 2.3: the exercise
 say("two coins: edge of the 45% coin", 0.45 * 2 - 1, -0.1, 1e-12)
 say(
-    "two coins: the strategy's growth rate", (mu(0.25, 0.5, 3) + 0) / 2, 0.0294, 0.00005
+    "two coins: the total growth of 20 tosses",
+    10 * mu(0.25, 0.5, 3) + 10 * 0,
+    0.589,
+    0.0005,
 )
 say("two coins: after 20 tosses, as printed", math.exp(0.589), 1.80, 0.005)
 say("two coins: after 20 tosses", math.exp(20 * mu(0.25, 0.5, 3) / 2), 1.80, 0.005)
@@ -604,9 +607,64 @@ appears("which is about 0.0005")
 # Part 2.4: the table has the four random variables that its opening counts
 table_rows = re.findall(r"^\| \$[^|]*\| \$\{", POSTS[3].read_text(), flags=re.M)
 say("rows in the table of random variables", len(table_rows), 4, 0)
-appears("The three pages of Part 2 brought in four random variables")
+appears(
+    "The three pages of Part 2 used four random variables. One is new: what a dollar brings back."
+)
 for slug in PAGES[1:]:
     holds(f"Part 2.1 links to {slug}", f"(../{slug}/)" in POSTS[0].read_text())
+
+# --- after the reader review of the four pages (2026-12-20) ----------------------------------------------
+# Part 2.1: the mean factor of any bet, and the summary that holds only among bets with the same edge
+appears("Together that is $1 - f + pof = 1 + (po - 1)f$.")
+holds(
+    "the mean factor is 1 plus the edge times the stake, on any bet",
+    all(
+        abs(p * (1 + (o - 1) * f) + (1 - p) * (1 - f) - (1 + (p * o - 1) * f)) < 1e-12
+        for p in (0.2, 0.4, 0.6, 0.9)
+        for o in (1.5, 2, 3, 10)
+        for f in (0.05, 0.2, 0.7)
+    ),
+)
+appears("So among bets with the same edge, the rarer the win, the smaller the stake.")
+holds(
+    "... and not among all bets: the exercise coin wins less often and stakes more",
+    best(0.5, 3) > best(0.6, 2),
+)
+# Part 2.2: the drag at other odds, and half of the gain at the best stake
+say(
+    "the number in the drag of the 40% coin", (0.4 * (3 - 1) ** 2 + 0.6) / 2, 1.1, 1e-12
+)
+appears(
+    "At a stake of 10% that gives $1.1 \\times 0.1^2 = 0.011$, and the table says 0.0103."
+)
+say("the gain at the best stake of the 60% coin", 0.2 * 0.2, 0.04, 1e-12)
+appears(
+    "At a stake of 20% the gain is $0.2 \\times 0.2 = 0.04$. The drag should be $0.2^2/2 = 0.02$, half of that"
+)
+appears("the brink falls from 38.9% to 30.9%")
+# Part 2.4: the variance of one log factor of the strategy, and two rows of letters
+say(
+    "the distance between the two logs of the 60% coin at 20%",
+    ln(1.2) - ln(0.8),
+    0.4055,
+    5e-5,
+)
+say(
+    "the variance of one log factor there",
+    0.24 * (ln(1.2) - ln(0.8)) ** 2,
+    0.0395,
+    5e-5,
+)
+appears("$0.24 \\times (\\log 1.2 - \\log 0.8)^2 = 0.24 \\times 0.4055^2 = 0.0395$")
+say(
+    "sigma(0.1) on the 40% coin at odds of 3",
+    math.sqrt(0.24) * (ln(1.2) - ln(0.9)),
+    0.141,
+    5e-4,
+)
+appears("$\\sigma(0.1) = 0.141$")
+say("the strategy of Part 2.3 grows at", (mu(0.2, 0.6) + 0) / 2, 0.0101, 5e-5)
+appears("and it grew at 0.0101 per toss")
 
 print(f"\n{sum(rows)}/{len(rows)} checks passed")
 raise SystemExit(0 if all(rows) else 1)
