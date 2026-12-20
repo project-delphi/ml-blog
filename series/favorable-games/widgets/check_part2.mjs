@@ -102,6 +102,9 @@ tileCase(0.6, 2, 0.05, {odds: "1.905", even: "0.525", f: "15.8%", fc: "30.9%"}, 
 tileCase(0.6, 2, 0.2, {even: "0.600", f: "0.0%", fc: "0.0%"}, "a 20% cut: break-even 0.6, both fractions 0");
 tileCase(0.95, 1.05, 0.25, {odds: "0.840", even: "above 1", f: "0.0%", fc: "0.0%"}, "lowest odds, largest cut");
 tileCase(0.95, 5, 0, {fc: "above 99.9%"}, "a near-certain coin at long odds: f_c above 99.9%");
+// Part 2.2, step 4 and the answers to its exercise: "at a chance of 0.50 and odds of 3, the
+// tiles read 25.0% for the best stake and 50.0% for the brink."
+tileCase(0.5, 3, 0, {f: "25.0%", fc: "50.0%"}, "the exercise coin: best stake 25.0%, brink 50.0%");
 // The scene says "no edge: stake nothing" when f* is at most 1e-9. In whole numbers the edge
 // is above 0 exactly when i(20 + j) > 20(100 + k), with p = i/100, o = 1 + j/20, c = k/100.
 let wrongLabels = 0;

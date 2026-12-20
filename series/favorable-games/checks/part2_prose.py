@@ -13,8 +13,17 @@ import numpy as np
 from favgames import kelly as K
 from scipy.stats import binom
 
-POST = Path(__file__).resolve().parents[3] / "posts/favorable-games-fractions/index.qmd"
-RAW = POST.read_text()
+# Part 2 is four pages. A number may stand on any of them.
+PAGES = (
+    "favorable-games-fractions",
+    "favorable-games-the-brink",
+    "favorable-games-one-bet-at-a-time",
+    "favorable-games-press-play-2",
+)
+POSTS = [
+    Path(__file__).resolve().parents[3] / "posts" / slug / "index.qmd" for slug in PAGES
+]
+RAW = "\n".join(post.read_text() for post in POSTS)
 TEXT = re.sub(r"\s+", " ", RAW)
 ln = math.log
 rows = []
@@ -513,6 +522,91 @@ say(
 )
 say("its sd, exactly", math.sqrt(100 * sd_20**2) / 200, 0.0099, 0.00005)
 say("its sd, from the printed 0.199", math.sqrt(100 * 0.199**2) / 200, 0.0099, 0.00006)
+
+# --- the four pages: the sentences that each page added (2026-12-20) -----------------------------
+# Part 2.1: the figure of every stake, and the exercise
+for f, dollars in (
+    (0.05, 2.09),
+    (0.10, 2.64),
+    (0.15, 2.10),
+    (0.20, 1.07),
+    (0.25, 0.35),
+):
+    say(
+        f"fig-stakes: the dot at {f:.0%}", math.exp(100 * mu(f, 0.4, 3)), dollars, 0.005
+    )
+say("fig-stakes: the top of the 40% coin", math.exp(100 * mu(0.1, 0.4, 3)), 2.64, 0.005)
+say("fig-stakes: the top of the 60% coin", math.exp(100 * mu(0.2, 0.6, 2)), 7.49, 0.005)
+holds(
+    "fig-stakes: e^{100 mu} is the middle gambler's money",
+    abs(math.exp(100 * mu(0.1, 0.4, 3)) - middle(0.1, 0.4, 3, 40, 60)) < 1e-9,
+)
+say("the 50% coin at odds of 3: edge", 0.5 * 3 - 1, 0.5, 1e-12)
+say("... best stake", best(0.5, 3), 0.25, 1e-12)
+say("... ten tosses at the best stake", middle(0.25, 0.5, 3, 5, 5), 1.80, 0.005)
+say("the horse: break-even chance", 1 / 5, 0.2, 1e-12)
+say("the horse: a dollar brings back", 0.25 * 5, 1.25, 1e-12)
+say("the horse: best stake", best(0.25, 5), 0.0625, 1e-12)
+say("the horse: a win multiplies by", 1 + 4 * 0.0625, 1.25, 1e-12)
+holds(
+    "the horse: a win grows your money by the edge",
+    abs((5 - 1) * best(0.25, 5) - (0.25 * 5 - 1)) < 1e-12,
+)
+appears("so the best stake is $0.25/4 = 6.25\\%$")
+# Part 2.2: the exercise
+say("the 50% coin: gain at the best stake", 0.5 * 0.25, 0.125, 1e-12)
+say("... 0.5 log 1.5", 0.5 * ln(1.5), 0.2027, 0.00005)
+say("... 0.5 log 0.75", -0.5 * ln(0.75), 0.1438, 0.00005)
+say("... growth rate at the best stake", mu(0.25, 0.5, 3), 0.0589, 0.00005)
+say("... the drag", 0.5 * 0.25 - mu(0.25, 0.5, 3), 0.0661, 0.00005)
+holds(
+    "... a little more than half of the gain",
+    0.5 < (0.125 - mu(0.25, 0.5, 3)) / 0.125 < 0.55,
+)
+say("... ten tosses at 50%", middle(0.5, 0.5, 3, 5, 5), 1, 1e-12)
+say("... growth rate at 50%", mu(0.5, 0.5, 3), 0, 1e-12)
+say("... the brink", crit(0.5, 3), 0.5, 1e-9)
+say("... search step 1: halfway", (0.25 + 1) / 2, 0.625, 1e-12)
+say("... the factors there", 1 + 2 * 0.625, 2.25, 1e-12)
+say("... 0.5 log 2.25", 0.5 * ln(2.25), 0.4055, 0.00005)
+say("... 0.5 log 0.375", -0.5 * ln(0.375), 0.4904, 0.00005)
+say("... growth rate at 62.5%", mu(0.625, 0.5, 3), -0.0849, 0.00005)
+say("... search step 2: halfway", (0.25 + 0.625) / 2, 0.4375, 1e-12)
+say("... the factors there", 1 + 2 * 0.4375, 1.875, 1e-12)
+say("... 0.5 log 1.875", 0.5 * ln(1.875), 0.3143, 0.00005)
+say("... 0.5 log 0.5625", -0.5 * ln(0.5625), 0.2877, 0.00005)
+say("... growth rate at 43.75%", mu(0.4375, 0.5, 3), 0.0266, 0.00005)
+appears(
+    "the growth rate is $0.5 \\log 1.5 + 0.5 \\log 0.75 = 0.2027 - 0.1438 = 0.0589$"
+)
+appears("the tiles read 25.0% for the best stake and 50.0% for the brink")
+# Part 2.3: the exercise
+say("two coins: edge of the 45% coin", 0.45 * 2 - 1, -0.1, 1e-12)
+say(
+    "two coins: the strategy's growth rate", (mu(0.25, 0.5, 3) + 0) / 2, 0.0294, 0.00005
+)
+say("two coins: after 20 tosses, as printed", math.exp(0.589), 1.80, 0.005)
+say("two coins: after 20 tosses", math.exp(20 * mu(0.25, 0.5, 3) / 2), 1.80, 0.005)
+say("two coins: 0.45 log 1.25", 0.45 * ln(1.25), 0.1004, 0.00005)
+say("two coins: 0.55 log 0.75", -0.55 * ln(0.75), 0.1582, 0.00005)
+say("two coins: 25% on the 45% coin", mu(0.25, 0.45, 2), -0.0578, 0.00005)
+say(
+    "two coins: 25% on both",
+    (mu(0.25, 0.5, 3) + mu(0.25, 0.45, 2)) / 2,
+    0.0005,
+    0.00005,
+)
+holds(
+    "two coins: about fifty times more slowly",
+    45 < (mu(0.25, 0.5, 3) / 2) / ((mu(0.25, 0.5, 3) + mu(0.25, 0.45, 2)) / 2) < 60,
+)
+appears("which is about 0.0005")
+# Part 2.4: the table has the four random variables that its opening counts
+table_rows = re.findall(r"^\| \$[^|]*\| \$\{", POSTS[3].read_text(), flags=re.M)
+say("rows in the table of random variables", len(table_rows), 4, 0)
+appears("The three pages of Part 2 brought in four random variables")
+for slug in PAGES[1:]:
+    holds(f"Part 2.1 links to {slug}", f"(../{slug}/)" in POSTS[0].read_text())
 
 print(f"\n{sum(rows)}/{len(rows)} checks passed")
 raise SystemExit(0 if all(rows) else 1)

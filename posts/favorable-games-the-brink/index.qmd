@@ -1,0 +1,584 @@
+---
+title: "Favorable Games, Part 2.2: Twice the Best Stake Is Too Much"
+subtitle: "Double your stake, and what you gain doubles, but what the swings take back quadruples. At about twice the best stake nothing is left."
+description: "Past the best stake the growth rate falls, and at the brink it is gone. Doubling a stake doubles its gain, but what the swings take back goes up four times, so the brink lies at about twice the best stake. A binary search finds it exactly, and a lab shows the best stake and the brink for every bet, with and without a bookmaker's cut."
+author: "Ravi Kalia"
+date: "2026-12-16"
+order: 2.2
+draft: true
+categories: [Favorable Games, Mathematics, Statistics]
+image: "./cover.png"
+tags: [kelly-criterion, odds, critical-fraction, binary-search, breiman, gambling]
+jupyter: favorable-games-blog
+series-dir: ../../series/favorable-games
+bibliography: ../../series/favorable-games/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![Twice the Best Stake Is Too Much](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import matplotlib.pyplot as plt
+import numpy as np
+
+from favgames import kelly as K
+from favgames import plot as fp
+from favgames import rbridge
+
+fp.setup()
+
+
+def mu(f, p, o=2.0):
+    """The growth rate of staking f on a bet that wins with chance p at odds o."""
+    return float(K.coin_growth_at_odds(f, p, o))
+
+
+# the two coins of this part: 60% heads at even money, and 40% heads at odds of 3
+P60, O60 = 0.6, 2
+P40, O40 = 0.4, 3
+BEST60, BRINK60 = K.binary_kelly(P60, O60), K.coin_critical_at_odds(P60, O60)
+BEST40, BRINK40 = K.binary_kelly(P40, O40), K.coin_critical_at_odds(P40, O40)
+```
+
+[Part 2.1](../favorable-games-fractions/) found the best stake for a bet at any odds: your edge divided by the profit on a winning dollar. That is the top of the hill.
+
+This page looks at the other side of the hill. Past the best stake the growth rate falls, and at the brink it is back at 0. On both of our coins the brink lies at about twice the best stake. This page shows why, and how to find the brink exactly.
+
+::: {.callout-note}
+## What you need from Parts 1 and 2.1
+
+A bet wins with chance $p$ and loses with chance $q = 1 - p$. Its **odds** $o$ are the dollars that a winning dollar brings back, with your own dollar included. You stake the fraction $f$ of the money that you hold. A win multiplies your money by $1 + (o - 1)f$, and a loss multiplies it by $1 - f$.
+
+This page uses five more things.
+
+- **The edge.** A dollar that you bet brings back $po$ on average, so it earns $po - 1$. That is your edge.
+- **The growth rate.** It is the mean of the log of one toss's factor: $\mu(f) = p \log\bigl(1 + (o - 1)f\bigr) + q \log(1 - f)$, where $\log$ is the natural logarithm. After $n$ tosses the gambler in the middle holds $e^{n\mu(f)}$ times the starting money. If the growth rate is above 0 your money grows without limit, and if it is below 0 your money shrinks toward 0.
+- **The best stake.** It is the edge over the profit on a winning dollar: $f^* = (po - 1)/(o - 1)$. At even money that is $p - q$.
+- **Our two coins.** The 60% coin pays even money, so $o = 2$. The 40% coin pays odds of 3. Both have an edge of 0.2. Their best stakes are 20% and 10%.
+- **The brink.** It is the stake above 0 at which the growth rate is back at 0. We write it $f_c$. On the 60% coin it is 38.9%.
+
+The letters of Part 1 are in [its table of letters](../favorable-games-press-play/#letters). The letters that Part 2 adds are in [the table of letters](../favorable-games-press-play-2/#letters) on Part 2.4.
+:::
+
+## At about twice the best stake, the growth is gone
+
+@fig-curves draws the growth rates of our two coins. Both curves have the shape we met in Part 1. They start at 0, climb to the best stake, come back down to 0 at the brink, and keep falling. On the 60% coin the best stake is 20% and the brink is at 38.9%. On the 40% coin the best stake is 10% and the brink is at 20.4%. Each brink is close to *twice* the best stake. Why twice?
+
+```{python}
+#| label: fig-curves
+#| fig-cap: "The growth rates of two coins with the same edge of 20 cents on the dollar. Each curve peaks at the coin's best stake and falls back to 0 at its brink. Past the brink your money shrinks toward 0."
+fs = np.linspace(0, 0.5, 501)
+fig, ax = plt.subplots(figsize=(7.4, 3.5))
+ax.axhline(0, color=fp.RULE, lw=1)
+for p, o, best, brink_, color in ((P60, O60, BEST60, BRINK60, fp.PURPLE), (P40, O40, BEST40, BRINK40, fp.TEAL)):
+    ax.plot(fs, K.coin_growth_at_odds(fs, p, o), color=color, lw=2)
+    ax.plot([best], [mu(best, p, o)], "o", color=color, ms=5)
+    ax.plot([brink_], [0], "o", color=color, ms=5, mfc="white")
+ax.annotate("60% coin, even money:\nbest stake 20%", (BEST60, mu(BEST60, P60, O60)), xytext=(0.235, 0.0245),
+            color=fp.PURPLE, va="center")
+ax.annotate("40% coin, odds of 3:\nbest stake 10%", (BEST40, mu(BEST40, P40, O40)), xytext=(0.022, 0.0215),
+            color=fp.TEAL, va="center")
+ax.annotate(f"brink {BRINK60:.1%}", (BRINK60, 0), xytext=(7, 5), textcoords="offset points", color=fp.PURPLE)
+ax.annotate(f"brink {BRINK40:.1%}", (BRINK40, 0), xytext=(-6, -13), textcoords="offset points", color=fp.TEAL, ha="right")
+ax.set_xlim(0, 0.5)
+ax.set_ylim(-0.04, 0.031)
+ax.set_xticks(np.arange(0, 0.51, 0.1), [f"{t:.0%}" for t in np.arange(0, 0.51, 0.1)])
+ax.set_xlabel("stake, as a share of your money, $f$")
+ax.set_ylabel("growth rate, $\\mu(f)$")
+fig.tight_layout()
+plt.show()
+```
+
+## Double the stake, and the gain doubles but the drag quadruples
+
+A dollar that you bet earns the edge, $po - 1$, on average. So a stake of $f$ earns $(po - 1)f$ per toss, on average, for each dollar you hold. Call this the **gain**. On both of our coins the edge is 0.2, so the gain is $0.2f$. Your growth rate is lower than the gain, because the swings hold you back. Call the difference the **drag**:
+
+$$
+\text{growth rate} = \text{gain} - \text{drag} .
+$$
+
+@tbl-cost works out all three for both coins, first at the best stake and then at twice that.
+
+| Coin and stake | Gain, $(po - 1)f$ | Growth rate, $\mu(f)$ | Drag: gain minus growth rate |
+|---|:-:|:-:|:-:|
+| The 60% coin at its best stake, 20% | 0.0400 | 0.0201 | 0.0199 |
+| The 60% coin at twice that, 40% | 0.0800 | −0.0024 | 0.0824 |
+| The 40% coin at its best stake, 10% | 0.0200 | 0.0097 | 0.0103 |
+| The 40% coin at twice that, 20% | 0.0400 | 0.0007 | 0.0393 |
+
+: What a stake gains, and what its swings take back, per toss. {#tbl-cost}
+
+You may wonder whether the two can be compared, because the gain is a share of your money and the growth rate is a step in a log. For small numbers they are nearly the same thing. A step of 0.0201 multiplies your money by $e^{0.0201} = 1.0203$, which adds 2.03%.
+
+Now read the first two rows. The stake doubles from 20% to 40%, and the gain doubles from 0.04 to 0.08. But the drag goes up about *four* times, from 0.0199 to 0.0824. The 40% coin does the same. Its gain doubles, and its drag goes up nearly four times.
+
+You can see where the four comes from in one head and one tail at even money. Together they multiply your money by
+
+$$
+(1 + f)(1 - f) = 1 - f^2 .
+$$
+
+So the pair costs you $f^2$, which is $f \times f$. At a stake of 10% that is $0.1 \times 0.1$, or 1%. At a stake of 20% it is $0.2 \times 0.2$, or 4%. When you double the stake you double both of the numbers that are multiplied, so the drag goes up four times. The pair is two tosses, so one toss costs about half of it, $f^2/2$.
+
+At the best stake, the drag has eaten about half of the gain. It is 0.0199 out of 0.0400 on one coin, and 0.0103 out of 0.0200 on the other. Say the gain is 4 and the drag is 2. Double the stake, and the gain is 8. The drag is four times as large, so it is 8 too. Nothing is left.
+
+**Doubling the stake doubles the gain and quadruples the drag. At about twice the best stake the two are level, and the growth is gone.**
+
+@fig-cost draws the two for every stake on the 60% coin.
+
+```{python}
+#| label: fig-cost
+#| fig-cap: "The gain and the drag on the 60% coin. The growth rate is the gain minus the drag, and it is largest at the best stake of 20%. The lines meet at the brink, 38.9%. Past it the drag is larger than the gain."
+fs = np.linspace(0, 0.5, 501)
+gain = 0.2 * fs
+cost = gain - K.coin_growth_at_odds(fs, P60, O60)
+fig, ax = plt.subplots(figsize=(7.4, 3.6))
+ax.fill_between(fs, cost, gain, where=gain >= cost, color=fp.PURPLE, alpha=0.12, lw=0)
+ax.fill_between(fs, gain, cost, where=gain < cost, color=fp.AMBER, alpha=0.14, lw=0)
+ax.plot(fs, gain, color=fp.PURPLE, lw=2)
+ax.plot(fs, cost, color=fp.AMBER, lw=2)
+best_gain, best_cost = 0.2 * BEST60, 0.2 * BEST60 - mu(BEST60, P60)
+ax.annotate("", (BEST60, best_gain), xytext=(BEST60, best_cost), arrowprops=dict(arrowstyle="<->", color=fp.INK, lw=1))
+ax.text(BEST60 - 0.006, best_gain + 0.004, "at 20% the gain is furthest\nabove the drag: by 0.0201", ha="right", va="bottom", color=fp.INK)
+ax.plot([BRINK60], [0.2 * BRINK60], "o", color=fp.INK, ms=5)
+ax.annotate("the brink, 38.9%:\nnothing is left", (BRINK60, 0.2 * BRINK60), xytext=(0.405, 0.052), va="center", color=fp.INK,
+            arrowprops=dict(arrowstyle="-", color=fp.INK, lw=0.8))
+ax.text(0.452, 0.0845, "the gain", color=fp.PURPLE, va="top")
+ax.text(0.437, 0.111, "the drag", color=fp.AMBER, ha="right")
+ax.set_xlim(0, 0.5)
+ax.set_ylim(0, 0.135)
+ax.set_xticks(np.arange(0, 0.51, 0.1), [f"{t:.0%}" for t in np.arange(0, 0.51, 0.1)])
+ax.set_xlabel("stake, as a share of your money, $f$")
+ax.set_ylabel("per toss")
+fig.tight_layout()
+plt.show()
+```
+
+Why does the drag eat half of the gain at the best stake, and not a third? At even money the drag is close to $f^2/2$, the cost of one toss of the pair above. The gain is $(p - q)f$ there. So at even money the growth rate is close to
+
+$$
+(p - q)f - \frac{f^2}{2} = f \times \Bigl((p - q) - \frac{f}{2}\Bigr) .
+$$
+
+This is 0 at $f = 0$. It is 0 again when $f/2$ reaches the edge $p - q$, at a stake of $2(p - q)$. The curve is a parabola, and the top of a parabola lies halfway between the two places where it crosses 0. So the best stake is halfway to the brink, at $p - q$. Check it on the 60% coin. At a stake of 20% the drag should be $0.2^2/2 = 0.02$, and the table says 0.0199. The curve is close to $0.2f - f^2/2$, which is 0 again at a stake of 40%, and the best stake is 20%. Bets at other odds work the same way, with another number in place of the $1/2$.
+
+The drag is only *close* to a square, so "twice the best stake" is a rule of thumb. It is a good one when your edge and your best stake are both small. If both are under 5%, the true brink is within 2% of the double. It is a poor one for a strong favourite. One bet of [Part 2.1](../favorable-games-fractions/#tbl-same) wins nine times in ten at odds of 4/3, and its best stake is 60%. Its brink is at 91%, only one and a half times as far out. At even money we can say something stronger: there, twice the best stake is *always* past the brink.
+
+::: {.callout-note collapse="true"}
+## Why twice the best stake is always too much at even money
+
+At even money the edge is $p - q$, and it is also the best stake, $f^*$. Because $p + q = 1$, the two chances are
+
+$$
+p = \frac{1 + f^*}{2} \qquad\text{and}\qquad q = \frac{1 - f^*}{2} .
+$$
+
+(On the 60% coin $f^*$ is 0.2, and these are 0.6 and 0.4.) Now stake twice the best, and write $x$ for that stake, so $x = 2f^*$. Its growth rate is
+
+$$
+\mu(x) = \frac{1 + f^*}{2}\,\log(1 + x) + \frac{1 - f^*}{2}\,\log(1 - x) .
+$$
+
+Collect the parts with $f^*$ and the parts without it:
+
+$$
+\mu(x) = \frac12 \bigl[\log(1 + x) + \log(1 - x)\bigr] + \frac{f^*}{2} \bigl[\log(1 + x) - \log(1 - x)\bigr] .
+$$
+
+So we need the sum of the two logs, and their difference. Calculus can write a log as an endless sum, called a *series*. The more of its terms you add up, the closer you get to the log, for any $x$ between 0 and 1:
+
+$$
+\begin{aligned}
+\log(1 + x) &= \phantom{-}x - \frac{x^2}{2} + \frac{x^3}{3} - \frac{x^4}{4} + \cdots \\
+\log(1 - x) &= -x - \frac{x^2}{2} - \frac{x^3}{3} - \frac{x^4}{4} - \cdots
+\end{aligned}
+$$
+
+**First the sum.** The odd powers cancel, and the even powers double up. Half of the sum is
+
+$$
+-\frac{x^2}{2} - \frac{x^4}{4} - \frac{x^6}{6} - \cdots .
+$$
+
+**Then the difference.** The even powers cancel, and the odd powers double up, so it is $2x + \frac{2x^3}{3} + \frac{2x^5}{5} + \cdots$. We need it times $f^*/2$, and $f^*/2$ is $x/4$ because $x = 2f^*$. That gives
+
+$$
++\frac{x^2}{2} + \frac{x^4}{6} + \frac{x^6}{10} + \cdots .
+$$
+
+**Add the two**, one power at a time:
+
+$$
+\mu(2f^*) = \Bigl(\frac12 - \frac12\Bigr)x^2 + \Bigl(\frac16 - \frac14\Bigr)x^4 + \Bigl(\frac1{10} - \frac16\Bigr)x^6 + \cdots .
+$$
+
+The first bracket is 0. That is the rule of thumb: gain and drag are level. Every later bracket is below 0, because the first fraction in it is the smaller one. So the total is below 0, whatever the edge. On the 60% coin it is −0.0024, the growth rate of a 40% stake in @tbl-cost.
+
+A stake of $2f^*$ must be below 100%, so this covers every coin with $p$ below 0.75. For a better coin than that, twice the best stake is all your money or more.
+:::
+
+## A binary search finds the brink
+
+To find the brink itself we must solve $\mu(f) = 0$. In general no formula gives the answer, because $f$ sits inside two different logs. But we know three things. At the best stake the growth rate is above 0. Near a stake of 100% it is far below 0, because one tail takes nearly everything. And in between, the curve only goes down. So it crosses 0 exactly once, and finding the place is a job for a **binary search**.
+
+Test the stake halfway along. If its growth rate is above 0, the brink is further right. If it is below 0, the brink is further left. Either way, half of the range is gone. @tbl-search takes the first five steps on the 60% coin.
+
+| Step | The brink is between | Halfway | Growth rate there | So the brink is |
+|:-:|:-:|:-:|:-:|:-:|
+| 1 | 20% and 100% | 60% | −0.0845 | further left |
+| 2 | 20% and 60% | 40% | −0.0024 | further left |
+| 3 | 20% and 40% | 30% | +0.0147 | further right |
+| 4 | 30% and 40% | 35% | +0.0077 | further right |
+| 5 | 35% and 40% | 37.5% | +0.0031 | further right |
+
+: Closing in on the brink of the 60% coin. {#tbl-search}
+
+After five steps the brink is between 37.5% and 40%. Every step halves the range, so after 50 steps the range is narrower than $10^{-15}$. The program does this for any bet. It tries our two coins, then a long shot of [Part 2.1](../favorable-games-fractions/#tbl-same) that wins one time in five at odds of 6, and then the 40% coin at even money:
+
+::: {.panel-tabset}
+### Python
+
+```{python}
+#| code-fold: false
+import math
+
+
+def growth(f, p, o):
+    """The growth rate of staking f on a bet that wins with chance p at odds o."""
+    return p * math.log(1 + (o - 1) * f) + (1 - p) * math.log(1 - f)
+
+
+def best_stake(p, o):
+    """The edge divided by the profit on a winning dollar, or nothing if there is no edge."""
+    return max(0.0, (p * o - 1) / (o - 1))
+
+
+def brink(p, o):
+    """The stake where the growth rate falls back to 0, by binary search."""
+    left, right = best_stake(p, o), 1.0
+    if left == 0:
+        return 0.0  # no edge, so every stake shrinks your money
+    for _ in range(50):
+        half = (left + right) / 2
+        if growth(half, p, o) > 0:
+            left = half
+        else:
+            right = half
+    return left
+
+
+for p, o in [(0.6, 2), (0.4, 3), (0.2, 6), (0.4, 2)]:
+    print(f"chance {p:.1f}, odds {o}: best stake {best_stake(p, o):5.1%}, brink {brink(p, o):5.1%}")
+```
+
+### R
+
+```{python}
+#| echo: false
+#| output: asis
+r_out = rbridge.show("""
+growth <- function(f, p, o) {       # the growth rate of staking f
+  p * log(1 + (o - 1) * f) + (1 - p) * log(1 - f)
+}
+best_stake <- function(p, o) {      # the edge over the profit on a winning dollar
+  max(0, (p * o - 1) / (o - 1))
+}
+brink <- function(p, o) {           # where the growth rate falls back to 0
+  left <- best_stake(p, o)
+  right <- 1
+  if (left == 0) return(0)          # no edge, so every stake shrinks your money
+  for (step in 1:50) {
+    half <- (left + right) / 2
+    if (growth(half, p, o) > 0) left <- half else right <- half
+  }
+  left
+}
+
+for (bet in list(c(0.6, 2), c(0.4, 3), c(0.2, 6), c(0.4, 2))) {
+  p <- bet[1]
+  o <- bet[2]
+  cat(sprintf("chance %.1f, odds %g: best stake %4.1f%%, brink %4.1f%%\\n",
+              p, o, 100 * best_stake(p, o), 100 * brink(p, o)))
+}
+""")
+```
+:::
+
+```{python}
+#| include: false
+# The two tabs print the same lines, and both agree with the series package.
+py_out = []
+for p, o in [(0.6, 2), (0.4, 3), (0.2, 6), (0.4, 2)]:
+    py_out.append(f"chance {p:.1f}, odds {o}: best stake {best_stake(p, o):5.1%}, brink {brink(p, o):5.1%}")
+    assert abs(brink(p, o) - K.coin_critical_at_odds(p, o)) < 1e-9
+assert r_out.strip().splitlines() == py_out, (r_out, py_out)
+```
+
+The 40% coin at even money has no edge, so both of its answers are 0.
+
+## The best stake and the brink, for every bet
+
+The lab shows both answers for every bet with odds up to 5. Its floor is a map of bets: the chance of a win runs from left to right, and the odds run from front to back. Over each bet, the solid surface stands as high as the best stake, and the see-through sheet above it stands as high as the brink. Where both lie flat on the floor, the bet has no edge. The two dots are the bet that you set with the sliders: the lower dot is at its best stake, and the upper dot is at its brink. Drag the picture to turn it.
+
+```{ojs}
+//| echo: false
+import {oddsAfterCut, breakEvenChance, kellyAtOdds, criticalAtOdds} from "../../series/favorable-games/widgets/favkit.js"
+```
+
+```{=html}
+<script src="../../widget-kit/stage.js"></script>
+```
+
+```{ojs}
+//| echo: false
+kellySurface = {
+  const WK = window.WK;
+  const frame = WK.frame({
+    title: "The best stake and the brink, for every bet",
+    note: "Floor: every bet, by its chance of a win and its odds. Solid surface: the best stake f*. Amber sheet: the brink f_c. Amber line on the floor: the bets that break even. Dark line: the bets at even money. Dots: the bet that you set. The cut c divides the odds by 1 + c."
+  });
+  const pS = WK.slider({label: "Chance of a win, p", min: 0.05, max: 0.95, step: 0.01, value: 0.6, fmt: (v) => v.toFixed(2), oninput: draw});
+  const oS = WK.slider({label: "Odds, o", min: 1.05, max: 5, step: 0.05, value: 2, fmt: (v) => v.toFixed(2), oninput: draw});
+  const cS = WK.slider({label: "The friend's cut, c", min: 0, max: 0.25, step: 0.01, value: 0, fmt: (v) => `${Math.round(100 * v)}%`, oninput: draw});
+  frame.controls.append(pS.root, oS.root, cS.root);
+  const tile = (label) => WK.stat({label, value: "–"});
+  const tiles = {
+    odds: tile("Odds after the cut"),
+    even: tile("Break-even chance"),
+    kelly: tile("Best stake, f*"),
+    crit: tile("Brink, f_c")
+  };
+  frame.stats.append(...Object.values(tiles).map((t) => t.root));
+
+  const share = (f) => `${(100 * f).toFixed(1)}%`;
+  // a brink that would round to 100% is still below it
+  const shareBelowAll = (f) => (f > 0.9995 ? "above 99.9%" : share(f));
+
+  // Scene units: x = 2.4 p, y = 0.6 (o - 1) and z = 1.5 f, a box 2.4 by 2.4 by 1.5.
+  const OMIN = 1, OMAX = 5, SX = 2.4, SY = 0.6, SZ = 1.5, NU = 100, NV = 80;
+  const at = (p, o, f) => [SX * p, SY * (o - OMIN), SZ * f];
+  // Lines that lie on the surface sit a hair above it, so the mesh does not hide them.
+  const LIFT = 0.012;
+  // The chance at which odds o, before the cut c, break even, (1 + c)/o, capped at 1.
+  const evenAt = (o, c) => Math.min(1, (1 + c) / o);
+  // Each row of the Kelly mesh is one value of the odds. The first half of its columns
+  // covers the floor up to that row's break-even chance and the second half the rise to
+  // p = 1, so the fold where the surface leaves the floor runs along a mesh line instead
+  // of across cells. Past the fold f* is straight in p, so each row of the mesh is exact.
+  // Rounding can carry pe + (1 - pe) a hair past 1, so the chance is capped there.
+  const pOf = (u, pe) => (u <= 0.5 ? pe * 2 * u : Math.min(1, pe + (1 - pe) * (2 * u - 1)));
+  let stage = null, parts = null, drawnCut = null;
+
+  function build(s) {
+    const X = SX, Y = SY * (OMAX - OMIN), Z = SZ;
+    s.line("muted", {pairs: true, opacity: 0.6}).set([
+      [0, 0, 0], [X, 0, 0], [0, 0, 0], [0, Y, 0], [0, Y, 0], [0, Y, Z], [X, 0, 0], [X, Y, 0], [0, Y, 0], [X, Y, 0]
+    ]);
+    [0, 0.5, 1].forEach((p) => s.label(String(p), "muted").set([SX * p, -0.2, 0]));
+    [1, 2, 3, 4, 5].forEach((o) => s.label(String(o), "muted").set([-0.2, SY * (o - OMIN), 0]));
+    [0.5, 1].forEach((f) => s.label(`${100 * f}%`, "muted").set([-0.2, Y, SZ * f]));
+    s.label("chance of a win, p", "muted").set([X / 2, -0.55, 0]);
+    s.label("odds, o", "muted").set([-0.62, Y / 2, 0]);
+    s.label("stake", "muted").set([0, Y, Z + 0.18]);
+    parts = {
+      // a bet is blue to purple as it grows; no bet at all is the grey of the floor
+      ramp: s.ramp(["c5", "c1"]),
+      surface: s.surface(NU, NV),
+      // the critical fraction: a translucent sheet over the band of fractions that grow,
+      // with an amber line across it above each grid line of the Kelly surface
+      sheet: s.surface(NU, NV, {opacity: 0.22, depthWrite: false}),
+      sheetGrid: s.line("c3", {pairs: true, opacity: 0.7}),
+      grid: s.line("ink", {pairs: true, opacity: 0.16}),
+      even: s.line("ink"),
+      breakEven: s.line("c3"),
+      drop: s.line("c2", {dashed: true}),
+      rise: s.line("c3", {dashed: true}),
+      dot: s.dots("c2", {radius: 0.055, max: 1}),
+      critDot: s.dots("c3", {radius: 0.05, max: 1}),
+      evenLabel: s.label("even money", "ink"),
+      breakLabel: s.label("break-even", "c3"),
+      sheetLabel: s.label("the brink", "c3"),
+      // the two numbers of the chosen bet, written above its upper dot and below its lower one
+      dotLabel: s.label("", "c2", {dy: 17}),
+      critLabel: s.label("", "c3", {dy: -17})
+    };
+  }
+
+  function drawScene() {
+    if (!stage) return;
+    const p = pS.get(), o = oS.get(), c = cS.get();
+    if (c !== drawnCut) {
+      drawnCut = c;
+      const fAt = (q, odds) => kellyAtOdds(q, oddsAfterCut(odds, c));
+      const fcAt = (q, odds) => criticalAtOdds(q, oddsAfterCut(odds, c));
+      const none = stage.colour("rule"), amber = stage.colour("c3");
+      parts.surface.set((u, v) => {
+        // the floor half is zero by construction; computing it would leave rounding dust on the fold
+        const oo = OMIN + (OMAX - OMIN) * v, q = pOf(u, evenAt(oo, c));
+        return at(q, oo, u <= 0.5 ? 0 : fAt(q, oo));
+      }, (u, v, xyz) => (xyz[2] > 0 ? parts.ramp(xyz[2] / SZ) : none));
+      // The sheet starts at break-even, where f_c leaves the floor with f*, so it never
+      // lies on the floor itself and cannot flicker against it.
+      parts.sheet.set((u, v) => {
+        const oo = OMIN + (OMAX - OMIN) * v, pe = evenAt(oo, c), q = Math.min(1, pe + (1 - pe) * u);
+        return at(q, oo, fcAt(q, oo));
+      }, () => amber);
+      // Grid lines on the Kelly surface: across the odds at p = 0.1, ..., 0.9, each with
+      // the point where it leaves the floor, and along the chances at o = 1.5, ..., 5,
+      // each straight on either side of its fold.
+      const segs = [];
+      for (let k = 1; k <= 9; k++) {
+        const q = k / 10, os = [];
+        for (let i = 0; i <= 160; i++) os.push(OMIN + ((OMAX - OMIN) * i) / 160);
+        const fold = (1 + c) / q;
+        if (fold > OMIN && fold < OMAX) os.push(fold);
+        os.sort((x, y) => x - y);
+        for (let i = 1; i < os.length; i++) {
+          segs.push(at(q, os[i - 1], fAt(q, os[i - 1]) + LIFT / 2), at(q, os[i], fAt(q, os[i]) + LIFT / 2));
+        }
+      }
+      const sheetSegs = [];
+      for (let k = 1; k <= 8; k++) {
+        const oo = OMIN + k / 2, pe = evenAt(oo, c);
+        segs.push(at(0, oo, LIFT / 2), at(pe, oo, LIFT / 2), at(pe, oo, LIFT / 2), at(1, oo, fAt(1, oo) + LIFT / 2));
+        // the critical fraction at the same odds, from break-even to p = 1
+        for (let i = 1; i <= 80; i++) {
+          const q0 = pe + ((1 - pe) * (i - 1)) / 80, q1 = Math.min(1, pe + ((1 - pe) * i) / 80);
+          sheetSegs.push(at(q0, oo, fcAt(q0, oo)), at(q1, oo, fcAt(q1, oo)));
+        }
+      }
+      parts.grid.set(segs);
+      parts.sheetGrid.set(sheetSegs);
+      parts.even.set([at(0, 2, LIFT), at(evenAt(2, c), 2, LIFT), at(1, 2, fAt(1, 2) + LIFT)]);
+      parts.evenLabel.set(at(0.8, 2, fAt(0.8, 2) + 0.12));
+      // break-even is p = 1/(odds after the cut) = (1 + c)/o, on the box only where that is at most 1
+      const edge = [];
+      for (let i = 0; i <= 200; i++) {
+        const oo = 1 + c + (OMAX - 1 - c) * i / 200;
+        edge.push(at((1 + c) / oo, oo, LIFT));
+      }
+      parts.breakEven.set(edge);
+      parts.breakLabel.set(at((1 + c) / OMAX, OMAX, 0.08));
+      parts.sheetLabel.set(at(0.62, OMAX, fcAt(0.62, OMAX) + 0.14));
+    }
+    const oc = oddsAfterCut(o, c);
+    const f = kellyAtOdds(p, oc), fc = criticalAtOdds(p, oc);
+    parts.dot.set([at(p, o, f + LIFT)]);
+    parts.drop.set([at(p, o, f), at(p, o, 0)]);
+    parts.critDot.set([at(p, o, fc + LIFT)]);
+    parts.rise.set([at(p, o, fc), at(p, o, f)]);
+    parts.dotLabel.set(at(p, o, f + LIFT), f > 1e-9 ? `best stake ${share(f)}` : "no edge: stake nothing");
+    parts.critLabel.set(at(p, o, fc + LIFT), `brink ${shareBelowAll(fc)}`);
+    parts.critLabel.show(f > 1e-9);
+    stage.render();
+  }
+
+  function draw() {
+    const p = pS.get(), o = oS.get(), c = cS.get();
+    const oc = oddsAfterCut(o, c);
+    tiles.odds.set(oc.toFixed(3));
+    tiles.even.set(oc >= 1 ? breakEvenChance(oc).toFixed(3) : "above 1");
+    tiles.kelly.set(share(kellyAtOdds(p, oc)));
+    tiles.crit.set(shareBelowAll(criticalAtOdds(p, oc)));
+    drawScene();
+  }
+
+  if (window.WKStage) {
+    window.WKStage.create(frame.body, {
+      label: "A 3D surface of the best stake, under a see-through sheet of the brink, over the chance of a win and the odds.",
+      view: {az: -72, el: 26, dist: 7.2, target: [1.2, 1.2, 0.5]}
+    }, (s) => {
+      stage = s;
+      build(s);
+      s.onTheme(() => { drawnCut = null; drawScene(); });
+      drawScene();
+    });
+  } else {
+    frame.body.append(WK.el("p", {text: "The 3D surface did not load. The tiles still update."}));
+  }
+  draw();
+  return frame.root;
+}
+```
+
+Try four things.
+
+1. **Find our two coins.** The lab opens on the 60% coin at even money, with a best stake of 20.0% and a brink of 38.9%. Now set the chance to 0.40 and the odds to 3. The tiles read 10.0% and 20.4%.
+2. **Make the win rarer.** Stay at odds of 3 and lower the chance from 0.40. At 0.34 the best stake is down to 1.0%. At 0.33 both dots lie on the floor, because the chance has dropped below the break-even chance of 1/3.
+3. **Give the friend a cut.** Real bookmakers do not pay in full. The part that they keep is their **cut**, and it divides your odds by 1 plus the cut. With a cut of 5%, they hand over \$1 for every \$1.05 that they owe you. So a winning dollar at even money brings back $2/1.05 = 1.905$ dollars, and not 2. Go back to the 60% coin at odds of 2, and set the cut to 5%. The best stake falls from 20.0% to 15.8%, and the brink falls to 30.9%. A small cut takes a big bite, because it comes straight out of your edge, which drops from 20 cents to 14. The edge is gone when 1 plus the cut reaches $po$. On this coin $po = 1.2$, so a cut of 20% takes the whole edge, and the bet with it. (When a bookmaker quotes you odds, the cut has already been taken out of them.)
+4. **Set the chance to 0.50, the odds to 3 and the cut to 0.** That is the coin of the exercise below. Before you read the tiles, do the exercise. Then use the tiles to check your answers.
+
+## Part 2.2 in three sentences
+
+1. The growth rate is the gain, $(po - 1)f$, minus the drag, which is what the swings take back.
+2. Doubling the stake doubles the gain and about quadruples the drag, so at about twice the best stake the growth is gone, and at even money twice the best stake is always past the brink.
+3. No formula gives the brink, so a binary search finds it: 38.9% on the 60% coin, and 20.4% on the 40% coin at odds of 3.
+
+::: {.callout-tip}
+## Try it yourself: the coin that lands heads half the time, at odds of 3, again
+
+[Part 2.1](../favorable-games-fractions/) found that its edge is 0.5 and its best stake is 25%.
+
+1. At the best stake, what are the gain, the growth rate and the drag?
+2. A classmate says: "My edge is 50 cents on the dollar, and Part 1 said to stake your edge. So I stake 50%." What does the gambler in the middle hold after ten tosses at that stake, starting from \$1? What is the growth rate?
+3. Take the first two steps of the binary search for the brink of this coin.
+:::
+
+::: {.callout-note collapse="true"}
+## Answers
+
+1. The gain is the edge times the stake, $0.5 \times 0.25 = 0.125$. A head multiplies the money by 1.5 and a tail by 0.75, so the growth rate is $0.5 \log 1.5 + 0.5 \log 0.75 = 0.2027 - 0.1438 = 0.0589$. The drag is $0.125 - 0.0589 = 0.0661$. It has eaten a little more than half of the gain.
+2. At a stake of 50% a head multiplies the money by $1 + 2 \times 0.5 = 2$, and a tail by 0.5. The gambler in the middle throws 5 heads and 5 tails and holds $2^5 \times 0.5^5 = 1$ dollar, exactly what they started with. The growth rate is $0.5 \log 2 + 0.5 \log 0.5 = 0$. "Stake your edge" is the rule for even money only. On this bet a stake of 50% is twice the best stake, and it is the brink itself.
+3. The brink is between the best stake, 25%, and 100%. Halfway is 62.5%. There a head multiplies the money by 2.25 and a tail by 0.375, and the growth rate is $0.5 \log 2.25 + 0.5 \log 0.375 = 0.4055 - 0.4904 = -0.0849$. That is below 0, so the brink is further left, between 25% and 62.5%. Halfway is 43.75%. There the factors are 1.875 and 0.5625, and the growth rate is $0.5 \log 1.875 + 0.5 \log 0.5625 = 0.3143 - 0.2877 = +0.0266$. That is above 0, so the brink is further right, between 43.75% and 62.5%. It is, as we know from answer 2, at 50%.
+
+In the lab, at a chance of 0.50 and odds of 3, the tiles read 25.0% for the best stake and 50.0% for the brink.
+:::
+
+Next comes [Part 2.3](../favorable-games-one-bet-at-a-time/). So far every toss was the same bet. What do you do when the bets change from one toss to the next?
+
+{{< series-nav bottom >}}
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| include: false
+# Cover: the claim of this page. The gain grows in a straight line, and the drag grows like a square.
+fs = np.linspace(0, 0.5, 501)
+gain = 0.2 * fs
+cost = gain - K.coin_growth_at_odds(fs, P60, O60)
+fig, ax = plt.subplots(figsize=(1200 / 140, 630 / 140))
+ax.fill_between(fs, cost, gain, where=gain >= cost, color=fp.PURPLE, alpha=0.12, lw=0)
+ax.fill_between(fs, gain, cost, where=gain < cost, color=fp.AMBER, alpha=0.14, lw=0)
+ax.plot(fs, gain, color=fp.PURPLE, lw=2.5)
+ax.plot(fs, cost, color=fp.AMBER, lw=2.5)
+ax.plot([BRINK60], [0.2 * BRINK60], "o", color=fp.INK, ms=7)
+ax.text(0.2, 0.052, "what a stake gains", color=fp.PURPLE, fontsize=12, ha="center")
+ax.text(0.47, 0.122, "what its swings take back", color=fp.AMBER, fontsize=12, ha="right")
+ax.annotate("the brink:\nnothing is left", (BRINK60, 0.2 * BRINK60), xytext=(0.405, 0.048), va="center", color=fp.INK, fontsize=12,
+            arrowprops=dict(arrowstyle="-", color=fp.INK, lw=0.8))
+ax.annotate("the best stake:\nthe most is left", (BEST60, 0.03), xytext=(0.06, 0.075), va="center", color=fp.INK, fontsize=12,
+            arrowprops=dict(arrowstyle="-", color=fp.INK, lw=0.8))
+ax.set_xlim(0, 0.5)
+ax.set_ylim(0, 0.135)
+ax.set_xticks(np.arange(0, 0.51, 0.1), [f"{t:.0%}" for t in np.arange(0, 0.51, 0.1)])
+ax.set_xlabel("stake, as a share of your money", fontsize=11)
+ax.set_ylabel("per toss", fontsize=11)
+fig.suptitle("Double the stake: the gain doubles, and the drag quadruples", fontsize=14, fontweight="bold")
+fig.tight_layout()
+fp.save_cover(fig, ".")
+```

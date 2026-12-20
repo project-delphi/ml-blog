@@ -28,8 +28,9 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
       `posts/<slug>/index.qmd`, not a draft in a scratchpad
 - [x] Part 8 `favorable-games-boosted-trees`: two review rounds (7/6/7, then 8/7), all points worked in
 - [ ] **Checkpoint B:** Ravi reads Parts 1–7, the landing page and the edition
-- [ ] **The split into pages** (2026-12-20): Part 1 is the pilot, in five pages. Ravi's read of it decides
-      the format for Parts 2 to 10. See "The split into pages" at the end of this file
+- [ ] **The split into pages** (2026-12-20): Part 1 was the pilot, in five pages. Ravi approved the format
+      ("So much better, keep going like this"), so every part is cut the same way, one commit each. See
+      "The split into pages" at the end of this file. Its table "Progress of the split" says how far it is
 - [x] Part 9 `favorable-games-sp500`: one review round (7/8), all points worked in; then five passages made
       clearer after Part 10's reviewers had read it too. Checks 356/356, lab 14,262/14,262
 - [x] Part 10 `favorable-games-spy-leaps`: three review rounds (7/8 each time), all points worked in. The rule is now
@@ -340,9 +341,10 @@ side material in closed boxes. A visible "Try it yourself" box on a *new* case, 
 Ravi, 2026-12-20: the series "feels heavy", and each section should be "parsed in say 30 minutes at a time",
 "self contained well illustrated and clear". Then: "let's do it. Important to do it well and have the
 concepts super clear with wonderful pedagogy." The ten parts stay, as chapters. Each is cut into pages,
-numbered Part 1.1, 1.2 and so on, so that every "Part 3 showed" in the series stays true. **Part 1 is the
-pilot, and it is the only part that is cut so far.** Ravi has not read it yet. Parts 2 to 10 wait for his
-word on the format.
+numbered Part 1.1, 1.2 and so on, so that every "Part 3 showed" in the series stays true. Part 1 was the
+pilot. **Ravi on the pilot, 2026-12-20: "So much better, keep going like this."** So the format is approved,
+and Parts 2 to 10 are cut the same way, one commit for each part. The list of what is cut is under
+"Progress of the split" below.
 
 **Part 1, in five pages** (words from `scripts/wordcount.py`: the body, then the boxes with the captions,
 open and closed, then the total):
@@ -410,6 +412,37 @@ and what was done:
 - The sequence reader's times before the fixes: 40 to 45 minutes for 1.1, 30 to 35 for 1.2, 20 to 25 for
   1.3, 45 for 1.4, 40 for 1.5. Page 1.1 is still the longest. Nobody has timed the pages after the fixes.
 
-**For Parts 2 to 10, if Ravi keeps the format:** two or three story pages and a lab page each. Cut by idea.
-Write the "What you need" box last, from what the page uses. Give the cold-reader test to the page that
-leans most on the pages before it. Commit one part at a time.
+**For Parts 2 to 10:** two or three story pages and a lab page each. Cut by idea. Write the "What you need"
+box last, from what the page uses. Give the cold-reader test to the page that leans most on the pages
+before it. Commit one part at a time.
+
+**Conventions that Part 2 added.**
+
+- The lab page of Part N has the slug `favorable-games-press-play-N` (Part 1's is
+  `favorable-games-press-play`) and a title "Press Play: …". Its cover is "Part N in one table, and in a
+  hundred games": a hundred paths drawn every fifth toss, so the file stays under the 500 kB cap, with
+  the mean as an amber line.
+- The first page of a part keeps the part's old slug, so links from other posts still land in the part.
+- `parts.yml` takes `part-title` on a part's first page, and `parts.ejs` prints it on the landing page:
+  "Part 2: The Bet, the Best and the Brink, in 4 pages." Part 1's name there, "One Coin at Even Money",
+  is mine. Ravi has not seen it.
+- The first page of a part lists the part's questions and says which page answers each.
+- The exercises of a part use one coin on every page (Part 2: heads half the time at odds of 3), and an
+  answer may quote the page before ("That is the $1.80 of Part 2.1's exercise").
+- A split is built with `splitlib.py` (class `Source`, `piece`, `front`, `write`) and one `splitN.py` in
+  the session's scratchpad. Once the pages are installed in `posts/`, the posts are the source of truth.
+- `checks/partN_prose.py` reads a part's pages as one text (`PAGES`, `POSTS`, `RAW` joined). For Parts 3
+  to 10 the checker goes through `prosecheck.Checker(slug)`, which has to take several slugs.
+- Look at every new figure and cover in the browser shots before the commit. Two labels sat on their
+  curves in Part 2 (the figure of stakes, and the cover of page 2.3).
+
+**Progress of the split.**
+
+| Part | Pages | Commit |
+|---|---|---|
+| 1 | 1.1 `favorable-games-wealthy-friend`, 1.2 `favorable-games-growth-rate`, 1.3 `favorable-games-stake-your-edge`, 1.4 `favorable-games-growth-beats-luck`, 1.5 `favorable-games-press-play` | `f7c1c466` |
+| 2 | 2.1 `favorable-games-fractions` (Edge Over Profit), 2.2 `favorable-games-the-brink` (Twice the Best Stake Is Too Much), 2.3 `favorable-games-one-bet-at-a-time` (One Bet at a Time), 2.4 `favorable-games-press-play-2` (Press Play: Any Odds, with a Cut) | the commit after `f7c1c466` |
+| 3 to 10 | not cut yet | |
+
+Part 3's page still says "Previous: Part 2" in its navigation until it is rendered again, which its own
+split does.

@@ -8,6 +8,9 @@ Used by the checks/partN_prose.py scripts from Part 3 on:
     c.holds("the block with no tails keeps its area", area == 1000)
     c.finish()
 
+A part that is cut into pages gives every page: Checker("slug-of-3.1", "slug-of-3.2"). The
+pages are read as one text, so a number may stand on any of them.
+
 A number passes when it agrees with the computed one to the last digit that the post prints.
 Run a script with -v to see every check. Without it only the failures are printed.
 """
@@ -47,8 +50,9 @@ def agrees(value, printed, about=False):
 
 
 class Checker:
-    def __init__(self, slug):
-        self.raw = (REPO / "posts" / slug / "index.qmd").read_text()
+    def __init__(self, *slugs):
+        self.posts = [REPO / "posts" / slug / "index.qmd" for slug in slugs]
+        self.raw = "\n".join(post.read_text() for post in self.posts)
         self.text = " ".join(self.raw.split())
         self.results = []
         self.verbose = "-v" in sys.argv[1:]
