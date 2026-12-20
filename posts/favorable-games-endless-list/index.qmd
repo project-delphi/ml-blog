@@ -1,0 +1,362 @@
+---
+title: "Favorable Games, Part 5.6: A List Without End"
+subtitle: "The splitter and the learner both stake more and more like Kelly. In a lab the splitter's gap stops at 2, and the learner's goes on. A program shows why: the learner is a splitter too, with a list that has no end."
+description: "The splitter and the learner both stake more and more like Kelly. In a lab the splitter's gap stops at 2, and the learner's goes on growing. A program shows what the difference comes to: the learner bets like a splitter with 101 candidates, and then like one with every number between 0 and 1 on the list. A list with an end gives the gap a limit, and the learner's list has no end."
+author: "Ravi Kalia"
+date: "2026-12-16"
+order: 5.6
+draft: true
+categories: [Favorable Games, Mathematics, Statistics]
+image: "./cover.png"
+tags: [kelly-criterion, breiman, laplace-rule, mixtures, learning, simulation, probability]
+jupyter: favorable-games-blog
+series-dir: ../../series/favorable-games
+bibliography: ../../series/favorable-games/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![A List Without End](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import matplotlib.pyplot as plt
+import numpy as np
+
+from favgames import kelly as K
+from favgames import learners as Lr
+from favgames import plot as fp
+from favgames import rbridge
+
+fp.setup()
+```
+
+Two gamblers had to find out about the coin. The splitter of [Part 5.4](../favorable-games-the-splitter/) knew that it was one of two, and Kelly never gets to be twice as rich as the splitter. The learner of [Part 5.5](../favorable-games-the-learner/) knew nothing, and Kelly gets richer than the learner without limit: about three times as rich whenever the game gets ten times as long.
+
+Both of them stake more and more like Kelly. This page puts them side by side in a lab. Then it shows what the difference between them comes to: the learner is a splitter too, with a list that has no end.
+
+::: {.callout-note}
+## What you need from Parts 5.1 to 5.5
+
+The game is still a coin that lands heads with chance $p$ and tails with chance $q = 1 - p$, at even money. Everybody may bet on heads or on tails. Kelly knows the coin, and stakes 20% on heads on the 60% coin. This page uses six more things.
+
+- **The gap** is Kelly's money divided by yours after the same tosses, $S_n^*/S_n$. A gap of 3 means that Kelly has three times as much as you. In the long run the gap either settles at some number or grows without limit ([Part 5.1](../favorable-games-magnitude/)).
+- **The typical gap.** Let a crowd play, everybody in a game of their own, and line the games up by their gap. The typical gap is the gap of the game in the middle ([Part 5.1](../favorable-games-magnitude/)).
+- **The shortfall** of a stake $f$ is $\mu^* - \mu(f)$, the best growth rate minus the growth rate of that stake. It is what one toss with that stake adds to the log of the gap, on average, and it is never below 0. On the 60% coin it is 0.0054 for a stake of 30%, 0.0051 for a stake of 10%, and 0.0201 for a toss that you sit out ([Part 5.1](../favorable-games-magnitude/)).
+- **The splitter** knows that the coin is one of two, the one with 60% heads or the one with 40%. The splitter gives half of the money to a Kelly gambler for each coin. The gap never gets to 2. With a list of candidates that holds the true coin, the gap never passes the length of the list ([Part 5.4](../favorable-games-the-splitter/)).
+- **The learner** knows nothing. After $h$ heads in $n$ tosses the learner's guess for the chance of a head is $(h + 1)/(n + 2)$, which is Laplace's rule, and the stake is twice the guess minus 1. Toss $n$ costs the learner about $1/(2n)$ on average. These costs add up to about $\frac12 \log n$, and on the 60% coin the typical gap is about $0.65\sqrt{n}$ ([Part 5.5](../favorable-games-the-learner/)).
+- **Three names from the program of [Part 5.4](../favorable-games-the-splitter/).** `money(strategy, past)` is what \$1 becomes when a strategy plays the tosses so far. `kelly_for(chance)` is the Kelly gambler for a coin with that chance of heads. `split(strategies)` gives each strategy on a list the same share of the money, and returns the strategy that they play together.
+
+The letters of Parts 1 to 4 are in their tables of letters, on [Part 1.5](../favorable-games-press-play/#letters), [Part 2.4](../favorable-games-press-play-2/#letters), [Part 3.5](../favorable-games-press-play-3/#letters) and [Part 4.5](../favorable-games-press-play-4/#letters). The letters that Part 5 adds are in [the table of letters](../favorable-games-press-play-5/#letters) on Part 5.7.
+:::
+
+## The splitter's gap stops at 2, and the learner's goes on
+
+In the lab, the splitter and the learner play against Kelly for 100,000 tosses. The upper panel shows how many times as rich Kelly is: the gap to each of them. The thin lines are six single games, and the thick line is the typical gap. The lower panel shows what the shortfalls have added up to so far, on average. Both panels have a log scale for the tosses, so every step to the right multiplies the number of tosses by ten.
+
+```{ojs}
+//| echo: false
+import {learnerLab, learnerTiles, LEARNER_PS, READ_TOSSES} from "../../series/favorable-games/widgets/favkit.js"
+```
+
+```{ojs}
+//| echo: false
+twoLearners = {
+  const WK = window.WK;
+  const W = 720, L = 54, R = 36, T = 24, B = 36, HT = 270, HB = 200;
+  const X_HI = 5;                  // log10 of the last toss, 100,000
+  const LEAD_LO = -1, LEAD_HI = 3; // the upper panel runs from 0.1 to 1,000
+  const SUM_HI = 6;                // the lower panel runs from 0 to 6
+  const frame = WK.frame({
+    title: "The splitter and the learner against Kelly",
+    note: "The Kelly gambler knows the coin. The splitter knows that it is this coin or the same coin with heads and tails swapped, and splits the money between a gambler for each. The learner knows nothing and follows Laplace's rule. Upper panel: the gap, which is Kelly's money divided by theirs. The thin lines are six single games, in which both play on the same tosses. The thick lines show the typical gap, the one in the middle of all games. Dashed: the most that the gap can be after that many tosses. Lower panel: what each one's shortfalls have added up to so far, on average over all games."
+  });
+  const pS = WK.slider({label: "The coin's chance of heads", min: 0, max: LEARNER_PS.length - 1, step: 1,
+    value: LEARNER_PS.indexOf(0.6), fmt: (i) => `${Math.round(100 * LEARNER_PS[i])}%`, oninput: redraw});
+  const nS = WK.slider({label: "Read the numbers after toss", min: 0, max: READ_TOSSES.length - 1, step: 1,
+    value: READ_TOSSES.indexOf(1000), fmt: (i) => READ_TOSSES[i].toLocaleString("en-US"), oninput: retile});
+  frame.controls.append(pS.root, nS.root);
+  const top = WK.svg(W, HT), bottom = WK.svg(W, HB);
+  frame.body.append(top, bottom);
+  const tile = (label) => WK.stat({label, value: "–"});
+  const tiles = {
+    plugin: tile("The learner's typical gap"),
+    twocoin: tile("The splitter's typical gap"),
+    sumPlugin: tile("The learner's shortfalls add up to"),
+    sumTwocoin: tile("The splitter's shortfalls add up to")
+  };
+  frame.stats.append(...Object.values(tiles).map((t) => t.root));
+  const halo = {stroke: "surface", "stroke-width": 4, "stroke-linejoin": "round", "paint-order": "stroke"};
+  const text = (svg, x, y, s, anchor = "middle", fill = "muted", more = {}) =>
+    svg.appendChild(WK.h("text", {x, y, "text-anchor": anchor, "font-size": 12, fill, ...more}, s));
+  const x = WK.lin([0, X_HI], [L, W - R]);
+  const xAt = (n) => x(Math.log10(n));
+  const COLORS = [["plugin", "c1"], ["twocoin", "c3"]];
+  const line = (grid, ys) => grid.map((n, j) => `${xAt(n).toFixed(1)},${ys[j].toFixed(1)}`).join(" ");
+
+  function panel(svg, h, id) {
+    WK.clear(svg);
+    svg.appendChild(WK.h("defs", {}, WK.h("clipPath", {id}, WK.h("rect", {x: L, y: T, width: W - R - L, height: h - B - T}))));
+    for (let e = 0; e <= X_HI; e++) text(svg, x(e), h - B + 16, (10 ** e).toLocaleString("en-US"));
+    text(svg, (L + W - R) / 2, h - 4, "tosses, on a log scale");
+    return WK.h("g", {"clip-path": `url(#${id})`});
+  }
+  function readLine(g, h, nRead) {
+    g.appendChild(WK.h("line", {x1: xAt(nRead), x2: xAt(nRead), y1: T, y2: h - B, stroke: "ink", "stroke-opacity": 0.5, "stroke-dasharray": "2 3"}));
+  }
+
+  let lab = null;
+
+  function drawTop(nRead) {
+    const g = panel(top, HT, "favgames-part5-clip-top");
+    const y = WK.lin([LEAD_LO, LEAD_HI], [HT - B, T]);
+    const ly = (v) => y(Math.max(v / Math.LN10, LEAD_LO - 1)); // a natural log, drawn on the log10 axis
+    for (let e = LEAD_LO; e <= LEAD_HI; e++) {
+      top.appendChild(WK.h("line", {x1: L, x2: W - R, y1: y(e), y2: y(e), stroke: "rule", "stroke-width": 1}));
+      text(top, L - 6, y(e) + 4, e < 0 ? String(10 ** e) : (10 ** e).toLocaleString("en-US"), "end");
+    }
+    text(top, 4, 12, "the gap: how many times as rich Kelly is, on a log scale", "start");
+    top.appendChild(g);
+    for (const [who, color] of COLORS)
+      for (const path of lab.paths[who])
+        g.appendChild(WK.h("polyline", {points: line(lab.grid, path.map(ly)), fill: "none", stroke: color, "stroke-opacity": 0.35, "stroke-width": 1}));
+    const two = lab.grid.map(() => Math.LN2);
+    for (const [limit, color] of [[lab.maxLead, "c1"], [two, "c3"]])
+      g.appendChild(WK.h("polyline", {points: line(lab.grid, limit.map(ly)), fill: "none", stroke: color, "stroke-width": 1.3, "stroke-dasharray": "6 4"}));
+    for (const [who, color] of COLORS)
+      g.appendChild(WK.h("polyline", {points: line(lab.grid, lab.median[who].map(ly)), fill: "none", stroke: color, "stroke-width": 2.8}));
+    readLine(g, HT, nRead);
+    text(top, xAt(3000), ly(Math.log(150)), "the learner's gap", "end", "c1", halo);
+    text(top, W - R - 6, ly(Math.LN2) + 18, "the splitter's gap: never above 2", "end", "c3", halo);
+  }
+
+  function drawBottom(nRead) {
+    const g = panel(bottom, HB, "favgames-part5-clip-bottom");
+    const y = WK.lin([0, SUM_HI], [HB - B, T]);
+    for (let v = 0; v <= SUM_HI; v += 2) {
+      bottom.appendChild(WK.h("line", {x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "rule", "stroke-width": 1}));
+      text(bottom, L - 6, y(v) + 4, String(v), "end");
+    }
+    text(bottom, 4, 12, "sum of the shortfalls so far", "start");
+    bottom.appendChild(g);
+    for (const [who, color] of COLORS)
+      g.appendChild(WK.h("polyline", {points: line(lab.grid, lab.average[who].map(y)), fill: "none", stroke: color, "stroke-width": 2.8}));
+    readLine(g, HB, nRead);
+    text(bottom, xAt(3000), y(4.6), "the learner's", "end", "c1", halo);
+    text(bottom, W - R - 6, y(0.69) - 8, "the splitter's", "end", "c3", halo);
+  }
+
+  function retile() {
+    const p = LEARNER_PS[pS.get()], nRead = READ_TOSSES[nS.get()];
+    const t = learnerTiles(p, nRead);
+    for (const k of Object.keys(tiles)) tiles[k].set(t[k]);
+    drawTop(nRead);
+    drawBottom(nRead);
+  }
+  function redraw() {
+    lab = learnerLab(LEARNER_PS[pS.get()]);
+    retile();
+  }
+  redraw();
+  return frame.root;
+}
+```
+
+Try three things.
+
+1. **Let the game go on.** The lab opens with the 60% coin, read after 1,000 tosses. Kelly is typically 21 times as rich as the learner, and 2.0 times as rich as the splitter. (The 2.0 is rounded. It is always a little less than 2.) Move "Read the numbers after toss" to 100,000. The learner's number climbs to 205, and the splitter's stays at 2.0.
+2. **Look at the sums.** In the lower panel the learner's line keeps rising. From toss 10 on, it goes up by about the same amount with every factor of ten. The splitter's line climbs to 0.69 and then stays there. Why 0.69? Because the splitter's gap comes closer and closer to 2, and $\log 2 = 0.69$.
+3. **Change the coin.** Move "The coin's chance of heads" to 52%. Now the splitter's two candidates, 52% and 48%, are hard to tell apart, and it takes thousands of tosses to find the right one. So the splitter's line gets to 0.69 much later, but it stops there all the same. The learner's line rises as fast as before. On every coin, a factor of ten adds about $\frac12 \log 10 = 1.15$.
+
+Some of the thin lines in the upper panel dive for a while. The learner bets on the share of heads that really comes up, and Kelly bets on the share that the coin should give. When these two are far apart, the learner catches up with Kelly, whether there are too many heads or too few. (The splitter catches up only when there are too few.) But in the long run the share of heads comes back to the coin's chance, and every dive ends, even if the picture sometimes stops before that.
+
+## The learner bets like a splitter with 101 candidates
+
+Why does the learner fall behind without end, and the splitter not? Here is another way to see it: the learner is a splitter as well, but one with a very long list.
+
+The program of [Part 5.4](../favorable-games-the-splitter/) can show us that. Its function `split` takes a list of strategies, and returns the strategy that they play together with equal shares of the money. (It runs again here, out of sight, with `money` and `kelly_for`.) We add the learner as a strategy of its own, and let three gamblers look at the same ten tosses.
+
+```{python}
+#| include: false
+# The program of Part 5.4, which this page builds on.
+def money(strategy, past):
+    """What $1 becomes when the strategy plays these tosses."""
+    total = 1.0
+    for k, toss in enumerate(past):
+        stake = strategy(past[:k])
+        total *= (1 + stake) if toss == "H" else (1 - stake)
+    return total
+
+
+def split(strategies):
+    """Give each strategy the same share of the money, and let them all play."""
+
+    def together(past):
+        holds = [money(strategy, past) for strategy in strategies]  # each one started with $1
+        bets = [have * strategy(past) for have, strategy in zip(holds, strategies)]
+        return sum(bets) / sum(holds)
+
+    return together
+
+
+def kelly_for(chance):
+    """The Kelly gambler for a coin with this chance of heads."""
+    return lambda past: 2 * chance - 1
+
+
+R_SPLIT = """
+money <- function(strategy, past) {        # what $1 becomes when the strategy plays these tosses
+  total <- 1
+  for (k in seq_along(past)) {
+    stake <- strategy(past[seq_len(k - 1)])
+    total <- total * if (past[k] == "H") 1 + stake else 1 - stake
+  }
+  total
+}
+
+split_money <- function(strategies) {      # R has a function called split already
+  function(past) {
+    holds <- sapply(strategies, money, past = past)        # each one started with $1
+    stakes <- sapply(strategies, function(strategy) strategy(past))
+    sum(holds * stakes) / sum(holds)
+  }
+}
+
+kelly_for <- function(chance) {            # the Kelly gambler for a coin with this chance of heads
+  force(chance)
+  function(past) 2 * chance - 1
+}
+"""
+```
+
+::: {.panel-tabset}
+### Python
+
+```{python}
+#| code-fold: false
+def learner(past):
+    """Guess the chance by Laplace's rule, and stake what Kelly would stake."""
+    guess = (past.count("H") + 1) / (len(past) + 2)
+    return 2 * guess - 1
+
+
+gamblers = {
+    "splitter,   2 candidates": split([kelly_for(0.6), kelly_for(0.4)]),
+    "splitter, 101 candidates": split([kelly_for(i / 100) for i in range(101)]),
+    "learner": learner,
+}
+past = "HHTHHHTHTH"
+print(f"after {past}, seven heads and three tails:")
+for name, strategy in gamblers.items():
+    print(f"  {name:<24} stakes {strategy(past):.3f}")
+```
+
+### R
+
+```{python}
+#| echo: false
+#| output: asis
+r_split = rbridge.show("""
+learner <- function(past) {                # guess by Laplace's rule, and stake what Kelly would stake
+  guess <- (sum(past == "H") + 1) / (length(past) + 2)
+  2 * guess - 1
+}
+
+gamblers <- list(
+  "splitter,   2 candidates" = split_money(list(kelly_for(0.6), kelly_for(0.4))),
+  "splitter, 101 candidates" = split_money(lapply(0:100 / 100, kelly_for)),
+  "learner" = learner
+)
+past <- strsplit("HHTHHHTHTH", "")[[1]]
+cat(sprintf("after %s, seven heads and three tails:\\n", paste(past, collapse = "")))
+for (name in names(gamblers)) cat(sprintf("  %-24s stakes %.3f\\n", name, gamblers[[name]](past)))
+""", earlier=R_SPLIT)
+```
+:::
+
+```{python}
+#| include: false
+# The two tabs print the same lines, and 101 candidates come very close to Laplace's rule.
+assert (past.count("H"), past.count("T")) == (7, 3)
+py_split = [f"after {past}, seven heads and three tails:"]
+py_split += [f"  {name:<24} stakes {strategy(past):.3f}" for name, strategy in gamblers.items()]
+assert r_split.strip("\n").splitlines() == py_split, (r_split, py_split)
+assert abs(gamblers["splitter, 101 candidates"](past) - learner(past)) < 1e-5
+```
+
+(In R the function is called `split_money`, because R has a `split` already.)
+The first line is the splitter that we know. Heads are four ahead, as after toss 8 in [the splitter's table in Part 5.4](../favorable-games-the-splitter/#tbl-splitter), and so the stake is again 13.4%. The second splitter has a list of 101 candidates: the coins with 0%, 1%, 2% and so on up to 100% heads. After these ten tosses this splitter stakes 0.333, and so does the learner with Laplace's rule. For a long time the two do practically the same. After 1,000 tosses the typical gap is 21 for both of them, and after 20,000 tosses it is still almost the same, 92 for the learner and 91 for the splitter.
+
+## A list with an end gives the gap a limit
+
+But then their ways part. The splitter finds the right coin on the list, and the gap never gets above 101, the length of the list. The learner's gap goes on: after 100,000 tosses it is typically 205. If you want a splitter who keeps up with the learner for longer, you have to make the list longer. With 1,001 candidates the gap stops at 1,001, and so on. So you can think of the learner as a splitter who has *every* number between 0 and 1 on the list.
+
+**A list with an end gives the gap a limit. The learner's list has no end, and the gap has no limit.**
+
+## Part 5.6 in three sentences
+
+1. In the lab the splitter's typical gap stays at 2 and the sum of the splitter's shortfalls stops at $\log 2 = 0.69$, while the learner's sum goes up by about $\frac12 \log 10 = 1.15$ with every factor of ten in the tosses.
+2. The learner stakes what a splitter with 101 candidates stakes, to three decimals after ten tosses, and the two have nearly the same typical gap for the first 20,000 tosses.
+3. A list with an end gives the gap a limit, the length of the list, and the learner is a splitter whose list is every number between 0 and 1, so the learner's gap has no limit.
+
+::: {.callout-tip}
+## Try it yourself: short lists and long lists
+
+1. A splitter has three candidates: the coins with 0%, 50% and 100% heads. Each of the three gamblers gets a third of a dollar, and plays as Kelly would on their coin. The first toss is a head. What does each of them hold now, and what does the splitter stake on toss 2? What does the learner stake on toss 2?
+2. This splitter plays on the 60% coin. What happens to the gap in the long run?
+3. Another splitter has 1,001 candidates: the coins with 0%, 0.1%, 0.2% and so on up to 100% heads. What is the most that the gap can be on the 60% coin? About when does the learner's typical gap pass that number?
+:::
+
+::: {.callout-note collapse="true"}
+## Answers
+
+1. On a coin that always lands heads, Kelly bets everything on heads. On a coin that never does, Kelly bets everything on tails. On the fair coin Kelly bets nothing. So after a head the three gamblers hold \$0, \$$\frac13$ and \$$\frac23$, which is \$1 together. On toss 2 only the last one bets: \$$\frac23$ on heads. So the splitter stakes 66.7% on heads. The learner's guess after one head is $(1 + 1)/(1 + 2) = \frac23$, and the stake is $2 \times \frac23 - 1 = 33.3\%$. Three candidates are too few to bet like the learner. With the 101 candidates of this page the same sum gives 34.0%.
+2. The first tail ruins the gambler for the coin with 100% heads, and the first head ruins the gambler for the coin with 0%. After that only the gambler for the fair coin has money, a third of a dollar, and that gambler never bets. So the splitter's money stands still, while Kelly's grows without limit. The gap grows without limit too. The true coin was not on the list, so the promise of the list does not hold.
+3. The coin with 60% heads is on the list, so the gap never passes 1,001. The learner's typical gap is about $0.65\sqrt{n}$. That is 1,001 when $\sqrt{n} = 1{,}001/0.65 = 1{,}540$, so after about $1{,}540^2$ tosses, which is about 2.4 million.
+:::
+
+The last page of Part 5 is [Part 5.7](../favorable-games-press-play-5/). It puts the random variables of these six pages in one table, and a lab plays them.
+
+{{< series-nav bottom >}}
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| include: false
+# Cover: the gap to the two learners, in six games and in the middle of all games.
+tosses = np.unique(np.round(np.logspace(0, 5, 160)).astype(int))
+heads = np.cumsum(np.random.default_rng(1961).random((6, 100_000)) < 0.6, axis=1)[:, tosses - 1]
+fig, ax = plt.subplots(figsize=(1200 / 140, 630 / 140))
+for who, color in (("plugin", fp.PURPLE), ("twocoin", fp.AMBER)):
+    for game in heads:
+        ax.plot(tosses, np.exp(Lr.log_lead(who, tosses, game, 0.6)), color=color, lw=0.9, alpha=0.45)
+    ax.plot(tosses, [Lr.median_lead(who, int(n), 0.6) for n in tosses], color=color, lw=3.2)
+ax.text(1.25, 150, "against a gambler who has to learn the coin from nothing", color=fp.PURPLE, fontsize=12.5)
+ax.text(1.25, 0.16, "against a gambler who knows that it is one of two coins", color=fp.AMBER, fontsize=12.5)
+ax.set_xscale("log")
+ax.set_yscale("log")
+ax.set_xticks([1, 10, 100, 1000, 10_000, 100_000], ["1", "10", "100", "1,000", "10,000", "100,000"])
+ax.set_yticks([0.1, 1, 10, 100, 1000], ["0.1", "1", "10", "100", "1,000"])
+ax.minorticks_off()
+ax.set_xlim(1, 100_000)
+ax.set_ylim(0.08, 1000)
+ax.set_xlabel("toss", fontsize=11)
+ax.set_ylabel("the gap: how many times as rich Kelly is", fontsize=11)
+ax.text(95_000, 0.1, "thin: single games. thick: the typical game", color=fp.INK, ha="right", fontsize=10)
+fig.suptitle("A list with an end gives the gap a limit. Learning from nothing does not", fontsize=14, fontweight="bold")
+fig.tight_layout()
+fp.save_cover(fig, ".")
+```

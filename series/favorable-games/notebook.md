@@ -455,7 +455,8 @@ before it. Commit one part at a time.
 | 2 | 2.1 `favorable-games-fractions` (Edge Over Profit), 2.2 `favorable-games-the-brink` (Twice the Best Stake Is Too Much), 2.3 `favorable-games-one-bet-at-a-time` (One Bet at a Time), 2.4 `favorable-games-press-play-2` (Press Play: Any Odds, with a Cut) | `2dc00c45` |
 | 3 | 3.1 `favorable-games-fatou` (A Mean in Fewer and Fewer Hands), 3.2 `favorable-games-no-debt` (Without Debt, the Long Run Cannot Beat the Mean), 3.3 `favorable-games-fair-against-kelly` (Against Kelly, No Bet Is Better Than Fair), 3.4 `favorable-games-big-lead` (A Big Lead over Kelly Is Always Unlikely), 3.5 `favorable-games-press-play-3` (Press Play: Your Ratio to Kelly) | `e4a4d357` |
 | 4 | 4.1 `favorable-games-martingales` (Fold the Tree), 4.2 `favorable-games-freeze-a-lead` (Freeze a Lead), 4.3 `favorable-games-the-trader` (A Trader Who Buys Low and Sells High), 4.4 `favorable-games-ratio-settles` (So the Ratio Settles), 4.5 `favorable-games-press-play-4` (Press Play: Leads, Freezes and Climbs) | `797b4f1f` |
-| 5 to 10 | not cut yet | |
+| 5 | 5.1 `favorable-games-magnitude` (What One Toss Costs), 5.2 `favorable-games-shortfalls-add-up` (Add Up the Shortfalls), 5.3 `favorable-games-the-helper` (Why Good Luck Cannot Save You), 5.4 `favorable-games-the-splitter` (The Splitter: One of Two Coins), 5.5 `favorable-games-the-learner` (Learning the Coin from Nothing), 5.6 `favorable-games-endless-list` (A List Without End), 5.7 `favorable-games-press-play-5` (Press Play: The Gap and the Guess) | the commit after `2991e37c` |
+| 6 to 10 | not cut yet | |
 
 **Conventions that Part 3 added.**
 
@@ -494,3 +495,22 @@ before it. Commit one part at a time.
   `notes/reviews-2026-12-20/split-partN-reader.md`. The reports for Parts 2 and 3 found five wrong
   statements between them (a summary that held only among bets with the same edge, a lab step that
   said the lucky gamblers never turn up while one did) and about twenty stumbles. All were worked in.
+
+**Conventions that Part 5 added.**
+
+- Seven pages, because Part 5 had six questions. A part gets as many story pages as it has ideas, and
+  the first page says which page answers which question.
+- Box items that several pages need are written once in the builder (the gap, the typical gap, the
+  shortfall, the rule with the square, the theorem) and put into each box that uses them, so a fact
+  reads the same on every page.
+- Four story pages got a figure that the old part did not have (`fig-sums`, `fig-interest`,
+  `fig-stake`, `fig-learner`). A page whose claim had only a table before gets a picture of it.
+- The old part's conclusion and its table of all the gamblers (`tbl-all`) are the closing section of
+  the lab page, before "Part 5 in seven lines".
+- A toss grid on a log scale must hold the tosses that an assert or a label names. `np.logspace(0, 5,
+  160)` has no 1,000 in it, and the page died in the render. `np.logspace(0, 5, 161)` has every power
+  of ten.
+- The cover of the lab page was 512 kB with a hundred paths at `lw=0.8`. At `lw=0.6, alpha=0.35` it is
+  486 kB. Check the size of every cover after the render.
+- When a part is cut, render the lab page of the part before once more, so that its "Next" line names
+  the new first page (4.5 now says "Next: Part 5.1").

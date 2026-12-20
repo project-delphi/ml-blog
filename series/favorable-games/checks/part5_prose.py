@@ -12,7 +12,16 @@ from prosecheck import Checker, num
 from scipy.integrate import quad
 from scipy.stats import binom, norm
 
-c = Checker("favorable-games-magnitude")
+PAGES = (
+    "favorable-games-magnitude",
+    "favorable-games-shortfalls-add-up",
+    "favorable-games-the-helper",
+    "favorable-games-the-splitter",
+    "favorable-games-the-learner",
+    "favorable-games-endless-list",
+    "favorable-games-press-play-5",
+)
+c = Checker(*PAGES)
 P, Q = 0.6, 0.4
 
 
@@ -923,9 +932,17 @@ c.prose(r"the best growth rate is $\mu^* = <>$", best70)
 c.prose(r"$0.7 \log 1.2 + 0.3 \log 0.8 = <>$", growth(0.2, 0.7))
 c.prose("So the shortfall is $0.0823 - 0.0607 = <>$.", best70 - growth(0.2, 0.7))
 c.prose(
-    "the shortfalls add up to <>, and in the middle game the gap is about $e^{2.16} = <>$",
-    100 * (best70 - growth(0.2, 0.7)),
+    "So after 100 tosses the gap is about $e^{100 \\times 0.0216} = e^{2.16} = <>$.",
     math.exp(100 * (best70 - growth(0.2, 0.7))),
+)
+c.holds(
+    "... which is the game with 70 heads",
+    abs(
+        70 * math.log(1.4 / 1.2)
+        + 30 * math.log(0.6 / 0.8)
+        - 100 * (best70 - growth(0.2, 0.7))
+    )
+    < 1e-12,
 )
 h = np.arange(101)
 c.holds(
@@ -1080,5 +1097,167 @@ for label in (
     "0.0153 on average after 100 tosses",
 ):
     c.holds(f"the page says {label}", label in c.text)
+
+# --- the seven pages (2026-12-20): what the cut added ---------------------------------------------
+short70 = best70 - growth(0.2, 0.7)
+# Part 5.1, the exercise
+c.prose("On this coin $8pq = 8 \\times 0.7 \\times 0.3 = <>$.", 8 * 0.7 * 0.3)
+c.prose("so the rule gives $0.1^2/1.68 = <>$", 0.1**2 / 1.68)
+c.prose("and the rule gives $0.05^2/1.68 = <>$", 0.05**2 / 1.68)
+c.prose(
+    "(The exact shortfalls are <> and <>.)",
+    best70 - growth(0.3, 0.7),
+    best70 - growth(0.35, 0.7),
+)
+c.prose("one toss costs only <>", best70 - growth(0.35, 0.7))
+c.prose(
+    "After 1,000 tosses that makes $e^{1.44} = <>$",
+    math.exp(1000 * (best70 - growth(0.35, 0.7))),
+)
+c.holds(
+    "after 10,000 tosses it is more than a million",
+    math.exp(10_000 * (best70 - growth(0.35, 0.7))) > 1e6,
+)
+c.holds(
+    "half the distance, a quarter of the cost",
+    abs((0.1**2 / 1.68) / (0.05**2 / 1.68) - 4) < 1e-9,
+)
+
+# Part 5.2, the figure and the exercise
+c.prose("and a stake of 20% has a shortfall of <>", short70)
+c.prose("The shortfalls add up to $10 \\times 0.0216 = <>$", 10 * short70)
+c.prose(
+    "A head multiplies the gap by $1.4/1.2 = <>$, and a tail by $0.6/0.8 = <>$.",
+    1.4 / 1.2,
+    0.6 / 0.8,
+)
+c.prose(
+    "the gap stops at $1.167^7 \\times 0.75^3 = <>$, which is $e^{0.216}$",
+    (1.4 / 1.2) ** 7 * 0.75**3,
+)
+c.holds(
+    "... and that is e to the sum",
+    abs((1.4 / 1.2) ** 7 * 0.75**3 - math.exp(10 * short70)) < 1e-9,
+)
+c.prose("After ten heads it stops at $1.167^{10} = <>$.", (1.4 / 1.2) ** 10)
+c.prose(
+    "The fast gambler's sum stops at <>.",
+    sum(shortfall(fast(k)) for k in range(1, 100_001)),
+)
+c.holds(
+    "the slow gambler's sum goes up by about 0.2 for every factor of ten",
+    all(
+        0.17 < sum(shortfall(slow(k)) for k in range(a + 1, 10 * a + 1)) < 0.21
+        for a in (1, 10, 100, 1000, 10_000)
+    ),
+)
+
+# Part 5.3, the figure and the exercise
+c.holds(
+    "the helper's squared ratio sinks about half as fast as your ratio",
+    0.45 < 2 * shortfall(0.25) / shortfall(0.3) < 0.55,
+)
+c.prose(
+    "Then $1.1 \\times 1.2 = <>$ and $1.15^2 = <>$, so the interest is $1.3225/1.32 = <>$.",
+    1.1 * 1.2,
+    1.15**2,
+    1.15**2 / 1.32,
+)
+c.prose(
+    "Then $0.9 \\times 0.8 = <>$ and $0.85^2 = <>$, so the interest is $0.7225/0.72 = <>$.",
+    0.9 * 0.8,
+    0.85**2,
+    0.85**2 / 0.72,
+)
+c.prose(
+    "Its log is <>, so 1,000 tosses bring at least <> in logs",
+    math.log(1.15**2 / 1.32),
+    1000 * math.log(1.15**2 / 1.32),
+)
+c.prose(
+    "all the interest is at least $e^{1.89} = <>$",
+    math.exp(1000 * math.log(1.15**2 / 1.32)),
+)
+c.prose(
+    "one toss adds $0.65 \\times (-0.0800) + 0.35 \\times 0.1335 = <>$ to the log of the gap",
+    0.65 * math.log(1.2 / 1.3) + 0.35 * math.log(0.8 / 0.7),
+)
+c.prose(
+    "Meanwhile every toss brings interest of at least <>, lucky or not.",
+    1.25**2 / (1.3 * 1.2),
+)
+c.holds("... and a tail brings more", 0.75**2 / (0.7 * 0.8) > 1.25**2 / (1.3 * 1.2))
+
+# Part 5.4, the formulas, the figure and the exercise
+c.prose(
+    "With $d = 4$ on our coin, $(p/q)^d = 1.5^4 = <>$, and the stake is $20\\% \\times 4.06/6.06 = <>\\%$",
+    1.5**4,
+    100 * 0.2 * (1.5**4 - 1) / (1.5**4 + 1),
+)
+c.prose("With $d = 4$ that is $2/(1 + (2/3)^4) = <>$", 2 / (1 + (2 / 3) ** 4))
+c.holds(
+    "the two formulas are the stake and the gap of the splitter",
+    abs(split_stake(4) - 0.2 * (1.5**4 - 1) / (1.5**4 + 1)) < 1e-12
+    and abs(split_lead(4) - 2 / (1 + (2 / 3) ** 4)) < 1e-12,
+)
+c.prose(
+    "With heads twenty ahead it stakes <>%.", 100 * 0.2 * (1.5**20 - 1) / (1.5**20 + 1)
+)
+hg, tg = 0.5 * 1.4**3 * 0.6, 0.5 * 0.6**3 * 1.4
+kelly70 = 1.4**3 * 0.6
+c.prose("the heads gambler holds $0.5 \\times 1.4^3 \\times 0.6 = <>$ dollars", hg)
+c.prose("and the tails gambler $0.5 \\times 0.6^3 \\times 1.4 = <>$ dollars", tg)
+c.prose("Together that is \\$<>.", hg + tg)
+c.prose(
+    "Kelly holds $1.4^3 \\times 0.6 = <>$ dollars, so the gap is $1.646/0.974 = <>$.",
+    kelly70,
+    kelly70 / (hg + tg),
+)
+c.prose(
+    "which is \\$<> on heads when the two are put together. That is <>% of your money.",
+    0.4 * (hg - tg),
+    100 * 0.4 * (hg - tg) / (hg + tg),
+)
+c.prose(
+    "$(p/q)^2 = (7/3)^2 = <>$. So the stake is $40\\% \\times 4.44/6.44 = <>\\%$, and the gap is $2/(1 + (3/7)^2) = <>$.",
+    (7 / 3) ** 2,
+    100 * 0.4 * ((7 / 3) ** 2 - 1) / ((7 / 3) ** 2 + 1),
+    2 / (1 + (3 / 7) ** 2),
+)
+c.prose(
+    "tails are ahead after ten tosses with a chance of <>%",
+    100 * float(binom.cdf(4, 10, 0.6)),
+)
+c.prose(
+    "$0.6 \\log 0.8 + 0.4 \\log 1.2 = <>$, so its shortfall is $0.0201 + 0.0610 = <>$",
+    growth(-0.2),
+    shortfall(-0.2),
+)
+c.holds(
+    "e to the 8.11 is more than 3,000", 3000 < math.exp(100 * shortfall(-0.2)) < 3500
+)
+
+# Part 5.5, the exercise
+h70 = np.arange(10_001)
+gap70 = (10_001) * binom.pmf(h70, 10_000, 0.7)
+c.prose(
+    "$\\sqrt{n/(pq)} = \\sqrt{10{,}000/0.21} = <>$, and the typical gap is about $0.32 \\times 218 = <>$",
+    math.sqrt(10_000 / 0.21),
+    0.32 * math.sqrt(10_000 / 0.21),
+    about=True,
+)
+c.prose("(The exact number is <>.)", median(gap70, binom.pmf(h70, 10_000, 0.7)))
+
+# Part 5.6, the exercise
+i = np.arange(101) / 100
+c.prose(
+    "With the 101 candidates of this page the same sum gives <>%.",
+    100 * float((i * (2 * i - 1)).sum() / i.sum()),
+)
+c.prose(
+    "so after about $1{,}540^2$ tosses, which is about <> million",
+    (1001 / 0.65) ** 2 / 1e6,
+)
+c.prose("when $\\sqrt{n} = 1{,}001/0.65 = <>$", 1001 / 0.65, about=True)
 
 c.finish()
