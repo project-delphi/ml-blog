@@ -304,10 +304,13 @@ c.holds(
     "2017 was the quietest year before an option",
     by_year.loc[2007:2024].idxmin() == 2017,
 )
-built, real = c.table("tbl-insurance")
+built, real, left = c.table("tbl-insurance")
 for k, end in enumerate([num(x) for x in header("tbl-insurance")[1:]], 1):
     c.cell(f"tbl-insurance {end}: built", end / 2 - 40, built[k])
     c.cell(f"tbl-insurance {end}: real", max(end - 100, 0), real[k])
+    c.cell(
+        f"tbl-insurance {end}: the seller", (end / 2 - 40) - max(end - 100, 0), left[k]
+    )
 c.prose(
     "The fund has crashed to <>, so your half is worth <>. But you owe <>, and you have to find another <>.",
     50,
@@ -450,17 +453,13 @@ c.holds(
 c.prose("At <> all of it is there.", 0.03)
 c.holds("at 3% everything is in stocks", means[0.03][1].tolist() == [0, 1, 0])
 c.prose("Here they come in only at <>. Why so late?", 0.06)
-c.prose(
-    "In the old bag, with the option at <>, this begins at an edge of about <>. The careful gambler, who counts on <>, is not there yet.",
-    8,
-    0.06,
-    past / 2,
-)
 first = min(e for e in np.arange(0.047, 0.07, 0.001) if bag(e, years)[1][2] > 0)
 c.holds("the first edge with an option at $8 in the old bag", 0.055 <= first < 0.065)
 alone = [np.log(1 + f * (years / years.mean() * 1.03 - 1)).mean() for f in (1.0, 1.05)]
 c.holds("at 3% you already want more stocks than you can pay for", alone[1] > alone[0])
-c.prose("you get back only <> cents for your dollar.", 100 * means[0][0], about=True)
+c.prose(
+    "you get back only about <> cents for your dollar.", 100 * means[0][0], about=True
+)
 c.prose(
     "The option costs <>, but in these years it pays only <> on average. So <> would be the right price, and at <> you pay far too much.",
     8,
@@ -552,11 +551,6 @@ c.holds(
         for edge in (0.02, 0.03, 0.047, 0.06, 0.094, 0.12)
     ),
 )
-c.prose(
-    "In the wilder bag it still puts <> into options if they cost <>, a little more than the right price.",
-    answer(wild, 0.085)[2],
-    8.50,
-)
 SPLITS = {
     "100% in stocks": np.array([0, 1, 0]),
     "95% in stocks, 5% in options": five,
@@ -609,10 +603,6 @@ for what, (stocks_in, five_in, options_in) in (
         max(stocks_in[0] - five_in[0], options_in[1] - five_in[1])
         < min(options_in[1] - stocks_in[1], stocks_in[0] - options_in[0]) - 0.003,
     )
-c.prose(
-    "For the three splits that is <>, <> and <>.",
-    *(np.mean(row) for row in printed),
-)
 c.holds(
     "the two best ones are nearly the same, and both bags poured together say it too",
     abs(np.mean(stock_row) - np.mean(five_row)) < 0.0005
@@ -821,14 +811,11 @@ ended = path / path.shift(252)
 known = before.notna() & ended.notna()
 quiet = ended[known & (before <= before[known].quantile(1 / 3))].to_numpy()
 quiet_price = 100 * np.maximum(quiet / quiet.mean() - 1, 0).mean()
-c.prose(
-    "Wasn't <> a good price? It is below the <> of our bag.",
-    100 * january.cost[2018],
-    100 * RIGHT,
-)
-c.prose(
-    "Take only the years that began after a quiet one (the quietest third of them), and the right price is <>.",
-    quiet_price,
+c.holds(
+    "a low price is no bargain: after a quiet year the right price is below the $5.45 of January 2018",
+    quiet_price < 100 * january.cost[2018] < 100 * RIGHT
+    and "A low price is no bargain if the Market expects a quiet year, and the Market is right."
+    in c.text,
 )
 for share in (0.1, 0.2, 0.25):
     some = ended[known & (before <= before[known].quantile(share))].to_numpy()
@@ -939,10 +926,7 @@ c.prose(
     early["edges"][0],
     about=True,
 )
-c.prose(
-    "So the program puts <> of their money into options, and the rest into stocks. A year later it is <>, and then <>.",
-    *(split[1] for split in early["splits"]),
-)
+c.prose("So the program puts <> of their money into options.", early["splits"][0][1])
 c.holds(
     "the rest is in stocks",
     all(math.isclose(sum(split), 1) for split in early["splits"]),

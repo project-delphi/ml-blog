@@ -312,6 +312,11 @@ side material in closed boxes. A visible "Try it yourself" box on a *new* case, 
   closed box, a distance in Part 5, the doublings in Part 6's lab, a day in Part 9, a slip in Part 10), and
   Part 6 keeps $t$ and $m$ as mean numbers of plays. Each post's letters table says so, but no letter was
   renamed. (6) Length and crowded paragraphs: the general case added words, and Parts 1, 5, 8, 9 and 10 were
-  already the long ones. Part 10's second half ("A bag full of years" to "So how much?") still has no plan of
-  its own. The lab boxes' opening lines were not cut. The sixteen reports, with the briefs that produced
+  already the long ones. Part 10 got its review's plan: a fourth step in the intro, the heading "Is the option
+  worth its price?" over the second half, "So how much?" and "Try it in the lab" as sections of their own, and
+  the cuts that the report named (both bags equally likely, the \$8.50, the \$3.66, the believer's three
+  splits, the parenthesis on a large edge). Not done, because each rewrites a passage that Ravi has read:
+  Part 5's "Why good luck can't save you" (the report wants the proof cut and split, about 900 words), Part 5's
+  "A growth rate that is random", Part 9's follower (three paragraphs into one small table), Part 1's run of
+  new letters as a table, and Part 8's coin paragraph in three. The lab boxes' opening lines were not cut. The sixteen reports, with the briefs that produced
   them, are in `notes/reviews-2026-12-19/`. Each lists its findings with the first words of the paragraph.
