@@ -1,0 +1,360 @@
+---
+title: "Favorable Games, Part 4.3: A Trader Who Buys Low and Sells High"
+subtitle: "If a gambler's ratio to Kelly kept swinging between two levels, a second gambler could copy it on the way up, again and again, and get as far ahead of Kelly as they like. The chance of that is 0."
+description: "Could a gambler be twice as rich as Kelly today, half as rich next month, and so on for ever? If the ratio kept swinging between two levels, a trader could copy the gambler on every climb, and each climb would at least double the trader's own ratio. Nobody is likely to get that far ahead of Kelly, so many climbs are unlikely, and climbs without end have a chance of 0."
+author: "Ravi Kalia"
+date: "2026-12-16"
+order: 4.3
+draft: true
+categories: [Favorable Games, Mathematics, Statistics]
+image: "./cover.png"
+tags: [upcrossings, martingales, ville-inequality, strategies, breiman, kelly-criterion, probability]
+jupyter: favorable-games-blog
+series-dir: ../../series/favorable-games
+bibliography: ../../series/favorable-games/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![A Trader Who Buys Low and Sells High](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import matplotlib.pyplot as plt
+import numpy as np
+
+from favgames import plot as fp
+from favgames import rbridge
+
+fp.setup()
+```
+
+```{python}
+#| include: false
+# The programs of Parts 4.1 and 4.2, which this page builds on.
+def mean_ratio(strategy, tosses_left, past="", ratio=1.0):
+    """The mean of the ratio to Kelly at the end of the game, seen from here."""
+    if tosses_left == 0:
+        return ratio
+    f = strategy(past)
+    after_head = mean_ratio(strategy, tosses_left - 1, past + "H", ratio * (1 + f) / 1.2)
+    after_tail = mean_ratio(strategy, tosses_left - 1, past + "T", ratio * (1 - f) / 0.8)
+    return 0.6 * after_head + 0.4 * after_tail
+
+def always_half(past):
+    return 0.5
+
+
+KELLY = 0.2
+
+def ratio_path(strategy, past):
+    """The strategy's ratio to Kelly at the start and after each of these tosses."""
+    path = [1.0]
+    for k, toss in enumerate(past):
+        f = strategy(past[:k])
+        path.append(path[-1] * ((1 + f) / 1.2 if toss == "H" else (1 - f) / 0.8))
+    return path
+
+
+R_FOLD = """
+mean_ratio <- function(strategy, tosses_left, past = character(0), ratio = 1) {
+  if (tosses_left == 0) return(ratio)
+  f <- strategy(past)
+  after_head <- mean_ratio(strategy, tosses_left - 1, c(past, "H"), ratio * (1 + f) / 1.2)
+  after_tail <- mean_ratio(strategy, tosses_left - 1, c(past, "T"), ratio * (1 - f) / 0.8)
+  0.6 * after_head + 0.4 * after_tail
+}
+
+always_half <- function(past) 0.5
+"""
+R_RATIOS = """
+KELLY <- 0.2
+
+ratio_path <- function(strategy, past) {   # the ratio to Kelly at the start and after each toss
+  path <- 1
+  for (k in seq_along(past)) {
+    f <- strategy(past[seq_len(k - 1)])
+    path <- c(path, path[k] * if (past[k] == "H") (1 + f) / 1.2 else (1 - f) / 0.8)
+  }
+  path
+}
+"""
+```
+
+[Part 4.2](../favorable-games-freeze-a-lead/) showed that no strategy is likely to get far ahead of Kelly, not even for a moment. The chance of ever being $r$ times as rich is at most $1/r$.
+
+This page turns that bound on the question that Part 3 left open. Why does a gambler's ratio to Kelly settle? Why can it not swing up and down for ever? The answer is a second trick: a gambler who watches the swings can buy low and sell high.
+
+::: {.callout-note}
+## What you need from Parts 4.1 and 4.2
+
+The game has not changed: a coin that lands heads with chance $p$, at even money. On the 60% coin the Kelly gambler stakes 20%, so a head multiplies Kelly's money by 1.2 and a tail by 0.8. Your **ratio to Kelly** is your money divided by Kelly's money after the same tosses, and both of you start with \$1. This page uses six more things.
+
+- **The factor of a toss.** If you stake $f$ on the 60% coin, a head multiplies your ratio by $(1 + f)/1.2$ and a tail by $(1 - f)/0.8$. At a stake of 50% those are 1.25 and 0.625. At a stake of 30% they are $1.3/1.2 = 1.083$ and $0.7/0.8 = 0.875$.
+- **A strategy.** It is a plan that says how much to stake at every toss, and it may look at the tosses so far. In a program it is a function that gets the tosses so far, such as `"HHT"`, and returns a stake.
+- **The mean of the ratio is 1.** On a coin with an edge that holds for every strategy, after any number of tosses ([Part 4.1](../favorable-games-martingales/)).
+- **Staking what Kelly stakes freezes your ratio.** Each toss then multiplies your money and Kelly's by the same factor ([Part 4.2](../favorable-games-freeze-a-lead/)).
+- **Ville's inequality.** For every strategy and every number $r$ above 1, the chance of *ever* being $r$ times as rich as Kelly is at most $1/r$ ([Part 4.2](../favorable-games-freeze-a-lead/)). "Times as rich" always means that many times as rich or more.
+- **Four names from the programs.** `always_half(past)` stakes 50% whatever the tosses so far, and `mean_ratio(strategy, tosses)` returns the mean of a strategy's ratio to Kelly after that many tosses ([Part 4.1](../favorable-games-martingales/)). `ratio_path(strategy, past)` lists a strategy's ratio to Kelly at the start and after each of the tosses so far, and `KELLY` is Kelly's stake, 0.2 ([Part 4.2](../favorable-games-freeze-a-lead/)).
+
+The letters of Parts 1 to 3 are in their tables of letters, on [Part 1.5](../favorable-games-press-play/#letters), [Part 2.4](../favorable-games-press-play-2/#letters) and [Part 3.5](../favorable-games-press-play-3/#letters). The letters that Part 4 adds are in [the table of letters](../favorable-games-press-play-4/#letters) on Part 4.5.
+:::
+
+## A ratio that never settles keeps crossing two levels
+
+Now for the question that Part 3 left open. Why does the ratio settle?
+
+To settle means to close in on one number. What could a ratio do instead?
+
+**It could pass every number.** At some time it is above 1,000, at some time above a million, and so on without end. Such a ratio gets above 1,000, and by Ville's inequality the chance of that is at most 1 in 1,000. It also gets above a million, and the chance of that is at most 1 in a million. We can go on like this. So the chance of passing *every* number is smaller than any number above 0 that you can name. It is 0.
+
+**Or it stays below some number.** Then it may swing up and down, and there are two cases. If the swings die out, the ratio closes in on one number, so it settles. (That includes a ratio that creeps up for ever, by less and less.) If the swings do *not* die out, it never settles. Say that the ratio keeps falling back to about 0.4, and keeps rising again to about 1.2. Then the levels 0.5 and 1 lie in between. The ratio goes below 0.5 and above 1, again and again, without end. In the same way, for every ratio that does this there are two levels that it keeps crossing.
+
+So we have to show that this has a chance of 0 as well. Here is the plan. Suppose that a ratio keeps swinging between two levels. Then a second gambler can use it to get as far ahead of Kelly as they like. And by Ville's inequality the chance of *that* is 0. All that the second gambler has to do is to follow an old piece of advice: buy low, sell high.
+
+## A trader copies the rival from low to high
+
+We call the gambler whose ratio goes up and down the *rival*. Think of the rival's ratio as a price that rises and falls. The second gambler, who watches the rival, is the *trader*. The trader would like to buy when the price is low, and to sell when it is high. A ratio is not for sale, but the trader can do something just as good: copy the rival's stakes. While two gamblers stake the same fraction of their money, each toss multiplies their ratios by the same factor. If the rival's ratio doubles, the trader's ratio doubles too. So to start copying is to *buy*, and to stop copying is to *sell*.
+
+The trader does two things in turn:
+
+1. **Wait.** Stake what Kelly stakes, until the rival's ratio is 0.5 or less. Then buy.
+2. **Copy.** Stake what the rival stakes, until the rival's ratio is 1 or more. Then sell, and go back to waiting.
+
+The stretch from buying to selling is called a *climb*, because the rival's ratio gets from 0.5 or less to 1 or more. It counts only when the trader has sold. We write $M$ for the number of climbs in a game. Chance decides it, so it gets a capital letter. @tbl-trader follows the two through one climb. This rival stakes 50% on every toss, so a head multiplies their ratio by $1.5/1.2 = 1.25$, and a tail multiplies it by $0.5/0.8 = 0.625$. The coin lands tails three times, then heads seven times, and then tails.
+
+| Toss | It was a | Rival's ratio | During the toss, the trader | Trader's ratio |
+|:-:|:-:|:-:|:-:|:-:|
+| 1 | tail | 0.625 | waits | 1 |
+| 2 | tail | 0.391 | waits | 1 |
+| 3 | tail | 0.244 | copies | 0.625 |
+| 4 | head | 0.305 | copies | 0.781 |
+| 5 | head | 0.381 | copies | 0.977 |
+| 6 | head | 0.477 | copies | 1.221 |
+| 7 | head | 0.596 | copies | 1.526 |
+| 8 | head | 0.745 | copies | 1.907 |
+| 9 | head | 0.931 | copies | 2.384 |
+| 10 | head | 1.164 | copies | 2.980 |
+| 11 | tail | 0.728 | waits | 2.980 |
+
+: One climb of a rival who stakes 50% on every toss, and what it does for the trader. Both start at a ratio of 1. {#tbl-trader}
+
+After toss 2 the rival's ratio is 0.391. That is 0.5 or less, so the trader buys, and copies from toss 3 on. It starts badly. Toss 3 is a tail, and the trader loses together with the rival. A low price can always go lower, and the trader cannot know whether the rival will come back. This one does. After toss 10 the rival's ratio is 1.164. That is 1 or more, so the trader sells, and waits from toss 11 on.
+
+There were one tail and seven heads in the climb. They multiplied the rival's ratio by $0.625 \times 1.25^7 = 2.980$, and so they multiplied the trader's ratio by 2.980 too.
+
+## Every climb at least doubles the trader's ratio
+
+How much is a climb worth in general? The rival's ratio is 0.5 or less at the start of it, and 1 or more at the end. So from start to end it is multiplied by at least $1/0.5 = 2$. All the bad tosses in between are already counted in that. The trader's ratio is multiplied by the same number, so **every climb at least doubles the trader's ratio.** Between two climbs the trader waits, and their ratio stands still. So at the end of the first climb the trader is at least 2 times as rich as Kelly, at the end of the second at least 4 times, and at the end of the third at least 8 times.
+
+@fig-trader shows a longer game with three climbs. The rival in it stakes only 30%, so the ratio moves in smaller steps.
+
+```{python}
+#| label: fig-trader
+#| fig-cap: "A rival who stakes 30% on every toss of the 60% coin, and the trader who buys at 0.5 and sells at 1. The band between the two levels is shaded, and the three climbs are drawn thick. This is a log scale, where equal steps up mean equal factors: it is as far from 1 to 2 as from 4 to 8."
+heads = np.random.default_rng(375).random(440) < 0.6
+steps = np.where(heads, np.log(1.3 / 1.2), np.log(0.7 / 0.8))  # the log of what one toss multiplies the rival's ratio by
+rival = np.concatenate([[0.0], np.cumsum(steps)])
+trader, climbs, copying, start = np.zeros(len(rival)), [], False, 0
+for k in range(len(rival)):
+    if k > 0:
+        trader[k] = trader[k - 1] + (steps[k - 1] if copying else 0.0)
+    if copying and rival[k] >= np.log(1.0):
+        copying = False
+        climbs.append((start, k))
+    elif not copying and rival[k] <= np.log(0.5):
+        copying, start = True, k
+
+fig, ax = plt.subplots(figsize=(7.4, 4.0))
+ax.axhspan(0.5, 1, color=fp.TEAL, alpha=0.10, lw=0)
+ax.plot(np.exp(rival), color=fp.PURPLE, lw=1.2)
+ax.plot(np.exp(trader), color=fp.AMBER, lw=1.2)
+for s, e in climbs:
+    ax.plot(range(s, e + 1), np.exp(rival[s : e + 1]), color=fp.PURPLE, lw=3.2)
+    ax.plot(range(s, e + 1), np.exp(trader[s : e + 1]), color=fp.AMBER, lw=3.2)
+ax.text(150, 3.0, "trader", color=fp.AMBER, ha="center", fontsize=11)
+ax.text(150, 0.27, "rival", color=fp.PURPLE, ha="center", fontsize=11)
+for word, k, where_to in (("buys", climbs[0][0], (40, 1.5)), ("sells", climbs[0][1], (96, 3.2)), ("buys a fourth time", start, (384, 16))):
+    ax.annotate(word, (k, np.exp(trader[k])), xytext=where_to, color=fp.AMBER, fontsize=9, ha="center", va="center",
+                arrowprops=dict(arrowstyle="-", color=fp.AMBER, lw=0.8, shrinkA=1, shrinkB=2))
+ax.set_yscale("log")
+ax.set_yticks([0.125, 0.25, 0.5, 1, 2, 4, 8, 16], ["0.125", "0.25", "0.5", "1", "2", "4", "8", "16"])
+ax.minorticks_off()
+ax.set_ylim(0.1, 24)
+ax.set_xlim(0, len(rival) - 1)
+ax.set_xlabel("toss")
+ax.set_ylabel("ratio to Kelly")
+fig.tight_layout()
+plt.show()
+```
+
+```{python}
+#| include: false
+assert len(climbs) == 3 and copying and start == 388
+after_climbs = [np.exp(trader[e]) for _, e in climbs]
+assert all(x >= 2**m for m, x in enumerate(after_climbs, 1)), after_climbs
+assert round(after_climbs[-1], 1) == 10.4 and round(np.exp(trader[-1]), 1) == 4.9
+```
+
+Now look at the right end. At toss 388 the trader buys a fourth time, and this time the rival does not come back. The trader goes down together with the rival, and their ratio falls from 10.4 to 4.9. That can always happen, and it can bring the trader's ratio down to almost 0. But it does not hurt our argument. Ville's inequality is about being ahead *at some time*. When the third climb ended, this trader was 10.4 times as rich as Kelly, and no later toss can change that.
+
+## Many climbs are unlikely, and climbs without end have a chance of 0
+
+Now we put two facts together. The first one is new: every climb at least doubles the trader's ratio. The second one is Ville's inequality, from [Part 4.2](../favorable-games-freeze-a-lead/): no strategy has more than a chance of $1/r$ of ever being $r$ times as rich as Kelly. It holds for the trader too. The trader plays a strategy, because their stakes depend only on the tosses so far. (Those fix the rival's ratio, and also the rival's next stake.)
+
+Take two climbs, for example. Whenever the rival makes two climbs, the trader is at least 4 times as rich as Kelly at some time. The chance of such a lead is at most $1/4$. So the chance of two climbs is at most $1/4$ too.
+
+| If the rival makes at least | then the trader is at some time at least | so the chance of that many climbs is at most |
+|:-:|:-:|:-:|
+| 1 climb | 2 times as rich as Kelly | 1 in 2 |
+| 2 climbs | 4 times as rich | 1 in 4 |
+| 3 climbs | 8 times as rich | 1 in 8 |
+| 10 climbs | 1,024 times as rich | 1 in 1,024 |
+| 20 climbs | 1,048,576 times as rich | 1 in 1,048,576 |
+
+: Every climb from 0.5 to 1 at least doubles the trader's ratio to Kelly, so it is unlikely to see many climbs. {#tbl-bounds}
+
+And climbs without end? A rival who never stops climbing makes at least 10 climbs, so the chance of it is at most 1 in 1,024. They make at least 20 climbs as well, so the chance is at most 1 in 1,048,576. With 30 climbs, 40 climbs and so on, the bound gets as small as you like. So the chance of climbs without end is 0.
+
+**A rival who made climb after climb, without end, would let the trader get as far ahead of Kelly as you like. That has a chance of 0. So with probability 1 the climbs come to an end.**
+
+## The trader as a program
+
+`buy_low_sell_high` is our second function, after the `freeze` of [Part 4.2](../favorable-games-freeze-a-lead/), that gets a strategy and returns a strategy. The trader that it returns goes through all the rival's past ratios again before every toss. It has to, because a strategy is given nothing but the tosses so far. From those it must find out whether it is waiting or copying right now. (The program uses `ratio_path` and `KELLY` from [Part 4.2](../favorable-games-freeze-a-lead/), and `always_half` and `mean_ratio` from [Part 4.1](../favorable-games-martingales/).)
+
+::: {.panel-tabset}
+### Python
+
+```{python}
+#| code-fold: false
+def buy_low_sell_high(strategy, low, high):
+    """Copy the strategy from `low` up to `high`. The rest of the time, stake what Kelly stakes."""
+
+    def trader(past):
+        copying = False
+        for ratio in ratio_path(strategy, past):
+            if not copying and ratio <= low:
+                copying = True  # buy
+            elif copying and ratio >= high:
+                copying = False  # sell
+        return strategy(past) if copying else KELLY
+
+    return trader
+
+trader_half = buy_low_sell_high(always_half, low=0.5, high=1)
+
+tosses = "TTTHHHHHHHT"  # the tosses of the table
+print("rival: ", *(f"{ratio:.3f}" for ratio in ratio_path(always_half, tosses)[1:]))
+print("trader:", *(f"{ratio:.3f}" for ratio in ratio_path(trader_half, tosses)[1:]))
+print(f"mean ratio of the trader after ten tosses: {mean_ratio(trader_half, 10):.4f}")
+```
+
+### R
+
+```{python}
+#| echo: false
+#| output: asis
+r_trader = rbridge.show("""
+buy_low_sell_high <- function(strategy, low, high) {
+  function(past) {
+    copying <- FALSE
+    for (ratio in ratio_path(strategy, past)) {
+      if (!copying && ratio <= low) {
+        copying <- TRUE                  # buy
+      } else if (copying && ratio >= high) {
+        copying <- FALSE                 # sell
+      }
+    }
+    if (copying) strategy(past) else KELLY
+  }
+}
+
+trader_half <- buy_low_sell_high(always_half, low = 0.5, high = 1)
+
+tosses <- strsplit("TTTHHHHHHHT", "")[[1]]   # the tosses of the table
+cat("rival: ", sprintf("%.3f", ratio_path(always_half, tosses)[-1]), "\\n")
+cat("trader:", sprintf("%.3f", ratio_path(trader_half, tosses)[-1]), "\\n")
+cat(sprintf("mean ratio of the trader after ten tosses: %.4f\\n", mean_ratio(trader_half, 10)))
+""", earlier=R_FOLD + R_RATIOS)
+```
+:::
+
+```{python}
+#| include: false
+# The two tabs print the same lines.
+py_trader = [
+    " ".join(["rival: ", *(f"{ratio:.3f}" for ratio in ratio_path(always_half, tosses)[1:])]),
+    " ".join(["trader:", *(f"{ratio:.3f}" for ratio in ratio_path(trader_half, tosses)[1:])]),
+    f"mean ratio of the trader after ten tosses: {mean_ratio(trader_half, 10):.4f}",
+]
+assert [line.rstrip() for line in r_trader.strip("\n").splitlines()] == py_trader, (r_trader, py_trader)
+```
+
+The first two lines are the ratios of @tbl-trader. And the mean of the trader's ratio is 1 again. Buying low and selling high is no way to beat the game either. It only shows what a rival who kept swinging would make possible.
+
+## Part 4.3 in three sentences
+
+1. A ratio that never settles either passes every number, which has a chance of 0 by Ville's inequality, or keeps crossing two levels.
+2. A trader who stakes what Kelly stakes, copies the rival while the rival's ratio climbs from 0.5 or less to 1 or more, and then waits again, has their own ratio at least doubled by every climb.
+3. So $m$ climbs would put the trader $2^m$ times ahead of Kelly at some time, the chance of that is at most $1/2^m$, and climbs without end have a chance of 0.
+
+::: {.callout-tip}
+## Try it yourself: a trader with other levels
+
+1. Be the trader, with the levels 0.7 and 1.2. The rival stakes 50% on every toss of the 60% coin. The coin lands tails twice, then heads six times, then tails. On which tosses do you copy the rival? What is your ratio to Kelly at the end?
+2. What is the most that the chance of three climbs or more from 0.7 to 1.2 can be? Does it matter how the rival plays?
+3. A classmate says: "Every climb at least doubles the trader's ratio. So in the long run the trader beats Kelly." What would you answer?
+:::
+
+::: {.callout-note collapse="true"}
+## Answers
+
+1. The rival's ratio goes 0.625, 0.391, 0.488, 0.610, 0.763, 0.954, 1.192, 1.490, 0.931. After toss 1 it is below 0.7, so you buy, and copy from toss 2 on. After toss 7 it is 1.192, which is still below 1.2, so you go on copying. After toss 8 it is above 1.2, so you sell, and wait during toss 9. You copied one tail and six heads, so your ratio at the end is $0.625 \times 1.25^6 = 2.384$.
+2. Each climb multiplies the trader's ratio by at least $1.2/0.7 = 1.714$. So the chance of three or more is at most $(0.7/1.2)^3 = 0.198$, or about 20%. It does not matter how the rival plays, because the bound holds for every strategy.
+3. The trader plays a strategy, so the mean of the trader's ratio is 1 after every toss, as the program found. What the climbs win, the other purchases lose. Every time the trader buys, the rival may fail to come back, and then the trader goes down with the rival. In @fig-trader that happens at the fourth purchase, and the trader falls from 10.4 to 4.9. And for this rival it must happen in the end. A steady stake of 50% grows more slowly than Kelly, so the rival's ratio sinks toward 0. There is a last purchase, the rival never gets back to the upper level, and the trader sinks with them.
+:::
+
+Next comes [Part 4.4](../favorable-games-ratio-settles/). The levels 0.5 and 1 were only an example. What about every other pair of levels? And when the swinging stops, where does the ratio settle?
+
+{{< series-nav bottom >}}
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| include: false
+# Cover: the trick that stops the swinging, on the path of the figure up to its fourth purchase.
+shown = slice(0, start + 1)
+fig, ax = plt.subplots(figsize=(1200 / 140, 630 / 140))
+ax.axhspan(0.5, 1, color=fp.TEAL, alpha=0.12, lw=0)
+ax.plot(np.exp(rival[shown]), color=fp.PURPLE, lw=1.5)
+ax.plot(np.exp(trader[shown]), color=fp.AMBER, lw=1.5)
+for s, e in climbs:
+    ax.plot(range(s, e + 1), np.exp(rival[s : e + 1]), color=fp.PURPLE, lw=4)
+    ax.plot(range(s, e + 1), np.exp(trader[s : e + 1]), color=fp.AMBER, lw=4)
+ax.text(8, 12, "somebody who copies that gambler from 0.5 up to 1\nat least doubles their own ratio each time",
+        color=fp.AMBER, ha="left", va="center", fontsize=12)
+ax.text(135, 0.2, "one gambler's ratio to Kelly goes up and down", color=fp.PURPLE, ha="center", fontsize=12)
+ax.set_yscale("log")
+ax.set_yticks([0.125, 0.25, 0.5, 1, 2, 4, 8, 16], ["0.125", "0.25", "0.5", "1", "2", "4", "8", "16"])
+ax.minorticks_off()
+ax.set_ylim(0.1, 24)
+ax.set_xlim(0, start)
+ax.set_xlabel("toss", fontsize=11)
+ax.set_ylabel("money, as a multiple of Kelly's", fontsize=11)
+fig.suptitle("Buy low, sell high: why the ratio to Kelly stops swinging", fontsize=14, fontweight="bold")
+fig.tight_layout()
+fp.save_cover(fig, ".")
+```

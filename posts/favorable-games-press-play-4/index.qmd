@@ -1,0 +1,186 @@
+---
+title: "Favorable Games, Part 4.5: Press Play: Leads, Freezes and Climbs"
+subtitle: "The lab of Part 4. One table holds the random variables of a whole game: the largest ratio to Kelly, the frozen lead, the number of climbs and the final ratio. Then a hundred gamblers play them."
+description: "The lab of Part 4. One table holds the random variables of a whole game, each with its distribution, mean, variance and standard deviation: the largest ratio to Kelly, the frozen lead, the number of climbs and the final ratio. Then a hundred gamblers play them, and you watch the bounds hold."
+author: "Ravi Kalia"
+date: "2026-12-16"
+order: 4.5
+draft: true
+categories: [Favorable Games, Mathematics, Statistics]
+image: "./cover.png"
+tags: [random-variables, kelly-criterion, martingales, ville-inequality, simulation, breiman, gambling]
+jupyter: favorable-games-blog
+series-dir: ../../series/favorable-games
+bibliography: ../../series/favorable-games/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![Press Play: Leads, Freezes and Climbs](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import matplotlib.pyplot as plt
+import numpy as np
+
+from favgames import plot as fp
+from favgames import rbridge
+
+fp.setup()
+```
+
+The four pages of Part 4 were about what a ratio to Kelly can do over a whole game: how high it gets, what a frozen lead is worth, how often it climbs from one level to another, and where it settles.
+
+This page puts those random variables in one table, with the distribution, the mean, the variance and the standard deviation of each. Then a lab plays them. It is Part 4 again, in a form that you can play.
+
+If a row of the table looks strange, this is where it came from:
+
+- The ratio after the next toss, with its mean of $x$, is the fold of [Part 4.1](../favorable-games-martingales/).
+- The largest ratio and the frozen version $F_n$ are from [Part 4.2](../favorable-games-freeze-a-lead/).
+- The number of climbs $M$ is from [Part 4.3](../favorable-games-the-trader/), and its bound for any two levels is from [Part 4.4](../favorable-games-ratio-settles/).
+- The final ratio, where the ratio settles, is from [Part 4.4](../favorable-games-ratio-settles/).
+
+## Five random variables of a whole game, side by side
+
+{{< include ../../series/favorable-games/_rv-table.qmd >}}
+
+::: {.callout-note}
+## The random variables of this part, and how each one is distributed
+
+As in Part 1, a distribution lists the values of a random variable with their chances, $\mathbb{E}$ is its mean, $\operatorname{Var}$ is its variance, and $\operatorname{SD}$ is its standard deviation, the square root of the variance. @tbl-rv does that for the random variables of this part.
+
+The formulas come first. They are for a coin that lands heads with a chance $p$ above $1/2$ and tails with chance $q = 1 - p$, at even money, where Kelly stakes $f^* = p - q$. The numbers under the formulas are for the 60% coin, where $f^* = 20\%$. Two rows have a number and no formula, because no simple formula exists: the largest ratio, and the variance of the frozen version.
+
+The second column writes every distribution as equations. As in Part 1, an equation $P(\ldots = \ldots)$ gives the chance that the random variable on its left takes the value on its right. In the first row, $x$ is your ratio now. So the first row says: the chance that your ratio after the next toss is $x\,(1 + f)/(1 + f^*)$ is $p$.
+
+| Random variable | Its values, and their chances | Mean, $\mathbb{E}$ | Variance, $\operatorname{Var}$ | Standard deviation, $\operatorname{SD}$ |
+|-------------------|----------------------------------|:---------:|:--------:|:--------:|
+| $S_{n+1}/S_{n+1}^*$, your ratio to Kelly after the next toss, if it is $x$ now and you stake $f$ | ${P\bigl(S_{n+1}/S_{n+1}^* = x\,\tfrac{1 + f}{1 + f^*}\bigr) = p}$ <br> ${P\bigl(S_{n+1}/S_{n+1}^* = x\,\tfrac{1 - f}{1 - f^*}\bigr) = q}$ <br> On the 60% coin the two values are ${x\,(1 + f)/1.2}$ and ${x\,(1 - f)/0.8}$ | $x$ | ${\dfrac{x^2 (f - f^*)^2}{4pq}}$ <br> On the 60% coin: ${1.042\,x^2 (f - 0.2)^2}$ | ${\dfrac{x\,\lvert f - f^* \rvert}{2\sqrt{pq}}}$ <br> On the 60% coin: ${1.021\,x\,\lvert f - 0.2 \rvert}$ |
+| $\max_{k \le n} S_k/S_k^*$, the largest ratio that a strategy reaches in the first $n$ tosses | ${P\bigl(\max_{k \le n} S_k/S_k^* \ge r\bigr) \le 1/r}$ <br> for every strategy, every ${n}$ and every ${r}$ above 1 <br> On the 60% coin with a steady stake of 50%, the chance of 2 or more is 25.3% in ten tosses and 43.0% in 1,000 | no formula <br> 1.84 for that gambler in ten tosses | no formula <br> 1.39 | no formula <br> 1.18 |
+| $F_n$, the ratio of the frozen version of a gambler after $n$ tosses: it stops for good when it is $r$ or more | ${P(F_n \ge r) \le 1/r}$ <br> On the 60% coin with a steady stake of 50%, frozen at ${r = 2}$: <br> ${P(F_{10} \ge 2) = 0.253}$ <br> ${P(F_{10} < 2) = 0.747}$ | 1 | no formula <br> 0.77 for that gambler after ten tosses | no formula <br> 0.88 |
+| $M$, the number of climbs of a rival's ratio from $a$ or less to $b$ or more | ${P(M \ge m) \le (a/b)^m}$ <br> for every strategy and every ${m}$ <br> On the 60% coin, for a rival who stakes 30%, with ${a = 0.5}$ and ${b = 1}$, in 2,000 tosses: <br> ${P(M = 0) = 0.544}$, ${P(M = 1) = 0.250}$, <br> ${P(M = 2) = 0.115}$, ${P(M = 3) = 0.052}$, <br> ${P(M = 4) = 0.023}$, ${P(M \ge 5) = 0.016}$ | at most ${\dfrac{a}{b - a}}$ <br> 0.82 for that rival, where the bound is 1 | no formula <br> 1.40 for that rival | no formula <br> 1.18 |
+| $S_n/S_n^*$ in the long run: the final ratio, where the ratio settles | Kelly: <br> ${P(\text{final ratio} = 1) = 1}$ <br> The all-in-once gambler: <br> ${P(\text{final ratio} = 1/p) = p}$ <br> ${P(\text{final ratio} = 0) = q}$ <br> A steady stake other than ${f^*}$: <br> ${P(\text{final ratio} = 0) = 1}$ <br> On the 60% coin ${1/p = 5/3}$ | Kelly: 1 <br> All-in-once: ${p \times 1/p = 1}$ <br> Other steady stake: 0 <br> Every strategy: at most 1 | Kelly: 0 <br> All-in-once: $q/p$ <br> On the 60% coin: 0.67 <br> Other steady stake: 0 | Kelly: 0 <br> All-in-once: $\sqrt{q/p}$ <br> On the 60% coin: 0.82 <br> Other steady stake: 0 |
+
+: The random variables of Part 4. {#tbl-rv}
+
+Three things are worth knowing about this table.
+
+- **The ratios of one game are not independent.** The ratio after toss $n + 1$ is the ratio after toss $n$ times one more factor, so a large ratio now makes a large ratio likely next. If the strategy looks back, even the factors are not independent, because each stake depends on the earlier tosses. So Part 1's rule that variances add is of no use here. What is left is the first row: wherever you stand, the mean of your next ratio is your present ratio. (On a coin that is against you it is that or less.) Folding, freezing and trading all rest on that one property.
+- **The climbs behave like a run of heads on a fair coin, or better.** Toss a fair coin until it lands tails, and count the heads before that. The chance of $m$ heads or more is $(1/2)^m$, which is the bound for $m$ climbs from 0.5 to 1. This count has the *geometric* distribution, and its mean is 1. For any two levels the bounds $(a/b)^m$ add up to $a/(b - a)$, so that is the most that the mean number of climbs can be. The rival's climbs have smaller chances than the bound, and a mean of 0.82.
+- **A final ratio is a random variable too.** Different strategies give it different distributions. The theorem says the same about all of them: the mean is at most 1.
+:::
+
+## The same random variables, in a game that you can play {#play-lab}
+
+::: {.callout-tip}
+## Press play: the largest ratio, the frozen gambler and the climbs
+
+[Part 1.5](../favorable-games-press-play/#play-lab) has a lab that plays the rows of its table, toss by toss. This is the same lab, set up for the game of this part. It follows 100 gamblers, and you are gambler number 1.
+
+The table under the picture has a row for each random variable that the lab plays, and some of them are rows of @tbl-rv. A row shows the value in your game, then what the formulas give, and then what the hundred gamblers have. The tiles over the table show a few numbers of your game. A click on a row chooses the random variable that the picture draws. Under *Play moves* you choose what the Play button changes: the tosses, one after the other, or one of the sliders.
+
+```{ojs}
+//| echo: false
+import {playLab} from "../../series/favorable-games/widgets/playlab.js"
+```
+
+```{ojs}
+//| echo: false
+playLab("part4")
+```
+
+Try four things. The lab starts on the 60% coin with a stake of 50% and the level $r = 2$. Each step starts with what to do, in bold. Do it, guess what you will see, and only then read on.
+
+1. **Press *Play*, and watch the two tiles in the second row.** The first counts the gamblers whose ratio to Kelly has been 2 or more at some toss so far. After ten tosses there are 25 of them, and the chance that the formulas give is 25.3%, the number in @tbl-rv. After 500 tosses there are 44, and the chance is 43.0%. The chance goes on rising a little for ever, and it never passes $1/r = 50\%$.
+2. **Click the row $F_n$.** This is the frozen gambler, whose ratio stops the first time that it is 2 or more. The picture now has one flat line at the top, made of all the frozen gamblers, and under it the lines of those who never got there. The table shows that the mean of $F_n$ is 1 at every toss. A frozen gambler holds 2 or a little more. If more than half of all the gamblers were frozen, the mean would be above 1. That is the argument of [Part 4.2](../favorable-games-freeze-a-lead/) in one picture.
+3. **Let Play move the level.** Set *Play moves* to *the level, r* and press *Play*. The level runs from 1.25 to 8. A level of 1.25 is reached by 76 of the hundred gamblers, and the chance can be at most 80%. A level of 3 is reached by 29, with at most 33.3%, and a level of 8 by 7, with at most 12.5%.
+4. **Click the row $M$.** It counts your climbs from 0.5 to 1. After 500 tosses the hundred gamblers have made 0.59 climbs on average. (The 0.82 of @tbl-rv belongs to another gambler, a rival who stakes 30% for 2,000 tosses.) The chance of $m$ climbs or more is at most $(1/2)^m$. Add these chances up, $1/2 + 1/4 + 1/8 + \dots = 1$, and you have a bound on the mean: whatever the strategy, the mean number of climbs is at most 1.
+:::
+
+## What Part 4 has shown, and what comes next
+
+Breiman's theorem has two halves, and now we have both. With probability 1, every strategy's ratio to Kelly settles at some number. And the mean of that number is at most 1. [Part 3.5](../favorable-games-press-play-3/) left the first half open. Part 4 closed it with two functions that turn one strategy into another, `freeze` and `buy_low_sell_high`.
+
+So every ratio to Kelly settles, and nobody has a good chance of a large one. But for some gamblers the ratio settles at 0, and then Kelly ends up as many times richer as you like. Which gamblers are they? That is Breiman's next theorem, and Part 5 unpacks it.
+
+## Part 4 in five lines
+
+One line for each page.
+
+1. Fold the tree of any strategy, and every fold gives back the number in the box, or less. So the mean of the ratio to Kelly is at most 1 after every toss.
+2. Stake what Kelly stakes, and a lead is frozen. So the chance of *ever* being $r$ times as rich as Kelly is at most $1/r$. This is Ville's inequality.
+3. Copy a rival from 0.5 up to 1, and every climb at least doubles your ratio. So the chance of $m$ climbs is at most $1/2^m$.
+4. The same works for any two levels. So with probability 1 the ratio stops swinging and settles. This is Breiman's theorem for a coin.
+5. The table on this page has the random variables of these four pages, and the lab plays them.
+
+The box below lists the letters that Part 4 added. Open it when you meet a letter that you have forgotten.
+
+::: {#letters .callout-note collapse="true"}
+## The letters of this part, in one table
+
+The letters of Parts 1 to 3 keep their meaning.
+
+| Letter | What it stands for | Example |
+|:-:|---|---|
+| $S_n$, $S_n^*$ | a gambler's money and the Kelly gambler's money after $n$ tosses | \$4 and \$1.44 for the all-in gambler after two heads |
+| $S_n / S_n^*$ | the ratio to Kelly | 2.778 |
+| $f$ | the stake on the next toss | 50% |
+| $x$ | the number in a box of the tree: the ratio to Kelly at that point | 1.25 |
+| $r$ | a number that the ratio may reach | the chance of ever reaching 10 is at most $1/10$ |
+| $a$, $b$ | the lower level, where the trader buys, and the upper level, where the trader sells | 0.5 and 1 |
+| $m$ | a number of climbs from $a$ or less to $b$ or more | the chance of 3 climbs or more is at most $(a/b)^3$ |
+| $M$ | the number of climbs that chance brings in a game; $m$ is one of its values | 0.82 on average in 2,000 tosses, for a rival who stakes 30% |
+| $F_n$ | the ratio of a frozen version after $n$ tosses | 2 or more with chance 25.3% after ten tosses |
+:::
+
+Fold. Trees. Freeze. Leads. Copy. Climbs. Swings. Must. Stop.
+
+{{< series-nav bottom >}}
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| include: false
+# Cover: the claim of this page. A hundred games at a stake of 50%, each frozen when it is twice as rich as Kelly.
+rng = np.random.default_rng(1961)
+steps = np.where(rng.random((100, 100)) < 0.6, np.log(1.25), np.log(0.625))
+log_ratio = np.hstack([np.zeros((100, 1)), steps.cumsum(axis=1)])
+fig, ax = plt.subplots(figsize=(1200 / 140, 630 / 140))
+froze = 0
+for path in log_ratio:
+    reached = np.nonzero(path >= np.log(2))[0]
+    if len(reached):
+        path = path.copy()
+        path[reached[0] :] = path[reached[0]]  # from here on this gambler stakes what Kelly stakes
+        froze += 1
+    ax.plot(np.exp(path), color=fp.AMBER if len(reached) else fp.TEAL, lw=1.1 if len(reached) else 0.8, alpha=0.6 if len(reached) else 0.35)
+assert froze <= 50  # Ville's inequality allows one gambler in two, on average
+ax.axhline(1, color=fp.INK, lw=1, ls="--")
+label = dict(facecolor="white", edgecolor="none", alpha=0.85, pad=3)
+ax.text(98, 3.6, f"{froze} of the hundred were twice as rich as Kelly at some time, and froze it", color=fp.AMBER, fontsize=12, ha="right", va="bottom", bbox=label)
+ax.text(30, 2e-5, "the others go on at a stake of 50%,\nand sink", color=fp.TEAL, fontsize=12, ha="center", va="center")
+ax.text(98, 0.8, "level with Kelly", color=fp.INK, fontsize=10, ha="right", va="top", bbox=label)
+ax.set_yscale("log")
+ax.set_yticks([1, 1e-2, 1e-4, 1e-6], ["1", "a hundredth", "a ten-thousandth", "a millionth"])
+ax.minorticks_off()
+ax.set_ylim(1e-7, 12)
+ax.set_xlim(0, 100)
+ax.set_xlabel("tosses of the 60% coin", fontsize=11)
+ax.set_ylabel("your money, as a multiple of Kelly's", fontsize=11)
+fig.suptitle("Part 4 in one table, and in a hundred games", fontsize=14, fontweight="bold")
+fig.tight_layout()
+fp.save_cover(fig, ".")
+```

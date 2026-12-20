@@ -442,8 +442,9 @@ before it. Commit one part at a time.
 |---|---|---|
 | 1 | 1.1 `favorable-games-wealthy-friend`, 1.2 `favorable-games-growth-rate`, 1.3 `favorable-games-stake-your-edge`, 1.4 `favorable-games-growth-beats-luck`, 1.5 `favorable-games-press-play` | `f7c1c466` |
 | 2 | 2.1 `favorable-games-fractions` (Edge Over Profit), 2.2 `favorable-games-the-brink` (Twice the Best Stake Is Too Much), 2.3 `favorable-games-one-bet-at-a-time` (One Bet at a Time), 2.4 `favorable-games-press-play-2` (Press Play: Any Odds, with a Cut) | `2dc00c45` |
-| 3 | 3.1 `favorable-games-fatou` (A Mean in Fewer and Fewer Hands), 3.2 `favorable-games-no-debt` (Without Debt, the Long Run Cannot Beat the Mean), 3.3 `favorable-games-fair-against-kelly` (Against Kelly, No Bet Is Better Than Fair), 3.4 `favorable-games-big-lead` (A Big Lead over Kelly Is Always Unlikely), 3.5 `favorable-games-press-play-3` (Press Play: Your Ratio to Kelly) | the commit after `2dc00c45` |
-| 4 to 10 | not cut yet | |
+| 3 | 3.1 `favorable-games-fatou` (A Mean in Fewer and Fewer Hands), 3.2 `favorable-games-no-debt` (Without Debt, the Long Run Cannot Beat the Mean), 3.3 `favorable-games-fair-against-kelly` (Against Kelly, No Bet Is Better Than Fair), 3.4 `favorable-games-big-lead` (A Big Lead over Kelly Is Always Unlikely), 3.5 `favorable-games-press-play-3` (Press Play: Your Ratio to Kelly) | `e4a4d357` |
+| 4 | 4.1 `favorable-games-martingales` (Fold the Tree), 4.2 `favorable-games-freeze-a-lead` (Freeze a Lead), 4.3 `favorable-games-the-trader` (A Trader Who Buys Low and Sells High), 4.4 `favorable-games-ratio-settles` (So the Ratio Settles), 4.5 `favorable-games-press-play-4` (Press Play: Leads, Freezes and Climbs) | the commit after `e4a4d357` |
+| 5 to 10 | not cut yet | |
 
 **Conventions that Part 3 added.**
 
@@ -462,3 +463,20 @@ before it. Commit one part at a time.
   own (3.2), and so did Markov's bound (3.4).
 - A cover's labels must not sit on its lines. Look at every new cover and figure in the browser shots
   before the commit (two covers of Part 3 needed a label moved or an axis renamed).
+
+**Conventions that Part 4 added.**
+
+- The part keeps its old name as `part-title` ("Buy Low, Sell High"), so no page has that title. The
+  trader's page is "A Trader Who Buys Low and Sells High".
+- A program that grows over several pages: each later page opens with one hidden cell that defines the
+  functions of the pages before (`mean_ratio`, `always_half`, `ratio_path`, `KELLY`, and the R strings
+  `R_FOLD`, `R_RATIOS`). The page's box names them under "functions of the program", and the text
+  says which page each one is from.
+- A figure that a page needs from an earlier page is drawn again, with a caption that says so (the
+  tree of Part 3.3 on page 4.1).
+- Old H3 sections become H2 on their page, and a long section gets two or three H2 headings that
+  each state a claim.
+- After each part is cut, one reader agent reads its pages in order and writes a report to
+  `notes/reviews-2026-12-20/split-partN-reader.md`. The reports for Parts 2 and 3 found five wrong
+  statements between them (a summary that held only among bets with the same edge, a lab step that
+  said the lucky gamblers never turn up while one did) and about twenty stumbles. All were worked in.

@@ -11,7 +11,15 @@ from itertools import product
 import numpy as np
 from prosecheck import Checker, num
 
-c = Checker("favorable-games-martingales")
+# Part 4 is five pages. A number may stand on any of them.
+PAGES = (
+    "favorable-games-martingales",
+    "favorable-games-freeze-a-lead",
+    "favorable-games-the-trader",
+    "favorable-games-ratio-settles",
+    "favorable-games-press-play-4",
+)
+c = Checker(*PAGES)
 P, Q = 0.6, 0.4
 SIX, FOUR = Fraction(6, 10), Fraction(4, 10)
 FIFTH = Fraction(1, 5)
@@ -44,7 +52,10 @@ def look_back(past):
 
 
 box = {w: path_of(look_back, w)[-1] for n in range(3) for w, _ in ways(n)}
-c.prose("it was 1.\n\nThat was one gambler and a game of two tosses.")
+c.prose(
+    "At the start of the tree we were left with the mean ratio of the whole game, and it was 1."
+)
+c.prose("That was one gambler and a game of two tosses.")
 c.holds(
     "the four boxes add up to 1 exactly",
     sum(chance * box[w] for w, chance in ways(2)) == 1,
@@ -527,6 +538,116 @@ c.prose(
     "${P(F_{10} \\ge 2) = <>}$ <br> ${P(F_{10} < 2) = <>}$",
     sum(p for v, p in frozen_at.items() if v >= 2),
     sum(p for v, p in frozen_at.items() if v < 2),
+)
+
+# --- the five pages: the sentences that each page added (2026-12-20) ------------------------------------
+# Part 4.1: the box, the caption of the tree, and the fourth exercise
+c.prose(
+    "On the 60% coin with a stake of 50% it is $0.6 \\times 1.25 + 0.4 \\times 0.625 = <>$.",
+    1,
+)
+c.prose(
+    "and you get $0.6 \\\\times 2.083 + 0.4 \\\\times 0 = <>$, the number in the box",
+    float(SIX * box["HH"] + FOUR * box["HT"]),
+)
+c.holds(
+    "... which is the box after one head",
+    SIX * box["HH"] + FOUR * box["HT"] == box["H"],
+)
+from_the_box = sum(chance * path_of(look_back, "H" + w)[-1] for w, chance in ways(5))
+c.prose("It returns <>.", float(from_the_box))
+c.holds("... exactly the ratio in that box", from_the_box == box["H"] == Fraction(5, 4))
+
+
+# Part 4.2: the figure of the frozen version, and the exercise with a lead of 1.5
+def half(past):
+    return Fraction(1, 2)
+
+
+c.prose("and its ratio stays at <>.", 1.25**4)
+c.prose("Two heads at the start bring it to $1.25^2 = <>$, which is.", 1.25**2)
+c.prose("two more heads bring it only to $0.625 \\times 1.25^2 = <>$", 0.625 * 1.25**2)
+c.prose("and the chance is $0.6 \\times 0.6 = <>$", 0.36)
+c.prose("with a ratio of $1.25^3 = <>$ and a chance of $0.6^3 = <>$", 1.25**3, 0.6**3)
+c.prose("the ratio is back at $1.5625 \\times 0.625 = <>$", 1.5625 * 0.625)
+LEAD = Fraction(3, 2)
+some_time = {w for w, _ in ways(3) if max(path_of(half, w)) >= LEAD}
+c.holds(
+    "a lead of 1.5 in three tosses: only the ways that start with two heads",
+    some_time == {"HHH", "HHT"},
+)
+c.holds(
+    "... with a chance of 0.36",
+    sum(ch for w, ch in ways(3) if w in some_time) == Fraction(36, 100),
+)
+c.holds(
+    "... and at the end only three heads",
+    {w for w, _ in ways(3) if path_of(half, w)[-1] >= LEAD} == {"HHH"},
+)
+ends = {}
+for w, chance in ways(3):
+    path = path_of(half, w)
+    reached = [x for x in path if x >= LEAD]
+    end = reached[0] if reached else path[-1]
+    ends[end] = ends.get(end, 0) + chance
+c.holds(
+    "the frozen version ends at four values, with these chances",
+    ends
+    == {
+        Fraction(25, 16): Fraction(36, 100),
+        Fraction(125, 128): Fraction(288, 1000),
+        Fraction(125, 256): Fraction(288, 1000),
+        Fraction(125, 512): Fraction(64, 1000),
+    },
+)
+c.prose("with a chance of $2 \\times 0.144 = <>$ together", 2 * 0.144)
+c.prose(
+    "One head and two tails end at $1.25 \\times 0.625^2 = <>$, in three ways, with a chance of $3 \\times 0.096 = <>$.",
+    1.25 * 0.625**2,
+    3 * 0.096,
+)
+c.prose("Three tails end at $0.625^3 = <>$, with a chance of <>.", 0.625**3, 0.4**3)
+c.prose(
+    "The mean is $0.36 \\times 1.5625 + 0.288 \\times 0.977 + 0.288 \\times 0.488 + 0.064 \\times 0.244 = <>$.",
+    float(sum(v * ch for v, ch in ends.items())),
+)
+c.holds("... and it is 1 exactly", sum(v * ch for v, ch in ends.items()) == 1)
+c.prose("is at most $1/1.5 = <>$, whatever the system", 1 / 1.5)
+
+# Part 4.3: the box
+c.prose(
+    "At a stake of 30% they are $1.3/1.2 = <>$ and $0.7/0.8 = <>$.",
+    1.3 / 1.2,
+    0.7 / 0.8,
+)
+
+# Part 4.4: close levels, and three gamblers
+c.prose("by at least $1/0.9 = <>$", 1 / 0.9)
+c.prose("The bound for five climbs or more is $0.9^5 = <>$.", 0.9**5)
+c.prose(
+    "$0.9^{43} = <>$ is still above 1%, and $0.9^{44} = <>$ is below it. So it takes <> climbs.",
+    0.9**43,
+    0.9**44,
+    44,
+)
+c.holds("... 44 is the first", 0.9**43 > 0.01 > 0.9**44)
+c.prose(
+    "$0.6 \\log(1.1/1.2) + 0.4 \\log(0.9/0.8) = <> + <> = <>$",
+    0.6 * math.log(1.1 / 1.2),
+    0.4 * math.log(0.9 / 0.8),
+    0.6 * math.log(1.1 / 1.2) + 0.4 * math.log(0.9 / 0.8),
+)
+c.prose(
+    "a gambler with 600 heads still holds <> times Kelly's money",
+    (1.1 / 1.2) ** 600 * (0.9 / 0.8) ** 400,
+)
+c.prose("holds \\$4 against Kelly's \\$1.44, a ratio of <>", 4 / 1.44)
+c.prose(
+    "So it settles at <> with chance <> and at 0 with chance <>, and the mean is $0.36 \\times 2.778 = <>$.",
+    4 / 1.44,
+    0.6**2,
+    1 - 0.6**2,
+    float(SIX**2 * Fraction(4) / Fraction(144, 100)),
 )
 
 c.finish()
