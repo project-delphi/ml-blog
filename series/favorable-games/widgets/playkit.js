@@ -568,7 +568,7 @@ export const PLAY = {
     title: "Play it: the table of this part, toss by toss",
     note:
       labNote("tosses") +
-      " The 3D picture shows your own coins at every stake at once: the surface is the mean of the total growth, n μ(f), and the lines are what your coins gave at the stakes 5%, 10%, and so on up to 95%.",
+      " The 3D picture shows your own coins at every stake at once: the surface is the mean of the total growth, n μ(f; p), and the lines are what your coins gave at the stakes 5%, 10%, and so on up to 95%.",
     roundWord: "toss",
     rounds: 500,
     landscape: true,

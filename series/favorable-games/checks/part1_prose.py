@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 from favgames import kelly as K
+from prosecheck import Checker
 from scipy.stats import binom
 
 # Part 1 is five pages. A number may stand on any of them.
@@ -486,7 +487,10 @@ holds(
     "mu* = p log 2p + q log 2q", abs(mu(0.2) - (p * ln(2 * p) + q * ln(2 * q))) < 1e-12
 )
 appears(
-    "which is 0.0201 on our coin, and the gambler in the middle doubles their money about every 34 tosses"
+    "where the log of your money grows by $\\mu^* = p \\log(2p) + q \\log(2q) = 0.0201$ a toss"
+)
+appears(
+    "So over a long game the gambler in the middle doubles their money about every 34 tosses."
 )
 appears("Past the brink $f_c$, which is 38.9% on our coin")
 
@@ -554,7 +558,7 @@ say("Part 1.4: behind after 500 tosses, %", 100 * behind(500), 1.3, 0.05)
 appears(
     "about one gambler in six is still behind where they started. After 500 tosses it is one in 77"
 )
-appears("So $\\sigma(0.2) = 0.490 \\times 0.4055 = 0.199$.")
+appears("So $\\sigma(0.2; 0.6) = 0.490 \\times 0.4055 = 0.199$.")
 holds(
     "Part 1.4: the usual luck of one toss is ten times its growth",
     9.5 < sigma / mu(0.2) < 10.5,
@@ -664,10 +668,10 @@ for f in (0.1, 0.4):
 appears(
     "\\mathbb{E}[Z_n] = \\prod_{k=1}^{n} \\bigl[p_k (1 + f) + q_k (1 - f)\\bigr] = \\prod_{k=1}^{n} \\bigl[1 + (p_k - q_k) f\\bigr]"
 )
-appears("Z_n = \\frac{S_n}{S_0} = g(N_n)")
+appears("Z_n = \\frac{S_n}{S_0} = g_n(N_n; f)")
 appears("&= \\bigl[1 + (p - q)f\\bigr]^n .")
-appears("so $\\mathbb{E}[L_n] = np \\log(1 + f) + nq \\log(1 - f) = n\\,\\mu(f)$")
-appears("= \\sqrt{npq} \\times \\log\\frac{1 + f}{1 - f} = \\sigma(f)\\sqrt{n}")
+appears("so $\\mathbb{E}[L_n] = np \\log(1 + f) + nq \\log(1 - f) = n\\,\\mu(f; p)$")
+appears("= \\sqrt{npq} \\times \\log\\frac{1 + f}{1 - f} = \\sigma(f; p)\\sqrt{n}")
 
 # Part 1.1
 holds(
@@ -1000,7 +1004,193 @@ for n, quoted, tol in (
         quoted,
         tol,
     )
-appears("Seven things are worth knowing about this table.")
+appears("Eight things are worth knowing about this table.")
+
+# --- the notation pass, and what a stake changes (Ravi, 2026-12-21) ----------------------------
+# "Might be good to show how the number of wins distribution is fixed, but the distribution of
+# Z_n = S_n/S_0 changes depending on how we fraction or kelly bet." Page 1.3, #stake-not-coin.
+c = Checker(*PAGES)
+p = 0.6  # the loops above leave p at another coin
+
+
+def worth(h, n, f):
+    return (1 + f) ** h * (1 - f) ** (n - h)
+
+
+def mean_coin(f, p=0.6):
+    return p * (1 + f) / (1 + (2 * p - 1) * f)
+
+
+# five tosses: the first row is the coin's, every other row is a distribution of Z_5
+five = c.table("tbl-stakes")
+chances = binom.pmf(range(6), 5, p)
+for h in range(6):
+    c.cell(f"tbl-stakes: the chance of {h} heads", chances[h], five[0][h + 1])
+for row, f in zip(five[1:], (0.1, 0.2, 0.4, 1.0)):
+    for h in range(6):
+        c.cell(
+            f"tbl-stakes: {h} heads at {f:.0%}", worth(h, 5, f), row[h + 1].strip("*")
+        )
+    c.cell(f"tbl-stakes: the mean at {f:.0%}", (1 + 0.2 * f) ** 5, row[7])
+    # a reader who works the mean out from the printed cells gets the printed mean
+    printed = sum(
+        float(a) * float(b.strip("*")) for a, b in zip(five[0][1:7], row[1:7])
+    )
+    c.cell(f"tbl-stakes: the printed cells give the mean at {f:.0%}", printed, row[7])
+    c.holds(
+        f"tbl-stakes: the bold column is 3 heads at {f:.0%}", row[4].startswith("**")
+    )
+c.holds("the middle of N_5 is 3 heads", binom.cdf(2, 5, p) < 0.5 <= binom.cdf(3, 5, p))
+c.prose(
+    "The middle number of heads is 3 at every stake: fewer than 3 heads has chance <>, and 3 or fewer has chance <>.",
+    binom.cdf(2, 5, p),
+    binom.cdf(3, 5, p),
+)
+c.prose("At 10% the values lie between <> and <>.", worth(0, 5, 0.1), worth(5, 5, 0.1))
+c.prose(
+    "At Kelly's 20% they spread out from <> to <>, at 40% from <> to <>,",
+    worth(0, 5, 0.2),
+    worth(5, 5, 0.2),
+    worth(0, 5, 0.4),
+    worth(5, 5, 0.4),
+)
+c.prose(
+    "Their dollar becomes <>, then <> at Kelly's stake, then <>, then 0.",
+    worth(3, 5, 0.1),
+    worth(3, 5, 0.2),
+    worth(3, 5, 0.4),
+)
+c.holds(
+    "the middle's dollar rises to 20% and falls after it",
+    worth(3, 5, 0.1) < worth(3, 5, 0.2) > worth(3, 5, 0.4),
+)
+c.prose(r"the last column alone gives $32 \times <> = <>$", chances[5], 32 * chances[5])
+c.prose(
+    "So the mean keeps rising, from <> to <>, <> and <>,",
+    *((1 + 0.2 * f) ** 5 for f in (0.1, 0.2, 0.4, 1.0)),
+)
+c.prose(r"With five tosses that is $2 \times 3/5 - 1 = <>$.", 2 * 3 / 5 - 1)
+# the coin of the mean: each count's part of the mean is binomial with chance mean_coin(f)
+for n, f in ((5, 0.2), (100, 0.1), (100, 0.4), (1000, 0.2)):
+    hs = np.arange(n + 1)
+    lhs = binom.pmf(hs, n, p) * worth(hs, n, f) / (1 + 0.2 * f) ** n
+    c.holds(
+        f"the parts of the mean are binom(n, h, t) at n={n}, f={f}",
+        np.allclose(lhs, binom.pmf(hs, n, mean_coin(f)), atol=1e-13),
+    )
+c.prose(
+    "on ours, <> of the time at a stake of 10%, <> at 20%, <> at 40%, and always when you bet everything.",
+    mean_coin(0.1),
+    mean_coin(0.2),
+    mean_coin(0.4),
+)
+c.holds("all in, the coin of the mean always lands heads", mean_coin(1.0) == 1)
+
+
+def holds_half(n, f):
+    """The most heads h such that the gamblers with h or more hold half the mean, and their share."""
+    t = mean_coin(f)
+    # the smallest h with P_t(N <= h) >= 1/2, as nkit's medianHeads
+    half = next(h for h in range(n + 1) if binom.cdf(h, n, t) >= 0.5)
+    return half, float(binom.sf(half - 1, n, p)), float(binom.sf(half - 1, n, t))
+
+
+for n, f in ((100, 0.1), (100, 0.2), (100, 0.4), (1000, 0.1)):
+    half, crowd, held = holds_half(n, f)
+    c.holds(
+        f"at n={n}, f={f}: the gamblers with {half}+ heads hold half the mean",
+        held >= 0.5,
+    )
+c.prose(
+    "After 100 tosses they are the gamblers with <> heads or more, <> of the crowd. After 1,000 tosses they are those with <> or more, <> of it.",
+    holds_half(100, 0.1)[0],
+    holds_half(100, 0.1)[1],
+    holds_half(1000, 0.1)[0],
+    holds_half(1000, 0.1)[1],
+    about=True,
+)
+c.prose(
+    "Your share of heads closes in on 60%, and at a stake of 10% the coin of the mean's share closes in on <>.",
+    mean_coin(0.1),
+)
+# the lab's steps
+c.prose(
+    "The gambler in the middle holds ×<>, and the mean is ×<>.",
+    worth(60, 100, 0.1),
+    1.02**100,
+)
+c.prose(
+    "are a share <> of the crowd: those with <> heads or more.",
+    holds_half(100, 0.1)[1],
+    holds_half(100, 0.1)[0],
+)
+c.prose(
+    r"At 20% the gambler in the middle holds ×<> and the mean is ×<>. At 40% the gambler in the middle holds ×<> and the mean is ×<>, and half of the mean belongs to a share $<> \times 10^{-4}$ of the crowd, those with <> heads or more.",
+    worth(60, 100, 0.2),
+    1.04**100,
+    worth(60, 100, 0.4),
+    1.08**100,
+    holds_half(100, 0.4)[1] / 1e-4,
+    holds_half(100, 0.4)[0],
+    about=True,
+)
+c.prose(
+    r"The mean is $<> \times 10^7$, and all of it belongs to the gamblers who throw nothing but heads: a share $<> \times 10^{-23}$ of the crowd.",
+    1.2**100 / 1e7,
+    0.6**100 / 1e-23,
+)
+c.prose(
+    "The middle is <> heads, and the top of its curve in the bottom panel is still at <>.",
+    next(h for h in range(1001) if binom.cdf(h, 1000, p) >= 0.5),
+    2 * 600 / 1000 - 1,
+)
+c.prose(
+    "and the gamblers who hold half of the mean are a share <> of the crowd.",
+    holds_half(1000, 0.1)[1],
+)
+# exercise 5 on the 70% coin
+c.prose(
+    r"The chance is $\operatorname{binom}(10, 7, 0.7) = <>$ at every stake,",
+    binom.pmf(7, 10, 0.7),
+)
+c.prose(r"at 40% they make $1.4^7 \times 0.6^3 = <>$ of a dollar.", 1.4**7 * 0.6**3)
+c.prose(
+    r"The coin of the mean lands heads with chance $0.7 \times 1.4 / (1 + 0.4 \times 0.4) = <>/<> = <>$.",
+    0.7 * 1.4,
+    1 + 0.4 * 0.4,
+    mean_coin(0.4, 0.7),
+)
+# the letters of the notation pass
+for snippet in (
+    r"N_n = N(\vec H) = H_1 + H_2 + \cdots + H_n",
+    r"g_n(h; f) = (1 + f)^h \, (1 - f)^{n - h}",
+    r"\mu(f; p) = \mathbb{E}[W_k] = p \log(1 + f) + q \log(1 - f)",
+    r"f^*(p) = p - q",
+    r"\mu^* = \mu(f^*; p) = p \log(2p) + q \log(2q)",
+    r"P\bigl(Z_n = g_n(h; f)\bigr) = P(N_n = h) = \operatorname{binom}(n, h, p)",
+    r"Z_n = g_n(N_{n,1}, \dots, N_{n,K}; \vec f, \vec o) = v_1^{N_{n,1}}",
+):
+    c.prose(snippet)
+c.prose("$g_{100}(60; 0.1) = <>$", worth(60, 100, 0.1))
+c.prose(r"$c(0.1) = <>$", share_ahead(0.1))
+# no page of Part 1 keeps an old form
+for old in (
+    r"\\mu\(f\)",
+    r"\\sigma\(f\)",
+    r"g\(N_n\)",
+    r"(?<![a-z_])g\(h\)",
+    r"\\mu\(0\.\d+\)",
+    r"\\sigma\(0\.\d+\)",
+):
+    c.holds(f"no Part 1 page writes {old}", not re.search(old, c.raw))
+# the letters column of every tbl-n holds symbols only
+for slug in PAGES[:4]:
+    for row in Checker(slug).table("tbl-n"):
+        c.holds(
+            f"{slug} tbl-n letters column has no decimals: {row[1][:40]}",
+            not re.search(r"\d\.\d", row[1]),
+        )
+rows.extend(c.results)
 
 print(f"\n{sum(rows)}/{len(rows)} checks passed")
 raise SystemExit(0 if all(rows) else 1)

@@ -283,13 +283,58 @@ export function chanceBehind(n, f, p, o = 2) {
   return { p: t.q, q: t.p, logp: t.logq, logq: t.logp };
 }
 
+// --- Part 1.3: a stake moves the money, never the coin -----------------------------------
+
+// The coin of the mean: each count's part of the mean, binom(n, h, p) g_n(h; f) / E[Z_n], is
+// binom(n, h, t) with t = p(1 + f) / (1 + (p - q)f), because p(1 + f) + q(1 - f) = 1 + (p - q)f.
+export const meanCoinOf = (f, p) => (p * (1 + f)) / (1 + (2 * p - 1) * f);
+
+// After n tosses at the stake f on a coin with chance p: the chance of each count of heads h,
+// which no stake moves; what h heads are worth, log g_n(h; f); and each count's part of the
+// mean. m is the middle count, the same at every stake. The gamblers with `half` heads or more
+// hold at least half of the mean, and `crowd` is their share of all gamblers.
+export function countView(n, f, p) {
+  const t = meanCoinOf(f, p);
+  const chance = [];
+  const part = [];
+  const worth = [];
+  for (let h = 0; h <= n; h++) {
+    chance.push(Math.exp(logPmf(n, h, p)));
+    part.push(Math.exp(logPmf(n, h, t)));
+    worth.push(f >= 1 ? (h === n ? n * Math.LN2 : -Infinity) : h * Math.log1p(f) + (n - h) * Math.log1p(-f));
+  }
+  const m = medianHeads(n, p);
+  const half = medianHeads(n, t);
+  return { t, chance, part, worth, m, half, crowd: headsAtLeast(n, half, p), logMean: logMean(n, f, p), logMiddle: worth[m] };
+}
+
+// The middle's money against the stake, (1 + f)^m (1 - f)^(n - m), as a log; its top is at
+// the stake 2m/n - 1, which is p - q when the middle count is np.
+export const middleAt = (n, m, f) => (f >= 1 ? (m === n ? n * Math.LN2 : -Infinity) : m * Math.log1p(f) + (n - m) * Math.log1p(-f));
+export const middleTop = (n, m) => Math.max(0, (2 * m) / n - 1);
+
+// What the four tiles of the count lab read, and the line under each.
+export function countTiles(n, f, p) {
+  const v = countView(n, f, p);
+  return {
+    view: v,
+    values: [`${v.m} heads`, fmtMoney(v.logMiddle), fmtMoney(v.logMean), fmtChance(v.crowd)],
+    hints: [
+      "the same at every stake",
+      `largest at a stake of ${pct(middleTop(n, v.m))}`,
+      p > 0.5 ? "largest at a stake of 100%" : "the same at every stake",
+      v.half === n ? "those who throw nothing but heads" : `those with ${v.half.toLocaleString("en-US")} heads or more`,
+    ],
+  };
+}
+
 const fmtRate = (v) => (v < 0 ? "−" : "+") + Math.abs(v).toFixed(4);
 const fmtLog = (v) => (v < 0 ? "−" : "") + (Math.abs(v) >= 10 ? Math.abs(v).toFixed(1) : Math.abs(v).toPrecision(3));
 
 SPECS["1.2"] = {
   title: "As n grows: twenty average steps settle on the growth rate",
   note:
-    "Top: the average step of twenty gamblers, each with coins of their own. The solid line is the growth rate μ(f), and the dashed line is the log of the mean factor, log[1 + (p − q)f], which they do not close in on. Bottom: the chance that your share of heads lies within one percentage point of p. It jumps about while n is small, because the share of heads moves in steps of 1/n. The tosses run on a log scale.",
+    "Top: the average step of twenty gamblers, each with coins of their own. The solid line is the growth rate μ(f; p), and the dashed line is the log of the mean factor, log[1 + (p − q)f], which they do not close in on. Bottom: the chance that your share of heads lies within one percentage point of p. It jumps about while n is small, because the share of heads moves in steps of 1/n. The tosses run on a log scale.",
   n: { label: "Tosses, n", max: 10000, value: 100 },
   params: [P_SLIDER, F_SLIDER(0.1, 0.6)],
   panels: [
@@ -304,7 +349,7 @@ SPECS["1.2"] = {
       },
       hline: 0,
       series: [
-        { label: "the growth rate μ(f)", colour: "c2", f: (n, P) => coinGrowth(P.f, P.p) },
+        { label: "the growth rate μ(f; p)", colour: "c2", f: (n, P) => coinGrowth(P.f, P.p) },
         { label: "log of the mean factor", colour: "c3", dash: true, f: (n, P) => Math.log1p((2 * P.p - 1) * P.f) },
       ],
     },
@@ -315,7 +360,7 @@ SPECS["1.2"] = {
     },
   ],
   tiles: [
-    { label: "The growth rate, μ(f)", value: (n, P) => fmtRate(coinGrowth(P.f, P.p)), limit: () => "stays put" },
+    { label: "The growth rate, μ(f; p)", value: (n, P) => fmtRate(coinGrowth(P.f, P.p)), limit: () => "stays put" },
     {
       label: "Share of heads within one point of p",
       value: (n, P) => fmtChance(chanceShareNear(n, P.p)),
@@ -396,8 +441,8 @@ SPECS["1.4"] = {
     },
   ],
   tiles: [
-    { label: "Growth, nμ(f)", value: (n, P) => fmtLog(n * coinGrowth(P.f, P.p)), limit: (P) => toward(coinGrowth(P.f, P.p), "grows without limit", "falls without limit", "stays 0") },
-    { label: "Luck, σ(f)√n", value: (n, P) => fmtLog(coinSigma(P.f, P.p) * Math.sqrt(n)), limit: (P) => (P.f > 0 ? "grows without limit, more slowly" : "stays 0") },
+    { label: "Growth, nμ(f; p)", value: (n, P) => fmtLog(n * coinGrowth(P.f, P.p)), limit: (P) => toward(coinGrowth(P.f, P.p), "grows without limit", "falls without limit", "stays 0") },
+    { label: "Luck, σ(f; p)√n", value: (n, P) => fmtLog(coinSigma(P.f, P.p) * Math.sqrt(n)), limit: (P) => (P.f > 0 ? "grows without limit, more slowly" : "stays 0") },
     {
       label: "Luck over growth",
       value: (n, P) => {

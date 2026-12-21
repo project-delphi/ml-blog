@@ -21,7 +21,7 @@ const B = 36;
 const NOTE_PATHS =
   " of 100 gamblers who stake the fraction f on heads at every toss, at even money. The dashed line is where everyone started, and the bold line is the gambler who finishes in the middle of the hundred.";
 const NOTE_CURVE =
-  " Bottom: the growth rate μ(f) of every stake on this coin. The dot is your stake. When its growth rate is too low to fit in the panel, an arrow on the edge shows where it went.";
+  " Bottom: the growth rate μ(f; p) of every stake on this coin. The dot is your stake. When its growth rate is too low to fit in the panel, an arrow on the edge shows where it went.";
 const NOTE_MEAN =
   " The expected fortune counts every way the 500 tosses could land, and not only the hundred runs drawn here.";
 
@@ -65,7 +65,7 @@ export function coinLab({ curve = true, stake = 0.2, chance = 0.6 } = {}) {
     median: tile("Fortune of the gambler in the middle"),
     below: tile("Gamblers below where they started"),
   };
-  if (curve) tiles.growth = tile("Growth per toss, μ(f)");
+  if (curve) tiles.growth = tile("Growth per toss, μ(f; p)");
   frame.stats.append(...Object.values(tiles).map((t) => t.root));
   const sup = (k) =>
     String(k)
@@ -131,7 +131,7 @@ export function coinLab({ curve = true, stake = 0.2, chance = 0.6 } = {}) {
     // "0", not "0.0", at the origin: the wider label touches the lowest y label
     for (const v of xTicks) text(bottom, x(v), H - B + 16, v === 0 ? "0" : v.toFixed(xDigits));
     text(bottom, (L + W - R) / 2, H - 4, "stake, f");
-    text(bottom, 4, 10, "growth rate, μ(f)", "start");
+    text(bottom, 4, 10, "growth rate, μ(f; p)", "start");
     bottom.appendChild(WK.h("line", { x1: L, x2: W - R, y1: y(0), y2: y(0), stroke: "ink", "stroke-width": 1 }));
     const gs = [];
     const ws = [];

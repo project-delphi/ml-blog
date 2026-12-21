@@ -47,11 +47,14 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
          picture, not a second copy of the part's play lab). Page 10.4 needs it most: its title's claim, that the
          price follows how wild the year will be, has no picture on the page yet (Part 10 review, finding 19).
 - [ ] **Notation pass, after Part 10's second pass** (Ravi, 2026-12-21: "make the variable symbols chosen
-      consistent", the general case with $ classes and bets that change, function notation). The scheme and the
+      consistent", the general case with $K$ classes and bets that change, function notation). The scheme and the
       steps are in "The notation pass" at the end of this file. Part 10's second pass is written in the
       current letters ($Z_n = g(N_n)$ with $g(h) = \dots$, bold $\boldsymbol\lambda$, 10.5's $o_{ij}$), so it is
       converted with the rest. Two rules of 2026-12-21 go into every part in the same pass: the
       symbols-only letters column and the "Who decides what" paragraph (see "The notation pass").
+      - [x] Part 1, with the general-case box on 1.1 and the new 1.3 section `#stake-not-coin` and its
+            count lab (Ravi's "median and mean", 2026-12-21)
+      - [ ] Parts 2–10, then `_rv-table.qmd`, `rv_tables.py write` and the variables page
 - [ ] **A new sequence, after the notation pass** (Ravi, 2026-12-21: "Maybe an additional post sequence
       to cover the case of multi-class outcomes, multiple fractions, keeping some in cash, commission, and
       also when offered both sides of the market, both buying and selling bets on the outcomes."). Ask
@@ -767,8 +770,11 @@ through the posts and the random variable page."
 
 The rules of "Words the series has fixed" stay: a capital Latin letter is random, a Greek letter fixed,
 a bar an average over plays, a star the best, a hat an estimate, a small letter a known value. Two
-rules are new: **an arrow is a list**, and **a function shows its arguments, with what you choose
-before the semicolon and what is given after it.**
+rules are new: **an arrow is a list**, and **a function shows its arguments: what varies before the
+semicolon, and what is held fixed after it.** So $g_n(h; f)$ takes the count $h$ that chance fills in, with
+the stake $f$ fixed before the game, and $\mu(f; p)$ takes the stake $f$ that we try one after another,
+with the coin's $p$ fixed. (The first draft said "what you choose before, what is given after"; that
+fails for $g_n(h; f)$, where you choose $f$ and it stands after.)
 
 ### The scheme
 
@@ -782,9 +788,9 @@ before the semicolon and what is given after it.**
 | how bet $k$ ends, random | $H_{k,i}$ = 1 if bet $k$ ends in $C_i$, else 0; $\vec H_k = (H_{k,1}, \dots, H_{k,K})$ has one 1 | $H_k = H_{k,1} \sim \text{Bernoulli}(p_k)$ |
 | the record of $n$ bets | $\vec H = (\vec H_1, \dots, \vec H_n)$ | $\vec H = (H_1, \dots, H_n)$ |
 | the counts, functions of the record | $N_{n,i} = N_i(\vec H) = H_{1,i} + \cdots + H_{n,i}$, multinomial when nothing changes | $N_n = N(\vec H) = H_1 + \cdots + H_n \sim \text{Binomial}(n, p)$ |
-| the factor of bet $k$ | $V_k = v(\vec H_k; \vec f_k, \vec o_k)$, where $v(\vec h; \vec f, \vec o) = 1 - \sum_j f_j + \sum_i h_i\, o_i f_i$ | $v(h; f, o) = (1 + (o - 1)f)^h (1 - f)^{1 - h}$ |
+| the factor of bet $k$ | $V_k = v(\vec H_k; \vec f_k, \vec o_k)$, where $v(\vec h; \vec f, \vec o) = 1 - (f_1 + \cdots + f_K) + \sum_i h_i\, o_i f_i$ (the pocket is written out, so that $j$ stays free for a menu bet) | $v(h; f, o) = (1 + (o - 1)f)^h (1 - f)^{1 - h}$ |
 | the multiple | $Z_n = S_n/S_0 = V_1 \cdots V_n$; when nothing changes, a function of the counts: $Z_n = g_n(N_{n,1}, \dots, N_{n,K}; \vec f, \vec o) = \prod_i v_i^{N_{n,i}}$, with $v_i = 1 - \sum_j f_j + o_i f_i$ | $Z_n = g_n(N_n; f, o) = (1 + (o-1)f)^{N_n}(1 - f)^{n - N_n}$ |
-| its mean | $\mathbb{E}[Z_n] = \prod_k \mathbb{E}[V_k]$, $\mathbb{E}[V_k] = 1 - \sum_j f_{k,j} + \sum_i p_{k,i}\, o_{k,i} f_{k,i}$ | $[1 + (po - 1)f]^n$; even money $[1 + (p - q)f]^n$ |
+| its mean | $\mathbb{E}[Z_n] = \prod_k \mathbb{E}[V_k]$, $\mathbb{E}[V_k] = 1 - (f_{k,1} + \cdots + f_{k,K}) + \sum_i p_{k,i}\, o_{k,i} f_{k,i}$ | $[1 + (po - 1)f]^n$; even money $[1 + (p - q)f]^n$ |
 | the growth rate, a number | $\mu(\vec f; \vec p, \vec o) = \sum_i p_i \log v_i$; bet $k$: $\mu_k = \mu(\vec f_k; \vec p_k, \vec o_k)$; $\overline{\mu}_n$ the average of $\mu_1, \dots, \mu_n$ | $\mu(f; p, o) = p \log(1 + (o-1)f) + q \log(1 - f)$; even money $\mu(f; p)$ |
 | the best | $\vec f^{\,*}(\vec p, \vec o)$, $\mu^*(\vec p, \vec o) = \mu(\vec f^{\,*}; \vec p, \vec o)$ | $f^*(p, o) = (po - 1)/(o - 1)$; even money $f^* = p - q$ |
 | other functions of a stake | the share that keeps you level $c(f; o)$, the brink $f_c(p, o)$, the usual move $\sigma(f; p, o)$ | $c(f) = c(f; 2)$, $f_c(p)$ |
@@ -841,3 +847,45 @@ $j = i$ and 0 otherwise, plus the pocket. Add it to the scheme's table as a row 
 3. `_rv-table.qmd`, `rv_tables.py write` and the variables page, rendered once.
 4. The nkit tile labels and notes that print a function ("μ(f)", "g(N_n)").
 5. A reader agent reads Parts 1 and 2 in the new letters before the rest is converted.
+
+### Conventions settled on Part 1 (2026-12-21)
+
+- A function is written in full where it is defined and in every formula: $\mu(f; p)$, $\sigma(f; p)$,
+  $g_n(h; f)$, and with numbers $\mu(0.1; 0.7)$, $g_{100}(60; 0.1)$. A best or a brink is a function of the coin
+  where it is defined, $f^*(p) = p - q$, $f_c(p)$, $\mu^* = \mu(f^*; p)$, and then "$f^*$ for short", since it
+  has nothing left that varies. $c(f)$ keeps its one argument at even money.
+- The general case is a closed box on 1.1, `#general-case`, with `@tbl-general`; the pocket is
+  $1 - (f_{k,1} + \cdots + f_{k,K})$. Later parts link to it instead of restating it.
+- Widget labels follow: "μ(f; p)", "σ(f; p)√n", "Nₙ", "Zₙ = gₙ(Nₙ; f)" (Unicode subscripts, not "N_n").
+  `playlab.js` takes `spec.growthName`, default "μ(f; p)"; give the labs at other odds "μ(f; p, o)" in Part 2.
+- `part1_prose.py` now fails on any old form left on a Part 1 page (`\mu(f)`, `g(N_n)`, `\mu(0.1)`) and on a
+  decimal in a `tbl-n` letters cell. Give every part's checker the same two guards.
+
+### What a stake changes (Ravi, 2026-12-21)
+
+"Also can you make the part on median and mean having different distributions, and they are affected
+differently when optimizing by changing f. Also that the underlying distribution of the events doesn't
+change." Then: "Might be good to show how the number of wins distribution is fixed, but the distribution
+of from Z_n = S_n/S_0, changes depending on how we fraction or kelly bet." Page 1.3 has a new section,
+`#stake-not-coin`, between the coin lab and the n section:
+
+1. `@tbl-stakes`: five tosses, one row of chances $\operatorname{binom}(5, h, 0.6)$ that never changes, and one
+   row of values of $Z_5$ per stake (half Kelly, Kelly, twice Kelly, all in). Each row is a distribution of
+   $Z_5$: same chances, new values. The middle reads the column $h = 3$ (1.08, 1.11, 0.99, 0); the mean
+   reads every column (1.10, 1.22, 1.47, 2.49). Chances are printed to four decimals so that the printed
+   cells give the printed mean (0.078 × 32 gave 2.50).
+2. $P(Z_n = g_n(h; f)) = P(N_n = h) = \operatorname{binom}(n, h, p)$ for $0 < f < 1$; the middle is $g_n(m; f)$ with
+   $m$ the middle count, whose top is at $f = 2m/n - 1$ ($= p - q$ when $m = np$); the mean is
+   $[1 + (p - q)f]^n$, rising to $f = 1$.
+3. **The coin of the mean** of your multiple: $\operatorname{binom}(n,h,p)\,g_n(h;f)/\mathbb{E}[Z_n] =
+   \operatorname{binom}(n, h, t)$ with $t = p(1+f)/[1 + (p-q)f]$ (64.7% at 10%, 69.2% at 20%, 77.8% at 40%).
+   Part 3.1 already has a *coin of the mean* for the ratio to Kelly, $(1 + f)/2$: when Part 3 is converted,
+   call that one the coin of the ratio's mean and point back to 1.3. The gamblers who hold half the mean:
+   65+ heads, 18% of the crowd after 100 tosses at 10%; 647+, 0.13% after 1,000.
+4. `widgets/countlab.js` (`countLab()`), numbers in `nkit.js` (`countView`, `countTiles`, `meanCoinOf`,
+   `middleAt`, `middleTop`): the bars of $N_n$ (fixed height scale, so they do not move), the coin of the mean
+   over them, the distribution of $Z_n$ as one stick per count at its worth with the same heights, and the
+   mean and the middle against the stake. `check_nlab.mjs` checks it by brute force, with its own step table.
+5. Page 1.5 got an eighth bullet, "A stake changes the values in a row, never the chances". The same
+   idea fits Part 2 (odds), Part 5 and Part 8 (the horses: the counts are multinomial and no split moves
+   them); say it there in one line and link to `#stake-not-coin`.

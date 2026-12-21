@@ -86,6 +86,7 @@ import {
   tenTop8,
   stretch9, bagBehind9, DAY9, COIN9, coinGrowth9, coinMean9, coinAhead9, coinShare9, BOX9, best9, top9, holder9, pastSd9, pastWrong9, pastGrowth9, EDGES9, BELIEF9, HILL9, look9, LOOK_ALL9, edgeOff9, follow9, FOLLOWER9, hillGrowth9, aheadHolder9, aheadSaver9, sureYears9,
   JAN10, BAG10, optionMiddle10, holdsAnything10, PRIZES10, noWinYet10, sellerYear10, sellerAhead10, world10, stocksAhead10, WILDER10, wildRow10, stocksOverOptions10, GAMES10, believerAhead10, sureYears10, deepYear10, logMean, logMiddle, growthAt, kellyAtOdds, growthAtOdds, criticalAtOdds,
+  countView, countTiles, meanCoinOf, middleAt, middleTop,
 } from "./nkit.js";
 import { mulberry32 } from "./favkit.js";
 import { raceBill } from "./favkit.js";
@@ -2701,6 +2702,70 @@ const YEAR_DAYS9 = 252;
   holds("10.5: the mean of both passes the world's GDP after 2,608 years", first((n) => n * Math.log(world10({ e: 0.025, s: 0.5 }).mean)) === 2608);
   holds("10.6: the best splits of the two bags grow at about 0.035 a year at most, and need more than 900 years", Math.abs(Math.max(wildRow10(1)[2], wildRow10(1.47)[4]) - 0.035) < 0.0005 && Math.max(wildRow10(1)[2], wildRow10(1.47)[4]) < W / 900);
   holds("10.7: the believer in the middle grows at 0.180 a year and passes the world's GDP in about 180 years", Math.abs(GAMES10[0][3] - 0.18) < 0.0005 && about(GAMES10[0][3], 180));
+}
+
+// --- Part 1.3: a stake moves the money, never the coin (countlab.js) ---------------------------
+// The count lab is not an nLab spec, so its numbers are checked here, by brute force.
+{
+  const nlog = (x) => (x > 0 ? Math.log(x) : -Infinity);
+  for (const [n, f, p] of [[5, 0.2, 0.6], [10, 0.37, 0.63], [100, 0, 0.6], [100, 0.1, 0.6], [100, 0.4, 0.6], [100, 1, 0.6], [200, 0.25, 0.5], [1000, 0.2, 0.6], [1000, 0.95, 0.75]]) {
+    const v = countView(n, f, p);
+    const tag = `count lab n=${n} f=${f} p=${p}`;
+    // the coin's chances do not depend on the stake
+    const other = countView(n, f === 0 ? 0.5 : 0, p);
+    holds(`${tag}: the chances of the counts are the same at another stake`, v.chance.every((c, h) => c === other.chance[h]));
+    holds(`${tag}: the chances are binomial`, v.chance.every((c, h) => close(c, pmf(n, h, p))));
+    // what each count is worth
+    holds(`${tag}: worth is log g_n(h; f)`, v.worth.every((w, h) => (f >= 1 ? w === (h === n ? n * Math.LN2 : -Infinity) : close(w, money(f, h, n)))));
+    // the mean, summed by hand
+    let mean = 0;
+    for (let h = 0; h <= n; h++) mean += pmf(n, h, p) * Math.exp(v.worth[h]);
+    holds(`${tag}: the mean is the sum of chance times worth`, Math.abs(Math.log(mean) - v.logMean) < 1e-9 * Math.max(1, Math.abs(v.logMean)));
+    // each count's part of the mean is binomial on the coin of the mean
+    const t = p * (1 + f) / (1 + (2 * p - 1) * f);
+    holds(`${tag}: the coin of the mean is p(1 + f)/(1 + (p - q)f)`, close(v.t, t) && close(meanCoinOf(f, p), t));
+    holds(`${tag}: the parts of the mean are binom(n, h, t)`, v.part.every((c, h) => Math.abs(c - pmf(n, h, p) * Math.exp(v.worth[h] - v.logMean)) < 1e-12));
+    // the middle count: the smallest m with P(N_n <= m) >= 1/2
+    let cum = 0;
+    let m = -1;
+    for (let h = 0; h <= n && m < 0; h++) if ((cum += pmf(n, h, p)) >= 0.5 - 1e-12) m = h;
+    holds(`${tag}: the middle count is ${m}`, v.m === m && v.logMiddle === v.worth[m]);
+    // the gamblers with `half` heads or more hold at least half the mean, and those with half + 1 less
+    let above = 0;
+    for (let h = v.half; h <= n; h++) above += pmf(n, h, t);
+    const aboveNext = above - pmf(n, v.half, t);
+    holds(`${tag}: the gamblers with ${v.half}+ heads hold half the mean, and no larger count does`, above >= 0.5 - 1e-12 && aboveNext < 0.5 + 1e-12);
+    holds(`${tag}: their share of the crowd`, Math.abs(v.crowd.p - sumWhere(n, p, (h) => h >= v.half)) < 1e-12 + 1e-9 * v.crowd.p);
+    // the middle's curve against the stake tops at 2m/n - 1
+    const top = middleTop(n, m);
+    let best = 0;
+    for (let s = 0; s <= 0.999; s += 0.0005) if (middleAt(n, m, s) > middleAt(n, m, best)) best = s;
+    holds(`${tag}: the middle's money tops at the stake 2m/n − 1 = ${top.toFixed(3)}`, Math.abs(best - top) < 0.001);
+    holds(`${tag}: the middle's money at your stake is middleAt`, middleAt(n, m, f) === v.logMiddle || (f >= 1 && v.logMiddle === middleAt(n, m, 1)));
+    // the mean rises with the stake when p > 1/2
+    if (p > 0.5 && f < 1) holds(`${tag}: the mean rises with the stake`, logMean(n, Math.min(1, f + 0.01), p) > v.logMean);
+  }
+  // the steps of page 1.3, #stake-not-coin, against the tiles; the page must say each one
+  const page13 = page("favorable-games-stake-your-edge");
+  const COUNT_STEPS = [
+    [100, 0.1, 0.6, ["60 heads", "×4.50", "×7.24", "0.18"], ["The gambler in the middle holds ×4.50, and the mean is ×7.24.", "are a share 0.18 of the crowd: those with 65 heads or more."]],
+    [100, 0.2, 0.6, ["60 heads", "×7.49", "×50.5", null], ["At 20% the gambler in the middle holds ×7.49 and the mean is ×50.5."]],
+    [100, 0.4, 0.6, ["60 heads", "×0.783", "×2,200", "1.1 × 10⁻⁴"], ["At 40% the gambler in the middle holds ×0.783 and the mean is ×2,200, and half of the mean belongs to a share $1.1 \\times 10^{-4}$ of the crowd, those with 78 heads or more."]],
+    [100, 1, 0.6, ["60 heads", "0", "×8.3 × 10⁷", "6.5 × 10⁻²³"], ["The mean is $8.3 \\times 10^7$, and all of it belongs to the gamblers who throw nothing but heads: a share $6.5 \\times 10^{-23}$ of the crowd."]],
+    [1000, 0.1, 0.6, ["600 heads", null, null, "0.0013"], ["The middle is 600 heads, and the top of its curve in the bottom panel is still at 20%.", "the gamblers who hold half of the mean are a share 0.0013 of the crowd."]],
+  ];
+  for (const [n, f, p, want, says] of COUNT_STEPS) {
+    const { values, hints, view } = countTiles(n, f, p);
+    want.forEach((w, i) => {
+      if (w !== null) holds(`1.3 count lab n=${n} f=${f}: tile ${i} reads ${w} (got ${values[i]})`, values[i].replace(/\u00a0/g, " ") === w);
+    });
+    for (const s of says) holds(`1.3 says: ${s}`, page13.includes(s));
+    holds(`1.3 count lab n=${n} f=${f}: the middle's top is at 20%`, hints[1] === "largest at a stake of 20%");
+    if (n === 100 && f === 0.1) holds("1.3 count lab: the gamblers who hold half the mean have 65 heads or more", hints[3] === "those with 65 heads or more" && view.half === 65);
+    if (n === 100 && f === 0.4) holds("1.3 count lab: at 40%, 78 heads or more", view.half === 78);
+    if (f === 1) holds("1.3 count lab: all in, those who throw nothing but heads", hints[3] === "those who throw nothing but heads");
+  }
+  holds("1.3 mounts countLab()", page13.includes("countLab()"));
 }
 // every n that a Part 8, 9 or 10 step names is a stop of its slider
 for (const [id, n] of STEPS) {

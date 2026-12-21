@@ -208,7 +208,7 @@ export function playLab(name, data = null) {
     below: tile(spec.belowLabel || "Gamblers below where they started"),
   };
   if (spec.odds) {
-    tiles.growth = tile(`Growth per ${word}, μ(f)`);
+    tiles.growth = tile(`Growth per ${word}, ${spec.growthName || "μ(f; p)"}`);
     tiles.best = tile("Best stake f*, and the brink");
   }
   // a lab's own tiles: [{ label, value(params, { sim, game, n }) }]
