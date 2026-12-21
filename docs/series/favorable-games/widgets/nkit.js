@@ -774,7 +774,7 @@ const atLeastWord = (P) => (P.f > kellyEven(P.p) ? "at least" : "at most");
 SPECS["3.1"] = {
   title: "As n grows: who holds the mean of your ratio to Kelly",
   note:
-    "Your ratio to Kelly at a steady stake f, on a coin at even money. Top, on a log scale: the mean of the ratio, which is 1 at every n; the gambler in the middle of the crowd, who throws a share p of heads; and, dashed, a gambler who throws a share (1 + f)/2 of heads, where most of the mean sits. Bottom: the share of the crowd that holds at least as much as Kelly, and, dashed, the share of the mean that those gamblers hold. The tosses run on a log scale.",
+    "Your ratio to Kelly at a steady stake f, on a coin at even money. Top, on a log scale: the mean of the ratio, which is 1 at every n; the gambler in the middle of the crowd, who throws a share p of heads; and, dashed, a gambler who throws a share (1 + f)/2 of heads, the chance of the coin of the ratio's mean, where most of the mean sits. Bottom: the share of the crowd that holds at least as much as Kelly, and, dashed, the share of the mean that those gamblers hold. The tosses run on a log scale.",
   n: { label: "Tosses, n", max: 10000, value: 100 },
   params: [P3_SLIDER, F_SLIDER(0.5)],
   panels: [
@@ -934,7 +934,7 @@ SPECS["3.3"] = {
     {
       label: "Growth rate of your ratio",
       value: (n, P) => (isKelly(P.f, P.p) ? "0" : fmtRate4(ratioRate(P.f, P.p))),
-      hint: (P) => `your μ(f) minus Kelly's μ(f*), which is ${coinGrowth(kellyEven(P.p), P.p).toFixed(4)}`,
+      hint: (P) => `your μ(f; p) minus Kelly's μ(f*; p), which is ${coinGrowth(kellyEven(P.p), P.p).toFixed(4)}`,
     },
     {
       label: "The gambler in the middle's ratio",

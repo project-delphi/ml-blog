@@ -55,7 +55,8 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
       - [x] Part 1, with the general-case box on 1.1 and the new 1.3 section `#stake-not-coin` and its
             count lab (Ravi's "median and mean", 2026-12-21)
       - [x] Part 2: the cut is now $\gamma$, because $c(f; o)$ is the share of wins that keeps you level
-      - [ ] Parts 3–10, then `_rv-table.qmd`, `rv_tables.py write` and the variables page
+      - [x] Part 3: Kelly's money is $g_n(h; f^*)$, and 3.1's coin is the coin of the ratio's mean
+      - [ ] Parts 4–10, then `_rv-table.qmd`, `rv_tables.py write` and the variables page
 - [ ] **A new sequence, after the notation pass** (Ravi, 2026-12-21: "Maybe an additional post sequence
       to cover the case of multi-class outcomes, multiple fractions, keeping some in cash, commission, and
       also when offered both sides of the market, both buying and selling bets on the outcomes."). Ask
@@ -210,9 +211,9 @@ side material in closed boxes. A visible "Try it yourself" box on a *new* case, 
   fixed, so they are $\kappa$ and $\pi_1, \pi_2, \dots$ (Breiman has $K$ and $P_i$).
 - **Two named random variables (Ravi, 2026-12-19):** $Z_n = S_n/S_0$ is the *multiple*; $L_n = \log Z_n =
   W_1 + \cdots + W_n$ is the *total growth* (so Part 8's penalty is $Q_k$, not $L_k$). $\mu$ is always the
-  mean of one step, never the total. Its argument is the stake $f$ (or the split); $p$ and $o$ are arguments
-  that we leave out. **No capital mu.** Part 5's learner has a growth rate that is random because its stake is,
-  and it is written as what it is, $\mu(2G_n - 1)$: the mean of the learner's next log factor $W_{n+1}$, worked
+  mean of one step, never the total. Its argument is the stake $f$ (or the split), and since the notation pass $p$ and $o$
+  stand after a semicolon, $\mu(f; p, o)$. **No capital mu.** Part 5's learner has a growth rate that is random because its stake is,
+  and it is written as what it is, $\mu(2G_n - 1; p)$: the mean of the learner's next log factor $W_{n+1}$, worked
   out when the stake is chosen. Ravi: "Does M make sense for mu? … I mean W or something else is representing
   Mu?" $M$ is the number of climbs in Part 4, and $W_k$, $\overline{W}_n$ are the variables whose mean is $\mu$.
 - **The general case first (Ravi, 2026-12-19):** "throughout use p and q and (p-q) instead of 0.6, 0.4, 0.2. As

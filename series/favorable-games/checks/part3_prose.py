@@ -896,7 +896,8 @@ c.holds("3.1: 1.25 x 1.6 = 2", abs(1.25 * 1.6 - 2) < 1e-12)
 level = math.log(1.6) / math.log(2)
 c.prose("On the real coin that is 60%, below <>, so the first sum goes to 0.", level)
 c.prose(
-    "On the coin of the mean it is 75%, above <>, so the second sum goes to 1.", level
+    "On the coin of the ratio's mean it is 75%, above <>, so the second sum goes to 1.",
+    level,
 )
 c.holds(
     "3.1: the crowd's 60% is below the level share, the mean's 75% above",
@@ -913,7 +914,10 @@ c.cell(
 c.cell(
     "3.1 tbl-n: holder",
     hold50,
-    row["The ratio of a gambler with 75% heads"][2].strip("$").split("^")[0],
+    row["The ratio of a gambler whose share of heads is $\\frac{1 + f}{2}$"][2]
+    .split(",")[0]
+    .strip("$")
+    .split("^")[0],
 )
 c.cell(
     "3.1 tbl-n: crowd",
@@ -1317,5 +1321,65 @@ c.prose(
     "And the chance of ten times Kelly's money is at most <>, after <> tosses",
     *peaks[0.5],
 )
+
+# --- the notation pass (Ravi, 2026-12-21) -----------------------------------------------
+# Kelly's money is g_n(h; f^*), the same function at Kelly's stake; the coin of the ratio's
+# mean is (1 + f)/2; no old form is left on a Part 3 page.
+for snippet in (
+    r"g_n(h; f^*) = (1 + f^*)^h (1 - f^*)^{n - h} = (2p)^h (2q)^{n - h}",
+    r"Your ratio to Kelly is $g_n(N_n; f)/g_n(N_n; f^*)$, a function of $N_n$ alone.",
+    "so we call it the **coin of the ratio's mean**",
+    r"the ratio's growth rate is the gambler's minus Kelly's, $\mu(f; p) - \mu(f^*; p)$",
+    r"**Who decides what.** You decide your stake $f$. The coin gives $p$, and with it Kelly's stake $f^*(p) = p - q$",
+    "**Who decides what.** You decide the rule: double the bet after every loss",
+    r"**Who decides what.** You decide $f$. The coin gives $p$, and with it Kelly's stake $f^*(p)$.",
+    "**Who decides what.** You decide your stake $f$, and the lead $r$ that you hope for.",
+):
+    c.prose(snippet)
+# Kelly's money after h heads is the same function at Kelly's stake, on every coin
+for p_, n_ in ((0.6, 10), (0.55, 7), (0.7, 12)):
+    fk = 2 * p_ - 1
+    c.holds(
+        f"g_n(h; f*) = (2p)^h (2q)^(n - h) on the {p_:.0%} coin",
+        all(
+            math.isclose(
+                (1 + fk) ** h * (1 - fk) ** (n_ - h),
+                (2 * p_) ** h * (2 - 2 * p_) ** (n_ - h),
+            )
+            for h in range(n_ + 1)
+        ),
+    )
+# 3.5's letters: g_2(2; 1) = 4 and g_2(2; f^*) = 1.44 on the 60% coin
+c.prose("$g_2(2; 1) = <>$ and $g_2(2; f^*) = <>$", 2.0**2, 1.2**2)
+# 3.1's row: the gambler with a share (1 + f)/2 of heads at 50% has a ratio of 1.051^n
+c.holds(
+    "3.1: share (1 + f)/2 = 75% at a stake of 50%, ratio 1.051^n",
+    abs((1.5 / 1.2) ** 0.75 * (0.5 / 0.8) ** 0.25 - 1.051) < 5e-4,
+)
+for old in (
+    r"\\mu\(f\)",
+    r"\\sigma\(f\)",
+    r"g\(N_n\)",
+    r"(?<![a-z_])g\(h\)",
+    r"(?<![a-z_])g\(np\)",
+    r"g\^\*",
+    r"\\mu\(0\.\d+\)",
+    r"\\mu\(f\^\*\)",
+    r"coin of the mean(?! for your money)",
+):
+    c.holds(f"no Part 3 page writes {old}", not re.search(old, c.raw))
+for slug in PAGES:
+    try:
+        rows_n = Checker(slug).table("tbl-n")
+    except StopIteration:
+        continue
+    head = Checker(slug).raw.split("{#tbl-n}")[0].rsplit("\n\n", 2)[-2]
+    if "In letters" not in head:
+        continue
+    for row in rows_n:
+        c.holds(
+            f"{slug} tbl-n letters column has no decimals: {row[1][:40]}",
+            not re.search(r"\d\.\d", row[1]),
+        )
 
 c.finish()
