@@ -52,6 +52,14 @@ import {
   kellyAbove,
   WORLD_GDP,
   growthStar,
+  allowance,
+  bestChance7,
+  kellyNeeds,
+  kellyChance7,
+  bestBet,
+  tallestTriangle,
+  supGap,
+  hardStart,
 } from "./nkit.js";
 import { raceBill } from "./favkit.js";
 
@@ -535,6 +543,182 @@ for (const [n, p] of [[10, 0.6], [100, 0.6], [12, 0.75], [100, GOLDEN]]) {
   holds(`kellyAbove(${n}, ${p.toFixed(3)}) is the mean race minus the floor`, Math.abs(c.sofar[20000] - n - kellyAbove(n, p)) < 1e-6);
 }
 
+// Part 7, against every sequence of up to 14 tosses. With n tosses left a ticket on one sequence
+// costs $1,000/2^n, so x dollars buy floor(2^n x/1000) tickets, and the best plan buys the likeliest.
+{
+  const GOAL = 1000;
+  const sorted = new Map(); // the sums of the k likeliest sequences, for k = 0 .. 2^n
+  const topSums = (n, p) => {
+    const key = `${n}-${p}`;
+    if (!sorted.has(key)) {
+      const c = [];
+      for (let m = 0; m < 1 << n; m++) {
+        let t = 0;
+        for (let k = 0; k < n; k++) t += (m >> k) & 1;
+        c.push(Math.pow(p, n - t) * Math.pow(1 - p, t));
+      }
+      c.sort((a, b) => b - a);
+      const sums = [0];
+      for (const v of c) sums.push(sums[sums.length - 1] + v);
+      sorted.set(key, sums);
+    }
+    return sorted.get(key);
+  };
+  const tickets = (n, x) => Math.min(2 ** n, Math.max(0, Math.floor((2 ** n * x) / GOAL + 1e-9)));
+  const phiByHand = (n, x, p) => (x >= GOAL ? 1 : topSums(n, p)[tickets(n, x)]);
+  const choose = (n, t) => {
+    let c = 1;
+    for (let i = 0; i < t; i++) c = (c * (n - i)) / (i + 1);
+    return c;
+  };
+  // the most tails t for which every sequence with at most t tails is bought (-1: not even no tail)
+  const allowanceByHand = (n, x) => {
+    const k = tickets(n, x);
+    let cum = 0;
+    let j = -1;
+    for (let t = 0; t <= n; t++) {
+      cum += choose(n, t);
+      if (cum <= k) j = t;
+      else break;
+    }
+    return j;
+  };
+  // Kelly plays every toss to the bell: x (2p)^heads (2q)^tails, a win if it is $1,000 or more
+  const kellyWins = (n, x, p, t) => Math.log(x) + (n - t) * Math.log(2 * p) + t * Math.log(2 * (1 - p)) >= Math.log(GOAL) - 1e-12;
+  const kellyByHand = (n, x, p) => {
+    let s = 0;
+    for (let t = 0; t <= n; t++) if (kellyWins(n, x, p, t)) s += choose(n, t) * Math.pow(p, n - t) * Math.pow(1 - p, t);
+    return s;
+  };
+  const kellyAllowanceByHand = (n, x, p) => {
+    let j = -1;
+    for (let t = 0; t <= n; t++) if (kellyWins(n, x, p, t)) j = t;
+    return j;
+  };
+  const fairAtMostByHand = (n, j) => {
+    let s = 0;
+    for (let t = 0; t <= Math.min(j, n); t++) s += choose(n, t);
+    return s / 2 ** n;
+  };
+  const MONIES = [1, 10, 100, 125, 249, 250, 300, 499, 500, 501, 600, 875, 999];
+  for (const p of [0.51, 0.6, 0.75]) {
+    let okBest = true;
+    let okJ = true;
+    let okKelly = true;
+    for (let n = 1; n <= 14; n++)
+      for (const x of MONIES) {
+        okBest &&= close(bestChance7(n, x, p).p, phiByHand(n, x, p));
+        okJ &&= allowance(n, x).j === allowanceByHand(n, x);
+        okKelly &&= close(kellyChance7(n, x, p).p, kellyByHand(n, x, p));
+      }
+    holds(`7.1: the best chance is the sum of the likeliest sequences, n up to 14, p = ${p}`, okBest);
+    holds(`7.1: the allowance counts the sequences bought, n up to 14, p = ${p}`, okJ);
+    holds(`7.4: Kelly's chance by every sequence, n up to 14, p = ${p}`, okKelly);
+    // 7.2: a stone costs the goal times a fair coin's chance, and wins with the coin's
+    let okStone = true;
+    for (let n = 1; n <= 14; n++)
+      for (const s of [0.3, 0.34, 0.4, 0.45, 0.5, 0.55, 0.6]) {
+        const j = Math.floor(s * n + 1e-9);
+        const P = { p, s };
+        const price = SPECS["7.2"].panels[0].series[1].f(n, P);
+        const win = SPECS["7.2"].panels[0].series[0].f(n, P);
+        okStone &&= close(price, fairAtMostByHand(n, j)) && close(win, phiByHand(n, GOAL * fairAtMostByHand(n, j), p));
+      }
+    holds(`7.2: the stone's price and chance against every sequence, n up to 14, p = ${p}`, okStone);
+  }
+  // 7.3: Breiman's bet lands on the nearest stone, and it keeps the best chance
+  {
+    const p = 0.6;
+    let okBet = true;
+    let okTall = true;
+    for (let n = 1; n <= 10; n++) {
+      let top = 0;
+      for (let x = 1; x <= 999; x++) {
+        const b = bestBet(n, x);
+        okBet &&= b >= 0 && b <= Math.min(x, GOAL - x) + 1e-9;
+        const after = p * phiByHand(n - 1, x + b, p) + (1 - p) * phiByHand(n - 1, x - b, p);
+        okBet &&= close(after, phiByHand(n, x, p));
+        top = Math.max(top, b);
+      }
+      // the tops stand on the stones of the own row, which need not be whole dollars
+      for (let t = 0; t < n; t++) top = Math.max(top, bestBet(n, GOAL * fairAtMostByHand(n, t)));
+      okTall &&= close(top, tallestTriangle(n)) && close(tallestTriangle(n), (GOAL / 2) * (choose(n - 1, Math.floor((n - 1) / 2)) / 2 ** (n - 1)));
+    }
+    holds("7.3: every best bet from $1 to $999 keeps the best chance, n up to 10", okBet);
+    holds("7.3: the tallest triangle is the largest best bet, and $500 binom(n - 1, middle, 1/2)", okTall);
+    let down = true;
+    for (let n = 2; n <= 10000; n++) down &&= tallestTriangle(n) <= tallestTriangle(n - 1) * (1 + 1e-10);
+    holds("7.3: the tallest triangle never grows with n", down);
+    holds("7.3: the tallest triangle is first below Kelly's $100 at 16 tosses", tallestTriangle(15) > 100 && tallestTriangle(16) < 100);
+    holds("7.3: about $399/sqrt(n - 1) from 100 tosses on", [100, 401, 1000, 10000].every((n) => Math.abs(tallestTriangle(n) / (399 / Math.sqrt(n - 1)) - 1) < 0.01));
+    holds("7.3: from $500, the tallest triangle for odd n and $0 for even n", [3, 5, 15, 25, 101, 401].every((n) => close(bestBet(n, 500), tallestTriangle(n))) && [4, 10, 16, 100, 10000].every((n) => bestBet(n, 500) === 0));
+  }
+  // 7.5: the largest difference, over every start, against the breakpoints of both staircases
+  for (const p of [0.51, 0.6, 0.75]) {
+    let ok = true;
+    for (let n = 1; n <= 12; n++) {
+      const cuts = [0, GOAL];
+      for (let k = 1; k < 2 ** n; k++) cuts.push((k * GOAL) / 2 ** n);
+      for (let t = 0; t <= n; t++) {
+        const c = GOAL / Math.exp((n - t) * Math.log(2 * p) + t * Math.log(2 * (1 - p)));
+        if (c > 0 && c < GOAL) cuts.push(c);
+      }
+      cuts.sort((a, b) => a - b);
+      let gap = 0;
+      for (let i = 1; i < cuts.length; i++) {
+        if (cuts[i] - cuts[i - 1] < 1e-9) continue;
+        const x = (cuts[i] + cuts[i - 1]) / 2;
+        gap = Math.max(gap, phiByHand(n, x, p) - kellyByHand(n, x, p));
+      }
+      ok &&= close(supGap(n, p), gap);
+    }
+    holds(`7.5: the largest difference against every start, n up to 12, p = ${p}`, ok);
+    // the hard start: the stone of nq tails, rounded
+    let okHard = true;
+    for (let n = 1; n <= 14; n++) {
+      const h = hardStart(n, p);
+      const j0 = Math.round(n * (1 - p));
+      const x0 = GOAL * fairAtMostByHand(n, j0);
+      const kj = kellyAllowanceByHand(n, x0, p);
+      okHard &&= h.j0 === j0 && close(Math.exp(h.logMoney), x0) && h.kellyJ === kj && h.between === j0 - kj;
+      okHard &&= close(h.best.p, phiByHand(n, x0, p)) && close(h.kelly.p, kellyByHand(n, x0, p));
+      let top = 0;
+      for (let t = 0; t <= n; t++) top = Math.max(top, choose(n, t) * Math.pow(1 - p, t) * Math.pow(p, n - t));
+      okHard &&= close(h.top, top);
+    }
+    holds(`7.5: the hard start against every sequence, n up to 14, p = ${p}`, okHard);
+  }
+  // 7.1: from $500 an even number of tosses is worth the odd number below it
+  for (const p of [0.51, 0.6, 0.75]) {
+    let ok = true;
+    for (let m = 1; m <= 500; m++) ok &&= Math.abs(bestChance7(2 * m, 500, p).p - bestChance7(2 * m - 1, 500, p).p) < 1e-12;
+    holds(`7.1: from $500, 2m tosses are worth 2m - 1, m up to 500, p = ${p}`, ok);
+  }
+  // 7.1: with $10 the allowance passes the share of tails that the coin brings at 152 tosses
+  {
+    let first = null;
+    let below = true;
+    for (let n = 1; n <= 1000; n++) {
+      const s = allowance(n, 10).j / n;
+      if (first === null && s > 0.4) first = n;
+      below &&= s < 0.5;
+    }
+    holds("7.1: with $10 the share of tails allowed first passes 40% at 152 tosses, and stays below half", first === 152 && below);
+  }
+  // 7.4: Kelly's allowance is (n log 2p - log 2)/log(p/q), rounded down, and its share closes in
+  for (const p of [0.51, 0.6, 0.75]) {
+    let ok = true;
+    for (let n = 1; n <= 3000; n++) {
+      const byHand = kellyAllowanceByHand(n, 500, p);
+      const formula = Math.floor((n * Math.log(2 * p) - Math.log(2)) / Math.log(p / (1 - p)) + 1e-12);
+      ok &&= byHand === Math.max(-1, n - kellyNeeds(n, 500, p)) && byHand === Math.max(-1, formula);
+    }
+    holds(`7.4: Kelly's allowance from $500 by every number of tails and by the formula, n up to 3,000, p = ${p}`, ok);
+    const share = Math.log(2 * p) / Math.log(p / (1 - p));
+    holds(`7.4: at 100,000 tosses Kelly's allowance is within 0.1 point of its share, p = ${p}`, Math.abs((100000 - kellyNeeds(100000, 500, p)) / 100000 - share) < 1e-3);
+  }
+}
+
 // --- 2. the steps of each page against the tiles ------------------------------------------
 
 const ROOT = new URL("../../../", import.meta.url);
@@ -566,6 +750,11 @@ const SLUG = {
   "6.3": "favorable-games-the-floor",
   "6.4": "favorable-games-bet-to-the-goal",
   "6.5": "favorable-games-nearly-right",
+  "7.1": "favorable-games-sawtooth",
+  "7.2": "favorable-games-nearest-stone",
+  "7.3": "favorable-games-the-triangles",
+  "7.4": "favorable-games-kelly-catches-up",
+  "7.5": "favorable-games-last-theorem",
 };
 
 // [page, n, settings, tile, what the tile reads, what the page says]
@@ -1052,6 +1241,154 @@ const STEPS = [
   ["6.5", 1000, { c: 5 }, 0, "2.22", "At a floor of 100 tosses Kelly is 0.69 tosses above it, at 700 only 0.15, and at 1,000 it is 2.22, close to the most there can be, 2.34."],
   ["6.5", 1000, { c: 5 }, 2, "2.34", "At a floor of 100 tosses Kelly is 0.69 tosses above it, at 700 only 0.15, and at 1,000 it is 2.22, close to the most there can be, 2.34."],
   ["6.5", 1000, { c: 5 }, 3, "$1.8 × 10⁸⁹", "At a floor of 1,000 tosses the goal is $\\$1.8 \\times 10^{89}$"],
+  ["7.1", 3, { p: 0.6, x: 500 }, 0, "$125.00", "A ticket costs \\$125, then 98 cents, then $\\$7.9 \\times 10^{-28}$, and then $\\$9.3 \\times 10^{-299}$."],
+  ["7.1", 10, { p: 0.6, x: 500 }, 0, "$0.98", "A ticket costs \\$125, then 98 cents, then $\\$7.9 \\times 10^{-28}$, and then $\\$9.3 \\times 10^{-299}$."],
+  ["7.1", 100, { p: 0.6, x: 500 }, 0, "$7.9 × 10⁻²⁸", "A ticket costs \\$125, then 98 cents, then $\\$7.9 \\times 10^{-28}$, and then $\\$9.3 \\times 10^{-299}$."],
+  ["7.1", 1000, { p: 0.6, x: 500 }, 0, "$9.3 × 10⁻²⁹⁹", "A ticket costs \\$125, then 98 cents, then $\\$7.9 \\times 10^{-28}$, and then $\\$9.3 \\times 10^{-299}$."],
+  ["7.1", 3, { p: 0.6, x: 500 }, 3, "64.8%", "The best chance is 64.8%, then 73.3% and 97.8%, and then $1 - 8.4 \\times 10^{-11}$."],
+  ["7.1", 10, { p: 0.6, x: 500 }, 3, "73.3%", "The best chance is 64.8%, then 73.3% and 97.8%, and then $1 - 8.4 \\times 10^{-11}$."],
+  ["7.1", 100, { p: 0.6, x: 500 }, 3, "97.8%", "The best chance is 64.8%, then 73.3% and 97.8%, and then $1 - 8.4 \\times 10^{-11}$."],
+  ["7.1", 1000, { p: 0.6, x: 500 }, 3, "1 − 8.4 × 10⁻¹¹", "The best chance is 64.8%, then 73.3% and 97.8%, and then $1 - 8.4 \\times 10^{-11}$."],
+  ["7.1", 100, { p: 0.6, x: 500 }, 3, "97.8%", "With 100 tosses left it is 97.8%, and with 1,000 tosses left it misses 1 by $8.4 \\times 10^{-11}$"],
+  ["7.1", 3, { p: 0.6, x: 500 }, 1, "4", "**Go back to 3 tosses, and step to 4.** Your money buys twice as many tickets, but the best chance stays at 64.8%."],
+  ["7.1", 4, { p: 0.6, x: 500 }, 1, "8", "**Go back to 3 tosses, and step to 4.** Your money buys twice as many tickets, but the best chance stays at 64.8%."],
+  ["7.1", 4, { p: 0.6, x: 500 }, 3, "64.8%", "**Go back to 3 tosses, and step to 4.** Your money buys twice as many tickets, but the best chance stays at 64.8%."],
+  ["7.1", 9, { p: 0.6, x: 500 }, 3, "73.3%", "Step from 9 tosses to 10, and it stays at 73.3%."],
+  ["7.1", 10, { p: 0.6, x: 500 }, 3, "73.3%", "Step from 9 tosses to 10, and it stays at 73.3%."],
+  ["7.1", 100, { p: 0.6, x: 10 }, 2, "37 tails", "With 100 tosses left your tickets allow 37 tails, and the best chance is 37.4%."],
+  ["7.1", 100, { p: 0.6, x: 10 }, 3, "37.4%", "With 100 tosses left your tickets allow 37 tails, and the best chance is 37.4%."],
+  ["7.1", 1000, { p: 0.6, x: 10 }, 2, "462 tails", "they allow 462 tails, and the best chance misses 1 by only $2.6 \\times 10^{-5}$"],
+  ["7.1", 1000, { p: 0.6, x: 10 }, 3, "1 − 2.6 × 10⁻⁵", "they allow 462 tails, and the best chance misses 1 by only $2.6 \\times 10^{-5}$"],
+  ["7.1", 100, { p: 0.6, x: 10 }, 2, "37 tails", "With \\$10 and 100 tosses left, your money buys every ticket with at most 37 tails, and your best chance is 37.4%."],
+  ["7.1", 1000, { p: 0.6, x: 10 }, 2, "462 tails", "the same \\$10 buy every ticket with at most 462 tails"],
+  ["7.1", 1000, { p: 0.6, x: 1 }, 2, "450 tails", "Even \\$1 buys every ticket with at most 450 tails, and wins with a chance of 99.95%."],
+  ["7.1", 1000, { p: 0.6, x: 1 }, 3, "99.95%", "Even \\$1 buys every ticket with at most 450 tails, and wins with a chance of 99.95%."],
+  ["7.1", 1000, { p: 0.51, x: 500 }, 3, "73.6%", "With 1,000 tosses left the best chance is only 73.6%."],
+  ["7.1", 1000, { p: 0.51, x: 500 }, 2, "499 tails", "and your tickets allow 499, less than one give-or-take more"],
+  ["7.1", 10, { p: 0.6, x: 500 }, 0, "$0.98", "| 98 cents | goes to \\$0"],
+  ["7.1", 10, { p: 0.6, x: 500 }, 1, "512", "| 512 | grows without limit |"],
+  ["7.1", 10, { p: 0.6, x: 500 }, 2, "4 tails", "| $(n-1)/2$ for odd $n$, and $n/2 - 1$ for even $n$ | 4 |"],
+  ["7.1", 10, { p: 0.6, x: 500 }, 3, "73.3%", "| 73.3% | goes to 1 |"],
+  ["7.2", 3, { p: 0.6, s: 0.34 }, 0, "1 tail", "**Set $\\tau$ to 34% and $n$ to 3.** The allowance is one tail, its stone is \\$500, and it wins with a chance of 64.8%."],
+  ["7.2", 3, { p: 0.6, s: 0.34 }, 1, "$500.00", "**Set $\\tau$ to 34% and $n$ to 3.** The allowance is one tail, its stone is \\$500, and it wins with a chance of 64.8%."],
+  ["7.2", 3, { p: 0.6, s: 0.34 }, 2, "64.8%", "**Set $\\tau$ to 34% and $n$ to 3.** The allowance is one tail, its stone is \\$500, and it wins with a chance of 64.8%."],
+  ["7.2", 100, { p: 0.6, s: 0.45 }, 0, "45 tails", "The allowance grows from 45 tails to 450."],
+  ["7.2", 1000, { p: 0.6, s: 0.45 }, 0, "450 tails", "The allowance grows from 45 tails to 450."],
+  ["7.2", 100, { p: 0.6, s: 0.45 }, 1, "$184.10", "The price falls from \\$184.10 to 87 cents, and the chance climbs from 86.9% to 99.94%."],
+  ["7.2", 1000, { p: 0.6, s: 0.45 }, 1, "$0.87", "The price falls from \\$184.10 to 87 cents, and the chance climbs from 86.9% to 99.94%."],
+  ["7.2", 100, { p: 0.6, s: 0.45 }, 2, "86.9%", "The price falls from \\$184.10 to 87 cents, and the chance climbs from 86.9% to 99.94%."],
+  ["7.2", 1000, { p: 0.6, s: 0.45 }, 2, "99.94%", "The price falls from \\$184.10 to 87 cents, and the chance climbs from 86.9% to 99.94%."],
+  ["7.2", 100, { p: 0.6, s: 0.5 }, 1, "$539.79", "The stone of half of the tosses costs \\$539.79 with 100 tosses left, and \\$512.61 with 1,000."],
+  ["7.2", 1000, { p: 0.6, s: 0.5 }, 1, "$512.61", "The stone of half of the tosses costs \\$539.79 with 100 tosses left, and \\$512.61 with 1,000."],
+  ["7.2", 100, { p: 0.6, s: 0.5 }, 2, "98.3%", "It wins with a chance of 98.3%, and then $1 - 6.7 \\times 10^{-11}$."],
+  ["7.2", 1000, { p: 0.6, s: 0.5 }, 2, "1 − 6.7 × 10⁻¹¹", "It wins with a chance of 98.3%, and then $1 - 6.7 \\times 10^{-11}$."],
+  ["7.2", 100, { p: 0.6, s: 0.4 }, 1, "$28.44", "\\$28.44 with 100 tosses left, and $\\$1.4 \\times 10^{-7}$ with 1,000"],
+  ["7.2", 1000, { p: 0.6, s: 0.4 }, 1, "$1.4 × 10⁻⁷", "\\$28.44 with 100 tosses left, and $\\$1.4 \\times 10^{-7}$ with 1,000"],
+  ["7.2", 100, { p: 0.6, s: 0.4 }, 2, "54.3%", "But the chance stays near one half, at 54.3% and then 51.4%."],
+  ["7.2", 1000, { p: 0.6, s: 0.4 }, 2, "51.4%", "But the chance stays near one half, at 54.3% and then 51.4%."],
+  ["7.2", 1000, { p: 0.6, s: 0.35 }, 1, "$8.1 × 10⁻¹⁹", "With 1,000 tosses left the stone costs $\\$8.1 \\times 10^{-19}$, and it wins with a chance of only $6.5 \\times 10^{-4}$."],
+  ["7.2", 1000, { p: 0.6, s: 0.35 }, 2, "6.5 × 10⁻⁴", "With 1,000 tosses left the stone costs $\\$8.1 \\times 10^{-19}$, and it wins with a chance of only $6.5 \\times 10^{-4}$."],
+  ["7.2", 1000, { p: 0.7, s: 0.35 }, 1, "$8.1 × 10⁻¹⁹", "The price stays where it is, because it is a fair coin's chance."],
+  ["7.2", 1000, { p: 0.7, s: 0.35 }, 3, "300 ± 14.5", "But this coin brings only 300 tails on average"],
+  ["7.2", 1000, { p: 0.7, s: 0.35 }, 2, "1 − 2.9 × 10⁻⁴", "and now the stone wins with a chance of $1 - 2.9 \\times 10^{-4}$."],
+  ["7.2", 1000, { p: 0.6, s: 0.45 }, 1, "$0.87", "With 1,000 tosses left, the stone of 450 tails costs 87 cents, and it wins with a chance of 99.94%."],
+  ["7.2", 1000, { p: 0.6, s: 0.45 }, 2, "99.94%", "With 1,000 tosses left, the stone of 450 tails costs 87 cents, and it wins with a chance of 99.94%."],
+  ["7.2", 1000, { p: 0.6, s: 0.45 }, 1, "$0.87", "| 87 cents | goes to \\$0 if"],
+  ["7.2", 1000, { p: 0.6, s: 0.45 }, 2, "99.94%", "| 99.94% | goes to 0 if"],
+  ["7.2", 1000, { p: 0.6, s: 0.45 }, 3, "400 ± 15.5", "| 400, give or take 15.5 |"],
+  ["7.2", 1000, { p: 0.6, s: 0.45 }, 1, "$0.87", "The lab says 87 cents, and 99.94%."],
+  ["7.2", 1000, { p: 0.6, s: 0.45 }, 2, "99.94%", "The lab says 87 cents, and 99.94%."],
+  ["7.3", 10, { p: 0.6, x: 500 }, 1, "$123.05", "The tallest triangle is \\$123.05, then \\$39.79, \\$12.61 and \\$3.99."],
+  ["7.3", 100, { p: 0.6, x: 500 }, 1, "$39.79", "The tallest triangle is \\$123.05, then \\$39.79, \\$12.61 and \\$3.99."],
+  ["7.3", 1000, { p: 0.6, x: 500 }, 1, "$12.61", "The tallest triangle is \\$123.05, then \\$39.79, \\$12.61 and \\$3.99."],
+  ["7.3", 10000, { p: 0.6, x: 500 }, 1, "$3.99", "The tallest triangle is \\$123.05, then \\$39.79, \\$12.61 and \\$3.99."],
+  ["7.3", 3, { p: 0.6, x: 500 }, 0, "$250.00", "\\$250, \\$187.50, \\$156.25, \\$136.72, and then \\$104.74 with 15 tosses left"],
+  ["7.3", 5, { p: 0.6, x: 500 }, 0, "$187.50", "\\$250, \\$187.50, \\$156.25, \\$136.72, and then \\$104.74 with 15 tosses left"],
+  ["7.3", 7, { p: 0.6, x: 500 }, 0, "$156.25", "\\$250, \\$187.50, \\$156.25, \\$136.72, and then \\$104.74 with 15 tosses left"],
+  ["7.3", 9, { p: 0.6, x: 500 }, 0, "$136.72", "\\$250, \\$187.50, \\$156.25, \\$136.72, and then \\$104.74 with 15 tosses left"],
+  ["7.3", 15, { p: 0.6, x: 500 }, 0, "$104.74", "\\$250, \\$187.50, \\$156.25, \\$136.72, and then \\$104.74 with 15 tosses left"],
+  ["7.3", 15, { p: 0.6, x: 500 }, 1, "$104.74", "\\$250, \\$187.50, \\$156.25, \\$136.72, and then \\$104.74 with 15 tosses left"],
+  ["7.3", 15, { p: 0.6, x: 500 }, 2, "$100.00", "That is still more than Kelly's \\$100."],
+  ["7.3", 25, { p: 0.6, x: 500 }, 0, "$80.59", "With 25 tosses left it is \\$80.59, which is less."],
+  ["7.3", 3, { p: 0.75, x: 500 }, 2, "$250.00", "from \\$100 to \\$250, Kelly's bet from \\$500 on this coin"],
+  ["7.3", 10000, { p: 0.75, x: 500 }, 2, "$250.00", "Kelly's bet from \\$500 is still \\$250, more than sixty times the tallest triangle, \\$3.99."],
+  ["7.3", 10000, { p: 0.75, x: 500 }, 1, "$3.99", "Kelly's bet from \\$500 is still \\$250, more than sixty times the tallest triangle, \\$3.99."],
+  ["7.3", 100, { p: 0.6, x: 500 }, 1, "$39.79", "and the exact height is \\$39.79"],
+  ["7.3", 10000, { p: 0.6, x: 500 }, 1, "$3.99", "With 10,000 tosses left both are \\$3.99."],
+  ["7.3", 10000, { p: 0.6, x: 500 }, 1, "$3.99", "With 10,000 tosses left the tallest triangle is \\$3.99, a twenty-fifth of Kelly's \\$100."],
+  ["7.3", 100, { p: 0.6, x: 500 }, 1, "$39.79", "| \\$39.79 | goes to \\$0, like $\\$399/\\sqrt{n}$ |"],
+  ["7.3", 100, { p: 0.6, x: 500 }, 0, "$0", "| \\$0 | goes to \\$0 |"],
+  ["7.3", 100, { p: 0.6, x: 500 }, 2, "$100.00", "| \\$100 | stays at \\$100 |"],
+  ["7.3", 100, { p: 0.6, x: 500 }, 3, "100", "| $n$ | 100 | grows without limit |"],
+  ["7.4", 100, { p: 0.6 }, 0, "43 tails", "Kelly allows 43 tails, and then 447."],
+  ["7.4", 1000, { p: 0.6 }, 0, "447 tails", "Kelly allows 43 tails, and then 447."],
+  ["7.4", 100, { p: 0.6 }, 1, "49 tails", "The best strategy allows 49, and then 499."],
+  ["7.4", 1000, { p: 0.6 }, 1, "499 tails", "The best strategy allows 49, and then 499."],
+  ["7.4", 100, { p: 0.6 }, 2, "0.6", "Kelly's cushion grows from 0.6 give-or-takes to 3.0, and Kelly's chance from 76.3% to 99.9%."],
+  ["7.4", 1000, { p: 0.6 }, 2, "3.0", "Kelly's cushion grows from 0.6 give-or-takes to 3.0, and Kelly's chance from 76.3% to 99.9%."],
+  ["7.4", 100, { p: 0.6 }, 3, "76.3%", "Kelly's cushion grows from 0.6 give-or-takes to 3.0, and Kelly's chance from 76.3% to 99.9%."],
+  ["7.4", 1000, { p: 0.6 }, 3, "99.9%", "Kelly's cushion grows from 0.6 give-or-takes to 3.0, and Kelly's chance from 76.3% to 99.9%."],
+  ["7.4", 400, { p: 0.6 }, 2, "1.8", "it is 1.8, and then 2.1"],
+  ["7.4", 500, { p: 0.6 }, 2, "2.1", "it is 1.8, and then 2.1"],
+  ["7.4", 400, { p: 0.6 }, 3, "97.0%", "from 97.0% to 98.4%"],
+  ["7.4", 500, { p: 0.6 }, 3, "98.4%", "from 97.0% to 98.4%"],
+  ["7.4", 1200, { p: 0.6 }, 5, "$1.6 × 10¹³", "grows from $\\$1.6 \\times 10^{13}$ to $\\$6.5 \\times 10^{15}$"],
+  ["7.4", 1500, { p: 0.6 }, 5, "$6.5 × 10¹⁵", "grows from $\\$1.6 \\times 10^{13}$ to $\\$6.5 \\times 10^{15}$"],
+  ["7.4", 100000, { p: 0.6 }, 0, "44,964 tails", "Kelly allows 44,964 tails, 45.0% of them, and the cushion is 32.0 give-or-takes."],
+  ["7.4", 100000, { p: 0.6 }, 2, "32.0", "Kelly allows 44,964 tails, 45.0% of them, and the cushion is 32.0 give-or-takes."],
+  ["7.4", 100000, { p: 0.6 }, 3, "1 − 5.6 × 10⁻²²³", "Kelly's chance misses 1 by $5.6 \\times 10^{-223}$."],
+  ["7.4", 1000, { p: 0.51 }, 2, "−0.8", "With 1,000 tosses left the cushion is −0.8, and Kelly's chance is 21.5%."],
+  ["7.4", 1000, { p: 0.51 }, 3, "21.5%", "With 1,000 tosses left the cushion is −0.8, and Kelly's chance is 21.5%."],
+  ["7.4", 10000, { p: 0.51 }, 2, "0.6", "With 10,000 it is 0.6, and 74.2%."],
+  ["7.4", 10000, { p: 0.51 }, 3, "74.2%", "With 10,000 it is 0.6, and 74.2%."],
+  ["7.4", 40000, { p: 0.51 }, 2, "1.8", "where it is 1.8 and then 2.1"],
+  ["7.4", 50000, { p: 0.51 }, 2, "2.1", "where it is 1.8 and then 2.1"],
+  ["7.4", 100000, { p: 0.51 }, 2, "3.0", "With 100,000 tosses left it is 3.0, and Kelly's chance is 99.9%."],
+  ["7.4", 100000, { p: 0.51 }, 3, "99.9%", "With 100,000 tosses left it is 3.0, and Kelly's chance is 99.9%."],
+  ["7.4", 1000, { p: 0.6 }, 0, "447 tails", "| 447 tails |"],
+  ["7.4", 1000, { p: 0.6 }, 1, "499 tails", "| 499 tails |"],
+  ["7.4", 1000, { p: 0.6 }, 2, "3.0", "| 3.0 | grows like $\\sqrt{n}$ |"],
+  ["7.4", 1000, { p: 0.6 }, 3, "99.9%", "| 99.9% | goes to 1 |"],
+  ["7.4", 1000, { p: 0.6 }, 4, "1 − 8.4 × 10⁻¹¹", "| $1 - 8.4 \\times 10^{-11}$ | goes to 1 |"],
+  ["7.4", 1000, { p: 0.6 }, 5, "$2.8 × 10¹¹", "| $\\$2.8 \\times 10^{11}$ | grows without limit"],
+  ["7.4", 1000, { p: 0.6 }, 5, "$2.8 × 10¹¹", "That is $\\$2.8 \\times 10^{11}$ with 1,000 tosses"],
+  ["7.4", 100, { p: 0.75 }, 2, "2.5", "With 100 tosses left it is already 2.5 give-or-takes, and Kelly's chance is 99.5%."],
+  ["7.4", 100, { p: 0.75 }, 3, "99.5%", "With 100 tosses left it is already 2.5 give-or-takes, and Kelly's chance is 99.5%."],
+  ["7.5", 100, { p: 0.6 }, 0, "36.6%", "The largest difference is 36.6%, then 18.7%, 8.2% and 3.3%."],
+  ["7.5", 1000, { p: 0.6 }, 0, "18.7%", "The largest difference is 36.6%, then 18.7%, 8.2% and 3.3%."],
+  ["7.5", 10000, { p: 0.6 }, 0, "8.2%", "The largest difference is 36.6%, then 18.7%, 8.2% and 3.3%."],
+  ["7.5", 100000, { p: 0.6 }, 0, "3.3%", "The largest difference is 36.6%, then 18.7%, 8.2% and 3.3%."],
+  ["7.5", 100, { p: 0.6 }, 2, "4: 37 to 40 tails", "From the hard start, 4 numbers of tails lie between the two allowances, then 7, 10 and 12."],
+  ["7.5", 1000, { p: 0.6 }, 2, "7: 394 to 400 tails", "From the hard start, 4 numbers of tails lie between the two allowances, then 7, 10 and 12."],
+  ["7.5", 10000, { p: 0.6 }, 2, "10: 3,991 to 4,000 tails", "From the hard start, 4 numbers of tails lie between the two allowances, then 7, 10 and 12."],
+  ["7.5", 100000, { p: 0.6 }, 2, "12: 39,989 to 40,000 tails", "From the hard start, 4 numbers of tails lie between the two allowances, then 7, 10 and 12."],
+  ["7.5", 100, { p: 0.6 }, 3, "8.12%", "The likeliest number of tails has a chance of 8.12%, then 2.57%, 0.81% and 0.26%."],
+  ["7.5", 1000, { p: 0.6 }, 3, "2.57%", "The likeliest number of tails has a chance of 8.12%, then 2.57%, 0.81% and 0.26%."],
+  ["7.5", 10000, { p: 0.6 }, 3, "0.81%", "The likeliest number of tails has a chance of 8.12%, then 2.57%, 0.81% and 0.26%."],
+  ["7.5", 100000, { p: 0.6 }, 3, "0.26%", "The likeliest number of tails has a chance of 8.12%, then 2.57%, 0.81% and 0.26%."],
+  ["7.5", 100, { p: 0.6 }, 4, "32.49%", "at most 32.49%, then 18.02%, 8.14% and 3.09%"],
+  ["7.5", 1000, { p: 0.6 }, 4, "18.02%", "at most 32.49%, then 18.02%, 8.14% and 3.09%"],
+  ["7.5", 10000, { p: 0.6 }, 4, "8.14%", "at most 32.49%, then 18.02%, 8.14% and 3.09%"],
+  ["7.5", 100000, { p: 0.6 }, 4, "3.09%", "at most 32.49%, then 18.02%, 8.14% and 3.09%"],
+  ["7.5", 3, { p: 0.6 }, 0, "64.8%", "The largest difference is 64.8%, then 69.1%, and then 67.4%."],
+  ["7.5", 4, { p: 0.6 }, 0, "69.1%", "The largest difference is 64.8%, then 69.1%, and then 67.4%."],
+  ["7.5", 5, { p: 0.6 }, 0, "67.4%", "The largest difference is 64.8%, then 69.1%, and then 67.4%."],
+  ["7.5", 100, { p: 0.6 }, 1, "$28.44", "It is \\$28.44 with 100 tosses left, $\\$1.4 \\times 10^{-7}$ with 1,000, and $\\$8.7 \\times 10^{-87}$ with 10,000."],
+  ["7.5", 1000, { p: 0.6 }, 1, "$1.4 × 10⁻⁷", "It is \\$28.44 with 100 tosses left, $\\$1.4 \\times 10^{-7}$ with 1,000, and $\\$8.7 \\times 10^{-87}$ with 10,000."],
+  ["7.5", 10000, { p: 0.6 }, 1, "$8.7 × 10⁻⁸⁷", "It is \\$28.44 with 100 tosses left, $\\$1.4 \\times 10^{-7}$ with 1,000, and $\\$8.7 \\times 10^{-87}$ with 10,000."],
+  ["7.5", 1000, { p: 0.51 }, 0, "53.0%", "With 1,000 tosses left the largest difference is 53.0%, and 28 numbers of tails lie between the two allowances."],
+  ["7.5", 1000, { p: 0.51 }, 2, "28: 463 to 490 tails", "With 1,000 tosses left the largest difference is 53.0%, and 28 numbers of tails lie between the two allowances."],
+  ["7.5", 10000, { p: 0.51 }, 0, "33.3%", "With 10,000 it is 33.3%, with 44 numbers, and with 100,000 it is 17.5%, with 70."],
+  ["7.5", 10000, { p: 0.51 }, 2, "44: 4,857 to 4,900 tails", "With 10,000 it is 33.3%, with 44 numbers, and with 100,000 it is 17.5%, with 70."],
+  ["7.5", 100000, { p: 0.51 }, 0, "17.5%", "With 10,000 it is 33.3%, with 44 numbers, and with 100,000 it is 17.5%, with 70."],
+  ["7.5", 100000, { p: 0.51 }, 2, "70: 48,931 to 49,000 tails", "With 10,000 it is 33.3%, with 44 numbers, and with 100,000 it is 17.5%, with 70."],
+  ["7.5", 1000, { p: 0.51 }, 2, "28: 463 to 490 tails", "28 with 1,000 tosses, 44 with 10,000, and 70 with 100,000"],
+  ["7.5", 100000, { p: 0.51 }, 0, "17.5%", "it is 53.0% with 1,000 tosses, 33.3% with 10,000, and still 17.5% with 100,000"],
+  ["7.5", 100000, { p: 0.6 }, 1, "$2.6 × 10⁻⁸⁷⁴", "| $\\$2.6 \\times 10^{-874}$ | goes to \\$0 |"],
+  ["7.5", 100000, { p: 0.6 }, 2, "12: 39,989 to 40,000 tails", "| from Kelly's allowance $+ 1$ up to $nq$ | 12 |"],
+  ["7.5", 100000, { p: 0.6 }, 3, "0.26%", "| 0.26% | shrinks like $1/\\sqrt{n}$ |"],
+  ["7.5", 100000, { p: 0.6 }, 4, "3.09%", "| 3.09% | goes to 0, like"],
+  ["7.5", 100000, { p: 0.6 }, 0, "3.3%", "| 3.3% | goes to 0: Breiman's last theorem |"],
 ];
 
 // [page, settings, tile, what the tile says as n grows, what the page says]
@@ -1096,6 +1433,31 @@ const LIMITS = [
   ["6.5", { c: 1 }, 1, "goes to 0", "| 0.41% | goes to 0 |"],
   ["6.5", { c: 0 }, 0, "settles at 8.71", "Kelly is 8.71 tosses above it, which is where it settles"],
   ["6.5", { c: 5 }, 0, "never settles: on this coin a tail takes back exactly two heads", "It never settles."],
+  ["7.1", { p: 0.6, x: 500 }, 0, "goes to $0", "goes to \\$0, and is less than a cent from 17 tosses on"],
+  ["7.1", { p: 0.6, x: 500 }, 1, "grows without limit", "| 512 | grows without limit |"],
+  ["7.1", { p: 0.6, x: 500 }, 2, "closes in on half of the tosses", "| 4 | closes in on half of the tosses |"],
+  ["7.1", { p: 0.6, x: 500 }, 3, "goes to 1, from any money above $0", "So the best chance goes to 1, from any money above \\$0."],
+  ["7.2", { p: 0.6, s: 0.45 }, 1, "goes to $0", "goes to \\$0 if $\\tau < \\frac12$"],
+  ["7.2", { p: 0.6, s: 0.5 }, 1, "closes in on $500", "to \\$500 if $\\tau = \\frac12$"],
+  ["7.2", { p: 0.6, s: 0.55 }, 1, "closes in on $1,000", "and to \\$1,000 if $\\tau > \\frac12$"],
+  ["7.2", { p: 0.6, s: 0.45 }, 2, "goes to 1", "and to 1 if $\\tau > q$"],
+  ["7.2", { p: 0.6, s: 0.4 }, 2, "closes in on one half", "to $\\frac12$ if $\\tau = q$"],
+  ["7.2", { p: 0.6, s: 0.35 }, 2, "goes to 0", "goes to 0 if $\\tau < q$"],
+  ["7.3", { p: 0.6, x: 500 }, 1, "goes to $0, like $399 ÷ √n", "goes to \\$0, like $\\$399/\\sqrt{n}$"],
+  ["7.3", { p: 0.6, x: 500 }, 3, "grows without limit", "| 100 | grows without limit |"],
+  ["7.3", { p: 0.6, x: 500 }, 0, "the same on every coin", "Only the last row depends on the coin"],
+  ["7.3", { p: 0.6, x: 500 }, 2, "20% of your money, whatever n is", "Kelly stakes 20% of their money, whatever the deadline"],
+  ["7.4", { p: 0.6 }, 0, "closes in on 45.0% of the tosses", "closes in on $\\log 2p/\\log(p/q)$ of the tosses, 45.0%"],
+  ["7.4", { p: 0.51 }, 0, "closes in on 49.5% of the tosses", "Now Kelly's allowance closes in on 49.5% of the tosses"],
+  ["7.4", { p: 0.75 }, 0, "closes in on 36.9% of the tosses", "0.4055/1.0986 = 36.9\\%$ of the tosses"],
+  ["7.4", { p: 0.6 }, 1, "closes in on half of the tosses", "| 499 tails | closes in on half of the tosses |"],
+  ["7.4", { p: 0.6 }, 2, "grows like √n", "| 3.0 | grows like $\\sqrt{n}$ |"],
+  ["7.4", { p: 0.6 }, 5, "grows without limit", "| $\\$2.8 \\times 10^{11}$ | grows without limit"],
+  ["7.5", { p: 0.6 }, 0, "goes to 0", "| 3.3% | goes to 0: Breiman's last theorem |"],
+  ["7.5", { p: 0.6 }, 1, "goes to $0", "| $\\$2.6 \\times 10^{-874}$ | goes to \\$0 |"],
+  ["7.5", { p: 0.6 }, 2, "grows like log n", "| 12 | grows like $\\log n$ |"],
+  ["7.5", { p: 0.6 }, 3, "shrinks like 1 ÷ √n", "| 0.26% | shrinks like $1/\\sqrt{n}$ |"],
+  ["7.5", { p: 0.6 }, 4, "goes to 0", "| 3.09% | goes to 0"],
 ];
 
 const texts = {};
@@ -1120,6 +1482,10 @@ holds("6.5: the goal at a floor of 1,000 on the golden coin is more than the wor
 holds("6.5: the goal at a floor of 1,000 on the 60% coin is not", SPECS["6.5"].tiles[3].log(1000, { c: 1 }) < Math.log(WORLD_GDP));
 holds("6.4: no first bet below $11 can be at the goal after one play", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].every((b) => SPECS["6.4"].tiles[0].value(1, { b }) === "0"));
 holds("6.4: of the whole dollars, $5 has the smallest mean", [1, 2, 3, 4, 6, 7, 8, 9, 10, 11].every((b) => firstBetRace(b).sofar[1000] > firstBetRace(5).sofar[1000] + 0.01));
+// Part 7: Kelly's money in the middle game passes the world's GDP between 1,200 and 1,500 tosses,
+// and a ticket costs less than a cent from 17 tosses on
+holds("7.4: Kelly's middle money is below the world's GDP at 1,200 tosses and above it at 1,500", SPECS["7.4"].tiles[5].log(1200, { p: 0.6 }) < Math.log(WORLD_GDP) && SPECS["7.4"].tiles[5].log(1500, { p: 0.6 }) > Math.log(WORLD_GDP));
+holds("7.1: a ticket costs a cent or more at 16 tosses, and less at 17", 1000 / 2 ** 16 >= 0.01 && 1000 / 2 ** 17 < 0.01);
 // every page mounts its own lab
 for (const [id, slug] of Object.entries(SLUG)) holds(`${slug} mounts nLab("${id}")`, page(slug).includes(`nLab("${id}")`));
 // every spec's settings start on the slider

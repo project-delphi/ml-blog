@@ -2382,4 +2382,394 @@ SPECS["6.5"] = {
   ],
 };
 
+// --- Part 7: a deadline ------------------------------------------------------------------
+// From here n counts the tosses LEFT before the bell, not the tosses made. The goal is $1,000,
+// and you hold x dollars. A ticket on one sequence of the n tosses costs $1,000 / 2^n
+// (Part 7.1), and the tickets with the fewest tails are the likeliest. Everything is worked out
+// in logs, so that 100,000 tosses and chances of 10^-300 keep their digits.
+const GOAL7 = 1000;
+const N7 = 1000;
+const N73 = 10000;
+const N74 = 100000;
+
+// The allowance that x dollars buy with n tosses left: the most tails j for which all the
+// tickets with at most j tails cost no more than x (j = -1: not even the ticket with no tail).
+// logF is the log of the fair coin's chance of at most j tails, which is the price of these
+// tickets as a share of the goal, and logExtra the log of the number of tickets with j + 1
+// tails that the rest of the money buys. Up to 60 tosses the tickets are counted exactly.
+export function allowance(n, x) {
+  if (n <= 60) {
+    const kappa = (BigInt(Math.round(x)) << BigInt(n)) / 1000n; // floor(x 2^n / 1000)
+    let c = 1n;
+    let total = 0n;
+    let j = -1;
+    for (let t = 0; t <= n; t++) {
+      if (total + c > kappa) break;
+      total += c;
+      j = t;
+      c = (c * BigInt(n - t)) / BigInt(t + 1);
+    }
+    const extra = Number(kappa - total);
+    return {
+      j,
+      logF: total === 0n ? -Infinity : Math.log(Number(total)) - n * Math.LN2,
+      logExtra: extra > 0 ? Math.log(extra) : -Infinity,
+      kappa,
+    };
+  }
+  const xi = x / GOAL7;
+  const lxi = Math.log(xi);
+  let lp = -n * Math.LN2; // the fair coin's chance of t tails, from t = 0
+  let lF = -Infinity;
+  let j = -1;
+  for (let t = 0; t <= n; t++) {
+    const next = lae(lF, lp);
+    if (next > lxi + 1e-12) break;
+    lF = next;
+    j = t;
+    lp += Math.log((n - t) / (t + 1));
+  }
+  const rest = xi - Math.exp(lF);
+  return { j, logF: lF, logExtra: rest > 0 ? n * Math.LN2 + Math.log(rest) : -Infinity, kappa: null };
+}
+
+// The best chance to hold $1,000 at the bell from x dollars: every sequence with at most j
+// tails, and the tickets with j + 1 tails that the rest of the money buys.
+export function bestChance7(n, x, p) {
+  if (x >= GOAL7) return { p: 1, q: 0, logp: 0, logq: -Infinity, j: n };
+  const a = allowance(n, x);
+  const base = headsAtLeast(n, n - a.j, p);
+  const logTicket = (n - a.j - 1) * Math.log(p) + (a.j + 1) * Math.log1p(-p);
+  const L = a.j < n ? Math.exp(a.logExtra + logTicket) : 0;
+  if (!(L > 0)) return { ...base, j: a.j };
+  const share = Math.min(1, L / base.q);
+  return {
+    p: base.p + L,
+    q: Math.max(0, base.q - L),
+    logp: Math.log(base.p + L),
+    logq: share < 1 ? base.logq + Math.log1p(-share) : -Infinity,
+    j: a.j,
+  };
+}
+
+// The fewest heads in n tosses that carry Kelly from x to $1,000 or more at the bell. Kelly
+// plays on to the bell, and a tie counts as there.
+export function kellyNeeds(n, x, p) {
+  const up = Math.log(2 * p);
+  const down = Math.log(2 * (1 - p));
+  return Math.max(0, Math.ceil((Math.log(GOAL7 / x) - n * down) / (up - down) - 1e-12));
+}
+export const kellyChance7 = (n, x, p) => headsAtLeast(n, kellyNeeds(n, x, p), p);
+
+// The best bet with n tosses left: just enough to land on the nearest stepping stone of the
+// next row, which is the side of a triangle on the row's interval that holds x (Part 7.3).
+export function bestBet(n, x) {
+  if (n < 1 || x <= 0 || x >= GOAL7) return 0;
+  const m = n - 1;
+  const xi = x / GOAL7;
+  let lp = -m * Math.LN2;
+  let F = 0;
+  for (let t = 0; t <= m; t++) {
+    const next = F + Math.exp(lp);
+    if (next >= xi) return nearZero(GOAL7 * Math.min(xi - F, next - xi));
+    F = next;
+    lp += Math.log((m - t) / (t + 1));
+  }
+  return nearZero(GOAL7 * Math.min(xi - F, 1 - xi));
+}
+// On a stone the bet is 0; the sum of the fair chances misses it by rounding, by up to 10^-9
+// dollars at 10,000 tosses. No best bet from whole dollars is that small anywhere else.
+const nearZero = (bet) => (bet < 1e-6 ? 0 : bet);
+
+// The tallest triangle with n tosses left: half the widest interval of the next row,
+// C(n - 1, (n - 1)/2) / 2^n of the goal. It is about $399/sqrt(n).
+export const tallestTriangle = (n) => (GOAL7 / 2) * Math.exp(logPmf(n - 1, Math.floor((n - 1) / 2), 0.5));
+
+// Breiman's largest difference sup_x [best chance - Kelly's chance] over every start, as in
+// favgames.dp.sup_gap. Kelly's chance jumps at x_h = (2p)^-h (2q)^-(n-h), where h heads become
+// enough; between jumps it is flat while the best chance keeps rising. So the largest
+// difference is the largest over h of best(x_h) - P(H >= h + 1), to within p^n.
+export function supGap(n, p) {
+  const q = 1 - p;
+  const up = Math.log(2 * p);
+  const down = Math.log(2 * q);
+  const logFair = new Float64Array(n + 1); // log P(at most t tails), fair coin
+  const cdf = new Float64Array(n + 1); // P(at most t tails), on the coin
+  let lf = -n * Math.LN2;
+  let lc = n * Math.log(p);
+  let accF = -Infinity;
+  let accC = 0;
+  for (let t = 0; t <= n; t++) {
+    accF = lae(accF, lf);
+    logFair[t] = accF;
+    accC += Math.exp(lc);
+    cdf[t] = Math.min(1, accC);
+    const r = Math.log((n - t) / (t + 1));
+    lf += r;
+    lc += r + Math.log(q / p);
+  }
+  let gap = 0;
+  let J = n + 1;
+  for (let h = 0; h <= n; h++) {
+    const lx = -(h * up + (n - h) * down);
+    if (lx >= 0) continue;
+    if (n <= 60) {
+      // whole tickets: just below x_h the money buys floor(x_h 2^n) of them. With fractions of
+      // tickets, as below, 3 tosses would give 71.5 points and not 64.8.
+      const best = topSum(n, BigInt(Math.floor(Math.exp(lx + n * Math.LN2))), p);
+      gap = Math.max(gap, best - (n - h - 1 >= 0 ? cdf[n - h - 1] : 0));
+      continue;
+    }
+    while (J > 0 && logFair[J - 1] > lx) J--;
+    let best = J > 0 ? cdf[J - 1] : 0;
+    if (J <= n) {
+      const each = (n - J) * up + J * down;
+      best += Math.exp(lx + each) - (J > 0 ? Math.exp(logFair[J - 1] + each) : 0);
+    }
+    gap = Math.max(gap, Math.min(1, best) - (n - h - 1 >= 0 ? cdf[n - h - 1] : 0));
+  }
+  let hEnd = 0;
+  while (hEnd <= n && hEnd * up + (n - hEnd) * down <= 0) hEnd++;
+  return Math.max(gap, 1 - Math.pow(q, n) - (n - hEnd >= 0 ? cdf[n - hEnd] : 0));
+}
+
+// The chance of the kappa likeliest sequences of n tosses: those with the fewest tails.
+function topSum(n, kappa, p) {
+  let total = 0;
+  let left = kappa;
+  let c = 1n;
+  for (let j = 0; j <= n && left > 0n; j++) {
+    const take = left < c ? left : c;
+    total += Number(take) * Math.exp((n - j) * Math.log(p) + j * Math.log1p(-p));
+    left -= take;
+    c = (c * BigInt(n - j)) / BigInt(j + 1);
+  }
+  return total;
+}
+
+// The hard start of Part 7.5: the money with which the best strategy is allowed exactly the
+// usual number of tails, nq rounded. What Kelly is allowed from there, how many numbers of tails
+// lie between the two allowances, the chance of the likeliest number of tails, and the two
+// chances from there.
+export function hardStart(n, p) {
+  const q = 1 - p;
+  const j0 = Math.round(n * q);
+  let lp = -n * Math.LN2;
+  let lF = -Infinity;
+  for (let t = 0; t <= j0; t++) {
+    lF = lae(lF, lp);
+    lp += Math.log((n - t) / (t + 1));
+  }
+  const logMoney = Math.log(GOAL7) + lF;
+  const up = Math.log(2 * p);
+  const down = Math.log(2 * q);
+  const needs = Math.max(0, Math.ceil((-lF - n * down) / (up - down) - 1e-12));
+  const kellyJ = Math.max(-1, n - needs); // -1: Kelly can't make it even with every toss a head
+  const best = headsAtLeast(n, n - j0, p);
+  const kelly = headsAtLeast(n, needs, p);
+  const top = Math.exp(logPmf(n, Math.min(n, Math.floor((n + 1) * q)), q));
+  return { j0, logMoney, kellyJ, between: j0 - kellyJ, top, bound: (j0 - kellyJ) * top, best, kelly };
+}
+
+// --- formats and sliders of Part 7 ---
+// dollars and cents, and less than a cent with two significant figures
+function fmtCash(v) {
+  if (v === 0) return "$0";
+  if (v >= 1000) return "$" + Math.round(v).toLocaleString("en-US");
+  if (v >= 0.01) return "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (v >= 0.001) return "$" + v.toPrecision(2);
+  return "$" + sci(Math.log10(v));
+}
+const fmtCashLog = (lv) => (lv / Math.LN10 >= 6 || lv / Math.LN10 < -3 ? "$" + sci(lv / Math.LN10) : fmtCash(Math.exp(lv)));
+// a chance in percent, as the pages print it, and in powers of ten near 0 and near 1
+function fmtPct7(t) {
+  // a miss of less than 10^-308 is still printed from its log
+  if (t.q < 0.0005 && t.logq > -Infinity) return "1 − " + sci(t.logq / Math.LN10);
+  if (t.p < 0.001 && t.logp > -Infinity) return sci(t.logp / Math.LN10);
+  if (t.q < 0.0005 || t.p < 0.001) return fmtChance(t);
+  return (t.p > 0.999 ? (t.p * 100).toFixed(2) : (t.p * 100).toFixed(1)) + "%";
+}
+const fmtCount = (lv) => (lv / Math.LN10 < 15 ? Math.round(Math.exp(lv)).toLocaleString("en-US") : sci(lv / Math.LN10));
+const fmtTails = (j) => (j < 0 ? "no ticket" : j === 0 ? "no tail" : j === 1 ? "1 tail" : j.toLocaleString("en-US") + " tails");
+const P7_SLIDER = { key: "p", label: "Chance of heads, p", min: 0.51, max: 0.75, step: 0.01, value: 0.6, fmt: two };
+const X7_SLIDER = { key: "x", label: "Your money, for a goal of $1,000", min: 1, max: 999, step: 1, value: 500, fmt: (x) => "$" + x };
+const logTicketsBought = (n, x) => {
+  const a = allowance(n, x);
+  return a.kappa !== null ? (a.kappa > 0n ? Math.log(Number(a.kappa)) : -Infinity) : Math.log(x / GOAL7) + n * Math.LN2;
+};
+
+// Part 7.1: the best chance as the deadline moves away.
+SPECS["7.1"] = {
+  title: "As n grows: the best chance before the bell",
+  note:
+    "You hold x dollars, the goal is $1,000, and n tosses are left. Top: the best chance to hold $1,000 when the bell rings, which buys the likeliest tickets, those with the fewest tails. Bottom: the most tails that your tickets allow, as a share of the n tosses. The flat dashed line is the share of tails that the coin brings, q. The tosses left run on a log scale.",
+  n: { label: "Tosses left, n", axis: "tosses left, n", max: N7, value: 3 },
+  params: [P7_SLIDER, X7_SLIDER],
+  panels: [
+    { kind: "prob", label: "chance", series: [{ label: "the best chance", colour: "c1", f: (n, P) => bestChance7(n, P.x, P.p).p }] },
+    {
+      kind: "lin",
+      label: "share of the tosses",
+      hlineOf: (P) => 1 - P.p,
+      series: [{ label: "the tails your tickets allow, ÷ n", colour: "c1", f: (n, P) => { const j = allowance(n, P.x).j; return j < 0 ? NaN : j / n; } }],
+    },
+  ],
+  tiles: [
+    { label: "A ticket costs", value: (n) => fmtCashLog(Math.log(GOAL7) - n * Math.LN2), limit: () => "goes to $0" },
+    { label: "Tickets that your money buys", value: (n, P) => fmtCount(logTicketsBought(n, P.x)), limit: () => "grows without limit" },
+    {
+      label: "The most tails that your tickets allow",
+      value: (n, P) => fmtTails(allowance(n, P.x).j),
+      limit: () => "closes in on half of the tosses",
+    },
+    { label: "The best chance", value: (n, P) => fmtPct7(bestChance7(n, P.x, P.p)), limit: () => "goes to 1, from any money above $0" },
+  ],
+};
+
+// Part 7.2: what an allowance of tails costs, and what it is worth.
+const S7_SLIDER = { key: "s", label: "The tails that you allow, as a share of n, τ", min: 0.3, max: 0.6, step: 0.01, value: 0.45, fmt: pct };
+const allowed = (n, P) => Math.floor(P.s * n + 1e-9);
+function fairAtMost(n, j) {
+  // log of the fair coin's chance of at most j tails
+  if (j < 0) return -Infinity;
+  if (j >= n) return 0;
+  const k = headsAtLeast(n, n - j, 0.5);
+  return k.logp;
+}
+const limitOfPrice = (P) => (P.s < 0.5 ? "goes to $0" : P.s > 0.5 ? "closes in on $1,000" : "closes in on $500");
+const limitOfChance = (P) => (P.s > 1 - P.p + 1e-9 ? "goes to 1" : P.s < 1 - P.p - 1e-9 ? "goes to 0" : "closes in on one half");
+SPECS["7.2"] = {
+  title: "As n grows: what an allowance of tails costs, and what it is worth",
+  note:
+    "With n tosses left you allow the share τ of them to be tails: j = τ × n, rounded down. The stepping stone of this allowance, all the tickets with at most j tails, costs $1,000 times the chance of at most j tails on a fair coin. It wins with the chance of at most j tails on your coin. The chart draws both chances; the dashed one is the price ÷ $1,000. The tosses left run on a log scale.",
+  n: { label: "Tosses left, n", axis: "tosses left, n", max: N7, value: 100 },
+  params: [P7_SLIDER, S7_SLIDER],
+  panels: [
+    {
+      kind: "prob",
+      label: "chance of at most j tails",
+      series: [
+        { label: "your coin: the chance to win", colour: "c1", f: (n, P) => headsAtLeast(n, n - allowed(n, P), P.p).p },
+        { label: "a fair coin: the price ÷ $1,000", colour: "c3", dash: true, f: (n, P) => Math.exp(fairAtMost(n, allowed(n, P))) },
+      ],
+    },
+  ],
+  tiles: [
+    { label: "The allowance, j", value: (n, P) => fmtTails(allowed(n, P)), limit: (P) => `grows like ${pct(P.s)} of n` },
+    { label: "Its price, the stepping stone", value: (n, P) => fmtCashLog(Math.log(GOAL7) + fairAtMost(n, allowed(n, P))), limit: limitOfPrice },
+    { label: "The chance that it wins", value: (n, P) => fmtPct7(headsAtLeast(n, n - allowed(n, P), P.p)), limit: limitOfChance },
+    {
+      label: "The tails that the coin brings",
+      value: (n, P) => `${fmtLog1(n * (1 - P.p))} ± ${fmtLog1(Math.sqrt(n * P.p * (1 - P.p)))}`,
+      hint: (P) => `n × ${two(1 - P.p)}, give or take the square root of n × ${two(P.p)} × ${two(1 - P.p)}`,
+    },
+  ],
+};
+function fmtLog1(v) {
+  return v >= 100 ? Math.round(v).toLocaleString("en-US") : String(Number(v.toFixed(1)));
+}
+
+// Part 7.3: the triangles get lower as the deadline moves away.
+SPECS["7.3"] = {
+  title: "As n grows: the tallest triangle",
+  note:
+    "With n tosses left the best bets make n triangles over the money from $0 to $1,000, and none of them depends on the coin. The solid line is the tallest triangle, the largest best bet from any money. The flat dashed line is Kelly's bet from your money, which is (p − q) times it, whatever n is. The tosses left run on a log scale.",
+  n: { label: "Tosses left, n", axis: "tosses left, n", max: N73, value: 3 },
+  params: [P7_SLIDER, X7_SLIDER],
+  panels: [
+    {
+      kind: "lin",
+      label: "dollars",
+      hlineOf: (P) => (2 * P.p - 1) * P.x,
+      series: [{ label: "the tallest triangle", colour: "c1", f: (n) => tallestTriangle(n) }],
+    },
+  ],
+  tiles: [
+    { label: "Your best bet now", value: (n, P) => fmtCash(bestBet(n, P.x)), hint: () => "the same on every coin" },
+    { label: "The tallest triangle", value: (n) => fmtCash(tallestTriangle(n)), limit: () => "goes to $0, like $399 ÷ √n" },
+    { label: "Kelly's bet", value: (n, P) => fmtCash((2 * P.p - 1) * P.x), hint: (P) => `${pct(2 * P.p - 1)} of your money, whatever n is` },
+    { label: "The number of triangles", value: (n) => n.toLocaleString("en-US"), limit: () => "grows without limit" },
+  ],
+};
+
+// Part 7.4: Kelly against the best strategy from $500, as the deadline moves away.
+const kellyAllows = (n, p) => n - kellyNeeds(n, 500, p);
+const cushion = (n, p) => (kellyAllows(n, p) - n * (1 - p)) / Math.sqrt(n * p * (1 - p));
+const kellyShare = (p) => Math.log(2 * p) / Math.log(p / (1 - p));
+SPECS["7.4"] = {
+  title: "As n grows: Kelly catches up",
+  note:
+    "Both start with $500, the goal is $1,000, and n tosses are left. Kelly stakes p − q on every toss and plays on to the bell. Top: Kelly's chance to hold $1,000 or more when the bell rings, and the best chance. Bottom: Kelly's cushion, the tails that Kelly can stand beyond the usual number, measured in give-or-takes. The flat dashed line is 2, where the deadline counts as far away. The tosses left run on a log scale.",
+  n: { label: "Tosses left, n", axis: "tosses left, n", max: N74, value: 100 },
+  params: [P7_SLIDER],
+  panels: [
+    {
+      kind: "prob",
+      label: "chance",
+      series: [
+        { label: "Kelly", colour: "c1", f: (n, P) => kellyChance7(n, 500, P.p).p },
+        { label: "the best strategy", colour: "c3", dash: true, f: (n, P) => bestChance7(n, 500, P.p).p },
+      ],
+    },
+    { kind: "lin", label: "give-or-takes", hline: 2, series: [{ label: "Kelly's cushion", colour: "c1", f: (n, P) => cushion(n, P.p) }] },
+  ],
+  tiles: [
+    { label: "Kelly allows", value: (n, P) => (kellyAllows(n, P.p) < 0 ? "none: not even all heads are enough" : fmtTails(kellyAllows(n, P.p))), limit: (P) => `closes in on ${pct1(kellyShare(P.p))} of the tosses` },
+    { label: "The best strategy allows", value: (n, P) => fmtTails(allowance(n, 500).j), limit: () => "closes in on half of the tosses" },
+    {
+      label: "Kelly's cushion, in give-or-takes",
+      value: (n, P) => (cushion(n, P.p) < 0 ? "−" : "") + Math.abs(cushion(n, P.p)).toFixed(1),
+      limit: () => "grows like √n",
+    },
+    { label: "Kelly's chance", value: (n, P) => fmtPct7(kellyChance7(n, 500, P.p)), limit: () => "goes to 1" },
+    { label: "The best chance", value: (n, P) => fmtPct7(bestChance7(n, 500, P.p)), limit: () => "goes to 1" },
+    {
+      label: "Kelly's money at the bell, in the middle game",
+      value: (n, P) => fmtCashLog(Math.log(500) + logMiddle(n, 2 * P.p - 1, P.p)),
+      log: (n, P) => Math.log(500) + logMiddle(n, 2 * P.p - 1, P.p),
+      limit: () => "grows without limit",
+    },
+  ],
+};
+
+// Part 7.5: Breiman's last theorem, and the hard start.
+const gapCurve = (p) => cached(`gap7-${p}`, () => new Map());
+const gapAt = (n, p) => {
+  const m = gapCurve(p);
+  if (!m.has(n)) m.set(n, supGap(n, p));
+  return m.get(n);
+};
+SPECS["7.5"] = {
+  title: "As n grows: the largest difference",
+  note:
+    "Solid: the largest difference between the best chance and Kelly's chance, over every amount of money that you could start with (Breiman's last theorem says that it goes to 0). Dashed: the difference from the hard start, where the best strategy is allowed exactly the usual number of tails, nq rounded. The tosses left run on a log scale.",
+  n: { label: "Tosses left, n", axis: "tosses left, n", max: N74, value: 100 },
+  params: [P7_SLIDER],
+  panels: [
+    {
+      kind: "prob",
+      label: "difference",
+      series: [
+        { label: "the largest difference", colour: "c1", f: (n, P) => gapAt(n, P.p) },
+        { label: "from the hard start", colour: "c3", dash: true, f: (n, P) => { const h = hardStart(n, P.p); return h.best.p - h.kelly.p; } },
+      ],
+    },
+  ],
+  tiles: [
+    { label: "The largest difference", value: (n, P) => pct1(gapAt(n, P.p)), limit: () => "goes to 0" },
+    { label: "The hard start", value: (n, P) => fmtCashLog(hardStart(n, P.p).logMoney), limit: () => "goes to $0" },
+    {
+      label: "Numbers of tails between the two allowances",
+      value: (n, P) => {
+        const h = hardStart(n, P.p);
+        const upto = h.j0.toLocaleString("en-US");
+        return h.between === 1 ? `1: ${upto} tails` : `${h.between}: ${(h.kellyJ + 1).toLocaleString("en-US")} to ${upto} tails`;
+      },
+      limit: () => "grows like log n",
+    },
+    { label: "The chance of the likeliest number of tails", value: (n, P) => pct2(hardStart(n, P.p).top), limit: () => "shrinks like 1 ÷ √n" },
+    { label: "All of them together, at most", value: (n, P) => pct2(Math.min(1, hardStart(n, P.p).bound)), limit: () => "goes to 0" },
+  ],
+};
+
 export { coinGrowth, criticalFraction, kellyFraction, growthStar, mulberry32, growthAt, kellyAtOdds, growthAtOdds, criticalAtOdds };

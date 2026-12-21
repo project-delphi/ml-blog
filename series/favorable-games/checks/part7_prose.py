@@ -1253,4 +1253,795 @@ c.cell(
 )
 c.cell("the normal curve below the mean plus two sd", norm.cdf(2), "98%", about=True)
 
+# --- the second pass: as the deadline moves away (2026-12-21) ------------------------------
+# Every number of the sections "As the deadline moves away", their tables {#tbl-n}, the lab
+# steps and the new exercises, recomputed with binomial sums. The lab's tiles are checked
+# against the same numbers by widgets/check_nlab.mjs.
+WORLD_GDP = 1.17e14
+MU60 = 0.6 * math.log(1.2) + 0.4 * math.log(0.8)
+
+
+def tables_n():
+    """Every pipe table captioned {#tbl-n}, in page order: one each on 7.1 to 7.5."""
+    lines = c.raw.splitlines()
+    out = []
+    for end, line in enumerate(lines):
+        if "{#tbl-n}" not in line:
+            continue
+        while not lines[end].startswith("|"):
+            end -= 1
+        start = end
+        while lines[start - 1].startswith("|"):
+            start -= 1
+        out.append(
+            [
+                [x.strip() for x in row.strip("|").split("|")]
+                for row in lines[start + 2 : end + 1]
+            ]
+        )
+    return out
+
+
+def sci(log10v, mantissa, exponent):
+    """Does mantissa x 10^exponent print the number whose log10 is log10v?"""
+    e = math.floor(log10v)
+    return e == exponent and abs(10 ** (log10v - e) - mantissa) <= 0.05 + 1e-9
+
+
+def says(phrase):
+    return " ".join(phrase.split()) in c.text
+
+
+def best_half(n, p=0.6):
+    """The best chance from $500: the heads outnumber the tails, and half of a tie."""
+    more = binom.sf(n // 2, n, p)
+    return more + (0.5 * binom.pmf(n // 2, n, p) if n % 2 == 0 else 0.0)
+
+
+def best_half_miss(n, p=0.6):
+    """1 - best_half, without the rounding of 1 - (something near 1)."""
+    tie = binom.pmf(n // 2, n, p) if n % 2 == 0 else 0.0
+    return binom.cdf(n // 2, n, p) - tie + 0.5 * tie
+
+
+def log_fair_cdf(n):
+    """Log P(at most j tails) on a fair coin, for j = 0..n."""
+    t = np.arange(n + 1)
+    return np.logaddexp.accumulate(binom.logpmf(t, n, 0.5))
+
+
+def allowance_of(n, x):
+    """The most tails j with which every sequence is bought: the fair chance of at most j
+    tails is at most x/1000 (-1: not even the ticket with no tail).
+    """
+    lf = log_fair_cdf(n)
+    ok = np.flatnonzero(lf <= math.log(x / GOAL) + 1e-12)
+    return int(ok[-1]) if ok.size else -1
+
+
+def kelly_allowance(n, x, p):
+    """The most tails with which x (2p)^heads (2q)^tails is still $1,000 (-1: none)."""
+    q = 1 - p
+    t = (n * math.log(2 * p) - math.log(GOAL / x)) / math.log(p / q)
+    return max(-1, math.floor(t + 1e-12))
+
+
+def cushion(n, p):
+    q = 1 - p
+    return (kelly_allowance(n, 500, p) - n * q) / math.sqrt(n * p * q)
+
+
+def hard_start(n, p):
+    """The stone of nq tails (rounded): log10 of its price, Kelly's allowance from there,
+    the numbers in between, the chance of the likeliest number of tails, both chances.
+    """
+    q = 1 - p
+    j0 = round(n * q)
+    lf = log_fair_cdf(n)[j0]
+    kj = math.floor((n * math.log(2 * p) + lf) / math.log(p / q) + 1e-12)
+    top = binom.pmf(math.floor((n + 1) * q), n, q)
+    return {
+        "log10": 3 + lf / math.log(10),
+        "j0": j0,
+        "kj": kj,
+        "between": j0 - kj,
+        "top": top,
+        "best": binom.cdf(j0, n, q),
+        "kelly": binom.cdf(kj, n, q),
+    }
+
+
+def tallest(n):
+    return 500 * binom.pmf((n - 1) // 2, n - 1, 0.5)
+
+
+T71, T72, T73, T74, T75 = tables_n()
+
+# 7.1: the likeliest half of the tickets ---------------------------------------------------
+for n in range(1, 21):
+    c.holds(
+        f"7.1: best_half({n}) is dp.phi(3/5, {n}, 1/2), exactly",
+        abs(best_half(n) - float(dp.phi(P, n, F(1, 2)))) < 1e-12,
+    )
+for n in (100, 101, 1000):
+    c.holds(
+        f"7.1: best_half({n}) is dp.phi at $500",
+        abs(best_half(n) - dp.phi(0.6, n, F(1, 2))) < 1e-12,
+    )
+# when n is odd the sequences with more heads are exactly half; when even, half of the rest
+for n in range(1, 30):
+    more = sum(comb(n, t) for t in range(n + 1) if t < n - t)
+    tie = comb(n, n // 2) if n % 2 == 0 else 0
+    c.holds(
+        f"7.1: {n} tosses: more heads + half the ties is half", 2 * more + tie == 2**n
+    )
+c.prose(
+    "With three tosses that is the chance of two or three heads, <>, as before.",
+    binom.sf(1, 3, 0.6),
+)
+c.prose(
+    r"With ten tosses that is $<> + \frac12 \times <> = <>$, the 73.3% that the program found above.",
+    binom.sf(5, 10, 0.6),
+    binom.pmf(5, 10, 0.6),
+    best_half(10),
+)
+c.prose(
+    r"With 100 tosses left it is <>, and with 1,000 tosses left it misses 1 by $8.4 \times 10^{-11}$, less than once in ten billion games.",
+    best_half(100),
+)
+c.holds(
+    "7.1: the miss at 1,000 tosses is 8.4e-11, under one in ten billion",
+    sci(math.log10(best_half_miss(1000)), 8.4, -11) and best_half_miss(1000) < 1e-10,
+)
+c.prose(
+    r"In 100 tosses the coin brings <> heads on average, give or take $\sqrt{npq} = \sqrt{<>} = <>$.",
+    60,
+    24,
+    math.sqrt(24),
+)
+c.holds(
+    "7.1: a tie is two give-or-takes below 60 heads",
+    abs((60 - 50) / math.sqrt(24) - 2) < 0.1,
+)
+c.holds(
+    "7.1: the bell curve: about 2 games in 100 that far below",
+    0.015 < norm.cdf(-2) < 0.025,
+)
+c.holds(
+    "7.1: six and a half give-or-takes with 1,000 tosses",
+    abs((0.6 - 0.5) * 1000 / math.sqrt(240) - 6.5) < 0.1,
+)
+c.cell(
+    "tbl-n 7.1: a ticket with 10 tosses left, in cents",
+    100 * GOAL / 2**10,
+    "98",
+    about=True,
+)
+c.holds(
+    "7.1: a ticket costs less than a cent from 17 tosses on",
+    GOAL / 2**16 >= 0.01 > GOAL / 2**17,
+)
+c.holds("tbl-n 7.1: the cells of the price row", T71[0][2] == "98 cents")
+c.cell("tbl-n 7.1: tickets that $500 buy", 2**9, T71[1][2])
+c.cell("tbl-n 7.1: the most tails allowed", allowance_of(10, 500), T71[2][2])
+c.holds(
+    "7.1: the allowance is (n-1)/2 for odd n and n/2 - 1 for even n",
+    all(allowance_of(n, 500) == (n - 1) // 2 for n in range(1, 400, 2))
+    and all(allowance_of(n, 500) == n // 2 - 1 for n in range(2, 400, 2)),
+)
+c.cell("tbl-n 7.1: the best chance", best_half(10), T71[3][2])
+c.prose(
+    r"Four tosses are worth no more than three: from \$500 the best chance is <> both times.",
+    best_half(4),
+)
+for p in (F(51, 100), P, F(3, 4)):
+    ok = all(
+        dp.phi(p, 2 * m, F(1, 2)) == dp.phi(p, 2 * m - 1, F(1, 2)) for m in range(1, 16)
+    )
+    c.holds(
+        f"7.1: from $500 an even number of tosses is worth the odd one below, exactly, p = {p}",
+        ok,
+    )
+for p in (0.51, 0.6, 0.75):
+    ok = all(
+        abs(best_half(2 * m, p) - best_half(2 * m - 1, p)) < 1e-12
+        for m in range(1, 1001)
+    )
+    c.holds(f"7.1: ... and in floats up to 2,000 tosses, p = {p}", ok)
+phi10_100 = dp.phi(0.6, 100, F(1, 100))
+phi10_1000 = dp.phi(0.6, 1000, F(1, 100))
+phi1_1000 = dp.phi(0.6, 1000, F(1, 1000))
+c.prose(
+    r"With \$10 and 100 tosses left, your money buys every ticket with at most <> tails, and your best chance is <>.",
+    allowance_of(100, 10),
+    phi10_100,
+)
+c.prose(
+    r"With 1,000 tosses left the same \$10 buy every ticket with at most <> tails, and some with <>, and you miss the goal in only <> games out of a million.",
+    allowance_of(1000, 10),
+    allowance_of(1000, 10) + 1,
+    round(1e6 * (1 - phi10_1000)),
+)
+c.holds(
+    "7.1: $10 buys some tickets with 463 tails",
+    10 / GOAL > math.exp(log_fair_cdf(1000)[462]),
+)
+c.prose(
+    r"Even \$1 buys every ticket with at most <> tails, and wins with a chance of <>.",
+    allowance_of(1000, 1),
+    phi1_1000,
+)
+first = next(n for n in range(1, 400) if allowance_of(n, 10) / n > 0.4)
+c.holds(
+    f"7.1: with $10 the share passes 40% at about 150 tosses ({first})",
+    145 <= first <= 155,
+)
+c.holds(
+    "7.1: ... and never reaches one half up to 1,000 tosses",
+    all(allowance_of(n, 10) / n < 0.5 for n in range(1, 1001, 7)),
+)
+c.prose(
+    r"With 1,000 tosses left the best chance is only <>. The coin brings <> tails on average, give or take <>, and your tickets allow <>, less than one give-or-take more.",
+    best_half(1000, 0.51),
+    490,
+    math.sqrt(1000 * 0.51 * 0.49),
+    allowance_of(1000, 500),
+)
+c.holds(
+    "7.1: 499 is less than one give-or-take above 490",
+    (499 - 490) / math.sqrt(249.9) < 1,
+)
+c.prose("With 10,000 tosses left it is <>.", best_half(10_000, 0.51))
+c.prose(
+    "in 101 tosses the coin brings <> heads on average, give or take <>.",
+    101 * 0.6,
+    math.sqrt(101 * 0.24),
+)
+c.prose(r"51 heads are $(60.6 - 51)/4.9 = <>$ give-or-takes", (60.6 - 51) / 4.9)
+c.prose("A program says <>.", best_half(101))
+c.prose(
+    "With 100 tosses left the chance of more heads than tails is <>, but the best chance is <>.",
+    binom.sf(50, 100, 0.6),
+    best_half(100),
+)
+c.prose(
+    r"The chance of a tie is <>, and half of it is <> points. That makes $<> + <> = <>$.",
+    binom.pmf(50, 100, 0.6),
+    0.5 * binom.pmf(50, 100, 0.6) * 100,
+    binom.sf(50, 100, 0.6),
+    0.5 * binom.pmf(50, 100, 0.6),
+    best_half(100),
+)
+
+# 7.2: a stone costs a fair coin's chance, and wins with your coin's ------------------------
+stones_ok = []
+for n in range(1, 16):
+    for j in range(0, n + 1):
+        x = F(
+            sum(comb(n, t) for t in range(j + 1)), 2**n
+        )  # the stone, as a share of the goal
+        win = sum(comb(n, t) * P ** (n - t) * (1 - P) ** t for t in range(j + 1))
+        fair = sum(F(comb(n, t), 2**n) for t in range(j + 1))
+        stones_ok.append(x == fair and dp.phi(P, n, x) == win)
+c.holds(
+    "7.2: every stone costs a fair coin's chance and wins with the coin's, n up to 15",
+    all(stones_ok),
+)
+c.holds(
+    "7.2: with three tosses, at most one tail: 1/8 + 3/8 = 1/2",
+    F(1, 8) + F(3, 8) == F(1, 2),
+)
+
+
+def stone(n, j):
+    return GOAL * binom.cdf(j, n, 0.5)
+
+
+c.prose(
+    r"With 1,000 tosses left, the stone of 450 tails costs <> cents, and it wins with a chance of <>.",
+    100 * stone(1000, 450),
+    binom.cdf(450, 1000, 0.4),
+    about=True,
+)
+c.holds(
+    "tbl-n 7.2: a ticket with 1,000 tosses left",
+    sci(3 - 1000 * math.log10(2), 9.3, -299)
+    and r"$\$9.3 \times 10^{-299}$" in T72[0][2],
+)
+c.cell(
+    "tbl-n 7.2: the stone of 450 tails, in cents",
+    100 * stone(1000, 450),
+    T72[1][2].split()[0],
+    about=True,
+)
+c.cell("tbl-n 7.2: its chance", binom.cdf(450, 1000, 0.4), T72[2][2])
+c.holds("tbl-n 7.2: the tails the coin brings", T72[3][2] == "400, give or take 15.5")
+c.cell("tbl-n 7.2: give or take", math.sqrt(240), "15.5")
+c.holds(
+    "7.2: the stone of half the tosses closes in on $500 from above",
+    stone(100, 50) > stone(1000, 500) > stone(100_000, 50_000) > 500,
+)
+c.holds(
+    "7.2: at the coin's share the chance closes in on one half",
+    binom.cdf(40, 100, 0.4)
+    > binom.cdf(400, 1000, 0.4)
+    > binom.cdf(40_000, 100_000, 0.4)
+    > 0.5,
+)
+c.holds("7.2: an allowance of 55% closes in on $1,000", stone(1000, 550) > 999)
+c.prose(
+    r"The allowance is one tail, its stone is \$<>, and it wins with a chance of <>.",
+    stone(3, 1),
+    binom.cdf(1, 3, 0.4),
+)
+c.holds("7.2: 34% of 3 tosses is one tail", math.floor(0.34 * 3) == 1)
+c.prose(
+    r"The price falls from \$<> to <> cents, and the chance climbs from <> to <>.",
+    stone(100, 45),
+    100 * stone(1000, 450),
+    binom.cdf(45, 100, 0.4),
+    binom.cdf(450, 1000, 0.4),
+    about=True,
+)
+c.prose(
+    r"The stone of half of the tosses costs \$<> with 100 tosses left, and \$<> with 1,000.",
+    stone(100, 50),
+    stone(1000, 500),
+)
+c.prose(
+    r"It wins with a chance of <>, and then $1 - 6.7 \times 10^{-11}$.",
+    binom.cdf(50, 100, 0.4),
+)
+c.holds(
+    "7.2: ... misses 1 by 6.7e-11", sci(math.log10(binom.sf(500, 1000, 0.4)), 6.7, -11)
+)
+c.prose(
+    r"The price still goes to \$0: \$<> with 100 tosses left, and $\$1.4 \times 10^{-7}$ with 1,000.",
+    stone(100, 40),
+)
+c.holds(
+    "7.2: the stone of 400 tails costs 1.4e-7",
+    sci(math.log10(stone(1000, 400)), 1.4, -7),
+)
+c.prose(
+    "But the chance stays near one half, at <> and then <>.",
+    binom.cdf(40, 100, 0.4),
+    binom.cdf(400, 1000, 0.4),
+)
+c.holds(
+    "7.2: the stone of 350 tails costs 8.1e-19 and wins with 6.5e-4",
+    sci(3 + log_fair_cdf(1000)[350] / math.log(10), 8.1, -19)
+    and sci(math.log10(binom.cdf(350, 1000, 0.4)), 6.5, -4),
+)
+c.holds(
+    "7.2: on the 70% coin it wins with 1 - 2.9e-4",
+    sci(math.log10(binom.sf(350, 1000, 0.3)), 2.9, -4),
+)
+c.prose(
+    r"But this coin brings only <> tails on average",
+    300,
+)
+c.prose(
+    r"Your coin brings 400 tails on average, give or take $\sqrt{1{,}000 \times 0.6 \times 0.4} = <>$. So 450 tails are $(450 - 400)/15.5 = <>$ give-or-takes above the average.",
+    math.sqrt(240),
+    50 / 15.5,
+)
+c.prose(
+    r"A fair coin brings 500 tails on average, give or take $\sqrt{1{,}000}/2 = <>$. So 450 tails are $(500 - 450)/15.8 = <>$ give-or-takes below its average",
+    math.sqrt(1000) / 2,
+    50 / 15.8,
+)
+c.holds(
+    "7.2: more than three give-or-takes in about 1 game in 1,000; both sides below 1 in 1,000",
+    0.0005 < norm.sf(3) < 0.002
+    and binom.sf(450, 1000, 0.4) < 0.001
+    and binom.cdf(450, 1000, 0.5) < 0.001,
+)
+
+# 7.3: the triangles get lower ---------------------------------------------------------------
+tall_ok = []
+for n in range(1, 31):
+    m = n - 1
+    widest = max(dp.tent(m, x) for x in dp.midpoints(m))
+    tall_ok.append(GOAL * widest == F(500 * comb(m, m // 2), 2**m))
+c.holds(
+    "7.3: the tallest triangle is $500 binom(n - 1, middle, 1/2), n up to 30, exactly",
+    all(tall_ok),
+)
+foot_ok = []
+for n in range(1, 41):
+    half = F(1, 2)
+    if n % 2:  # $500 is a stone of the own row
+        foot_ok.append(
+            sum(F(comb(n, t), 2**n) for t in range((n - 1) // 2 + 1)) == half
+        )
+    else:  # $500 is a stone of the next row, a foot
+        foot_ok.append(
+            sum(F(comb(n - 1, t), 2 ** (n - 1)) for t in range(n // 2)) == half
+        )
+    foot_ok.append((dp.tent(n - 1, half) == 0) == (n % 2 == 0))
+c.holds("7.3: $500 is a top for odd n and a foot for even n, n up to 40", all(foot_ok))
+c.holds(
+    "7.3: from $500 with odd n you bet the tallest triangle",
+    all(
+        abs(GOAL * float(dp.tent(n - 1, F(1, 2))) - tallest(n)) < 1e-9
+        for n in range(1, 41, 2)
+    ),
+)
+c.holds(
+    "7.3: three tosses: 500 binom(2, 1, 1/2) = 250",
+    500 * comb(2, 1) / 4 == 250,
+)
+c.holds("7.3: 500 x 0.399 x 2 is 399", abs(500 * 0.399 * 2 - 399) < 1e-9)
+c.prose(
+    r"With 100 tosses left that gives $399/\sqrt{99} = <>$ dollars, and the exact height is \$<>.",
+    399 / math.sqrt(99),
+    tallest(100),
+)
+c.prose(r"With 10,000 tosses left both are \$<>.", tallest(10_000))
+c.holds("7.3: ... and the formula too", round(399 / math.sqrt(9999), 2) == 3.99)
+c.cell("tbl-n 7.3: the middle width at 100", 2 * tallest(100), T73[1][2].split()[0])
+c.cell("tbl-n 7.3: the middle height at 100", tallest(100), T73[2][2].split()[0])
+c.cell("tbl-n 7.3: the tallest at 100", tallest(100), T73[3][2])
+c.holds(
+    "tbl-n 7.3: the best bet from $500 at 100 is $0",
+    T73[4][2] == r"\$0" and dp.tent(99, F(1, 2)) == 0,
+)
+c.holds("tbl-n 7.3: Kelly's bet", T73[5][2] == r"\$100")
+c.holds(
+    "7.3: the tallest triangle never grows, and is first below $100 at 16 tosses",
+    all(tallest(n) <= tallest(n - 1) * (1 + 1e-12) for n in range(2, 3000))
+    and tallest(15) > 100 > tallest(16),
+)
+c.prose(
+    r"With 10,000 tosses left the tallest triangle is \$<>, a twenty-fifth of Kelly's \$100.",
+    tallest(10_000),
+)
+c.holds("7.3: a twenty-fifth", round(100 / tallest(10_000)) == 25)
+c.prose(
+    r"The tallest triangle is \$<>, then \$<>, \$<> and \$<>.",
+    tallest(10),
+    tallest(100),
+    tallest(1000),
+    tallest(10_000),
+)
+c.holds(
+    "7.3: a hundredfold n, about ten times lower",
+    all(9 < tallest(n) / tallest(100 * n) < 11 for n in (10, 100)),
+)
+c.prose(
+    r"\$<>, \$<>, \$<>, \$<>, and then \$<> with 15 tosses left.",
+    tallest(3),
+    tallest(5),
+    tallest(7),
+    tallest(9),
+    tallest(15),
+)
+c.prose(r"With 25 tosses left it is \$<>, which is less.", tallest(25))
+c.holds("7.3: more than sixty times", 250 / tallest(10_000) > 60)
+c.prose(
+    r"On the bell curve that chance is about $0.399/10 = <>$, so the bet is about $500 \times 0.0399 = <>$ dollars. The program says \$<>.",
+    0.0399,
+    500 * 0.0399,
+    tallest(401),
+)
+c.holds("7.3: 400 tosses: 200 tails, give or take 10", math.sqrt(400 * 0.25) == 10)
+c.holds("7.3: five times as much", round(100 / tallest(401)) == 5)
+
+# 7.4: Kelly's allowance closes in on 45% -----------------------------------------------------
+pq = P * P + (1 - P) * (1 - P)
+c.holds(
+    "7.4: p 2p + q 2q = 2p^2 + 2q^2 = 1 + (p - q)^2 = 1.04",
+    2 * pq == 1 + (2 * P - 1) ** 2 == F(104, 100),
+)
+log_mean = math.log(500) + 1000 * math.log(1.04)
+# the same mean, summed over the heads
+h = np.arange(1001)
+log_terms = binom.logpmf(h, 1000, 0.6) + h * math.log(1.2) + (1000 - h) * math.log(0.8)
+c.holds(
+    "7.4: the mean of Kelly's money at 1,000 tosses, by the heads and by the formula: 5.4e19",
+    abs(math.log(500) + np.logaddexp.reduce(log_terms) - log_mean) < 1e-9
+    and sci(log_mean / math.log(10), 5.4, 19),
+)
+c.holds(
+    "7.4: the mean passes the world's GDP at 668 tosses",
+    500 * 1.04**667 < WORLD_GDP < 500 * 1.04**668,
+)
+c.holds(
+    "7.4: the middle game passes it at 1,301",
+    500 * math.exp(1300 * MU60) < WORLD_GDP < 500 * math.exp(1301 * MU60),
+)
+c.holds(
+    "7.4: the middle game at 1,000 tosses: 2.8e11",
+    sci(math.log10(500) + 1000 * MU60 / math.log(10), 2.8, 11),
+)
+c.prose(r"with $\mu^* = <>$ on the 60% coin", MU60)
+c.prose(
+    r"With 100 tosses of the 60% coin it is $(100 \times <> - <>)/<> = <>$, so 43 tails, as above.",
+    math.log(1.2),
+    math.log(2),
+    math.log(1.5),
+    (100 * 0.18232 - 0.69315) / 0.40547,
+)
+share = math.log(1.2) / math.log(1.5)
+c.prose(r"\frac{\log 2p}{\log(p/q)} = \frac{\log 1.2}{\log 1.5} = <>", share)
+c.prose(r"That is the <> of [Part 6.1]", 1 - share)
+for p in (0.51, 0.6, 0.75):
+    ok = all(
+        kelly_allowance(n, 500, p) == max(-1, n - dp.heads_needed(p, n, 0.5))
+        for n in range(1, 3001)
+    )
+    c.holds(
+        f"7.4: Kelly's allowance by the formula and by dp.heads_needed, p = {p}", ok
+    )
+c.holds(
+    "7.4: the best strategy's margin is twice Kelly's",
+    abs((0.5 - 0.4) / (share - 0.4) - 2) < 0.05,
+)
+c.holds(
+    "tbl-n 7.4: the two money cells",
+    T74[0][2] == r"$\$5.4 \times 10^{19}$" and T74[1][2] == r"$\$2.8 \times 10^{11}$",
+)
+c.cell(
+    "tbl-n 7.4: Kelly's allowance",
+    kelly_allowance(1000, 500, 0.6),
+    T74[2][2].split()[0],
+)
+c.cell("tbl-n 7.4: the best allowance", allowance_of(1000, 500), T74[3][2].split()[0])
+c.cell("tbl-n 7.4: the cushion", cushion(1000, 0.6), T74[4][2])
+c.cell("tbl-n 7.4: Kelly's chance", binom.cdf(447, 1000, 0.4), T74[5][2])
+c.holds("tbl-n 7.4: the best chance", T74[6][2] == r"$1 - 8.4 \times 10^{-11}$")
+c.prose(
+    "Kelly allows <> tails, and then <>. The best strategy allows <>, and then <>. Kelly's cushion grows from <> give-or-takes to <>, and Kelly's chance from <> to <>.",
+    kelly_allowance(100, 500, 0.6),
+    kelly_allowance(1000, 500, 0.6),
+    allowance_of(100, 500),
+    allowance_of(1000, 500),
+    cushion(100, 0.6),
+    cushion(1000, 0.6),
+    binom.cdf(43, 100, 0.4),
+    binom.cdf(447, 1000, 0.4),
+)
+c.prose(
+    "it is <>, and then <>. Kelly's chance passes 98% on the way, from <> to <>.",
+    cushion(400, 0.6),
+    cushion(500, 0.6),
+    binom.cdf(kelly_allowance(400, 500, 0.6), 400, 0.4),
+    binom.cdf(kelly_allowance(500, 500, 0.6), 500, 0.4),
+)
+c.holds(
+    "7.4: the middle money at 1,200 and 1,500 tosses: 1.6e13 and 6.5e15",
+    sci(math.log10(500) + 1200 * MU60 / math.log(10), 1.6, 13)
+    and sci(math.log10(500) + 1500 * MU60 / math.log(10), 6.5, 15),
+)
+c.prose(
+    "With 100,000 tosses left Kelly allows <> tails, <> of them, and the cushion is <> give-or-takes.",
+    kelly_allowance(100_000, 500, 0.6),
+    kelly_allowance(100_000, 500, 0.6) / 100_000,
+    cushion(100_000, 0.6),
+)
+c.holds(
+    "7.4: Kelly's chance at 100,000 misses 1 by 5.6e-223",
+    sci(
+        math.log10(binom.sf(kelly_allowance(100_000, 500, 0.6), 100_000, 0.4)),
+        5.6,
+        -223,
+    ),
+)
+share51 = math.log(1.02) / math.log(51 / 49)
+c.prose(
+    "Now Kelly's allowance closes in on <> of the tosses, only half a point above the 49% of tails",
+    share51,
+)
+c.prose(
+    "With 1,000 tosses left the cushion is <>, and Kelly's chance is <>. With 10,000 it is <>, and <>.",
+    cushion(1000, 0.51),
+    binom.cdf(kelly_allowance(1000, 500, 0.51), 1000, 0.49),
+    cushion(10_000, 0.51),
+    binom.cdf(kelly_allowance(10_000, 500, 0.51), 10_000, 0.49),
+)
+c.prose(
+    "The cushion passes 2 between 40,000 and 50,000 tosses, where it is <> and then <>. With 100,000 tosses left it is <>, and Kelly's chance is <>.",
+    cushion(40_000, 0.51),
+    cushion(50_000, 0.51),
+    cushion(100_000, 0.51),
+    binom.cdf(kelly_allowance(100_000, 500, 0.51), 100_000, 0.49),
+)
+share75 = math.log(1.5) / math.log(3)
+c.prose(
+    r"\log 1.5/\log 3 = <>/<> = <>",
+    math.log(1.5),
+    math.log(3),
+    share75,
+)
+c.prose(
+    "so Kelly's share is <> points above it. On the 60% coin the two shares are <> and 40%, only <> points apart.",
+    100 * (share75 - 0.25),
+    share,
+    100 * (share - 0.4),
+)
+c.holds(
+    "7.4: on the 75% coin the cushion grows more than twice as fast",
+    (share75 - 0.25) / math.sqrt(0.1875) > 2 * (share - 0.4) / math.sqrt(0.24)
+    and (share75 - 0.25) > 2 * (share - 0.4),
+)
+c.prose(
+    "With 100 tosses left it is already <> give-or-takes, and Kelly's chance is <>.",
+    cushion(100, 0.75),
+    binom.cdf(kelly_allowance(100, 500, 0.75), 100, 0.25),
+)
+c.prose(
+    r"1.17 \times 10^{14}/500 = <> \times 10^{11}$",
+    1.17e14 / 500 / 1e11,
+)
+c.prose(
+    r"\log(2.34 \times 10^{11}) = <>$",
+    math.log(2.34e11),
+)
+c.prose(
+    r"So $n > 26.179/0.0201355 = <>$, and it happens from <> tosses on.",
+    26.179 / 0.0201355,
+    math.floor(math.log(2.34e11) / MU60) + 1,
+)
+
+# 7.5: the hard start in letters -------------------------------------------------------------
+HS = {
+    (p, n): hard_start(n, p)
+    for p in (0.6, 0.51)
+    for n in (100, 1000, 10_000, 100_000, 1_000_000)
+}
+GAP = {
+    (p, n): dp.sup_gap(p, n) for p in (0.6, 0.51) for n in (100, 1000, 10_000, 100_000)
+}
+c.holds(
+    "7.5: dp.sup_gap is within p^n of dp.sup_gap_exact, n up to 12",
+    all(
+        abs(dp.sup_gap(float(p), n) - float(dp.sup_gap_exact(p, n)))
+        <= float(p) ** n + 1e-12
+        for n in range(1, 13)
+        for p in (F(51, 100), P)
+    ),
+)
+h6 = HS[(0.6, 100_000)]
+c.holds(
+    "tbl-n 7.5: the hard start at 100,000 tosses is 2.6e-874",
+    sci(h6["log10"], 2.6, -874) and T75[0][2] == r"$\$2.6 \times 10^{-874}$",
+)
+c.cell("tbl-n 7.5: the best chance from there", h6["best"], T75[1][2])
+c.cell("tbl-n 7.5: Kelly's chance from there", h6["kelly"], T75[2][2])
+c.cell("tbl-n 7.5: the numbers in between", h6["between"], T75[3][2])
+c.cell("tbl-n 7.5: the likeliest number of tails", h6["top"], T75[4][2])
+c.cell("tbl-n 7.5: all together, at most", h6["between"] * h6["top"], T75[5][2])
+c.cell("tbl-n 7.5: the largest difference", GAP[(0.6, 100_000)], T75[6][2])
+c.holds(
+    "7.5: the bound holds the difference from the hard start",
+    all(
+        HS[(0.6, n)]["best"] - HS[(0.6, n)]["kelly"]
+        <= HS[(0.6, n)]["between"] * HS[(0.6, n)]["top"] + 1e-12
+        for n in (100, 1000, 10_000, 100_000, 1_000_000)
+    ),
+)
+c.holds(
+    "7.5: from the hard start both chances close in on one half",
+    all(
+        abs(HS[(0.6, n)]["best"] - 0.5) < abs(HS[(0.6, 100)]["best"] - 0.5) + 1e-12
+        for n in (1000, 10_000, 100_000)
+    )
+    and abs(HS[(0.6, 1_000_000)]["kelly"] - 0.5) < 0.02,
+)
+c.prose(r"which is $<>/\sqrt{n}$ on the 60% coin", 0.399 / math.sqrt(0.24))
+c.prose(r"$p/q = 51/49 = <>$", 51 / 49)
+c.prose(
+    "28 with 1,000 tosses, 44 with 10,000, and 70 with 100,000",
+)
+c.holds(
+    "7.5: 28, 44 and 70 numbers on the 51% coin",
+    [HS[(0.51, n)]["between"] for n in (1000, 10_000, 100_000)] == [28, 44, 70],
+)
+c.holds(
+    "7.5: each about as likely as on the 60% coin",
+    all(
+        abs(HS[(0.51, n)]["top"] / HS[(0.6, n)]["top"] - 1) < 0.03
+        for n in (1000, 10_000, 100_000)
+    ),
+)
+c.prose(
+    "it is <> with 1,000 tosses, <> with 10,000, and still <> with 100,000. That is about where the 60% coin was with 1,000 tosses.",
+    GAP[(0.51, 1000)],
+    GAP[(0.51, 10_000)],
+    GAP[(0.51, 100_000)],
+)
+c.holds("7.5: about where", abs(GAP[(0.51, 100_000)] - GAP[(0.6, 1000)]) < 0.02)
+c.prose(
+    "The largest difference is <>, then <>, <> and <>.",
+    *(GAP[(0.6, n)] for n in (100, 1000, 10_000, 100_000)),
+)
+c.prose(
+    "From the hard start, <> numbers of tails lie between the two allowances, then <>, <> and <>.",
+    *(HS[(0.6, n)]["between"] for n in (100, 1000, 10_000, 100_000)),
+)
+c.prose(
+    "The likeliest number of tails has a chance of <>, then <>, <> and <>.",
+    *(HS[(0.6, n)]["top"] for n in (100, 1000, 10_000, 100_000)),
+)
+c.prose(
+    "So all the numbers in between together have a chance of at most <>, then <>, <> and <>.",
+    *(
+        HS[(0.6, n)]["between"] * HS[(0.6, n)]["top"]
+        for n in (100, 1000, 10_000, 100_000)
+    ),
+)
+c.prose(
+    "The largest difference is <>, then <>, and then <>. A game of four tosses is the worst for Kelly.",
+    *(float(dp.sup_gap_exact(P, n)) for n in (3, 4, 5)),
+)
+c.holds(
+    "7.5: four tosses is the largest of all",
+    all(dp.sup_gap_exact(P, 4) >= dp.sup_gap_exact(P, n) for n in range(1, 13)),
+)
+c.prose(
+    r"It is \$<> with 100 tosses left, $\$1.4 \times 10^{-7}$ with 1,000, and $\$8.7 \times 10^{-87}$ with 10,000.",
+    10 ** HS[(0.6, 100)]["log10"],
+)
+c.holds(
+    "7.5: the hard starts at 1,000 and 10,000 tosses",
+    sci(HS[(0.6, 1000)]["log10"], 1.4, -7)
+    and sci(HS[(0.6, 10_000)]["log10"], 8.7, -87),
+)
+c.prose(
+    "With 1,000 tosses left the largest difference is <>, and <> numbers of tails lie between the two allowances. With 10,000 it is <>, with <> numbers, and with 100,000 it is <>, with <>.",
+    GAP[(0.51, 1000)],
+    HS[(0.51, 1000)]["between"],
+    GAP[(0.51, 10_000)],
+    HS[(0.51, 10_000)]["between"],
+    GAP[(0.51, 100_000)],
+    HS[(0.51, 100_000)]["between"],
+)
+h1m = HS[(0.6, 1_000_000)]
+c.prose(
+    r"The likeliest number of tails has a chance of about $0.81/\sqrt{1{,}000{,}000} = 0.81/1{,}000 = <>$. So all of them together have a chance of at most $15 \times 0.081\% \approx <>$",
+    0.81 / 1000,
+    15 * 0.00081,
+)
+c.prose(
+    "A program finds exactly <> numbers, from <> to <> tails, and a difference of <> from the hard start.",
+    h1m["between"],
+    h1m["kj"] + 1,
+    h1m["j0"],
+    h1m["best"] - h1m["kelly"],
+)
+c.holds(
+    "7.5: about three more numbers per tenfold, 12 + 3 = 15",
+    HS[(0.6, 100_000)]["between"] + 3 == h1m["between"],
+)
+c.prose(
+    "and 3.1% with 100,000 tosses; on the 51% coin, where one tail less makes Kelly only 1.04 times as rich, the largest difference is still <> with 100,000 tosses.",
+    GAP[(0.51, 100_000)],
+)
+c.holds(
+    "7.5: the 3.1% of the summary", round(100 * h6["between"] * h6["top"], 1) == 3.1
+)
+
+# 7.6: the bullet ----------------------------------------------------------------------------
+c.prose(
+    r"plus half the chance of a tie when $n$ is even: <> with 3 tosses left, and <> with 100",
+    best_half(3),
+    best_half(100),
+)
+c.prose(
+    "is more than the world's GDP for a year from <> tosses on, but the chance asks only whether Kelly holds",
+    668,
+)
+c.prose(
+    "so Kelly's chance goes to 1 as well: <> with 100 tosses left, and <> with 1,000",
+    binom.cdf(43, 100, 0.4),
+    binom.cdf(447, 1000, 0.4),
+)
+c.prose(
+    "And from the worst start the two chances differ by <> points with 100 tosses left, and by <> points with 100,000",
+    100 * GAP[(0.6, 100)],
+    100 * GAP[(0.6, 100_000)],
+    about=True,
+)
+
 c.finish()
