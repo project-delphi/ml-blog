@@ -30,7 +30,7 @@ POSTS = [
     ("favorable-games-press-play-4", "Part 4"),
     ("favorable-games-press-play-5", "Part 5"),
     ("favorable-games-press-play-6", "Part 6"),
-    ("favorable-games-sawtooth", "Part 7"),
+    ("favorable-games-press-play-7", "Part 7"),
     ("favorable-games-boosted-trees", "Part 8"),
     ("favorable-games-sp500", "Part 9"),
     ("favorable-games-spy-leaps", "Part 10"),

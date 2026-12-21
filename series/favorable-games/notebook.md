@@ -472,8 +472,9 @@ before it. Commit one part at a time.
 | 3 | 3.1 `favorable-games-fatou` (A Mean in Fewer and Fewer Hands), 3.2 `favorable-games-no-debt` (Without Debt, the Long Run Cannot Beat the Mean), 3.3 `favorable-games-fair-against-kelly` (Against Kelly, No Bet Is Better Than Fair), 3.4 `favorable-games-big-lead` (A Big Lead over Kelly Is Always Unlikely), 3.5 `favorable-games-press-play-3` (Press Play: Your Ratio to Kelly) | `e4a4d357` |
 | 4 | 4.1 `favorable-games-martingales` (Fold the Tree), 4.2 `favorable-games-freeze-a-lead` (Freeze a Lead), 4.3 `favorable-games-the-trader` (A Trader Who Buys Low and Sells High), 4.4 `favorable-games-ratio-settles` (So the Ratio Settles), 4.5 `favorable-games-press-play-4` (Press Play: Leads, Freezes and Climbs) | `797b4f1f` |
 | 5 | 5.1 `favorable-games-magnitude` (What One Toss Costs), 5.2 `favorable-games-shortfalls-add-up` (Add Up the Shortfalls), 5.3 `favorable-games-the-helper` (Why Good Luck Cannot Save You), 5.4 `favorable-games-the-splitter` (The Splitter: One of Two Coins), 5.5 `favorable-games-the-learner` (Learning the Coin from Nothing), 5.6 `favorable-games-endless-list` (A List Without End), 5.7 `favorable-games-press-play-5` (Press Play: The Gap and the Guess) | `c5833a4c` |
-| 6 | 6.1 `favorable-games-race` (Time Is Distance Divided by Speed), 6.2 `favorable-games-the-bill` (The Bill of a Race), 6.3 `favorable-games-the-floor` (Nobody Beats Kelly by Ten Tosses), 6.4 `favorable-games-bet-to-the-goal` (The Bet to the Goal), 6.5 `favorable-games-nearly-right` (A Guess That Is Nearly Right), 6.6 `favorable-games-press-play-6` (Press Play: The Race to a Goal) | the commit after `c5833a4c` |
-| 7 to 10 | not cut yet | |
+| 6 | 6.1 `favorable-games-race` (Time Is Distance Divided by Speed), 6.2 `favorable-games-the-bill` (The Bill of a Race), 6.3 `favorable-games-the-floor` (Nobody Beats Kelly by Ten Tosses), 6.4 `favorable-games-bet-to-the-goal` (The Bet to the Goal), 6.5 `favorable-games-nearly-right` (A Guess That Is Nearly Right), 6.6 `favorable-games-press-play-6` (Press Play: The Race to a Goal) | `3a856739` |
+| 7 | 7.1 `favorable-games-sawtooth` (Your Money Is a Number of Lottery Tickets), 7.2 `favorable-games-nearest-stone` (Bet to the Nearest Stepping Stone), 7.3 `favorable-games-the-triangles` (The Triangles, and the Missing Coin), 7.4 `favorable-games-kelly-catches-up` (With More Time, Kelly Catches Up), 7.5 `favorable-games-last-theorem` (Breiman's Last Theorem), 7.6 `favorable-games-press-play-7` (Press Play: A Few Tosses to the Goal) | the commit after `3a856739` |
+| 8 to 10 | not cut yet | |
 
 **Conventions that Part 3 added.**
 
@@ -553,3 +554,20 @@ before it. Commit one part at a time.
   words must not be more exact than the number.
 - The old part's computer search sat in a closed box. On 6.5 it is the body, with its figure, because
   the page's claim rests on it.
+
+**Conventions that Part 7 added.**
+
+- Check the shape of a curve against its numbers before an assert or a sentence claims it. The largest
+  difference between the best chance and Kelly's is 64.8 points with 3 tosses and 67.4 with 5, and only
+  then does it fall. `all(later < earlier)` killed the render of 7.5, and the caption had said "falls
+  from 65 points". Both now say that it climbs first.
+- A checker's helper can carry an assumption of the worked example. `by_tickets` orders the tickets by
+  their number of tails, which is right only for a coin that favours heads. The 40% coin of the 7.3
+  exercise needs the tickets sorted by their chance.
+- In a new answer, name the gambler ("Kelly ends with", "Kelly is allowed") rather than "they". The old
+  `c.prose` patterns that said "they" were rewritten with the sentences.
+- A goal line drawn with `axhline` runs under the labels at the right edge of a cover. Draw it only as
+  far as the data. A sentence set over crossing lines gets a white box, like the labels of Part 6.
+- A label beside the first dot of a curve that rises can sit on the line. Put it under the dot.
+- The staircase lab moved with its figure to 7.3. `check_part7.mjs` reads the widget data, not the post,
+  so it did not need a new path.

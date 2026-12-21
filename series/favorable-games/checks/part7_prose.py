@@ -20,7 +20,15 @@ from favgames import dp
 from prosecheck import Checker, num
 from scipy.stats import binom, norm
 
-c = Checker("favorable-games-sawtooth")
+PAGES = (
+    "favorable-games-sawtooth",
+    "favorable-games-nearest-stone",
+    "favorable-games-the-triangles",
+    "favorable-games-kelly-catches-up",
+    "favorable-games-last-theorem",
+    "favorable-games-press-play-7",
+)
+c = Checker(*PAGES)
 EDITION = (Path(__file__).resolve().parents[1] / "edition/index.qmd").read_text()
 P = F(3, 5)
 GOAL = 1000
@@ -938,13 +946,15 @@ c.prose(
     "So your chance is $0.1296 + 3 \\times 0.0864 = <>$.", by_tickets(450, 4, goal=G4)
 )
 c.prose(
-    "With three tosses left a ticket costs \\$200, so the stones of the next row are at \\$<>, \\$<>, \\$<>, \\$<> and \\$<>.",
+    "The stones of the next row are at \\$<>, \\$<>, \\$<>, \\$<> and \\$<>. The nearest one is \\$<>, which is \\$<> away.",
     0,
     *stones(3, G4),
+    200,
+    rule(450, 4, G4),
 )
-c.prose("It is \\$250 away, so Breiman's rule bets \\$<>.", rule(450, 4, G4))
+c.prose("(\\$800 is \\$<> away.) So you bet \\$<>.", 800 - 450, rule(450, 4, G4))
 c.prose(
-    "With 6 tails there are <> heads, and they end with $500 \\times 1.5^{14} \\times 0.5^6 \\approx <>$ dollars. With 7 tails it is only \\$<>. So they are allowed <> tails.",
+    "With 6 tails there are <> heads, and Kelly ends with $500 \\times 1.5^{14} \\times 0.5^6 \\approx <>$ dollars. With 7 tails it is only \\$<>. So Kelly is allowed <> tails.",
     14,
     round(kelly_holds(500, 20, 6, 1.5, 0.5)),
     round(kelly_holds(500, 20, 7, 1.5, 0.5)),
@@ -957,7 +967,12 @@ c.prose(
     6 - 5,
     about=True,
 )
-c.prose("so they stake <> on every toss", 2 * 0.75 - 1)
+c.prose(
+    "Kelly stakes <> on it, so a head multiplies Kelly's money by <> and a tail by <>.",
+    2 * 0.75 - 1,
+    2 * 0.75,
+    2 * 0.25,
+)
 
 
 def kelly_who_stops(tosses, start=500, goal=1000):
@@ -1001,17 +1016,147 @@ c.prose(
     about=True,
 )
 c.prose(
-    "You can buy four tickets, and they win with a chance of <>. Bet \\$<> now. After a head you hold \\$<>, and then you may still have one tail. After a tail you hold \\$<>,",
-    by_tickets(550, 3),
-    rule(550, 3),
+    "The nearest one is \\$<>, so the first bet is \\$<>. After a head they hold \\$<> and stand on a stone, and they may still have one tail. After a tail they hold \\$<>. Then the nearest stone of the next row is \\$<>, so they bet \\$<>,",
     750,
-    350,
+    rule(550, 3),
+    550 + rule(550, 3),
+    550 - rule(550, 3),
+    500,
+    rule(350, 2),
+)
+c.prose("That is a chance of <>, and not 60%.", by_tickets(550, 3))
+c.prose(
+    "A ticket costs \\$125, so you can buy four, and the four likeliest win with a chance of <>.",
+    by_tickets(550, 3),
 )
 c.holds(
     "with $750 one tail is allowed, with $350 two heads are enough",
     allowed(750, 2) == 1 and allowed(350, 2) == 0,
 )
 c.holds("the friend's plan has 60%", after_bet(550, 450, 3) == P)
+
+# --- the six pages (2026-12-20): numbers that the split added --------------------------------
+c.prose(
+    "With \\$499 your best chance is <>, and one dollar more lifts it to <>.",
+    by_tickets(499, 3),
+    by_tickets(500, 3),
+)
+# 7.2, the $450 played to the end
+c.holds(
+    "the $450 with four tosses: the bets of the answer are Breiman's",
+    (rule(700, 3, G4), rule(1000, 2, G4), rule(1200, 1, G4)) == (300, 200, 400)
+    and stones(2, G4) == [400, 1200, 1600]
+    and stones(1, G4) == [800, 1600],
+)
+c.holds(
+    "the $450 with four tosses wins with HHHH and three sequences with one tail",
+    by_trying(450, 4, P, G4) == P**4 + 3 * P**3 * (1 - P),
+)
+# 7.3, the stones and the triangles of the $1,600 game
+c.prose(
+    "So the stones are at \\$<>, \\$<>, \\$<> and \\$<>, with \\$0 and \\$1,600 at the two ends.",
+    *stones(4, G4)[:4],
+)
+c.prose(
+    "So the stones are at \\$<>, \\$<> and \\$<>, again with \\$0 and \\$1,600.",
+    *stones(3, G4)[:3],
+)
+_feet, _tops = [0, *stones(3, G4)], stones(4, G4)[:4]
+c.holds(
+    "the triangles of the $1,600 game: heights 100, 300, 300, 100 and widths 200, 600, 600, 200",
+    [rule(top, 4, G4) for top in _tops] == [100, 300, 300, 100]
+    and [b - a for a, b in zip(_feet, _feet[1:])] == [200, 600, 600, 200]
+    and "so the heights are \\$100, \\$300, \\$300 and \\$100. The widths are \\$200, \\$600, \\$600 and \\$200."
+    in c.text,
+)
+c.holds(
+    "the 40% coin: bet $250 on tails, and the best chance is 64.8% again",
+    sum(sorted(chance_of(s, 1 - P) for s in sequences(3))[-4:]) == by_tickets(500, 3, P)
+    and "so you bet $375 - 125 = 250$ dollars on tails" in c.text,
+)
+# 7.4, Kelly's tickets on the 75% coin
+_hhh, _one = 500 * 1.5**3 / 8, 500 * 1.5**2 * 0.5 / 8
+c.prose(
+    "that is the same as $1{,}687.50/8 = <>$ dollars in the ticket HHH. It is <> of the \\$500, and $0.75^3 = <>$ is the chance of HHH.",
+    _hhh,
+    _hhh / 500,
+    0.75**3,
+)
+c.prose(
+    "which is \\$<> in the ticket. That is <> of the \\$500, and $0.75^2 \\times 0.25 = <>$.",
+    _one,
+    _one / 500,
+    0.75**2 * 0.25,
+)
+c.prose(
+    "its chance is $0.75^3 + 3 \\times 0.75^2 \\times 0.25 = <> + <> = <>$.",
+    0.75**3,
+    3 * 0.75**2 * 0.25,
+    by_tickets(500, 3, F(3, 4)),
+)
+n55 = far(0.55, 20_000)[0]
+c.holds(
+    f"the rule of thumb on the 55% coin: 4 x 490 is about 2,000, and the count is {n55}",
+    round(4 * 490, -3) == 2000
+    and round(n55, -2) == 1900
+    and "$4 \\times 490 \\approx 2{,}000$ tosses. (Counted exactly, it is about 1,900.)"
+    in c.text,
+)
+# 7.5, the starts with three tosses
+c.prose("From \\$300 the best chance is <>, and Kelly has none.", both_chances(300)[0])
+c.holds("Kelly has none from $300", both_chances(300)[1] == 0)
+c.prose(
+    "From \\$900 the best chance is <>, and Kelly has <>. That is a difference of only <> points.",
+    *both_chances(900),
+    100 * (both_chances(900)[0] - both_chances(900)[1]),
+)
+c.holds(
+    "the largest difference with three tosses is the 64.8 points of the $500",
+    dp.sup_gap_exact(P, 3)
+    == both_chances(500)[0] - both_chances(500)[1]
+    == F(648, 1000)
+    and "It is 64.8 points. So \\$500 is a *worst start* for Kelly in this game."
+    in c.text,
+)
+c.prose(
+    "The best chance is $0.216 + 3 \\times 0.144 + 0.096 = <>$.", both_chances(700)[0]
+)
+c.prose(
+    "Kelly ends with $700 \\times 1.2^3 = <>$ dollars after HHH, and with only $700 \\times 1.2^2 \\times 0.8 = <>$ dollars",
+    700 * 1.2**3,
+    700 * 1.2**2 * 0.8,
+)
+c.prose(
+    "So Kelly's chance is <>. The difference is $74.4 - 21.6 = <>$ points.",
+    both_chances(700)[1],
+    100 * (both_chances(700)[0] - both_chances(700)[1]),
+)
+c.holds(
+    "seven numbers at 2.6% make 18.2%",
+    round(7 * 2.6, 1) == 18.2 and "$7 \\times 2.6\\% = 18.2\\%$" in c.text,
+)
+c.prose(
+    "Seven tails less make Kelly $1.5^7 \\approx <>$ times as rich", 1.5**7, about=True
+)
+c.prose("Eight make them $1.5^8 \\approx <>$ times as rich", 1.5**8, about=True)
+c.holds(
+    "eight tails make up for 20 times too little, and seven do not",
+    1.5**7 < 20 < 1.5**8,
+)
+# the largest difference, drawn on 7.5
+for _n, _points in (
+    (3, 65),
+    (5, 67),
+    (100, 37),
+    (1_000, 19),
+    (10_000, 8),
+    (100_000, 3),
+):
+    _gap = float(dp.sup_gap_exact(P, _n)) if _n <= 10 else dp.sup_gap(0.6, _n)
+    c.holds(
+        f"the largest difference with {_n:,} tosses is {_points} points",
+        round(100 * _gap) == _points,
+    )
 
 # --- the letters and the closer ------------------------------------------------------------
 c.prose("$\\phi_3(0.3) = <>$", dp.phi(P, 3, F(3, 10)))

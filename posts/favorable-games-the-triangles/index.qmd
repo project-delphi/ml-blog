@@ -1,0 +1,388 @@
+---
+title: "Favorable Games, Part 7.3: The Triangles, and the Missing Coin"
+subtitle: "Draw the best bet for every amount of money, and you get a row of triangles. The picture is the same for every coin that is in your favour. A ticket's price and the order of the shopping list say why."
+description: "Draw the best bet before a deadline for every amount of money, and you get a row of triangles, like the teeth of a saw. The picture does not change when the coin gets better. The price of a ticket depends only on what a win pays, and the order of the shopping list only on the number of tails. A program that tries every bet finds the same triangles, and a lab lets you move the coin."
+author: "Ravi Kalia"
+date: "2026-12-16"
+order: 7.3
+draft: true
+categories: [Favorable Games, Mathematics, Statistics]
+image: "./cover.png"
+tags: [kelly-criterion, breiman, dynamic-programming, deadline, pascals-triangle, probability]
+jupyter: favorable-games-blog
+series-dir: ../../series/favorable-games
+bibliography: ../../series/favorable-games/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![The Triangles, and the Missing Coin](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+from fractions import Fraction as F
+
+import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.ticker import FuncFormatter
+
+from favgames import dp
+from favgames import plot as fp
+from favgames import rbridge
+
+fp.setup()
+dollars = FuncFormatter(lambda v, _: rf"\${v:,.0f}")
+percent = FuncFormatter(lambda v, _: f"{v:.0%}")
+```
+
+[Part 7.2](../favorable-games-nearest-stone/) ended with Breiman's rule for a deadline: bet just enough to land on the nearest stepping stone of the next row.
+
+This page draws the rule for every amount of money. The picture is a row of triangles, and one thing is missing in it: the coin. That is the mystery of Part 7, and this page solves it. Then a program that has never heard of tickets checks the answer, and in a lab you try bets of your own.
+
+::: {.callout-note}
+## What you need from Parts 1, 7.1 and 7.2
+
+The game of Part 7: you hold some money, you need \$1,000, and there is time for only a few more tosses. The coin lands heads with chance $p$, above one half, and tails with chance $q = 1 - p$. It pays even money, and your friend takes bets on tails as well as on heads. The example is the 60% coin, with \$500 in your hand and three tosses left. This page uses six more things.
+
+- **A ticket** on a sequence of tosses pays the goal if that sequence comes up, and nothing if another one does. You play it by betting all of its money on its next letter, toss after toss. With $n$ tosses left it costs the goal divided by $2^n$: \$125 with three tosses left, \$250 with two, and \$500 with one ([Part 7.1](../favorable-games-sawtooth/)).
+- **The best plan** buys the likeliest tickets, and those are the ones with the fewest tails. With \$500 and three tosses you buy HHH, HHT, HTH and THH. On the 60% coin they win with a chance of $p^3 + 3p^2 q = 64.8\%$, and no strategy has a better chance ([Part 7.1](../favorable-games-sawtooth/)).
+- **An allowance of tails.** Four tickets out of eight mean: you win if there is no more than one tail. So \$500 buy an allowance of one tail. \$125 buy an allowance of no tail, and \$875 an allowance of two ([Part 7.2](../favorable-games-nearest-stone/)).
+- **Stepping stones** are the amounts that pay for an allowance exactly. With three tosses left they are at \$0, \$125, \$500, \$875 and \$1,000. With two tosses left they are at \$0, \$250, \$750 and \$1,000 ([Part 7.2](../favorable-games-nearest-stone/)).
+- **Breiman's rule:** bet just enough to land on the nearest stepping stone of the next row. With \$500 and three tosses left that is a bet of \$250, and with \$300 it is a bet of \$50 ([Part 7.2](../favorable-games-nearest-stone/)).
+- **The Kelly gambler** stakes $f^* = p - q$ of their money on every toss, whatever the deadline. A head multiplies Kelly's money by $2p$ and a tail by $2q$. On the 60% coin the stake is 20%, and those are 1.2 and 0.8 ([Part 1.3](../favorable-games-stake-your-edge/)).
+
+The letters of Parts 1 to 6 are in their tables of letters, on [Part 1.5](../favorable-games-press-play/#letters), [Part 2.4](../favorable-games-press-play-2/#letters), [Part 3.5](../favorable-games-press-play-3/#letters), [Part 4.5](../favorable-games-press-play-4/#letters), [Part 5.7](../favorable-games-press-play-5/#letters) and [Part 6.6](../favorable-games-press-play-6/#letters). The letters that Part 7 adds are in [the table of letters](../favorable-games-press-play-7/#letters) on Part 7.6.
+:::
+
+## Breiman's bets make a row of triangles
+
+Now draw Breiman's bet for *every* amount of money. With three tosses left, the stones of the next row are at \$0, \$250, \$750 and \$1,000. If you hold one of these amounts, the nearest stone is no distance away, and so you bet nothing. You let the toss go by. If you hold a dollar more, you bet a dollar. If you hold \$50 more, you bet \$50. This goes on until you are halfway to the next stone, and from there the bet gets smaller again. So the bets make triangles. Their feet are the stones of the *next* row. Their tops are above the stones of your *own* row, \$125, \$500 and \$875.
+
+```{python}
+#| label: fig-sawtooth
+#| fig-cap: "Breiman's bet for every amount of money. The goal is \\$1,000. The upper picture is for three tosses left, and the dot is our \\$500. The lower one is for six tosses left."
+fig, axes = plt.subplots(2, 1, figsize=(7.4, 4.8), sharex=True)
+for ax, n in zip(axes, (3, 6), strict=True):
+    stones = [1000 * float(e) for e in dp.binomial_endpoints(n - 1)]
+    tops = [1000 * float(m) for m in dp.midpoints(n - 1)]
+    xs = sorted(stones + tops)
+    ys = [1000 * float(dp.tent(n - 1, F(x) / 1000)) for x in xs]
+    ax.fill_between(xs, ys, color=fp.PURPLE, alpha=0.14, lw=0)
+    ax.plot(xs, ys, color=fp.PURPLE, lw=2)
+    ax.set_ylim(0, 290)
+    ax.set_yticks([0, 125, 250])
+    ax.yaxis.set_major_formatter(dollars)
+    ax.set_ylabel("the bet")
+    ax.text(5, 250, f"{'three' if n == 3 else 'six'} tosses left", color=fp.INK)
+axes[0].plot(500, 250, "o", color=fp.AMBER, ms=8, zorder=4)
+axes[0].annotate("with \\$500, bet \\$250", (500, 250), xytext=(530, 248), color=fp.AMBER)
+axes[0].set_xticks([0, 250, 500, 750, 1000])
+axes[1].xaxis.set_major_formatter(dollars)
+axes[1].set_xlabel("the money that you hold")
+axes[1].set_xlim(0, 1000)
+fig.tight_layout()
+plt.show()
+```
+
+The upper picture is Breiman's Figure 2, in dollars. Its triangles are \$250, \$500 and \$250 wide, so the widths are as 1 to 2 to 1. In the lower picture they are as 1 to 5 to 10 to 10 to 5 to 1. These are rows of Pascal's triangle, and that is no accident. From one stone to the next you buy all the tickets that have one tail more, and Pascal's triangle counts them.
+
+## The price of a ticket and the order of the list do not depend on the coin
+
+One thing is missing in the caption of @fig-sawtooth: the coin. That is no mistake. The picture is the same for every coin that lands heads more often than tails.
+
+Now you can see why. We used two facts to find the best bets.
+
+1. **The price of a ticket.** With three tosses left, a ticket costs an eighth of the goal, because its money has to double three times. That depends only on what a winning bet pays, and your friend always pays even money. How often the coin lands heads plays no part in it.
+2. **The order on the shopping list.** You buy the tickets with the fewest tails first. That is right as long as a head is likelier than a tail. Whether the chance of a head is 51% or 99% does not change the order.
+
+With the same prices and the same order you buy the same tickets. (You only have to choose in the same way if two tickets are equally likely.) And with the same tickets you make the same bets.
+
+**The price of a ticket depends on what a win pays, and the order depends on the number of tails. The coin only decides how often your tickets win.**
+
+| The coin lands heads | Your best bet, with \$500 and three tosses | Your best chance, $p^3 + 3p^2 q$ |
+|:-:|:-:|:-:|
+| 51% of the time | \$250 | 51.5% |
+| 60% of the time | \$250 | 64.8% |
+| 75% of the time | \$250 | 84.4% |
+| 90% of the time | \$250 | 97.2% |
+| 99% of the time | \$250 | 99.97% |
+
+: Five coins, and always the same bet. {#tbl-coins}
+
+Look at the last line. The coin almost never lands tails, and still you don't bet everything. If you did, you would fail in one game out of 100. With an allowance of one tail you fail in only 3 games out of 10,000.
+
+For the Kelly gambler the coin is all that counts. They stake the chance of a head minus the chance of a tail. On these five coins that makes 2%, 20%, 50%, 80% and 98%. That is no contradiction, because they ask another question. They want to grow as fast as they can, and they have all the time in the world. You want to get over a line, and you have three tosses.
+
+(Two kinds of coins are missing. On a fair coin all the tickets are equally likely. Then \$500 buy four tickets out of eight, and your best chance is 50%. And if a coin lands *tails* more often, you turn everything around: you bet on tails, and you have an allowance of heads.)
+
+## A program that tries every bet finds the same bets on every coin
+
+If you don't trust the tickets, ask a program that simply tries all the bets on heads. It starts at the end of the game. With no tosses left you have won if you hold \$1,000, and you have lost if you don't. From there it works backwards, one toss at a time. For every amount of money it tries every bet, looks up the chance after a win and after a loss, and keeps the best. Computer scientists call this *dynamic programming*. The program counts money in steps of \$25, so \$1,000 are 40 steps.
+
+::: {.panel-tabset}
+### Python
+
+```{python}
+#| code-fold: false
+import numpy as np
+
+STEP = 25  # dollars
+
+
+def plan(p, tosses, goal=40):
+    """The best chance for every amount of money, and all the bets on heads that give it.
+
+    p is the chance of heads. Money is counted in steps. For more tosses take finer steps:
+    the goal has to be a multiple of 2**tosses, so that a ticket costs a whole number of them.
+    """
+    chance = np.zeros(goal + 1)
+    chance[goal] = 1  # no tosses left: you need the whole goal
+    for _ in range(tosses):
+        new, best_bets = [], []
+        for money in range(goal + 1):
+            bets = np.arange(min(money, goal - money) + 1)  # never more than you need
+            tries = p * chance[money + bets] + (1 - p) * chance[money - bets]
+            new.append(tries.max())
+            best_bets.append(bets[tries > tries.max() - 1e-9])  # 1e-9: forgive rounding errors
+        chance = np.array(new)
+    return chance, best_bets
+
+
+for p in (0.51, 0.60, 0.75, 0.90, 0.99):
+    chance, best_bets = plan(p, tosses=3)
+    for held in (500, 300):
+        money = held // STEP
+        print(f"{p:.0%} coin, ${held}: best chance {chance[money]:.4f}, best bets", *(STEP * best_bets[money]))
+```
+
+### R
+
+```{python}
+#| echo: false
+#| output: asis
+r_plan = rbridge.show("""
+STEP <- 25                             # dollars
+
+# p is the chance of heads. Money is counted in steps of $25.
+plan <- function(p, tosses, goal = 40) {
+  chance <- c(rep(0, goal), 1)         # chance[money + 1], with no tosses left
+  for (k in 1:tosses) {
+    new <- numeric(goal + 1)
+    best_bets <- vector("list", goal + 1)
+    for (money in 0:goal) {
+      bets <- 0:min(money, goal - money)
+      tries <- p * chance[money + bets + 1] + (1 - p) * chance[money - bets + 1]
+      new[money + 1] <- max(tries)
+      best_bets[[money + 1]] <- bets[tries > max(tries) - 1e-9]
+    }
+    chance <- new
+  }
+  list(chance = chance, best_bets = best_bets)
+}
+
+for (p in c(0.51, 0.60, 0.75, 0.90, 0.99)) {
+  found <- plan(p, tosses = 3)
+  for (held in c(500, 300)) {
+    money <- held / STEP
+    cat(sprintf("%.0f%% coin, $%d: best chance %.4f, best bets %s\\n", 100 * p, held,
+                found$chance[money + 1], paste(STEP * found$best_bets[[money + 1]], collapse = " ")))
+  }
+}
+""")
+```
+:::
+
+The program finds the same bets on all five coins. With \$500 only one bet is best, \$250. With \$300 there are two groups. You know the bets from \$0 to \$50. They go with the tickets HHH and THH. The bets from \$200 to \$300 go with two tickets that both begin with a head, HHH and HHT, or HHH and HTH. Their \$250 go on heads, and the \$50 that are left over may be added to the bet or taken off.
+
+```{python}
+#| include: false
+# The two tabs print the same last line.
+assert r_plan.strip("\n").splitlines()[-1] == (
+    f"{p:.0%} coin, ${held}: best chance {chance[money]:.4f}, best bets "
+    + " ".join(str(b) for b in STEP * best_bets[money])
+), r_plan
+# Breiman's bet is among the best ones for every number of steps, on every coin and for 1 to 6 tosses.
+for p in (0.51, 0.60, 0.75, 0.90, 0.99):
+    for left in range(1, 7):
+        chance, best_bets = plan(p, tosses=left, goal=960)
+        for money in range(961):
+            z = dp.tent(left - 1, F(money, 960)) * 960
+            assert z.denominator == 1 and int(z) in best_bets[money], (p, left, money, z)
+```
+
+## Move the coin, and the triangles stay where they are
+
+In the lab the goal is \$1,000. You choose the number of tosses that are left, the coin, and the money that you hold. The upper panel is the staircase of the best chances. The lower panel has Breiman's bet for every amount of money. And you can try a bet of your own. The last number shows your chance with it, if you play as well as possible afterwards.
+
+```{ojs}
+//| echo: false
+import {DEADLINE, staircase, binomialEndpoints, bestChance, chanceAfterBet, mostToBet, stoneBet, bestBets, fmtDollars, deadlineTiles} from "../../series/favorable-games/widgets/favkit.js"
+```
+
+```{ojs}
+//| echo: false
+staircaseAndTriangles = {
+  const WK = window.WK;
+  const W = 720, H = 452, L = 58, R = 18;
+  const UP = [30, 180], LOW = [232, 408]; // top and bottom of the two panels
+  const frame = WK.frame({
+    title: "The staircase and the triangles",
+    note: "Every bet is at even money, and the goal is $1,000. The grey triangle holds every bet on heads that makes sense: never more than you have, and never more than you need. The thick marks on the line are all the best bets on heads for the money that you hold."
+  });
+  const nS = WK.slider({label: "Tosses left", min: 1, max: DEADLINE.maxTosses, step: 1, value: 3, oninput: redraw});
+  const pS = WK.slider({label: "The coin lands heads", min: 51, max: 95, step: 1, value: 60, fmt: (v) => `${v}%`, oninput: redraw});
+  const mS = WK.slider({label: "You hold", min: 0, max: DEADLINE.goal, step: DEADLINE.moneyStep, value: 300, fmt: fmtDollars, oninput: redraw});
+  const bS = WK.slider({label: "Your own bet", min: 0, max: 300, step: DEADLINE.betStep, value: 100, fmt: fmtDollars, oninput: redraw});
+  frame.controls.append(nS.root, pS.root, mS.root, bS.root);
+  const svg = WK.svg(W, H);
+  frame.body.append(svg);
+  const tile = (label) => WK.stat({label, value: "–"});
+  const tiles = {
+    tickets: tile("Tickets that you can buy"),
+    best: tile("Your best chance"),
+    rule: tile("Breiman's bet"),
+    mine: tile("Your chance with your own bet")
+  };
+  frame.stats.append(...Object.values(tiles).map((t) => t.root));
+  const x = WK.lin([0, DEADLINE.goal], [L, W - R]);
+  const yUp = WK.lin([0, 1], [UP[1], UP[0]]);
+  const yLow = WK.lin([0, DEADLINE.goal / 2], [LOW[1], LOW[0]]);
+  const add = (tag, attrs, ...rest) => svg.appendChild(WK.h(tag, attrs, ...rest));
+  const text = (px, py, s, anchor = "start", fill = "ink", size = 13) =>
+    add("text", {x: px, y: py, "text-anchor": anchor, "font-size": size, fill}, s);
+
+  function redraw() {
+    const n = nS.get(), p = pS.get() / 100, money = mS.get();
+    if (Number(bS.input.max) !== mostToBet(money)) {
+      bS.input.max = mostToBet(money); // the browser pulls the bet down to the new maximum
+      bS.set(bS.get(), true);
+    }
+    const bet = bS.get();
+    WK.clear(svg);
+    for (const m of [0, 250, 500, 750, 1000]) {
+      for (const [top, bottom] of [UP, LOW]) {
+        add("line", {x1: x(m), x2: x(m), y1: top, y2: bottom, stroke: "rule", "stroke-width": 1});
+      }
+      text(x(m), LOW[1] + 18, fmtDollars(m), m === 1000 ? "end" : "middle", "muted", 12);
+    }
+    for (const c of [0, 0.5, 1]) text(L - 8, yUp(c) + 4, `${100 * c}%`, "end", "muted", 12);
+    for (const b of [0, 250, 500]) text(L - 8, yLow(b) + 4, fmtDollars(b), "end", "muted", 12);
+    text(L, UP[0] - 12, "Your best chance to have $1,000 in time");
+    text(L, LOW[0] - 12, "The bet");
+    text(W - R, LOW[0] - 12, "your own bet", "end", "c3");
+    text(W - R - 100, LOW[0] - 12, "all the best bets", "end", "c2");
+    text(W - R - 222, LOW[0] - 12, "Breiman's bet", "end", "c1");
+    text((L + W - R) / 2, H - 6, "the money that you hold", "middle", "muted", 12);
+
+    // the staircase
+    const steps = staircase(p, n), many = 2 ** n;
+    let stairs = `M${x(0)},${yUp(0)}`;
+    for (let k = 1; k <= many; k++) stairs += `H${x((DEADLINE.goal * k) / many)}V${yUp(steps[k])}`;
+    add("path", {d: stairs, fill: "none", stroke: "c1", "stroke-width": 2});
+
+    // every bet that makes sense, and Breiman's triangles
+    add("path", {d: `M${x(0)},${yLow(0)}L${x(500)},${yLow(500)}L${x(1000)},${yLow(0)}Z`, fill: "rule", "fill-opacity": 0.35});
+    const stones = binomialEndpoints(n - 1).map((e) => DEADLINE.goal * e);
+    let saw = `M${x(0)},${yLow(0)}`;
+    for (let k = 1; k < stones.length; k++) {
+      const half = (stones[k] - stones[k - 1]) / 2;
+      saw += `L${x(stones[k] - half)},${yLow(half)}L${x(stones[k])},${yLow(0)}`;
+    }
+    add("path", {d: saw, fill: "c1", "fill-opacity": 0.12, stroke: "c1", "stroke-width": 2});
+
+    // where the reader stands
+    add("line", {x1: x(money), x2: x(money), y1: yLow(0), y2: yLow(mostToBet(money)), stroke: "muted", "stroke-width": 1});
+    for (const [a, b] of bestBets(p, n, money)) {
+      add("line", {x1: x(money), x2: x(money), y1: yLow(a) + 2, y2: yLow(b) - 2, stroke: "c2", "stroke-width": 9, "stroke-opacity": 0.75});
+    }
+    add("circle", {cx: x(money), cy: yLow(stoneBet(n, money)), r: 5, fill: "c1"});
+    add("circle", {cx: x(money), cy: yLow(bet), r: 6, fill: "c3", stroke: "surface", "stroke-width": 1.5});
+    add("circle", {cx: x(money), cy: yUp(bestChance(p, n, money)), r: 5, fill: "c1"});
+    if (money < DEADLINE.goal) {
+      add("circle", {cx: x(money), cy: yUp(chanceAfterBet(p, n, money, bet)), r: 6, fill: "c3", stroke: "surface", "stroke-width": 1.5});
+    }
+    const now = deadlineTiles(p, n, money, bet);
+    for (const key of Object.keys(tiles)) tiles[key].set(now[key]);
+  }
+  redraw();
+  return frame.root;
+}
+```
+
+Try three things. Each step starts with what to do, in bold. Do it, guess what you will see, and only then read on.
+
+1. **Move the coin from 51% to 95%.** The staircase moves, and your best chance moves with it. The triangles and Breiman's bet stay where they are.
+2. **Go back to the 60% coin, and change your own bet.** You hold \$300. Up to a bet of \$50 your chance is 36.0%. With 50 cents more it falls to 21.6%, because after a tail you would hold \$249.50, and the ticket HH costs \$250. From \$200 on your chance is 36.0% again. These are the two thick marks on the line.
+3. **Hold \$500, and go from three tosses to four.** Your best chance stays at 64.8%, and Breiman's bet is \$0. So the extra toss is worth nothing. Can you see why? Look for \$500 in [the table of stepping stones on Part 7.2](../favorable-games-nearest-stone/#tbl-stones).
+
+## Part 7.3 in three sentences
+
+1. Draw Breiman's bet for every amount of money, and you get triangles whose feet are the stepping stones of the next row, and whose widths are a row of Pascal's triangle.
+2. The picture is the same for every coin that favours heads, because the price of a ticket depends only on what a win pays, and the order of the shopping list depends only on the number of tails.
+3. The coin decides only how often your tickets win: with \$500 and three tosses the best bet is \$250 on every such coin, and the best chance is $p^3 + 3p^2 q$.
+
+::: {.callout-tip}
+## Try it yourself: other coins, and four tosses
+
+1. The goal is \$1,600, there are four tosses left, and you hold \$500. On the 60% coin you bet \$300, and your best chance is 47.5% ([Part 7.2](../favorable-games-nearest-stone/)). What changes on a coin that lands heads 75% of the time?
+2. The same game, with four tosses left. Where are the feet of the triangles, and where are their tops? How high are they? How do their widths compare?
+3. A coin lands heads only 40% of the time. You hold \$500, you need \$1,000, and there are three tosses left. What is your first bet, and what is your best chance?
+4. The program never tries a bet that is larger than `goal - money`. Why may it leave those out?
+:::
+
+::: {.callout-note collapse="true"}
+## Answers
+
+1. You buy the same tickets and make the same bets. Only the chance changes, to $0.75^4 + 4 \times 0.75^3 \times 0.25 = 0.3164 + 0.4219 = 0.7383$.
+2. The feet are the stepping stones of the next row, where three tosses are left: \$0, \$200, \$800, \$1,400 and \$1,600. The tops are above the stones of your own row: \$100, \$500, \$1,100 and \$1,500. A top is as high as the way to the next foot, so the heights are \$100, \$300, \$300 and \$100. The widths are \$200, \$600, \$600 and \$200. They are as 1 to 3 to 3 to 1, which is a row of Pascal's triangle.
+3. Turn everything around. Now a tail is likelier than a head, so the likeliest tickets are the ones with the fewest *heads*: TTT, TTH, THT and HTT. Three of them begin with a tail and one with a head, so you bet $375 - 125 = 250$ dollars on tails. Your best chance is $0.6^3 + 3 \times 0.6^2 \times 0.4 = 64.8\%$, as on the 60% coin.
+4. A bet of `goal - money` takes you exactly to the goal if you win. A larger bet takes you past the goal, which is no better, and it costs you more if you lose. So a larger bet is never better than this one.
+:::
+
+Next comes [Part 7.4](../favorable-games-kelly-catches-up/). The Kelly gambler stakes 20% on the 60% coin, whatever the deadline. What does that look like in tickets, and what happens if Kelly gets more time?
+
+{{< series-nav bottom >}}
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| include: false
+# Cover: the best chance moves with the coin, the bets do not.
+grid = np.arange(1001)
+fig, (top, low) = plt.subplots(2, 1, figsize=(1200 / 140, 630 / 140), sharex=True, height_ratios=[3, 2])
+for p, colour, where in ((F(9, 10), fp.TEAL, (135, 0.80)), (F(3, 5), fp.AMBER, (262, 0.41)), (F(51, 100), fp.MUTED, (640, 0.46))):
+    top.step(grid, [float(dp.phi(p, 3, F(int(m), 1000))) for m in grid], where="post", color=colour, lw=2.4)
+    top.text(*where, f"{float(p):.0%} coin", color=colour, fontsize=12)
+top.set_ylim(0, 1.05)
+top.yaxis.set_major_formatter(percent)
+top.set_yticks([0, 0.5, 1])
+top.set_ylabel("best chance", fontsize=11)
+xs = [0, 125, 250, 500, 750, 875, 1000]
+ys = [1000 * float(dp.tent(2, F(x, 1000))) for x in xs]
+low.fill_between(xs, ys, color=fp.PURPLE, alpha=0.16, lw=0)
+low.plot(xs, ys, color=fp.PURPLE, lw=2.6)
+low.text(740, 190, "the same for all three coins", color=fp.PURPLE, fontsize=12)
+low.set_ylim(0, 290)
+low.set_yticks([0, 250])
+low.yaxis.set_major_formatter(dollars)
+low.set_ylabel("best bet", fontsize=11)
+low.set_xlim(0, 1000)
+low.xaxis.set_major_formatter(dollars)
+low.set_xlabel("what you hold, with three tosses left to reach \\$1,000", fontsize=11)
+fig.suptitle("Three coins, three staircases, one row of triangles", fontsize=14, fontweight="bold")
+fig.tight_layout()
+fp.save_cover(fig, ".")
+```
