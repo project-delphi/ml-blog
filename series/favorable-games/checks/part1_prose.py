@@ -420,7 +420,7 @@ appears("so they hold $1.1^7 \\times 0.9^3 = 1.42$ dollars")
 # Part 1.1, its three sentences
 say("all in: the mean grows by 20% a toss", 2 * p - 1, 0.20, 1e-12)
 appears(
-    "the mean of your money grows by 20% at every toss, while with probability 1 you go broke"
+    "after $n$ tosses the mean of your money is $1.2^n$, while the chance that you hold anything is $0.6^n$"
 )
 
 # Part 1.2, twenty gamblers settle. The cell asserts the same numbers when it draws them.
@@ -570,6 +570,437 @@ say("rows in the table of random variables", len(table_rows), 7, 0)
 appears("The four pages of Part 1 brought in seven random variables")
 for slug in PAGES[1:]:
     holds(f"Part 1.1 links to {slug}", f"(../{slug}/)" in POSTS[0].read_text())
+
+
+# --- the second pass: every amount as a function of n, and what it does as n grows ---------------
+
+
+def share_ahead(f):
+    """The share of heads above which a stake f ends ahead of its start."""
+    return -ln(1 - f) / (ln(1 + f) - ln(1 - f))
+
+
+def share_mean(f, p=0.6):
+    """The share of heads from which a stake f reaches the mean."""
+    return (ln(1 + (2 * p - 1) * f) - ln(1 - f)) / (ln(1 + f) - ln(1 - f))
+
+
+def heads_above(n, share, p=0.6):
+    """P(H > share * n), for a share that is not a whole number of heads."""
+    return float(binom.sf(math.floor(share * n), n, p))
+
+
+def heads_from(n, share, p=0.6):
+    """P(H >= share * n)."""
+    return float(binom.sf(math.ceil(share * n) - 1, n, p))
+
+
+def heads_below(n, share, p=0.6):
+    """P(H < share * n), for a share that is not a whole number of heads."""
+    return float(binom.cdf(math.floor(share * n), n, p))
+
+
+def mid_factor(f, p=0.6):
+    return (1 + f) ** p * (1 - f) ** (1 - p)
+
+
+# Your multiple as a function of the number of heads, Z_n = g(N_n) (Ravi, 2026-12-20): the
+# mean of g(N_n) is the binomial-theorem form, the product form when the chances differ,
+# g(np) is the gambler in the middle, and SD[L_n] = sigma sqrt(n). Checked by brute force.
+def g(h, n, f):
+    return (1 + f) ** h * (1 - f) ** (n - h)
+
+
+for n, f, p in ((10, 0.1, 0.6), (37, 0.4, 0.55), (60, 1.0, 0.6), (25, 0.2, 0.5)):
+    q = 1 - p
+    by_sum = sum(g(h, n, f) * binom.pmf(h, n, p) for h in range(n + 1))
+    holds(
+        f"1.1: E[g(N_n)] = [1 + (p - q)f]^n at n={n}, f={f}, p={p}",
+        math.isclose(by_sum, (1 + (p - q) * f) ** n, rel_tol=1e-9),
+    )
+    mean_log = (
+        sum(math.log(g(h, n, f)) * binom.pmf(h, n, p) for h in range(n + 1))
+        if f < 1
+        else None
+    )
+    if mean_log is not None:
+        rate = p * math.log1p(f) + q * math.log1p(-f)
+        holds(
+            f"1.2: E[L_n] = n mu(f) at n={n}, f={f}",
+            math.isclose(mean_log, n * rate, rel_tol=1e-9),
+        )
+        holds(
+            f"1.2: g(np) = e^(n mu) at n={n}, f={f}",
+            math.isclose(g(n * p, n, f), math.exp(n * rate), rel_tol=1e-12),
+        )
+        holds(
+            f"1.2: E[g(N_n)] > g(np) at n={n}, f={f}", by_sum > g(n * p, n, f) or f == 0
+        )
+        var_log = sum(
+            (math.log(g(h, n, f)) - n * rate) ** 2 * binom.pmf(h, n, p)
+            for h in range(n + 1)
+        )
+        sigma = math.sqrt(p * q) * math.log((1 + f) / (1 - f))
+        holds(
+            f"1.4: SD[L_n] = sigma sqrt(n) at n={n}, f={f}",
+            math.isclose(math.sqrt(var_log), sigma * math.sqrt(n), rel_tol=1e-9),
+        )
+# chances that differ from toss to toss: brute force over every one of the 2^8 orders
+chances = [0.6, 0.55, 0.7, 0.5, 0.65, 0.6, 0.52, 0.8]
+for f in (0.1, 0.4):
+    total = 0.0
+    for bits in range(2 ** len(chances)):
+        chance, multiple = 1.0, 1.0
+        for k, pk in enumerate(chances):
+            head = bits >> k & 1
+            chance *= pk if head else 1 - pk
+            multiple *= (1 + f) if head else (1 - f)
+        total += chance * multiple
+    product = math.prod(1 + (pk - (1 - pk)) * f for pk in chances)
+    holds(
+        f"1.1: E[Z_n] = prod [1 + (p_k - q_k) f] at f={f}, eight unequal chances",
+        math.isclose(total, product, rel_tol=1e-12),
+    )
+appears(
+    "\\mathbb{E}[Z_n] = \\prod_{k=1}^{n} \\bigl[p_k (1 + f) + q_k (1 - f)\\bigr] = \\prod_{k=1}^{n} \\bigl[1 + (p_k - q_k) f\\bigr]"
+)
+appears("Z_n = \\frac{S_n}{S_0} = g(N_n)")
+appears("&= \\bigl[1 + (p - q)f\\bigr]^n .")
+appears("so $\\mathbb{E}[L_n] = np \\log(1 + f) + nq \\log(1 - f) = n\\,\\mu(f)$")
+appears("= \\sqrt{npq} \\times \\log\\frac{1 + f}{1 - f} = \\sigma(f)\\sqrt{n}")
+
+# Part 1.1
+holds(
+    "1.1: all in, the middle has money after one toss and none after two",
+    0.6 > 0.5 > 0.6**2,
+)
+say("1.1: the middle's number at 10%", mid_factor(0.1), 1.0152, 5e-5)
+say("1.1: the middle's number at 40%", mid_factor(0.4), 0.9976, 5e-5)
+holds(
+    "1.1: below 1 by about a quarter of a percent",
+    0.0020 < 1 - mid_factor(0.4) < 0.0030,
+)
+say(
+    "1.1: cents of each dollar after 1,000 tosses at 40%",
+    100 * mid_factor(0.4) ** 1000,
+    8.7,
+    0.05,
+)
+# The world's GDP in 2025, about $117 trillion (nkit.js WORLD_GDP): the first toss after
+# which a dollar has become more than that.
+WORLD_GDP = 1.17e14
+for label, factor, quoted in (
+    ("at 10%, the mean", 1.02, 1636),
+    ("at 10%, the middle", mid_factor(0.1), 2154),
+    ("all in, the mean", 1.2, 178),
+):
+    first = math.floor(math.log(WORLD_GDP) / math.log(factor)) + 1
+    holds(
+        f"1.1: {label} passes the world's GDP after {quoted:,} tosses", first == quoted
+    )
+    appears(f"after {quoted:,}")
+say(
+    "1.1: 5.9e37 over the world's GDP, in units of 1e23",
+    1.19**500 / WORLD_GDP / 1e23,
+    5,
+    0.5,
+)
+appears(
+    "the $5.9 \\times 10^{37}$ of the hundred gamblers' lab is about $5 \\times 10^{23}$ times the world's GDP"
+)
+say("1.1: the share of heads to end ahead at 10%", share_ahead(0.1), 0.525, 5e-4)
+say("1.1: the share of heads to reach the mean at 10%", share_mean(0.1), 0.624, 5e-4)
+say("1.1: the share of heads to end ahead at 40%", share_ahead(0.4), 0.603, 5e-4)
+say(
+    "1.1: P(ahead) at 10% after 100 tosses",
+    heads_above(100, share_ahead(0.1)),
+    0.94,
+    0.005,
+)
+holds(
+    "1.1: after 1,000 it misses 1 by less than one in a million",
+    1 - heads_above(1000, share_ahead(0.1)) < 1e-6,
+)
+for n, quoted, tol in ((100, 0.31, 0.005), (1000, 0.064, 5e-4), (10000, 5.7e-7, 5e-9)):
+    say(
+        f"1.1: P(the mean or more) at 10% after {n:,}",
+        heads_from(n, share_mean(0.1)),
+        quoted,
+        tol,
+    )
+for n, quoted in ((100, 0.46), (1000, 0.44), (10000, 0.28)):
+    say(
+        f"1.1: P(ahead) at 40% after {n:,}",
+        heads_above(n, share_ahead(0.4)),
+        quoted,
+        0.005,
+    )
+holds(
+    "1.1: on any coin that favours you, the mean needs more heads than p",
+    all(
+        share_mean(f, pp) > pp
+        for pp in np.linspace(0.51, 0.99, 25)
+        for f in np.linspace(0.01, 0.99, 50)
+    ),
+)
+say("1.1 step 1: 1.2^100", 1.2**100 / 1e7, 8.3, 0.05)
+say("1.1 step 1: 0.6^100", 0.6**100 / 1e-23, 6.5, 0.05)
+say("1.1 step 2: 1.02^100", 1.02**100, 7.24, 0.005)
+say("1.1 step 2: the middle at 10% after 100", mid_factor(0.1) ** 100, 4.50, 0.005)
+say(
+    "1.1 step 2: 1.02^10000, mantissa", 10 ** (10000 * math.log10(1.02) - 86), 1.0, 0.05
+)
+say(
+    "1.1 step 2: the middle after 10,000, mantissa",
+    10 ** (10000 * math.log10(mid_factor(0.1)) - 65),
+    2.1,
+    0.05,
+)
+say("1.1 step 3: 1.08^100", 1.08**100, 2200, 0.5)
+say("1.1 step 3: the middle at 40% after 100", mid_factor(0.4) ** 100, 0.783, 5e-4)
+say("1.1 step 3: the middle at 40% after 1,000", mid_factor(0.4) ** 1000, 0.0866, 5e-5)
+say(
+    "1.1 step 4: the middle at 38% after 10,000",
+    mid_factor(0.38) ** 10000 / 1e8,
+    6.9,
+    0.05,
+)
+say(
+    "1.1 step 4: the middle at 39% after 10,000", mid_factor(0.39) ** 10000, 0.256, 5e-4
+)
+holds(
+    "1.1 step 4: the brink lies between 38% and 39%", 0.38 < K.coin_critical(0.6) < 0.39
+)
+holds(
+    "1.1 answer 4: the share to end ahead has no p in it",
+    abs(share_ahead(0.1) - 0.525) < 5e-4,
+)
+
+# Part 1.2
+log_mean = ln(1.02)
+say("1.2: the log of the mean factor at 10%", log_mean, 0.0198, 5e-5)
+say("1.2: the gap between the two rates", log_mean - mu(0.1), 0.00476, 5e-6)
+say(
+    "1.2: the middle over the mean after 100",
+    math.exp(-100 * (log_mean - mu(0.1))),
+    0.621,
+    5e-4,
+)
+say("1.2: ... after 1,000", math.exp(-1000 * (log_mean - mu(0.1))), 0.0086, 5e-5)
+say(
+    "1.2 step 2: ... after 1,000, three figures",
+    math.exp(-1000 * (log_mean - mu(0.1))),
+    0.00856,
+    5e-6,
+)
+holds(
+    "1.2: the log of the mean beats the mean of the log at every stake above 0",
+    all(ln(1 + 0.2 * f) > mu(f) for f in np.linspace(0.001, 0.99, 200)),
+)
+
+
+def near(n, p=0.6, width=0.01):
+    lo, hi = math.ceil(n * (p - width) - 1e-9), math.floor(n * (p + width) + 1e-9)
+    return float(binom.cdf(hi, n, p) - binom.cdf(lo - 1, n, p))
+
+
+for n, quoted in ((100, 0.24), (1000, 0.50), (10000, 0.96)):
+    say(
+        f"1.2: P(share of heads within a point of p) after {n:,}",
+        near(n),
+        quoted,
+        0.005,
+    )
+say(
+    "1.2: one point of heads moves the average step by",
+    0.01 * ln(1.1 / 0.9),
+    0.0020,
+    5e-5,
+)
+say("1.2 step 3: the growth rate at 40%", mu(0.4), -0.0024, 5e-5)
+say("1.2 step 3: the log of the mean factor at 40%", ln(1.08), 0.077, 5e-4)
+say("1.2 step 4: the growth rate at 10% on a fair coin", mu(0.1, 0.5), -0.0050, 5e-5)
+say("1.2 answer 4: log 1.04", ln(1.04), 0.03922, 5e-6)
+say("1.2 answer 4: the gap on the 70% coin", ln(1.04) - mu(0.1, 0.7), 0.00411, 5e-6)
+say("1.2 answer 4: e^-0.411", math.exp(-100 * (ln(1.04) - mu(0.1, 0.7))), 0.66, 0.005)
+
+# Part 1.3
+
+
+def kelly_share(f, fs=0.2):
+    """The share of heads that leaves Kelly level with the stake f on the same tosses."""
+    a, b = ln((1 + fs) / (1 + f)), ln((1 - fs) / (1 - f))
+    return -b / (a - b)
+
+
+say("1.3: Kelly is ahead of 10% above this share", kelly_share(0.1), 0.575, 5e-4)
+say("1.3: Kelly is ahead of 40% below this share", kelly_share(0.4), 0.651, 5e-4)
+for n, quoted, tol in ((100, 0.70, 0.005), (1000, 0.94, 0.005)):
+    say(
+        f"1.3: P(Kelly ahead of 10%) after {n:,}",
+        heads_above(n, kelly_share(0.1)),
+        quoted,
+        tol,
+    )
+say(
+    "1.3: ... after 10,000 it misses 1 by",
+    (1 - heads_above(10000, kelly_share(0.1))) / 1e-7,
+    2.1,
+    0.05,
+)
+say(
+    "1.3: P(Kelly ahead of 40%) after 100",
+    heads_below(100, kelly_share(0.4)),
+    0.87,
+    0.005,
+)
+say(
+    "1.3: ... after 1,000 it misses 1 by",
+    (1 - heads_below(1000, kelly_share(0.4))) / 1e-4,
+    4.1,
+    0.05,
+)
+say("1.3: e^mu*", math.exp(mu(0.2)), 1.0203, 5e-5)
+say("1.3: mu* - mu(10%)", mu(0.2) - mu(0.1), 0.0051, 5e-5)
+say("1.3: mu* - mu(40%)", mu(0.2) - mu(0.4), 0.0226, 5e-5)
+for n, quoted, tol in ((100, 1.66, 0.005), (1000, 163, 0.5)):
+    say(
+        f"1.3: Kelly's middle over 10%'s after {n:,}",
+        math.exp(n * (mu(0.2) - mu(0.1))),
+        quoted,
+        tol,
+    )
+say(
+    "1.3: ... after 10,000, mantissa",
+    10 ** (10000 * (mu(0.2) - mu(0.1)) / ln(10) - 22),
+    1.3,
+    0.05,
+)
+holds(
+    "1.3: the share to end ahead rises with the stake",
+    all(np.diff([share_ahead(f) for f in np.linspace(0.01, 0.99, 99)]) > 0),
+)
+say(
+    "1.3: at the brink the share to end ahead is p",
+    share_ahead(K.coin_critical(0.6)),
+    0.6,
+    1e-9,
+)
+for f, quoted in ((0.38, 0.70), (0.39, 0.49), (0.40, 0.28)):
+    say(
+        f"1.3 step 4: P(ahead) at {f:.0%} after 10,000",
+        heads_above(10000, share_ahead(f)),
+        quoted,
+        0.005,
+    )
+say(
+    "1.3 answer 4: Kelly (40%) against 20% on the 70% coin",
+    kelly_share(0.2, 0.4),
+    0.651,
+    5e-4,
+)
+
+# Part 1.4
+sig = lambda f, p=0.6: math.sqrt(p * (1 - p)) * ln((1 + f) / (1 - f))  # noqa: E731
+say("1.4: sqrt(pq)", math.sqrt(0.24), 0.490, 5e-4)
+say("1.4: sigma at the best stake", sig(0.2), 0.199, 5e-4)
+say("1.4: sigma over mu", sig(0.2) / mu(0.2), 9.86, 0.005)
+for n, quoted, tol in (
+    (10, 3.12, 0.005),
+    (97, 1, 0.005),
+    (100, 0.99, 0.005),
+    (500, 0.44, 0.005),
+    (10000, 0.10, 0.005),
+):
+    say(
+        f"1.4: luck over growth after {n:,}",
+        sig(0.2) / (mu(0.2) * math.sqrt(n)),
+        quoted,
+        tol,
+    )
+say("1.4: behind below this share at the best stake", share_ahead(0.2), 0.550, 5e-4)
+for n, quoted, tol in (
+    (10, 0.37, 0.005),
+    (100, 0.18, 0.005),
+    (500, 0.013, 5e-4),
+    (1000, 0.00074, 5e-6),
+):
+    say(
+        f"1.4: P(behind) at 20% after {n:,}",
+        heads_below(n, share_ahead(0.2)),
+        quoted,
+        tol,
+    )
+say("1.4: ... after 10,000", heads_below(10000, share_ahead(0.2)) / 1e-24, 3.6, 0.05)
+say("1.4: one in 77 after 500", 1 / heads_below(500, share_ahead(0.2)), 77, 0.5)
+say(
+    "1.4 step 2: level point on the 51% coin at 2%",
+    (sig(0.02, 0.51) / mu(0.02, 0.51)) ** 2,
+    9997,
+    0.5,
+)
+say(
+    "1.4 step 2: P(behind) there after 10,000",
+    heads_below(10000, share_ahead(0.02), 0.51),
+    0.16,
+    0.005,
+)
+say(
+    "1.4 step 2: P(behind) on our coin at 97",
+    heads_below(97, share_ahead(0.2)),
+    0.16,
+    0.005,
+)
+say("1.4 step 3: growth rate at 30%", mu(0.3), 0.0147, 5e-5)
+say("1.4 step 3: level point at 10%", (sig(0.1) / mu(0.1)) ** 2, 43, 0.5)
+say("1.4 step 3: level point at 30%", (sig(0.3) / mu(0.3)) ** 2, 423, 0.5)
+say(
+    "1.4 step 3: P(behind) at 10% after 1,000",
+    heads_below(1000, share_ahead(0.1)) / 1e-7,
+    9.2,
+    0.05,
+)
+say(
+    "1.4 step 3: P(behind) at 30% after 1,000",
+    heads_below(1000, share_ahead(0.3)),
+    0.065,
+    5e-4,
+)
+say(
+    "1.4 step 3: ten times sooner",
+    (sig(0.3) / mu(0.3)) ** 2 / (sig(0.1) / mu(0.1)) ** 2,
+    10,
+    0.5,
+)
+for n, quoted in ((1000, 0.56), (10000, 0.72)):
+    say(
+        f"1.4 step 4: P(behind) at 40% after {n:,}",
+        heads_below(n, share_ahead(0.4)),
+        quoted,
+        0.005,
+    )
+
+# Part 1.5
+for n, quoted, tol in ((10, 0.65, 0.005), (100, 5.6, 0.05), (500, 6100, 50)):
+    say(
+        f"1.5: SD over mean of the fortune after {n:,}",
+        math.sqrt((1.12 / 1.04**2) ** n - 1),
+        quoted,
+        tol,
+    )
+for n, quoted, tol in (
+    (10, 0.62, 0.005),
+    (100, 0.82, 0.005),
+    (500, 0.985, 5e-4),
+    (1000, 0.999, 5e-4),
+):
+    say(
+        f"1.5: P(below the mean) at 20% after {n:,}",
+        1 - heads_from(n, share_mean(0.2)),
+        quoted,
+        tol,
+    )
+appears("Seven things are worth knowing about this table.")
 
 print(f"\n{sum(rows)}/{len(rows)} checks passed")
 raise SystemExit(0 if all(rows) else 1)

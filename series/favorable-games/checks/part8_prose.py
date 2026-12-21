@@ -417,8 +417,8 @@ c.prose(
     math.floor(tens),
 )
 c.prose(
-    r"With 3.1% per half-hour, \$1 becomes more than all the money in the world, roughly $10^{14}$ dollars, in <> days.",
-    14 * math.log(10) / average_step(T[100]) / 48,
+    r"With 3.1% per half-hour, \$1 becomes more than everything that the whole world produced in 2025, its GDP of about \$117 trillion, in <> days.",
+    math.log(1.17e14) / average_step(T[100]) / 48,  # world GDP in 2025
     about=True,
 )
 weeks = len(bets) // 336

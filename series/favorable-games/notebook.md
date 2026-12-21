@@ -33,7 +33,7 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
       "The split into pages" at the end of this file. All ten parts are cut (last: Part 10, `459fc196`),
       and one reader has reviewed each part's pages, with every finding worked in (Parts 9 and 10 in the
       two commits after it). **Next: the second pass below**
-- [ ] **Second pass, after the split is done** (Ravi, 2026-12-20: "Let's put expressions and their limits as
+- [ ] **Second pass, in progress** (see "The second pass: as n grows" at the end of this file; Ravi, 2026-12-20: "Let's put expressions and their limits as
       number of tosses goes large in the prose. For example the mean and median in part 1. Do this for each
       part. Add some interactivity in each decimal post. Clarity is vitally important. You can do this after
       the first pass is done."). Two jobs, page by page, once every part is cut:
@@ -651,3 +651,87 @@ the two reports (`split-part9-reader.md`, `split-part10-reader.md`), all worked 
   between 0% and more than 500%). `check_part9.mjs` asserts those outcomes.
 - Why half the stake doesn't halve the fall: say it in logs. A fall of 86% takes 1.98 off the log;
   half of that is a fall of 63%, and the smaller drag takes it to 55%.
+
+## The second pass: as n grows
+
+Ravi, 2026-12-20, after the split was pushed: "yes, push. And do the second pass, expression in n and
+probs, add something to play with in every page." Part 1 is the pilot.
+
+**The shape, on every story page.** One new section, just before "Part N.M in three sentences", with a
+heading that states what happens as $n$ grows ("As the tosses go on, …"). It holds:
+
+1. `@tbl-n`: *After $n$ tosses | In letters | On our coin | As $n$ grows*. One row per amount the page
+   follows, general case first. Most rows are one number raised to the power $n$, so the question for
+   each is whether that number is above 1 or below it.
+2. The chances that depend on $n$, written as binomial sums over a share of heads
+   ($\sum_{h > c\,n} \operatorname{binom}(n, h, p)$), with what each does as $n$ grows. The law of large
+   numbers turns each into a comparison of two shares: the share you need against the $p$ the coin gives.
+   Quote values at 100, 1,000 and 10,000 tosses.
+3. A lab, `nLab("N.M")`, then four numbered steps whose numbers are tiles of the lab.
+
+**Your multiple as a function of the number of heads.** Ravi, 2026-12-20: "One key note is that
+E[g(H_i)] where H_i is the [number] of heads, and g(H_i) = (1+f)^H_i(1-f)^(n-H_i) and H_i~Bernoulli(p_i),
+also how the number of heads can be binomial [i]f all p_i are the same. Use for the expression of S_n/S_0.
+This and similar should be shown and used." Page 1.1 (`#heads`) now defines $H_k \sim
+\text{Bernoulli}(p_k)$, $N_n = H_1 + \cdots + H_n$ (a new letter: $H_k$ was already one toss, and $N_n$
+was free), $Z_n = S_n/S_0 = g(N_n)$ with $g(h) = (1+f)^h(1-f)^{n-h}$, $N_n \sim \text{Binomial}(n, p)$
+when every $p_k = p$, and derives $\mathbb{E}[g(N_n)] = [1 + (p-q)f]^n$ by the binomial theorem, and
+$\prod_k [1 + (p_k - q_k)f]$ when the chances differ. The other pages use it: the middle is $g(np)$
+because $g$ rises with $h$ (1.1); $L_n$ is a straight-line function of $N_n$, so $\mathbb{E}[L_n] = n\mu$,
+and $g$ is curved, so $\mathbb{E}[g(N_n)] > g(np)$ (1.2); Kelly's lead is a function of $N_n$ (1.3);
+$\operatorname{SD}[L_n] = \sqrt{npq}\log\frac{1+f}{1-f} = \sigma\sqrt n$ (1.4); 1.5's tables carry $N_n$
+and $g$. **Every later part does the same with its own $g$**: at odds $o$,
+$g(h) = (1 + (o-1)f)^h (1-f)^{n-h}$ and $\mathbb{E} = [1 + (po - 1)f]^n$; when the bets change (2.3), the
+product over $k$ with $p_k$, $o_k$, $f_k$; with several outcomes (Part 5's horses), counts
+$N_{n,i}$ with a multinomial distribution. Part 7.5's "$n - (H_1 + \cdots + H_n)$" becomes $n - N_n$
+when Part 7 is done.
+
+A lab page (N.last) has its play lab already. It gets a bullet in its table box instead ("As $n$ grows,
+…"), and the count of "things worth knowing" goes up by one.
+
+**Files.** `widgets/nkit.js` holds one spec per page (sliders, panels against $n$ on a log axis, tiles
+with "as n grows: …" under each) as pure functions. `widgets/nlab.js` draws any spec.
+`widgets/check_nlab.mjs` checks the chances against brute-force sums, and holds a table of every step:
+the tile at those settings must read what the step says, and the page must say it. Each
+`checks/partN_prose.py` gets a block that recomputes every new number with scipy, independently.
+
+**Ideas that Part 1 found, for later parts to reuse.**
+
+- The share of heads that leaves a stake where it started, $c(f) = \log\frac{1}{1-f} / \log\frac{1+f}{1-f}$
+  (52.5% at 10%, 55.0% at 20%, 60.3% at 40%), rises with the stake, and equals $p$ exactly at the brink.
+- The mean needs a larger share of heads than $p$ at every stake, because the log of the mean factor
+  beats the mean of the log. So the chance of reaching the mean goes to 0 while the mean grows.
+- Growth and luck are level sooner at a smaller stake: 43 tosses at 10%, 97 at 20%, 423 at 30%, though
+  10% and 30% grow at nearly the same rate.
+- At the level point about one gambler in six is behind, on any coin (0.16 at 97 tosses on ours, and at
+  10,000 on the 51% coin at 2%).
+
+**Fortunes no one could pay.** Ravi, 2026-12-20, mid-pass: "We should [say] that some of these
+exponentials of wealth numbers are impossible, because it's more than the GDP of big countries.
+Particularly for the real world data as well." The yardstick is the world's GDP in 2025, about \$117
+trillion (a secondary source citing the IMF's October 2025 outlook; 2024 was about \$111 trillion), and
+the United States' share, about \$31 trillion (BEA via FRED, GDPA 2025 = 30,861 billion). It is
+`WORLD_GDP = 1.17e14` in `nkit.js`, drawn as a dotted line on every money panel (`world: true`), and a
+money tile (`log:`) says "Already more than the world's GDP for a year" once a dollar passes it. Page 1.1
+says it once in prose (a dollar at 10% passes it after 1,636 tosses, the middle after 2,154, all in
+after 178); later pages point back rather than repeat. Page 8.3 now measures the electricity fortune
+against it. The pages on real prices (Parts 6 and 10, and 8.3) need it most: when their second pass
+asks what a growth rate does as the years go on, say when a fortune would pass the United States' or
+the world's GDP, and that the market would stop paying long before.
+
+**Pitfalls met.** A five-decimal print (−0.00245) misled a four-decimal claim: the growth rate at 40% is
+−0.0024469, so −0.0024. The money tiles use no-break spaces, so the checker normalises them. A step said
+"past the best stake, Kelly pulls ahead faster"; that held only because 40% is further from 20% than 10%
+is, so it now says so with the two gaps. The first screenshots showed four faults that no check
+catches: notes named colours that the tokens don't draw (c2 is teal, not amber), so the notes now say
+solid and dashed or nothing; a mix of superscripts and carets ("ᵖⁿ … ^qn"), now carets throughout; a
+money axis drawn to $n = 10{,}000$ at once, which at a stake of 100% ran to $10^{800}$ and flattened
+everything, so a log panel now fits the curves up to the $n$ on the slider and clips the rest; and the
+last tick label cut off at the right edge. Look at every lab before committing it.
+
+**Progress.**
+
+| Part | Pages | State |
+|---|---|---|
+| 1 | 1.1 to 1.4 a section and a lab each, 1.5 a bullet; $N_n$ and $g(N_n)$ on all five; the world's GDP on 1.1 | done |
+| 8.3 | the electricity fortune measured against the world's GDP | done |
