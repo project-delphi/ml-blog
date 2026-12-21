@@ -1,0 +1,261 @@
+---
+title: "Favorable Games, Part 9.5: The Last Month Is a Good Teacher of the Risk"
+subtitle: "Wild days come in groups. The usual move of the last month is a good forecast of tomorrow's, except after quiet months, and it doesn't warn you of the rare huge move"
+description: "The past tells you little about the edge, but a lot about the risk. After a wild month the next day moves about three times as far as after a quiet one. A calibration plot checks the month's forecast of the risk: it comes true, except after the quietest months. And moves of more than three usual moves come six times as often as a bell curve says."
+author: "Ravi Kalia"
+date: "2026-12-16"
+order: 9.5
+draft: true
+categories: [Favorable Games, Finance, Statistics]
+image: "./cover.png"
+tags: [kelly-criterion, stock-market, volatility, calibration, forecasting, log-loss]
+jupyter: favorable-games-blog
+series-dir: ../../series/favorable-games
+bibliography: ../../series/favorable-games/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![The Last Month Is a Good Teacher of the Risk](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import json
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from matplotlib.ticker import FuncFormatter
+
+from favgames import plot as fp
+from favgames import rbridge
+from favgames.paths import CACHE
+
+fp.setup()
+found = json.loads((CACHE / "sp500.json").read_text())  # favgames.runs.sp500_days
+percent = FuncFormatter(lambda v, _: f"{v:.0%}")
+```
+
+```{python}
+#| include: false
+# The days, and the growth rate of Part 9.2.
+days = pd.read_csv("../../series/favorable-games/cache/sp500-days.csv.gz")
+when = pd.to_datetime(days.date)
+
+
+def growth_rate(stake, days):
+    """The mean of the log factor, for a year of 252 days."""
+    return 252 * np.log(1 + days.bill + stake * days.extra).mean()
+```
+
+The best stake has two numbers in it, the edge and the variance. [Part 9.3](../favorable-games-six-tosses/) and [Part 9.4](../favorable-games-wrong-belief/) were about the edge: the past tells you very little about it, so you bet half.
+
+This page is about the other number, the risk. It asks how much the last month tells you about tomorrow's risk. Then it checks the month's forecast the way [Part 8.5](../favorable-games-check-the-chances/) checked the chances of a forecaster.
+
+::: {.callout-note}
+## What you need from Parts 1, 8, 9.1 and 9.3
+
+This page uses six things from earlier pages.
+
+- **The edge and the usual move.** The *extra* of a day is what stocks bring on it more than the savings account. Over the 8,516 days of 1993 to 2026 its average, the **edge**, is 0.037% a day, or 9.3% a year. Its standard deviation, the **usual move**, is 1.17% a day, or 18.6% a year ([Part 9.1](../favorable-games-sp500/)).
+- **The square-root rule.** Add up $n$ independent draws. The mean grows $n$ times, but the standard deviation only $\sqrt{n}$ times ([Part 1.4](../favorable-games-growth-beats-luck/)).
+- **Drawing again from a bag.** Draw the days of a period again and again from a bag of them, putting every slip back, and you see how far luck alone moves a number of that period ([Part 9.3](../favorable-games-six-tosses/)).
+- **The risk changed from decade to decade.** Luck hardly touches the usual move of a decade: in 95% of the decades drawn from one bag it lies between 17% and 20% a year. But the real decades had 15.5%, 22.4% and 14.7% ([Part 9.3](../favorable-games-six-tosses/)).
+- **The calibration plot.** Sort the forecasts into groups by what they said. Put a dot for each group, across at what the forecasts said and up at what came. On the diagonal the forecasts come true ([Part 8.5](../favorable-games-check-the-chances/)).
+- **The penalty and the log-loss.** The penalty of a forecast is minus the log of the chance that it gave to what happened, and the log-loss is the average penalty. A forecaster who is too sure pays for every surprise ([Part 8.2](../favorable-games-log-loss/), [Part 8.4](../favorable-games-too-sure/)).
+
+The letters of Parts 1 to 8 are in their tables of letters, on [Part 1.5](../favorable-games-press-play/#letters), [Part 2.4](../favorable-games-press-play-2/#letters), [Part 3.5](../favorable-games-press-play-3/#letters), [Part 4.5](../favorable-games-press-play-4/#letters), [Part 5.7](../favorable-games-press-play-5/#letters), [Part 6.6](../favorable-games-press-play-6/#letters), [Part 7.6](../favorable-games-press-play-7/#letters) and [Part 8.7](../favorable-games-press-play-8/#letters). The letters that Part 9 adds are in [the table of letters](../favorable-games-press-play-9/#letters) on Part 9.8.
+:::
+
+## Wild days come in groups
+
+So the past tells you very little about the edge. And the risk? [Part 9.3](../favorable-games-six-tosses/) saw it change from one decade to the next. So an old decade is no good teacher of the risk either. But look at @fig-moves. Every thin line is one day, and it shows how far stocks moved on that day.
+
+```{python}
+#| label: fig-moves
+#| fig-cap: "How far stocks moved on each of the 8,516 days, more than the savings account or less."
+fig, ax = plt.subplots(figsize=(7.4, 3.0))
+ax.vlines(when, 0, days.extra, color=fp.PURPLE, lw=0.5)
+ax.axhline(0, color=fp.INK, lw=0.8)
+ax.set_ylim(-0.12, 0.16)
+ax.set_yticks([-0.1, -0.05, 0, 0.05, 0.1, 0.15])
+ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:.0%}".replace("-", "−")))
+ax.set_ylabel("move of the day")
+ax.set_xlim(when.iloc[0], when.iloc[-1])
+for name, day in (("2008", "2008-10-13"), ("2020", "2020-03-24"), ("2025", "2025-04-09")):
+    ax.annotate(name, (pd.Timestamp(day), days.extra[when == day].iloc[0]), xytext=(6, 2), textcoords="offset points", color=fp.INK)
+fig.tight_layout()
+plt.show()
+```
+
+The days are not spread evenly. There are quiet years, like 1995 and 2017, and there are wild months, like October 2008, March 2020 and April 2025. A wild day rarely comes alone.
+
+## After a wild month the next day moves three times as far
+
+You can use that. Here is a test. Before every day, look back at the last 21 days, which is about a month, and work out their usual move. Then sort all the days into five groups of the same size, from the quietest months to the wildest. What did stocks do on the day that came *next*?
+
+| The usual move of the last 21 days | The usual move of the next day | The edge of the next day, per year |
+|:-:|:-:|:-:|
+| up to 0.57% | 0.61% | 4%, give or take 4 |
+| 0.57% to 0.74% | 0.73% | 9%, give or take 4 |
+| 0.74% to 0.96% | 0.86% | 10%, give or take 5 |
+| 0.96% to 1.30% | 1.17% | 8%, give or take 7 |
+| more than 1.30% | 1.96% | 15%, give or take 12 |
+
+: What came after quiet months and after wild ones. Each group has 1,699 days. {#tbl-wild}
+
+Look at the middle column first. After a quiet month the next day moves by 0.6%, and after a wild one by 2%. That is three times as much. So the last month is a good teacher of the risk.
+
+## The month can't tell you whether the edge is larger after a wild month
+
+The last column shows the edge of each group, and how far such a number is usually off. Compare the wildest months with the quietest ones: 15% against 4%. The difference is 11 points, give or take 13. So this table can't tell you whether the edge is larger after a wild month.
+
+## Every day shows you a move, but only centuries show you the edge
+
+Why can you learn the one thing so fast, and the other one so slowly? Every single day shows you how far stocks move. After a month you have seen 21 moves, and you have a good idea of their size. The edge is what is left when all these ups and downs have cancelled each other. After one month your guess for the edge of a year is usually about 64 points off, and it takes centuries until it is good. (Robert Merton pointed out the difference in 1980 [@merton1980].)
+
+## The month's forecast of the risk comes true, except after quiet months
+
+[Part 8.5](../favorable-games-check-the-chances/) asked of a forecaster: do its chances come true? The last month is a forecaster too. Before every day it says how far stocks will move: about one usual move of the 21 days before. Does that come true?
+
+Here the forecast is a size and not a chance, but the check works the same way. Take the 8,495 days that have 21 days before them. Sort them into ten groups of the same size, by the usual move that the month said. In each group, work out the usual move that the days really had. If the month is a good forecaster, the two are about the same in every group, and every dot lies on the diagonal. @fig-risk shows the ten dots.
+
+```{python}
+#| label: fig-risk
+#| fig-cap: "A calibration plot for the forecast of the risk, on both axes in steps that double. The 8,495 days are sorted into ten groups of the same size by the usual move of the 21 days before them. Each dot sits across at the average of what the month said in its group, and up at the usual move that the days of the group really had. On the grey diagonal the forecast comes true."
+said = days.extra.rolling(21).std().shift(1)  # the usual move of the 21 days BEFORE each day
+known = said.notna()
+group = pd.qcut(said[known], 10, labels=False)
+told = said[known].groupby(group).mean()
+came = days.extra[known].groupby(group).std()
+assert known.sum() == 8495 and came.iloc[0] - told.iloc[0] > 0.0015 and abs(came.iloc[-1] - told.iloc[-1]) < 0.0005
+fig, ax = plt.subplots(figsize=(5.6, 4.6))
+ax.plot([0.003, 0.03], [0.003, 0.03], color=fp.MUTED, lw=1.2)
+ax.vlines(told, told, came, color=fp.PURPLE, lw=1.4)
+ax.plot(told, came, "o", color=fp.PURPLE, ms=7)
+ax.annotate(f"after the quietest months:\nthe month said {told.iloc[0]:.2%},\nand {came.iloc[0]:.2%} came",
+            (told.iloc[0], came.iloc[0]), xytext=(-20, 40), textcoords="offset points", va="bottom", color=fp.INK,
+            arrowprops=dict(arrowstyle="-", color=fp.MUTED))
+ax.annotate(f"after the wildest months:\n{told.iloc[-1]:.2%} said, {came.iloc[-1]:.2%} came",
+            (told.iloc[-1], came.iloc[-1]), xytext=(-150, 4), textcoords="offset points", color=fp.INK)
+ax.set_xscale("log")
+ax.set_yscale("log")
+ticks = [0.0025, 0.005, 0.01, 0.02]
+ax.set_xticks(ticks, ["0.25%", "0.5%", "1%", "2%"])
+ax.set_yticks(ticks, ["0.25%", "0.5%", "1%", "2%"])
+ax.minorticks_off()
+ax.set_xlim(0.003, 0.03)
+ax.set_ylim(0.003, 0.03)
+ax.set_xlabel("the usual move that the last month said")
+ax.set_ylabel("the usual move that came")
+fig.tight_layout()
+plt.show()
+```
+
+From the fifth group on, the dots lie close to the diagonal. After the wildest tenth of the months the month said 2.37%, and the days moved 2.34%. Those days moved four times as far as the days after the quietest tenth, and the month saw that coming.
+
+Only the quiet end is off. In the quietest group the month said 0.41%, and the days moved 0.58%. Could that be luck? The usual move of 850 days is a little uncertain too. So draw the 850 days of the group again and again from themselves, as [Part 9.3](../favorable-games-six-tosses/) drew decades from the bag. Their usual move comes out as 0.58%, give or take 0.03. The dot is six give-or-takes above the diagonal, and that is not luck.
+
+Why does the quiet end miss? A month lands in the quietest group partly because the market was calm, and partly because its 21 days happened to be calm by luck. The next day doesn't share that luck. So the quietest months promise more calm than the days after them keep.
+
+**After a quiet month, expect a little more risk than the month showed.**
+
+That matters on [Part 9.6](../favorable-games-follow-the-risk/), where the stake follows the month. After the quietest months it is at its largest.
+
+## Huge moves came six times as often as a bell curve says
+
+The plot checks the usual size of the moves, but not the rare huge ones. So count every move in units of the month's usual move. A move of 2% after a month with a usual move of 1% is two units. Many small independent pushes add up to a bell curve, as the number of heads in a long game does ([Part 5.5](../favorable-games-the-learner/)). If the moves were spread like a bell curve, about 32% of the days would be more than one unit away from 0, 4.6% more than two units, and 0.27% more than three. @tbl-tails shows what came.
+
+| A move of more than | The bell curve says | What came |
+|:--|:-:|:-:|
+| one usual move of the month before | 31.7% of the days | 30.9% |
+| two usual moves | 4.6% | 6.9% |
+| three usual moves | 0.27%, about 23 days | 1.64%, 139 days |
+
+: How often a day moved more than one, two or three usual moves of the month before it, on the 8,495 days. {#tbl-tails}
+
+Moves of more than one unit came about as often as the bell curve says. But moves of more than three units came on 139 days, where the bell curve expects about 23, six times as many.
+
+**The month tells you how far tomorrow usually moves. It doesn't warn you of the rare huge move.**
+
+::: {.callout-note collapse="true"}
+## A log-loss for a forecast of the risk
+
+[Part 8.2](../favorable-games-log-loss/) scored a forecast of UP or DOWN with its penalty, minus the log of the chance that it gave to what happened. A forecast of a move can be scored the same way, if it says how likely every move is. So let the month say: tomorrow's move is spread like a bell curve around 0, with my usual move $r$ as its standard deviation. A bell curve gives no chance to one exact move, but it gives a *density*. The penalty for a move $y$ is minus the log of the density at $y$:
+
+$$
+\log r + \frac{y^2}{2r^2} + \frac12 \log(2\pi) .
+$$
+
+The first part punishes a forecaster who says a wild day when it is quiet. The second part punishes one who says a quiet day and then sees a large move, and it grows with the square of the surprise. That is the lesson of [Part 8.4](../favorable-games-too-sure/) again: to be too sure is expensive.
+
+Average the penalty over the 8,495 days. For the month's usual move it is −3.207. (It can be below 0, because a density can be above 1. Only differences count.) A forecaster who always says the usual move of all the days so far gets −3.027. One who always says 1.17%, the usual move of all 34 years, gets −3.029, and nobody could have known that number before 2026. Small is good, so the month wins by 0.18 a day. It is the same kind of number as the 0.0310 of [Part 8.3](../favorable-games-electricity/): the difference of two log-losses.
+:::
+
+## Part 9.5 in three sentences
+
+1. Wild days come in groups, so after the wildest fifth of the months the next day moved about three times as far as after the quietest fifth, but the month can't tell you the edge.
+2. The month's usual move is a good forecast of tomorrow's: on a calibration plot its dots lie near the diagonal, except after quiet months, when more risk came than the month showed.
+3. Moves of more than three of the month's usual moves came six times as often as a bell curve says, so the month doesn't warn you of the rare huge move.
+
+::: {.callout-tip}
+## Try it yourself: reading a forecast of the risk
+
+1. The last 21 days had a usual move of 0.53% a day. What does the month forecast for tomorrow? What does @fig-risk say that you should expect instead?
+2. A forecaster always says 1.17%, the usual move of all 34 years. Where are its dots on a calibration plot like @fig-risk? Is it a good forecaster?
+3. How often does a bell curve expect a move of more than four units? On how many of the 8,495 days is that? (A bell curve puts 0.0063% of its weight more than four standard deviations from its middle.) In fact, 36 days moved that far. How many times as many is that?
+4. In the second group of @fig-risk the month said 0.53%, and the days moved 0.64%, give or take 0.023. Is the gap luck?
+:::
+
+::: {.callout-note collapse="true"}
+## Answers
+
+1. The month forecasts 0.53%. But in @fig-risk the days after such months had a usual move of 0.64%. So expect a little more, about 0.64%.
+2. All its days say the same, so they all fall into one group, and it has one dot. Over all the days the usual move was 1.17%, so the dot lies on the diagonal. It is calibrated, but it can't tell a quiet day from a wild one. It has the blind spot of the forecaster who always says 41.6% on [Part 8.5](../favorable-games-check-the-chances/). The log-loss in the closed box sees the difference: it loses to the month by 0.18 a day.
+3. $8{,}495 \times 0.000063 = 0.54$, about half a day. 36 days are about 70 times as many.
+4. The gap is $0.64 - 0.53 = 0.11$ points, and that is almost five give-or-takes of 0.023. That is not luck either.
+:::
+
+Next comes [Part 9.6](../favorable-games-follow-the-risk/). If the last month tells you the risk, your stake can follow it: twice as wild, half the stake. What does that do in a crash?
+
+{{< series-nav bottom >}}
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| include: false
+# Cover: the claim of this page. The last month forecasts the risk, except after quiet months.
+fig, ax = plt.subplots(figsize=(1200 / 140, 630 / 140))
+ax.plot([0.003, 0.03], [0.003, 0.03], color=fp.MUTED, lw=1.6)
+ax.vlines(told, told, came, color=fp.PURPLE, lw=2)
+ax.plot(told, came, "o", color=fp.PURPLE, ms=10)
+ax.set_xscale("log")
+ax.set_yscale("log")
+ticks = [0.0025, 0.005, 0.01, 0.02]
+ax.set_xticks(ticks, ["0.25%", "0.5%", "1%", "2%"])
+ax.set_yticks(ticks, ["0.25%", "0.5%", "1%", "2%"])
+ax.minorticks_off()
+ax.set_xlim(0.003, 0.03)
+ax.set_ylim(0.003, 0.03)
+ax.set_aspect("equal")
+ax.text(0.0045, 0.0105, "after quiet months,\nmore risk came\nthan the month said", color=fp.INK, fontsize=12.5, ha="center")
+ax.text(0.0105, 0.0042, "on the diagonal\nthe forecast comes true", color=fp.MUTED, fontsize=12.5, ha="left")
+ax.set_xlabel("the usual move that the last month said", fontsize=11)
+ax.set_ylabel("the usual move that came", fontsize=11)
+fig.suptitle("The last month forecasts the risk", fontsize=15, fontweight="bold")
+fig.tight_layout()
+fp.save_cover(fig, ".")
+```

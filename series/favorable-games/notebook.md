@@ -474,8 +474,9 @@ before it. Commit one part at a time.
 | 5 | 5.1 `favorable-games-magnitude` (What One Toss Costs), 5.2 `favorable-games-shortfalls-add-up` (Add Up the Shortfalls), 5.3 `favorable-games-the-helper` (Why Good Luck Cannot Save You), 5.4 `favorable-games-the-splitter` (The Splitter: One of Two Coins), 5.5 `favorable-games-the-learner` (Learning the Coin from Nothing), 5.6 `favorable-games-endless-list` (A List Without End), 5.7 `favorable-games-press-play-5` (Press Play: The Gap and the Guess) | `c5833a4c` |
 | 6 | 6.1 `favorable-games-race` (Time Is Distance Divided by Speed), 6.2 `favorable-games-the-bill` (The Bill of a Race), 6.3 `favorable-games-the-floor` (Nobody Beats Kelly by Ten Tosses), 6.4 `favorable-games-bet-to-the-goal` (The Bet to the Goal), 6.5 `favorable-games-nearly-right` (A Guess That Is Nearly Right), 6.6 `favorable-games-press-play-6` (Press Play: The Race to a Goal) | `3a856739` |
 | 7 | 7.1 `favorable-games-sawtooth` (Your Money Is a Number of Lottery Tickets), 7.2 `favorable-games-nearest-stone` (Bet to the Nearest Stepping Stone), 7.3 `favorable-games-the-triangles` (The Triangles, and the Missing Coin), 7.4 `favorable-games-kelly-catches-up` (With More Time, Kelly Catches Up), 7.5 `favorable-games-last-theorem` (Breiman's Last Theorem), 7.6 `favorable-games-press-play-7` (Press Play: A Few Tosses to the Goal) | `b5414f81` |
-| 8 | 8.1 `favorable-games-boosted-trees` (On Every Horse, Bet Its Chance), 8.2 `favorable-games-log-loss` (The Market Is a Forecaster Too), 8.3 `favorable-games-electricity` (Boosted Trees Bet on Electricity), 8.4 `favorable-games-too-sure` (Right More Often Than the Market, and Broke), 8.5 `favorable-games-check-the-chances` (Do the Chances Come True?), 8.6 `favorable-games-bet-half` (Bet Half, and Average the Two Forecasts), 8.7 `favorable-games-press-play-8` (Press Play: Three Horses, and How You Split) | the commit after `b5414f81` |
-| 9 and 10 | not cut yet | |
+| 8 | 8.1 `favorable-games-boosted-trees` (On Every Horse, Bet Its Chance), 8.2 `favorable-games-log-loss` (The Market Is a Forecaster Too), 8.3 `favorable-games-electricity` (Boosted Trees Bet on Electricity), 8.4 `favorable-games-too-sure` (Right More Often Than the Market, and Broke), 8.5 `favorable-games-check-the-chances` (Do the Chances Come True?), 8.6 `favorable-games-bet-half` (Bet Half, and Average the Two Forecasts), 8.7 `favorable-games-press-play-8` (Press Play: Three Horses, and How You Split) | `785b9f35` |
+| 9 | 9.1 `favorable-games-sp500` (A Day on the Stock Market Is a Toss), 9.2 `favorable-games-best-stake` (The Best Stake Is the Edge Divided by the Variance), 9.3 `favorable-games-six-tosses` (A Year of the Stock Market Is Worth Six Tosses), 9.4 `favorable-games-wrong-belief` (What a Wrong Belief Costs, and Why You Bet Half), 9.5 `favorable-games-wild-days` (The Last Month Is a Good Teacher of the Risk), 9.6 `favorable-games-follow-the-risk` (Twice as Wild, Half the Stake), 9.7 `favorable-games-the-test` (One History Is One Game), 9.8 `favorable-games-press-play-9` (Press Play: Thirty-Four Years of Wall Street) | the commit after `785b9f35` |
+| 10 | not cut yet | |
 
 **Conventions that Part 3 added.**
 
@@ -589,6 +590,14 @@ before it. Commit one part at a time.
   ACE, TCE and ECI (too much for the reader). The lab table has a Brier row, $B_k$. The regression version belongs
   on 9.5 (the wild days): a calibration plot of the forecast of the usual move against the move that
   came, and how often a day stays inside one usual move.
+- 9.5 does it so. The forecast is $R_k$, the usual move of the 21 days before day $k$. Ten groups of
+  the 8,495 days by $R_k$; each dot is the group's average $R_k$ against the standard deviation of its
+  days, on log axes. Only the three quietest groups miss (0.41% said, 0.58% came, a bootstrap
+  give-or-take of 0.028 with 20,000 redraws). The tails are counted in units of $R_k$ against a bell
+  curve (139 days beyond three, 23 expected), and a closed box scores the forecast with the Gaussian log
+  penalty $\log r + y^2/2r^2 + \frac12\log 2\pi$ (month −3.207, all-so-far −3.027, hindsight 1.17%
+  −3.029). The lab table of 9.8 has a row for $Y_k/R_k$. Bootstrap give-or-takes print only the
+  digits that 20,000 redraws pin down: 2,000 moved the second group's 0.023 to 0.024.
 - A sentence that points at a mark on a figure has to find it there. "A short line" at the lowest dot of
   1,000 trees was hidden under the dot, so the sentence now says the dot hides the gap.
 - `fix8check.py` found two old checks that never matched: a `\times` in a string that was not raw (a

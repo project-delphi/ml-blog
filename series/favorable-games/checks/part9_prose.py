@@ -15,9 +15,19 @@ import numpy as np
 import pandas as pd
 from favgames import sp500 as S
 from favgames.paths import CACHE
-from prosecheck import Checker, num
+from prosecheck import REPO, Checker, num
 
-c = Checker("favorable-games-sp500")
+PAGES = (
+    "favorable-games-sp500",
+    "favorable-games-best-stake",
+    "favorable-games-six-tosses",
+    "favorable-games-wrong-belief",
+    "favorable-games-wild-days",
+    "favorable-games-follow-the-risk",
+    "favorable-games-the-test",
+    "favorable-games-press-play-9",
+)
+c = Checker(*PAGES)
 days = S.load()
 found = json.loads((CACHE / "sp500.json").read_text())
 extra, bill = days.extra.to_numpy(), days.bill.to_numpy()
@@ -72,11 +82,6 @@ c.prose(
 c.holds(
     "99.9% of the money",
     0.9985 < 1 - dollar(best_before, days["2000":"2002-10-09"]) < 0.9995,
-)
-c.prose(
-    "At the end everything has to pass a test: <> years",
-    round(len(after) / YEAR),
-    about=True,
 )
 
 # --- a day is a toss -------------------------------------------------------------------------------
@@ -892,9 +897,345 @@ c.prose(
     r"the edge that you see is usually $20/\sqrt{5} = <>$ points away from the true one",
     20 / math.sqrt(5),
 )
-c.prose("The best stake would be $0.03/0.035 = <>$, or about <>.", 0.03 / 0.035, 0.85)
 c.holds("the program says 85% too", S.best_stake(moved(0.03)) == 0.85)
 c.holds("100% loses next to nothing there", above(0.85, 0.03) - above(1, 0.03) < 0.0005)
+
+# --- the pages of 2026-12-20: openings, boxes and exercises ----------------------------------------------
+c.prose("everything has to pass a test: <> years", round(len(after) / YEAR), about=True)
+
+# 9.1, exercise 2: a stake of 300% on a day of +2%, with interest 0.01%
+c.prose(r"your \$300 in stocks become <>.", 300 * 1.02)
+c.prose(r"$200 \times 0.0001 = <>$ dollars", 200 * 0.0001)
+c.prose(r"So you own $306 - 200.02 = <>$ dollars.", 306 - 200.02)
+c.prose(r"the extra is $2\% - 0.01\% = <>$", 0.02 - 0.0001)
+c.prose(
+    r"so the factor is $1 + 0.0001 + 3 \times 0.0199 = <>$", 1 + 0.0001 + 3 * 0.0199
+)
+c.holds(
+    "the two ways agree", abs(100 * (1 + 0.0001 + 3 * 0.0199) - (306 - 200.02)) < 1e-9
+)
+# 9.1, exercise 3: the growth rates of the 34 years
+YEARS = len(days) / YEAR
+c.prose("in the 8,516 trading days, which are <> years", YEARS)
+c.prose(
+    r"For stocks it is $\log 30.47 / 33.8 = <>/33.8 = <>$ a year.",
+    math.log(30.47),
+    math.log(30.47) / 33.8,
+)
+c.prose(
+    r"For the savings account it is $\log 2.34 / 33.8 = <>/33.8 = <>$.",
+    math.log(2.34),
+    math.log(2.34) / 33.8,
+)
+c.holds(
+    "they are the growth rates of the program",
+    round(rate(1), 3) == round(math.log(30.47) / 33.8, 3)
+    and round(rate(0), 3) == 0.025,
+)
+
+# 9.2, exercises 2 and 3
+c.prose(
+    r"The variance of a day is $0.01 \times 0.01 = <>$, so the best stake is $0.0002/0.0001 = <>$",
+    0.0001,
+    2,
+)
+c.prose(r"In a year the edge is $252 \times 0.02\% = <>$", 252 * 0.0002)
+c.prose(r"and the usual move is $\sqrt{252} \times 1\% = <>$", math.sqrt(252) * 0.01)
+c.prose(r"Then the best stake is $0.0504/0.1587^2 = <>$ again.", 0.0504 / 0.1587**2)
+c.prose(r"$p - q = 0.02/1 = <>$, so the coin lands heads <> of the time.", 0.02, 0.51)
+c.prose(
+    "@fig-hill shows it at <>, where the hill comes down to the dashed line.",
+    5.30,
+    about=True,
+)
+c.holds(
+    "the hill meets the savings account near 530%", abs(rate(5.30) - rate(0)) < 0.003
+)
+
+# 9.3, exercises 2 and 4
+c.prose(r"so 2,520 days are worth $2{,}520/40 = <>$ tosses.", 2520 / 40)
+c.prose(
+    r"is usually $\sqrt{63 \times 0.6 \times 0.4} = <>$ away from the middle, and that is <> of 63.",
+    math.sqrt(63 * 0.24),
+    math.sqrt(63 * 0.24) / 63,
+)
+c.prose(
+    "and the coin's edge $p - q$ twice as much, about <> points. That is <> of its 20 points.",
+    2 * math.sqrt(0.24 / 63) * 100,
+    2 * math.sqrt(0.24 / 63) / 0.2,
+    about=True,
+)
+c.prose(
+    r"is usually $18.6/\sqrt{10} = <>$ points off, and that is <> of its 9.3 points.",
+    18.6 / math.sqrt(10),
+    MOVE_Y / math.sqrt(10) / EDGE_Y,
+    about=True,
+)
+c.holds("the decade is worth 63 tosses", round(2520 / PER_TOSS) == 63)
+c.prose(
+    r"4. $18.6/\sqrt{34} = <>$ points. So the true edge could well be <> or <>,",
+    18.6 / math.sqrt(34),
+    EDGE_Y - MOVE_Y / math.sqrt(34),
+    EDGE_Y + MOVE_Y / math.sqrt(34),
+    about=True,
+)
+
+# 9.4, the box and the exercises
+c.prose(
+    "For the 34 years the interest is <>, the edge <> and the variance <>",
+    rate(0),
+    EDGE_Y,
+    VARIANCE_Y,
+)
+c.prose(
+    r"With 265% that is $2.65 \times 0.06 - 2.65^2 \times 0.0344/2 = <> - <> = <>$.",
+    2.65 * 0.06,
+    2.65**2 * 0.0344 / 2,
+    round(2.65 * 0.06, 3) - round(2.65**2 * 0.0344 / 2, 3),
+)
+c.prose(
+    r"With 132.5% it is $1.325 \times 0.06 - 1.325^2 \times 0.0344/2 = <> - <> = <>$.",
+    1.325 * 0.06,
+    1.325**2 * 0.0344 / 2,
+    1.325 * 0.06 - 1.325**2 * 0.0344 / 2,
+)
+c.prose("@tbl-belief has <> and <>.", above(2.65, 0.06), above(1.325, 0.06))
+c.prose(
+    r"So $\frac14 - \frac{1}{32} = \frac{7}{32}$ is left, and that is $\frac{7}{16}$ of $\frac12$, or <>.",
+    7 / 16,
+    about=True,
+)
+c.holds("a quarter keeps 7/16", abs((0.25 - 0.25**2 / 2) / 0.5 - 7 / 16) < 1e-12)
+c.prose(r"From \$250 down to \$50 you lose $200/250 = <>$.", 200 / 250)
+c.holds(
+    "the worst fall of the path",
+    abs(S.worst_fall(np.diff(np.log([100, 250, 50, 300, 150]))) - 0.8) < 1e-9,
+)
+c.prose("yes: <> in place of <>.", above(HALF, EDGE_Y), above(BEST, EDGE_Y))
+
+# 9.5: the month's forecast of the risk
+said = days.extra.rolling(21).std().shift(1)
+known = said.notna()
+group = pd.qcut(said[known], 10, labels=False)
+told = said[known].groupby(group).mean()
+came = days.extra[known].groupby(group).std()
+c.prose("Take the <> days that have 21 days before them.", int(known.sum()))
+c.prose(
+    "After the wildest tenth of the months the month said <>, and the days moved <>.",
+    told.iloc[-1],
+    came.iloc[-1],
+)
+c.prose("Those days moved four times as far as the days after the quietest tenth")
+c.holds("four times", round(came.iloc[-1] / came.iloc[0]) == 4)
+c.holds(
+    "and the month said even more",
+    told.iloc[-1] / told.iloc[0] > came.iloc[-1] / came.iloc[0],
+)
+c.prose("From the fourth group on, the dots lie close to the diagonal.")
+c.holds(
+    "from the fourth group on the dots are within 9% of the diagonal",
+    all(abs(came.iloc[i] / told.iloc[i] - 1) < 0.09 for i in range(3, 10)),
+)
+c.holds(
+    "the first three groups are further off",
+    all(came.iloc[i] / told.iloc[i] - 1 > 0.15 for i in range(3)),
+)
+c.prose(
+    "In the quietest group the month said <>, and the days moved <>.",
+    told.iloc[0],
+    came.iloc[0],
+)
+quiet = days.extra[known][group == 0].to_numpy()
+c.prose("The usual move of <> days is a little uncertain too.", len(quiet), about=True)
+rng = np.random.default_rng(1961)
+spread0 = np.std(
+    [quiet[rng.integers(0, len(quiet), len(quiet))].std(ddof=1) for _ in range(20_000)]
+)
+c.prose(
+    "Their usual move comes out as <>, give or take <>.", came.iloc[0], 100 * spread0
+)
+c.prose("The dot is six give-or-takes above the diagonal")
+c.holds("six give-or-takes", 5.5 < (came.iloc[0] - told.iloc[0]) / spread0 < 7)
+second = days.extra[known][group == 1].to_numpy()
+spread1 = np.std(
+    [
+        second[rng.integers(0, len(second), len(second))].std(ddof=1)
+        for _ in range(20_000)
+    ]
+)
+c.prose(
+    "In the second group of @fig-risk the month said <>, and the days moved <>, give or take <>.",
+    told.iloc[1],
+    came.iloc[1],
+    100 * spread1,
+)
+c.prose(
+    r"The gap is $0.64 - 0.53 = <>$ points, and that is almost five give-or-takes of 0.023.",
+    0.64 - 0.53,
+)
+c.holds(
+    "almost five",
+    4.5 < (0.64 - 0.53) / 0.023 < 5
+    and 4.5 < (came.iloc[1] - told.iloc[1]) / spread1 < 5.2,
+)
+c.prose(
+    "The month forecasts <>. But in @fig-risk the days after such months had a usual move of <>.",
+    told.iloc[1],
+    came.iloc[1],
+)
+# the tails, in units of the month's usual move
+units = (days.extra[known] / said[known]).to_numpy()
+bell = [math.erfc(k / math.sqrt(2)) for k in (1, 2, 3, 4)]
+beyond = [int(np.sum(np.abs(units) > k)) for k in (1, 2, 3, 4)]
+c.prose(
+    "about <> of the days would be more than one unit away from 0, <> more than two units, and <> more than three.",
+    bell[0],
+    bell[1],
+    bell[2],
+    about=True,
+)
+rows = c.table("tbl-tails")
+for row, b, n in zip(rows, bell, beyond, strict=False):
+    c.cell(f"tbl-tails {row[0]}: bell", b, row[1].split(" ")[0].rstrip(","))
+    c.cell(f"tbl-tails {row[0]}: came", n / len(units), row[2].split(",")[0])
+c.cell(
+    "tbl-tails: the bell's days beyond three", bell[2] * len(units), "23", about=True
+)
+c.cell("tbl-tails: days beyond three", beyond[2], "139")
+c.prose(
+    "But moves of more than three units came on <> days, where the bell curve expects about <>, six times as many.",
+    beyond[2],
+    bell[2] * len(units),
+    about=True,
+)
+c.holds("six times", round(beyond[2] / (bell[2] * len(units))) == 6)
+c.prose(
+    "(A bell curve puts <> of its weight more than four standard deviations from its middle.)",
+    bell[3],
+)
+c.prose(
+    r"$8{,}495 \times 0.000063 = <>$, about half a day. <> days are about <> times as many.",
+    8495 * 0.000063,
+    beyond[3],
+    70,
+    about=True,
+)
+c.holds("about 70 times", 60 < beyond[3] / (bell[3] * len(units)) < 75)
+# the log-loss of a forecast of the risk
+y = days.extra[known].to_numpy()
+
+
+def penalty(r):
+    return float(np.mean(np.log(r) + y**2 / (2 * r**2) + 0.5 * math.log(2 * math.pi)))
+
+
+so_far = days.extra.expanding().std().shift(1)[known].to_numpy()
+c.prose("For the month's usual move it is <>.", penalty(said[known].to_numpy()))
+c.prose(
+    "A forecaster who always says the usual move of all the days so far gets <>.",
+    penalty(so_far),
+)
+c.prose(
+    "One who always says 1.17%, the usual move of all 34 years, gets <>,",
+    penalty(np.full(len(y), MOVE)),
+)
+c.prose(
+    "so the month wins by <> a day.",
+    penalty(np.full(len(y), MOVE)) - penalty(said[known].to_numpy()),
+)
+c.prose(
+    "it loses to the month by <> a day.",
+    penalty(np.full(len(y), MOVE)) - penalty(said[known].to_numpy()),
+)
+c.prose("It has the blind spot of the forecaster who always says <> on", 0.416)
+c.holds(
+    "Part 8.5 says 41.6%",
+    "always says 41.6% a perfect 0"
+    in " ".join(
+        (REPO / "posts/favorable-games-check-the-chances/index.qmd").read_text().split()
+    ),
+)
+
+# 9.6: the follower's extremes, the 1987 crash, and the exercises
+c.prose(
+    "In the wild October of 2008 the stake went down to <>, and in the quiet October of 2017 it went up to <>.",
+    follow[21:].min(),
+    follow.max(),
+    about=True,
+)
+c.prose(
+    "Meet such a day with a stake of 478%, and you lose <> of your money.",
+    4.78 * 0.205,
+    about=True,
+)
+c.prose(
+    r"so for 1% they can take $132.5\% \times 1/1.549 = <>$.", 1.325 / 1.549, about=True
+)
+c.prose(
+    r"so they can take $132.5\% \times 1/1.144 = <>$ on average.",
+    1.325 / 1.144,
+    about=True,
+)
+c.prose(
+    r"so $24\% \times 1.549/1.144 = <>$. They lose $32.5\% \times 10.9\% = <>$. The steady gambler loses $132.5\% \times 10.9\% = <>$.",
+    0.24 * 1.549 / 1.144,
+    0.325 * 0.109,
+    1.325 * 0.109,
+)
+c.holds(
+    "the 24% and the 10.9% of March 16",
+    round(follow["2020-03-16"], 2) == 0.24
+    and round(-days.extra["2020-03-16"], 3) == 0.109,
+)
+c.prose("At 265% it was <> in these 34 years", fall(BEST), about=True)
+
+# 9.7: exercises
+c.prose(
+    "The best stake would be $0.03/0.035 = <>$, or <>.",
+    0.03 / 0.035,
+    0.03 / 0.035,
+    about=True,
+)
+c.prose(r"2. $0.05/0.035 = <>$, or <>.", 0.05 / 0.035, 0.05 / 0.035, about=True)
+c.prose(
+    r"The two are equal when $\sqrt{n} = 0.31/0.049 = <>$, so after about <> years.",
+    0.31 / 0.049,
+    40,
+    about=True,
+)
+c.prose(
+    r"$0.025 + 0.6 \times 0.093 - 0.6^2 \times 0.0344/2 = 0.025 + <> - <> = <>$, which is <>.",
+    0.6 * 0.093,
+    0.36 * 0.0344 / 2,
+    0.025 + 0.0558 - 0.0062,
+    calm.mean() * YEAR,
+)
+
+# 9.8: the new row of tbl-rv, its bullet, and the letters
+c.prose(r"${P(\lvert Y_k/R_k \rvert > 1) = <>}$", beyond[0] / len(units))
+c.prose(r"${P(\lvert Y_k/R_k \rvert > 2) = <>}$", beyond[1] / len(units))
+c.prose(r"${P(\lvert Y_k/R_k \rvert > 3) = <>}$", beyond[2] / len(units))
+c.prose("A bell curve would give <>, <> and <>", bell[0], bell[1], bell[2])
+c.prose("close to 0 <br> <>", units.mean())
+c.prose(
+    "1 if the month's forecast came true <br> <> | 1 if the month's forecast came true <br> <>",
+    units.var(),
+    units.std(),
+)
+c.prose(
+    "It has <>, a little more. But it lands more than 3 away from 0 on <> days",
+    units.var(),
+    beyond[2],
+)
+c.prose(
+    "127 of the days are more than three usual moves of the whole bag, <>, away from the mean.",
+    3 * MOVE,
+)
+c.prose(
+    "the month's forecast of the risk of day $k$ | from <> to <> |",
+    said.min(),
+    said.max(),
+)
 
 closer = next(line for line in c.raw.splitlines() if line.startswith("If. You. Can't."))
 c.holds("the closer has 8 to 12 words", 8 <= len(closer.split()) <= 12)

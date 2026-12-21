@@ -1,0 +1,231 @@
+---
+title: "Favorable Games, Part 9.3: A Year of the Stock Market Is Worth Six Tosses"
+subtitle: "Four decades of the same stock market give four best stakes, from 0% to 630%. Luck alone can do that: for your edge, a year on the stock market tells you as much as six tosses of a coin"
+description: "Ask the same program for the best stake with the days of four periods, and it says 630%, 0%, 585% and 295%. Draw decades from one bag, and luck alone makes their edges differ that much. The reason: the edge is 3% of the usual move, so 40 days are worth one toss of the 60% coin, and 34 years are worth 213 tosses."
+author: "Ravi Kalia"
+date: "2026-12-16"
+order: 9.3
+draft: true
+categories: [Favorable Games, Finance, Statistics]
+image: "./cover.png"
+tags: [kelly-criterion, breiman, stock-market, sp500, estimation-error, bootstrap]
+jupyter: favorable-games-blog
+series-dir: ../../series/favorable-games
+bibliography: ../../series/favorable-games/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![A Year of the Stock Market Is Worth Six Tosses](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import json
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from matplotlib.ticker import FuncFormatter
+
+from favgames import plot as fp
+from favgames import rbridge
+from favgames.paths import CACHE
+
+fp.setup()
+found = json.loads((CACHE / "sp500.json").read_text())  # favgames.runs.sp500_days
+percent = FuncFormatter(lambda v, _: f"{v:.0%}")
+```
+
+```{python}
+#| include: false
+# The days, and the growth rate of Part 9.2.
+days = pd.read_csv("../../series/favorable-games/cache/sp500-days.csv.gz")
+when = pd.to_datetime(days.date)
+
+
+def growth_rate(stake, days):
+    """The mean of the log factor, for a year of 252 days."""
+    return 252 * np.log(1 + days.bill + stake * days.extra).mean()
+```
+
+[Part 9.2](../favorable-games-best-stake/) found the best stake of the 34 years, 265%, and then asked whether it is the answer. In January 2000 the same program, with the days of seven years, said 630%, and the gambler who believed it lost nearly everything.
+
+So how much can the past tell you? This page asks the program again with the days of each decade, and then measures the past in tosses of a coin.
+
+::: {.callout-note}
+## What you need from Parts 1, 2, 9.1 and 9.2
+
+This page uses six things from earlier pages.
+
+- **The give-or-take of a count.** In $n$ tosses a coin lands heads about $np$ times, give or take $\sqrt{npq}$ ([Part 1.4](../favorable-games-growth-beats-luck/)).
+- **The square-root rule.** Add up $n$ independent draws. The mean grows $n$ times, but the standard deviation only $\sqrt{n}$ times ([Part 1.4](../favorable-games-growth-beats-luck/)).
+- **The brink** of the 60% coin is a stake of 38.9%. There the growth rate is back at 0 ([Part 2.2](../favorable-games-the-brink/)).
+- **The edge and the usual move.** The *extra* of a day is what stocks bring on it more than the savings account. Over the 8,516 days of 1993 to 2026 its average, the **edge**, is 0.037% a day, or 9.3% a year. Its standard deviation, the **usual move**, is 1.17% a day, or 18.6% a year ([Part 9.1](../favorable-games-sp500/)).
+- **The best stake** is the edge divided by the variance, the square of the usual move. A program that tries every stake on a bag of all 8,516 days finds 265% ([Part 9.2](../favorable-games-best-stake/)).
+- **The bag.** Every day of the past is a slip of paper in a bag, and tomorrow is a slip that somebody draws from it, with the same chance for every slip ([Part 9.2](../favorable-games-best-stake/)).
+
+The letters of Parts 1 to 8 are in their tables of letters, on [Part 1.5](../favorable-games-press-play/#letters), [Part 2.4](../favorable-games-press-play-2/#letters), [Part 3.5](../favorable-games-press-play-3/#letters), [Part 4.5](../favorable-games-press-play-4/#letters), [Part 5.7](../favorable-games-press-play-5/#letters), [Part 6.6](../favorable-games-press-play-6/#letters), [Part 7.6](../favorable-games-press-play-7/#letters) and [Part 8.7](../favorable-games-press-play-8/#letters). The letters that Part 9 adds are in [the table of letters](../favorable-games-press-play-9/#letters) on Part 9.8.
+:::
+
+## The same program gives four periods four answers
+
+Let us fill four smaller bags, with the days of one decade in each, and ask the program four times. (The first bag and the last one hold only seven years.)
+
+| The days of | Edge per year | Usual move per year | Best stake |
+|:--|:-:|:-:|:-:|
+| 1993 to 1999 | +15.9% | 15.5% | 630% |
+| 2000 to 2009 | −1.2% | 22.4% | 0% |
+| 2010 to 2019 | +13.1% | 14.7% | 585% |
+| 2020 to 2026 | +12.4% | 20.1% | 295% |
+| all 34 years | +9.3% | 18.6% | 265% |
+
+: The same program, asked for the best stake with the days of five different periods. {#tbl-decades}
+
+The picture at the top of this page shows the four hills, one for each period. Their tops are far apart. The first gambler borrows more than five dollars for every dollar of their own, and the second one doesn't touch a single stock. Yet they have used the same program, and each of them has years of experience.
+
+## Luck alone can make the edges of two decades as different as 16% and −1%
+
+The best stake is made of two numbers, the edge and the usual move. Look at the edge first. In one decade it was 15.9%, and in the next one it was below 0. Did the stock market change so much?
+
+Perhaps it did. But look at what happens if *nothing* ever changes. Take the big bag with all 8,516 days. Draw 2,520 slips from it, as many as ten years have days, and put every slip back as soon as you have read it. This is a decade that could have happened. Work out its edge. Then do it all again, a thousand times.^[This trick is called the *bootstrap*.] @fig-decades shows the thousand edges, and the four real ones.
+
+```{python}
+#| label: fig-decades
+#| fig-cap: "The edges of a thousand decades that were all drawn from the same bag, and the edges of the four real periods."
+drawn = np.array(found["decades"]["edges"])
+fig, ax = plt.subplots(figsize=(7.4, 3.3))
+ax.hist(drawn, bins=np.arange(-0.12, 0.281, 0.02), color=fp.PURPLE, alpha=0.35, edgecolor="white")
+for name, first, last, high, side in (
+    ("2000–2009", "2000", "2010", 120, "center"),
+    ("2020–2026", "2020", "2027", 172, "right"),
+    ("2010–2019", "2010", "2020", 172, "left"),
+    ("1993–1999", "1993", "2000", 148, "left"),
+):
+    real = 252 * days.extra[(days.date >= first) & (days.date < last)].mean()
+    ax.plot([real, real], [0, high], color=fp.AMBER, lw=2.4)
+    ax.text(real + {"left": -0.001, "right": 0.001, "center": 0}[side], high + 4, name, color=fp.AMBER, ha=side)
+ax.set_xlim(-0.12, 0.28)
+ax.set_ylim(0, 195)
+ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:.0%}".replace("-", "−")))
+ax.set_xlabel("edge per year")
+ax.set_ylabel("how many decades")
+fig.tight_layout()
+plt.show()
+```
+
+The edge of the bag is 9.3%. But the decades that come out of it show you anything from −3% to 21%.^[This is the range of the middle 95% of them.] Our four real edges all lie in this range. So we don't need a change to explain them.
+
+**Luck alone can make the edges of two decades as different as 16% and −1%.**
+
+## The usual move really did change from decade to decade
+
+The usual move is another matter. In 95% of our thousand decades it lies between 17% and 20%, so luck hardly touches it. But in @tbl-decades it goes from 15.5% to 22.4% and back to 14.7%. So the risk really did change from one decade to the next. Keep that in mind. We come back to it after the edge.
+
+Ten years are too short, then, to learn your edge. But why? Ten years have thousands of days! To see the reason, we go back to our coin.
+
+## Forty days tell you as much about your edge as one toss
+
+The number that counts is the edge divided by the move. For a bet of \$1 on a coin at even money it is $p - q$, because the edge is $p - q$ dollars and every toss moves your money by \$1. Take the 60% coin of [Part 1.1](../favorable-games-wealthy-friend/). Your edge is 20 cents, so the edge is a fifth of the move. An edge is easy to see if it sticks out of the moves, and hard to see if the moves bury it.
+
+On the stock market, with \$100 in stocks, the edge is 3.7 cents and the move is \$1.17. So the edge is only 3.2% of the move. How many days do you have to wait until the stock market has shown you as much as one toss of the coin?
+
+Take $n$ days together. Their edge is $n$ times as large, and their move only $\sqrt{n}$ times as large. So the edge divided by the move is $\sqrt{n}$ times what it is for one day. It reaches a fifth when $\sqrt{n} \times 0.032 = 0.2$, and that gives $n = (0.2/0.032)^2$, which is about 40 days.
+
+Let us check it. Take 40 days together. Their edges add up: 40 times 3.7 cents make \$1.48. The moves don't add up like that, because ups and downs partly cancel. They grow only with the square root of the number of days, so after 40 days the usual move is $\sqrt{40} \times 1.17 = 7.40$ dollars. And \$1.48 is a fifth of \$7.40. Now we are where the coin is after a single toss.
+
+| | Edge | Usual move | Edge divided by the move |
+|:--|:-:|:-:|:-:|
+| one toss of the 60% coin, with a bet of \$1 | \$0.20 | \$1.00 | 0.20 |
+| one day with \$100 in stocks | \$0.037 | \$1.17 | 0.03 |
+| 40 days with \$100 in stocks | \$1.48 | \$7.40 | 0.20 |
+
+: How many days are worth one toss? {#tbl-forty}
+
+**On the stock market, 40 days tell you as much about your edge as one toss of the 60% coin. So a year is worth about six tosses.**
+
+## The seven years before 2000 were worth 44 tosses
+
+The seven wonderful years before 2000 were worth 44 tosses. What can you learn about a coin from 44 tosses? By the rule of [Part 1.4](../favorable-games-growth-beats-luck/), the number of heads in $n$ tosses is usually $\sqrt{npq}$ away from the middle. Here that is $\sqrt{44 \times 0.6 \times 0.4} = 3.2$. That is 7% of 44. So a 60% coin will often show you 67% heads, or only 53%. If you believe in the 67%, you stake 34% of your money and not 20%. The brink is at 39% ([Part 2.2](../favorable-games-the-brink/)), so you are nearly there, and you have made no mistake at all. You have only looked at too few tosses.
+
+Now do the same for the stock market. In a year stocks usually end up 18.6 percentage points away from the middle. Over seven years that makes $\sqrt{7} \times 18.6 = 49$ points in all. Share them out over the seven years, and you are 7 points off for every year. Suppose that the true edge has always been 9.3%. Then seven years will often show you an edge of 16%, or one of 2%. And what did the years before 2000 show? They showed 15.9%. So the past had not even played you a nasty trick. It was as far off as it usually is.
+
+## To know your edge to a tenth, you would wait 400 years
+
+How long would you have to wait until you know your edge? Say that you want to know it to a tenth of its size, which is 0.93 points. After $n$ years you are usually $\sqrt{n} \times 18.6$ points off in all. Share them out over the $n$ years, and that is the usual move of one year divided by $\sqrt{n}$. Here it is $18.6/\sqrt{n}$ points for every year. It is 0.93 if $\sqrt{n}$ is 20. So $n$ is 400 years. The stock exchange in New York is not even 250 years old.
+
+## 34 years leave the best stake anywhere from 80% to 450%
+
+We have 34 years, and they are worth 213 tosses. That is better than 44, but the best stake of 265% is still a rough guess. Draw 34 years from the bag, a thousand times, and ask the program for the best stake each time. Then 95% of its answers lie between 80% and 450%.^[There is one more reason to be careful. We look at the American stock market because it did so well. Two economists collected the prices of 39 stock markets, from the 1920s to 1996, and the American market grew faster than all the others [@jorion1999]. If you pick the winner after the race and then measure how fast it ran, your number will be too high for the next race.]
+
+## Part 9.3 in three sentences
+
+1. The same program, asked with the days of four periods, gives best stakes from 0% to 630%, and luck alone, drawing decades from one bag, gives edges anywhere from −3% to 21%.
+2. The edge divided by the move is 0.032 for a day and 0.2 for a toss of the 60% coin, so 40 days on the stock market are worth one toss, and a year is worth about six.
+3. The 34 years are worth 213 tosses, which leaves the best stake a rough guess: drawn again from the bag, the 34 years give anything from 80% to 450%.
+
+::: {.callout-tip}
+## Try it yourself: how many tosses is the past worth?
+
+1. A coin lands heads 51% of the time and pays even money. How many tosses of it tell you as much about your edge as one toss of the 60% coin?
+2. A decade has 2,520 trading days. How many tosses of the 60% coin is it worth? In that many tosses, how far is the share of heads usually from 60%? And how far is the edge per year of a decade usually from the true one?
+3. A classmate has watched a fund for five years. Its edge was 12% a year, and its usual move is 20% a year. "So its edge is 12%", they say. What do you answer?
+4. All 34 years show an edge of 9.3% a year. How far is that usually from the true edge?
+:::
+
+::: {.callout-note collapse="true"}
+## Answers
+
+1. The edge of this coin is 2 cents for every dollar, a tenth of the edge of the 60% coin. After $n$ tosses the edges add up to $n$ times 2 cents, and the usual move is about $\sqrt{n}$ dollars. So the edge divided by the move is $0.02 \times \sqrt{n}$. You want 0.2, so $\sqrt{n} = 10$, and $n = 100$. It is a hundred tosses.
+2. 40 days are worth one toss, so 2,520 days are worth $2{,}520/40 = 63$ tosses. In 63 tosses the number of heads is usually $\sqrt{63 \times 0.6 \times 0.4} = 3.9$ away from the middle, and that is 6.2% of 63. So the share of heads is usually 6.2 points off, and the coin's edge $p - q$ twice as much, 12.4 points. That is 62% of its 20 points. The edge per year of a decade is usually $18.6/\sqrt{10} = 5.9$ points off, and that is 63% of its 9.3 points. The two match, as they should, because the decade is worth 63 tosses.
+3. After five years the edge that you see is usually $20/\sqrt{5} = 8.9$ points away from the true one. So all that they can say is 12%, give or take 9. It could well be 3%.
+4. $18.6/\sqrt{34} = 3.2$ points. So the true edge could well be 6% or 12.5%, and the best stake goes with it.
+:::
+
+Next comes [Part 9.4](../favorable-games-wrong-belief/). You can't know your edge, so you stake for one that may be wrong. What does a wrong belief cost, and what can you do about it?
+
+{{< series-nav bottom >}}
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| include: false
+# Cover: the hills of four decades, each with its top.
+fig, ax = plt.subplots(figsize=(1200 / 140, 630 / 140))
+wide = np.arange(0, 8.501, 0.05)
+decades = (
+    ("1993–1999", "1993", "1999", fp.PURPLE, (0, 11)),
+    ("2000–2009", "2000", "2009", fp.AMBER, (8, -42)),
+    ("2010–2019", "2010", "2019", fp.TEAL, (0, 11)),
+    ("2020–2026", "2020", "2026", fp.PINK, (0, -22)),
+)
+for name, first, last, colour, where in decades:
+    part = days[(days.date >= first) & (days.date < str(int(last) + 1))]
+    hill = np.array([growth_rate(s, part) if (1 + part.bill + s * part.extra).min() > 0 else np.nan for s in wide])
+    k = int(np.nanargmax(hill))
+    ax.plot(wide, hill, color=colour, lw=2.6)
+    ax.plot(wide[k], hill[k], "o", color=colour, ms=9, clip_on=False, zorder=5)
+    ax.annotate(f"{name}: {wide[k]:.0%}", (wide[k], hill[k]), xytext=where, textcoords="offset points",
+                ha="left" if k == 0 else "center", color=colour, fontsize=12)
+ax.axhline(0, color=fp.INK, lw=1.2)
+ax.set_xlim(0, 8.5)
+ax.set_ylim(-0.25, 0.68)
+ax.xaxis.set_major_formatter(percent)
+ax.set_xlabel("how much of your money you put into stocks")
+ax.set_ylabel("growth rate per year")
+fig.suptitle("The best stake, according to four decades of the stock market", fontsize=15, fontweight="bold")
+fig.tight_layout()
+fp.save_cover(fig, ".")
+```
