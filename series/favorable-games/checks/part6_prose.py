@@ -751,7 +751,8 @@ c.prose(
 c.prose("and no threshold rule does it in fewer than <>.", 3.70)
 c.holds("a tail leaves the third rung", abs(start - first_stake - (2 * g) ** -3) < 1e-9)
 c.prose(
-    r"+ 0.191 \times 3m = <> \text{ tosses,}", 1 + g * (1 + q * rung) + q * 3 * rung
+    r"+ 0.191 \times 3m_{\text{step}} = <> \text{ tosses,}",
+    1 + g * (1 + q * rung) + q * 3 * rung,
 )
 
 # --- the list of everybody -----------------------------------------------------------------
@@ -1017,15 +1018,24 @@ c.holds(
 )
 
 # Part 6.5
+c.holds(
+    "on the 70% coin Kelly stakes 40%, and a head multiplies by 1.4",
+    round(2 * 0.7, 12) == 1.4,
+)
 c.prose(
-    r"So the highest stone is at $1{,}000{,}000/1.2 = <>$ dollars.",
-    1e6 / 1.2,
+    r"The highest stone is one head from the goal, at $500{,}000/1.4 = <>$ dollars.",
+    5e5 / 1.4,
     about=True,
 )
 c.prose(
-    r"So the next two are at $1{,}000{,}000/1.44 = <>$ and $1{,}000{,}000/1.728 = <>$ dollars.",
-    1e6 / 1.44,
-    1e6 / 1.728,
+    r"Two heads multiply the money by $1.4^2 = <>$, and three heads by $1.4^3 = <>$.",
+    1.4**2,
+    1.4**3,
+)
+c.prose(
+    r"So the next two are at $500{,}000/1.96 = <>$ and $500{,}000/2.744 = <>$ dollars.",
+    5e5 / 1.96,
+    5e5 / 2.744,
     about=True,
 )
 c.prose(r"and $220{,}000/780{,}000 = <>$.", 220 / 780)
@@ -1047,5 +1057,56 @@ c.holds(
     "four tosses are less than 1% of the race",
     (race("Kelly").plays - fine["plays_from_1e_6"]) / race("Kelly").plays < 0.01,
 )
+
+# --- the reader review of 2026-12-20 -------------------------------------------------------
+# 6.1: the cover's division holds to the last printed digit
+c.holds(
+    "6.1 cover: 13.82 / 0.02014 = 686",
+    round(log(1e6), 2) == 13.82
+    and round(mu, 5) == 0.02014
+    and round(13.82 / 0.02014) == 686
+    and "13.82 / 0.02014 = 686 tosses" in c.raw,
+)
+c.holds("6.1: the race climbed 13.8155 + 0.1461", "climbed $13.8155 + 0.1461$" in c.raw)
+# 6.3: a steady stake's own growth rate is its speed
+c.prose(r"On the 60% coin $\mu(0.3) = <>$ ([Part 6.2]", mu - short30)
+c.holds(
+    "6.3: a steady stake's bill: T mu* = way + overshoot + T (mu* - mu(f)) gives T = (way + overshoot) / mu(f)",
+    abs(race("30%").plays * (mu - short30) - (log(GOAL) + race("30%").overshoot))
+    < 0.05,
+)
+c.holds(
+    "6.3 cover: the dashed line is 9.05 tosses below Kelly",
+    round(log(1.2) / mu, 2) == 9.05,
+)
+c.holds(
+    "6.3: no rival's overshoot moves it two tosses, whatever the goal",
+    "whatever the goal" in c.text,
+)
+# 6.4: the threshold rule between $24 and $28
+c.holds(
+    "6.4: from $28 a loss leaves $24, one doubling (3 plays), so $28 takes 2 and $14 takes 5",
+    1 + F(1, 3) * 3 == 2
+    and 1 + F(2, 3) * 2 + F(1, 3) * (3 + 5) == 5
+    and 28 - F(36 - 28, 2) == 24
+    and Rc.hayes_threshold_T(F(14, 36), F(26, 36)) == 5
+    and r"$1 + \frac13 \times 3 = 2$ plays, and \$14 take 5" in c.raw,
+)
+c.holds(
+    "6.4: below $12 the bet to the goal is more than you have",
+    (36 - 11) / 2 > 11 and (36 - 12) / 2 == 12,
+)
+# 6.5: the fastest strategy leaves Kelly's 20% from about 44% of the goal on
+leaves = min(
+    x for x, s in zip(best["xi"], best["stake"], strict=True) if abs(s - 0.2) > 0.005
+)
+c.holds(f"6.5: the fastest stake leaves 20% at {leaves:.4f}", round(leaves, 2) == 0.44)
+c.holds(
+    "6.5: the golden box writes m_step throughout",
+    "\\,m)" not in c.raw and "6m +" not in c.raw,
+)
+# 6.6: the formula for the variance of T(x), next to the exact one
+approx = 0.24 * log(1.5) ** 2 / mu**2 * race("Kelly").plays
+c.prose("which gives <> <br> exactly 67,160", approx, about=True)
 
 c.finish()
