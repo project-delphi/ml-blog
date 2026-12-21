@@ -684,9 +684,33 @@ c.prose(
 )
 c.holds("98 on each of the two coins", round(100 * c60) == round(100 * c51) == 98)
 c.prose(
-    "this takes about <> tosses of the 60% coin, but about <> tosses of the 51% coin.",
+    "the test holds for good from about <> tosses of the 60% coin, but from about <> tosses of the 51% coin.",
     round(n60, -1),
     round(n51, -3),
+)
+_n = np.arange(1, 5000)
+_k = np.floor((_n * math.log(1.2) - math.log(2)) / math.log(1.5) + 1e-9)
+_first = int(_n[_k - 0.4 * _n >= 2 * np.sqrt(0.24 * _n)][0])
+c.prose("On the 60% coin it holds from <> tosses on now and then,", _first)
+c.holds(
+    f"it fails again after {_first}, and holds for good from {n60}", _first < n60 - 1
+)
+_mu = 0.6 * math.log(1.2) + 0.4 * math.log(0.8)
+c.prose(
+    "On the 60% coin that is $<>\\,n - <>$ tails.",
+    _mu / math.log(1.5),
+    math.log(2) / math.log(1.5),
+)
+c.holds(
+    "the cushion formula gives the page's 3 and 47 tails, after rounding the allowance down",
+    math.floor(100 * math.log(1.2) / math.log(1.5) - math.log(2) / math.log(1.5) + 1e-9)
+    - 40
+    == 3
+    and math.floor(
+        1000 * math.log(1.2) / math.log(1.5) - math.log(2) / math.log(1.5) + 1e-9
+    )
+    - 400
+    == 47,
 )
 c.holds(f"nearly a hundred times as many: {n51 / n60:.1f}", 90 < n51 / n60 < 100)
 c.prose("Kelly's stake on the 51% coin is ten times smaller, <> and not <>.", 0.02, 0.2)
@@ -844,9 +868,19 @@ c.prose(
     "With 100 tosses the worst start is about \\$<>. There the best strategy is allowed <> tails, and sometimes 42. The best chance is <>, and Kelly has <>.",
     worst[1],
     best_from(F(round(10 * worst[1]), 10), 100)[0],
-    best_from(F(round(10 * worst[1]), 10), 100)[1],
+    kelly_from(worst[1], 100)
+    + dp.sup_gap(0.6, 100),  # at the worst start itself, not 10 cents off
     kelly_from(worst[1], 100),
     about=True,
+)
+c.holds(
+    "10 cents off the worst start the best chance moves by less than 0.0002",
+    abs(
+        best_from(F(round(10 * worst[1]), 10), 100)[1]
+        - kelly_from(worst[1], 100)
+        - dp.sup_gap(0.6, 100)
+    )
+    < 2e-4,
 )
 gaps = [
     float(dp.sup_gap_exact(P, 3)),
@@ -1131,10 +1165,21 @@ c.prose(
     both_chances(700)[1],
     100 * (both_chances(700)[0] - both_chances(700)[1]),
 )
-c.holds(
-    "seven numbers at 2.6% make 18.2%",
-    round(7 * 2.6, 1) == 18.2 and "$7 \\times 2.6\\% = 18.2\\%$" in c.text,
+c.prose("The chance is $0.81/31.6 = <>$, so in step 1", 0.81 / math.sqrt(1000))
+c.prose(
+    "Kelly needs at most $1/0.0256 = <>$ times as much money", 1 / 0.0256, about=True
 )
+c.prose(
+    "In step 2, $1.5^9 = <>$ is not enough and $1.5^{10} = <>$ is.", 1.5**9, 1.5**10
+)
+c.holds("nine factors are not enough for 39, ten are", 1.5**9 < 1 / 0.0256 < 1.5**10)
+c.prose(
+    "The true number is <>, because Kelly really needs only <> times as much money, and $1.5^7 = <>$ is more than that.",
+    hard[1000],
+    need[1000],
+    1.5**7,
+)
+c.holds("six factors would not do", 1.5**6 < need[1000] < 1.5**7)
 c.prose(
     "Seven tails less make Kelly $1.5^7 \\approx <>$ times as rich", 1.5**7, about=True
 )
@@ -1146,6 +1191,7 @@ c.holds(
 # the largest difference, drawn on 7.5
 for _n, _points in (
     (3, 65),
+    (4, 69),
     (5, 67),
     (100, 37),
     (1_000, 19),
