@@ -2044,4 +2044,65 @@ c.prose(
     about=True,
 )
 
+# --- the notation pass (Ravi, 2026-12-21) -----------------------------------------------
+# Kelly's money is g_n(h; f^*), never g^*; every page says who decides what; no old form is left.
+for snippet in (
+    r"S_n^* = 500\, g_n(N_n; f^*), \qquad \text{where } g_n(h; f^*) = (2p)^h (2q)^{n - h}",
+    r"From $x$ dollars Kelly holds $x\, g_n(N_n; f^*)$ when the bell rings",
+    "**Who decides what.** You decide which tickets to buy, and that is the whole plan:",
+    r"**Who decides what.** You decide the allowance $j$, and with it the stone that you buy.",
+    "**Who decides what.** You decide every bet, and Breiman's best bet depends only on the money",
+    r"**Who decides what.** Kelly decides nothing: the stake is $f^*(p)$ on every toss, whatever the deadline.",
+    r"**Who decides what.** You decide the strategy, Kelly's or the best one, and the start $x$ is given.",
+):
+    c.prose(snippet)
+# the chance of a record of n tosses with h heads is p^h q^(n - h): the sum over records is 1,
+# and grouped by h it is binom(n, h, p)
+
+for n_ in (3, 10):
+    by_h = {}
+    for rec in product((0, 1), repeat=n_):
+        h = sum(rec)
+        by_h[h] = by_h.get(h, 0) + 0.6**h * 0.4 ** (n_ - h)
+    c.holds(
+        f"7.1: records grouped by their heads give binom(n, h, p), n = {n_}",
+        all(
+            abs(by_h[h] - math.comb(n_, h) * 0.6**h * 0.4 ** (n_ - h)) < 1e-12
+            for h in by_h
+        ),
+    )
+# 7.4: Kelly's allowance is the floor of (n log 2p - log 2)/log(p/q): 447 at 1,000 tosses
+c.holds(
+    "7.4: floor((1000 log 1.2 - log 2)/log 1.5) = 447",
+    math.floor((1000 * math.log(1.2) - math.log(2)) / math.log(1.5)) == 447,
+)
+# 7.5: the likeliest number of tails at 100,000 tosses: max_t binom(n, t, q) is about 0.399/sqrt(npq)
+c.holds(
+    "7.5: max_t binom(100000, t, 0.4) is within 0.1% of 0.399/sqrt(npq)",
+    abs(binom.pmf(40_000, 100_000, 0.4) / (0.39894 / math.sqrt(24_000)) - 1) < 1e-3,
+)
+for old in (
+    r"\\mu\(f\)",
+    r"\\sigma\(f\)",
+    r"g\(N_n\)",
+    r"(?<![a-z_])g\(h\)",
+    r"g\^\*",
+    r"\\mu\(0\.\d+\)",
+    r"\\mu\(f\^\*\)",
+    r"f\^\* = p - q",
+):
+    c.holds(f"no Part 7 page writes {old}", not re.search(old, c.raw))
+for slug in PAGES:
+    page = Checker(slug)
+    if "{#tbl-n}" not in page.raw:
+        continue
+    head = page.raw.split("{#tbl-n}")[0].rsplit("\n\n", 2)[-2]
+    if "In letters" not in head:
+        continue
+    for row in page.table("tbl-n"):
+        c.holds(
+            f"{slug} tbl-n letters column has no decimals: {row[1][:40]}",
+            not re.search(r"\d\.\d", row[1]),
+        )
+
 c.finish()

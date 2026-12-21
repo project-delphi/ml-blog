@@ -61,7 +61,9 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
             splitter links back to 1.3; three press-play-5 table cells wrap at the minus sign
       - [x] Part 6: the race, the bill, the goal and the overshoot are functions of the whole record, so
             their chances are no binomial sums, and each page says why
-      - [ ] Parts 7–10, then `_rv-table.qmd`, `rv_tables.py write` and the variables page
+      - [x] Part 7: Kelly's money is $g_n(h; f^*)$; a stepping stone wins on $N_n$ alone, the best bet
+            away from one depends on the order; floor brackets in Kelly's allowance
+      - [ ] Parts 8–10, then `_rv-table.qmd`, `rv_tables.py write` and the variables page
 - [ ] **A new sequence, after the notation pass** (Ravi, 2026-12-21: "Maybe an additional post sequence
       to cover the case of multi-class outcomes, multiple fractions, keeping some in cash, commission, and
       also when offered both sides of the market, both buying and selling bets on the outcomes."). Ask
