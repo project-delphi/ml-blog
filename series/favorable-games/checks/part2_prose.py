@@ -606,7 +606,9 @@ holds(
 )
 appears("which is about 0.0005")
 # Part 2.4: the table has the four random variables that its opening counts
-table_rows = re.findall(r"^\| \$[^|]*\| \$\{", POSTS[3].read_text(), flags=re.M)
+table_rows = re.findall(
+    r"^\| \$[^|]*\| (\$\{|[^|]*P(\(|\\bigl))", POSTS[3].read_text(), flags=re.M
+)
 say("rows in the table of random variables", len(table_rows), 4, 0)
 appears(
     "The three pages of Part 2 used four random variables. One is new: what a dollar brings back."
@@ -972,9 +974,6 @@ c.prose(r"$c(0.1; 3) = <>$", share_ahead(0.1, 3))
 c.prose(r"$d(0.2; 0.6, 2) = <>$", share_mean(0.2, 0.6, 2))
 c.prose(r"$d(0.1; 0.4, 3) = <>$", share_mean(0.1, 0.4, 3))
 c.prose(r"$f^*(0.4, 3) = 0.2/2 = <>$", (0.4 * 3 - 1) / (3 - 1))
-c.prose(r"$\mu(0.1; 0.4, 3) = <>$", mu(0.1, 0.4, 3))
-c.prose(r"$\sigma(0.1; 0.4, 3) = <>$", sigma_40)
-c.prose(r"$z_{100}(40; 0.1, 3) = <>$", (1 + 2 * 0.1) ** 40 * (1 - 0.1) ** 60)
 # the factors that a page writes for z_n at a stake and odds
 for f, o, win, loss in ((0.1, 3, "1.2", "0.9"), (0.25, 3, "1.5", "0.75")):
     c.holds(

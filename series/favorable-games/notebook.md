@@ -977,3 +977,30 @@ each clash is settled one way across the posts, the labs, the checkers and the v
   posts, with $\beta = 1 + \gamma$.
 - Batch L re-rendered the 34 pages, the 3 companions and the variables page; 4.1 failed once
   (render exit 2) and rendered alone afterwards.
+
+### Every random variable as a function of the outcomes (2026-12-21)
+
+Ravi: "V_k and W_k can be expressed as functions of H_k … In the tables, let's not ever have specific
+cases of numbers", and "Can we express Z_n, S_n as a function of H_k (k=1,..,n) too."
+
+- **The function of the outcomes.** Every table of random variables writes each variable as a function
+  of what chance decides: $H_k$, $H_{k,i}$ or the counts $N_n$, $N_{n,i}$. So
+  $V_k = (1 + f)^{H_k}(1 - f)^{1 - H_k} = 1 - f + 2fH_k$, $W_k = \log(1 - f) + H_k \log\frac{1 + f}{1 - f}$
+  and $S_n = S_0 (1 + f)^{N_n} (1 - f)^{n - N_n}$. Part 1.1 says that $p_k = p$, $o_k = o$ and
+  $f_k = f$ unless a page says otherwise.
+- **Letters only** in the tables of random variables and of letters: `rv_tables.py` fails a decimal, a
+  percent or a dollar amount in them. The tables "as $n$ grows" and the worked examples keep their
+  numbers (my reading; Ravi has not confirmed it).
+- **Five columns, not six.** A sixth column for the function made the tables 840 to 1001 px wide in the
+  799 px column. The function now sits under the variable's name, after a `<br>`, and the header reads
+  "Random variable, as a function of the tosses". A formula wider than its share splits into two maths
+  spans at a top-level $=$, $+$ or $\times$, `${V_k = (1 + f)^{H_k}}$ ${{} \times (1 - f)^{1 - H_k}}$`,
+  so it can wrap.
+- **Measure before rendering.** `checks/rv_fit.py` cuts each table out of its .qmd, runs the pinned
+  pandoc on it, drops the HTML into a rendered page, typesets it with that page's MathJax and measures
+  it: twenty seconds for every table, against two minutes a page for a render. The budget: the variance
+  and SD headers hold their columns at 114 and 118 px, every cell pads 34 px, so the widest formulas of
+  the first three columns may add up to about 460 px.
+- **Two flukes in batch N.** 8.7's render died at once (quarto globbed `.git/objects` while a git temp
+  folder vanished) and rendered alone afterwards. kelly-overlapping-bets measured 1045 px once, when a
+  DNS failure kept MathJax from loading and the raw TeX set the widths; its page check passes.

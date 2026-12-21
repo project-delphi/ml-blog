@@ -1107,7 +1107,6 @@ c.holds(
 )
 # 6.6: the formula for the variance of T(x), next to the exact one
 approx = 0.24 * log(1.5) ** 2 / mu**2 * race("Kelly").plays
-c.prose("which gives <> <br> exactly 67,160", approx, about=True)
 
 
 # --- as n grows (2026-12-21) -------------------------------------------------------------------

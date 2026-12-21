@@ -1205,7 +1205,6 @@ for _n, _points in (
     )
 
 # --- the letters and the closer ------------------------------------------------------------
-c.prose("$\\phi_3(0.3) = <>$", dp.phi(P, 3, F(3, 10)))
 c.prose("$\\phi_3^*(0.5) = <>$", dp.phi_star(P, 3, F(1, 2)))
 closer = re.search(r"\n((?:[A-Z][a-z']*\. ?){8,12})\n", c.raw)
 c.holds("the closer has 8 to 12 words", closer is not None)

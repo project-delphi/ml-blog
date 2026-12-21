@@ -201,56 +201,27 @@ c.holds(
 
 # --- the random variables ----------------------------------------------------------------
 rv = c.table("tbl-rv")
-c.cell(
-    "tbl-rv: SD of the count of Byte in 100",
-    math.sqrt(21),
-    rv[1][4].split("<br>")[1].split()[0],
-)
-c.cell(
-    "tbl-rv: variance of the count of Byte in 100",
-    21,
-    rv[1][3].split("<br>")[1].split()[0],
-)
-
-
-def pair(cell):
-    """The two illustrations under a formula: "$p_i o_i$ <br> 1.14 and 0.975"."""
-    first, second = cell.split("<br>")[-1].split(" and ")
-    return first.strip(), second.strip()
-
-
 c.holds(
-    "tbl-rv gives the general case first: P(I = i) = p_i, P(D_i = o_i) = p_i, P(V_k = v_i) = p_i",
-    "P(I = i) = p_i" in rv[0][1]
+    "tbl-rv writes each variable as a function of the races, then its distribution in letters",
+    "H_i = 1" in rv[0][0]
+    and "N_i = H_{1,i}}$ ${{} + \\cdots + H_{n,i}" in rv[1][0]
+    and "D_i = o_i\\,H_i" in rv[3][0]
+    and "V_k = \\sum_i H_{k,i}\\,v_i" in rv[4][0]
+    and "W_k = \\sum_i H_{k,i} \\log v_i" in rv[5][0]
+    and "P(I = i) = p_i" in rv[0][1]
     and "P(D_i = o_i) = p_i" in rv[3][1]
     and "P(V_k = v_i) = p_i" in rv[4][1]
     and "v_i = f_i\\,o_i + b" in rv[4][1]
     and "\\sum_i p_i\\,v_i" in rv[4][2]
     and "\\mu = \\sum_i p_i \\log v_i" in rv[5][2],
 )
-c.cell("tbl-rv: mean of a dollar on Byte", 0.3 * 3.8, pair(rv[3][2])[0])
-c.cell("tbl-rv: variance of a dollar on Byte", 3.8**2 * 0.21, pair(rv[3][3])[0])
-c.cell("tbl-rv: SD of a dollar on Byte", 3.8 * math.sqrt(0.21), pair(rv[3][4])[0])
-c.cell("tbl-rv: mean of a dollar on Ada", 0.5 * 1.95, pair(rv[3][2])[1])
-c.cell("tbl-rv: variance of a dollar on Ada", (1.95 * 0.5) ** 2, pair(rv[3][3])[1])
-c.cell("tbl-rv: SD of a dollar on Ada", 1.95 * 0.5, pair(rv[3][4])[1])
 factors = np.array(
     [reserve + stakes[0] * ODDS[0], reserve + stakes[1] * ODDS[1], reserve]
 )
-mean_v = float(P @ factors)
-c.prose(
-    r"With the best split: <> with chance 0.5, <> with chance 0.3, and <> with chance 0.2 | ${\sum_i p_i\,v_i}$ <br> <> | ${\sum_i p_i\,v_i^2}$ <br> ${{} - \mathbb{E}[V_k]^2}$ <br> <> | ${\sqrt{\operatorname{Var}[V_k]}}$ <br> <> |",
-    *factors,
-    mean_v,
-    float(P @ (factors - mean_v) ** 2),
-    math.sqrt(float(P @ (factors - mean_v) ** 2)),
-)
 logs = np.log(factors)
 c.prose(
-    r"With the best split: ${<>}$ with chance 0.5, ${<>}$ with chance 0.3, and ${<>}$ with chance 0.2 | the growth rate <br> ${\mu = \sum_i p_i \log v_i}$ <br> <> | ${\sum_i p_i\,(\log v_i)^2}$ <br> ${{} - \mu^2}$ <br> <> | ${\sqrt{\operatorname{Var}[W_k]}}$ <br> <> |",
-    *logs,
+    "Here the two numbers are <> and <>",
     g_best,
-    float(P @ (logs - g_best) ** 2),
     math.sqrt(float(P @ (logs - g_best) ** 2)),
 )
 sd_w = math.sqrt(float(P @ (logs - g_best) ** 2))

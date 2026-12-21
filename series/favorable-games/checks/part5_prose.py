@@ -1092,12 +1092,6 @@ for n, mean_, sd_, short_ in (
         f"... and its mean shortfall is the cost of toss {n}",
         abs(growth(0.2) - mean - cost(n)) < 1e-12,
     )
-for label in (
-    "0.0153 after 100 tosses",
-    "0.0070 after 100 tosses",
-    "0.0153 on average after 100 tosses",
-):
-    c.holds(f"the page says {label}", label in c.text)
 
 # --- the seven pages (2026-12-20): what the cut added ---------------------------------------------
 short70 = best70 - growth(0.2, 0.7)

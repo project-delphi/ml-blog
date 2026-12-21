@@ -568,7 +568,7 @@ appears("growth needs about 4 divided by the square of your edge in tosses")
 
 # Part 1.5: the table has the seven random variables that its opening counts
 table_rows = re.findall(
-    r"^\| \$[^|]*\|[^|]*P\(|^\| \$[^|]*\| \$\{", POSTS[4].read_text(), flags=re.M
+    r"^\| \$[^|]*\| (\$\{|[^|]*P\()", POSTS[4].read_text(), flags=re.M
 )
 say("rows in the table of random variables", len(table_rows), 7, 0)
 appears("The four pages of Part 1 brought in seven random variables")
@@ -668,7 +668,15 @@ for f in (0.1, 0.4):
 appears(
     "\\mathbb{E}[Z_n] = \\prod_{k=1}^{n} \\bigl[p_k (1 + f) + q_k (1 - f)\\bigr] = \\prod_{k=1}^{n} \\bigl[1 + (p_k - q_k) f\\bigr]"
 )
-appears("Z_n = \\frac{S_n}{S_0} = z_n(N_n; f)")
+appears(
+    "Z_n = \\frac{S_n}{S_0} = \\prod_{k=1}^{n} (1 + f)^{H_k} (1 - f)^{1 - H_k}"
+    " = (1 + f)^{H_1 + \\cdots + H_n}"
+)
+appears("Z_n = z_n(N_n; f) , \\qquad\\text{where}\\qquad z_n(h; f)")
+appears("**Unless a page says otherwise, every toss is the same bet.**")
+appears("$p_k = p$, $o_k = o$ and $f_k = f$")
+appears("V_k &= (1 + f)^{H_k} (1 - f)^{1 - H_k} = 1 - f + 2f H_k")
+appears("L_n = W_1 + \\cdots + W_n = n \\log(1 - f) + N_n \\log\\frac{1 + f}{1 - f}")
 appears("&= \\bigl[1 + (p - q)f\\bigr]^n .")
 appears("so $\\mathbb{E}[L_n] = np \\log(1 + f) + nq \\log(1 - f) = n\\,\\mu(f; p)$")
 appears("= \\sqrt{npq} \\times \\log\\frac{1 + f}{1 - f} = \\sigma(f; p)\\sqrt{n}")
@@ -1171,8 +1179,6 @@ for snippet in (
     r"Z_n = z_n(N_{n,1}, \dots, N_{n,K}; \vec f, \vec o) = v_1^{N_{n,1}}",
 ):
     c.prose(snippet)
-c.prose("$z_{100}(60; 0.1) = <>$", worth(60, 100, 0.1))
-c.prose(r"$c(0.1) = <>$", share_ahead(0.1))
 # no page of Part 1 keeps an old form
 for old in (
     r"\\mu\(f\)",

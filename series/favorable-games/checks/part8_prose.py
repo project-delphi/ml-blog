@@ -2373,8 +2373,6 @@ c.prose(
     race_mu(CHANCES),
 )
 c.prose("After 100 tosses that is <>, give or take <>", loss(0.55), loss_sd(0.55) / 10)
-c.prose("| <> for Byte in 100 races, on average |", 100 * 0.3)
-c.prose("| <>, give or take <>, after 100 tosses |", loss(0.55), loss_sd(0.55) / 10)
 
 # --- the notation pass (Ravi, 2026-12-21) -----------------------------------------------
 # Every page says who decides what, a letters column holds symbols only, and no old form is left.

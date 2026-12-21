@@ -8,8 +8,9 @@ reads the fourteen tables from the frozen records, where the inline code is alre
 so render a post before you run it. It checks that
 
 - every row names a symbol and says in words what it is,
+- every row writes the random variable as a function of what chance decides, such as the tosses,
 - every row gives its values and their chances as an equation,
-- a variance is the square of the standard deviation next to it, and
+- no cell holds the numbers of an example: the tables are in letters only, and
 - `series/favorable-games/variables/index.qmd`, the page with all fourteen tables, is what this
   script would write today.
 """
@@ -22,6 +23,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 PAGE = REPO / "series/favorable-games/variables/index.qmd"
+
+# The numbers of an example: a decimal, a percentage or an amount of dollars. Whole numbers
+# may stay, because formulas need them: 1 - f, 4pq, the 18 slips of a bag.
+EXAMPLE = re.compile(r"\d\.\d|%|\\\$\s*\d")
 
 POSTS = [
     ("favorable-games-press-play", "Part 1"),
@@ -45,7 +50,7 @@ REPEATED = (
     r"^As in Parts? \d",
     r"^Part 1 showed how to describe",
     r"^A distribution says which values",
-    r"^The second column writes every distribution",
+    r"^The (second|third) column (writes|gives) every distribution",
     r"^As in Part 1, \$P\(X = x\)\$",
     r"^\$P\(X = x\)\$ is the chance that",
     r"^So the (first|second) row",
@@ -54,8 +59,8 @@ REPEATED = (
 
 HEAD = """---
 title: "Every Random Variable of Favorable Games"
-subtitle: "The fourteen tables of the series on one page: what each random variable is, the equation for its values and their chances, its mean, its variance and its standard deviation"
-description: "Every random variable of the Favorable Games series in one place. Each row names the variable, gives an equation for its values and their chances, and lists its mean, variance and standard deviation."
+subtitle: "The fourteen tables of the series on one page: what each random variable is, how it follows from the tosses or the outcomes, the equation for its values and their chances, its mean, its variance and its standard deviation"
+description: "Every random variable of the Favorable Games series in one place. Each row names the variable, writes it as a function of the tosses or the outcomes, gives an equation for its values and their chances, and lists its mean, variance and standard deviation."
 author: "Ravi Kalia"
 title-block-banner: true
 toc: true
@@ -79,9 +84,13 @@ remembering which part it came from. Under each table in its own post there is a
 same rows move when you press *Play*.
 
 **How to read a row.** A *random variable* is a number that chance has not decided yet. Its
-*distribution* says which values it can take, and what the chance of each value is. The second
-column writes the distribution as equations: $P(X = x)$ is the chance that the random variable
-$X$ takes the value $x$. So $P(H_k = 1) = p$ says that toss $k$ is a head with chance $p$.
+*distribution* says which values it can take, and what the chance of each value is. The first
+column names the random variable, and under its name writes it as a function of what chance
+decides: the tosses $H_1, H_2, \\dots$, where $H_k$ is 1 for a head and 0 for a tail, or the
+outcome of a race or a year. So $V_k = 1 - f + 2f H_k$ is the factor of toss $k$ at even money.
+The second column writes the distribution as equations: $P(X = x)$ is the chance that the random variable $X$ takes the value
+$x$. So $P(H_k = 1) = p$ says that toss $k$ is a head with chance $p$. The tables are in letters
+only: the numbers of the examples are in the posts.
 
 - $\\mathbb{E}$ is the **mean**: the average over very many repeats.
 - $\\operatorname{Var}$ is the **variance**: the mean of the squared distance from the mean. It is
@@ -131,7 +140,7 @@ def box(slug):
     """The intro, the header, the rows and the caption of a post's table of random variables."""
     title, text = frozen(slug)
     lines = text.split("\n")
-    head = next(i for i, ln in enumerate(lines) if ln.startswith("| Random variable |"))
+    head = next(i for i, ln in enumerate(lines) if ln.startswith("| Random variable,"))
     cap = next(i for i in range(head, len(lines)) if "{#tbl-rv}" in lines[i])
     top = max(i for i in range(head) if lines[i].startswith("## "))
     intro = [ln for ln in lines[top + 1 : head] if ln.strip()]
@@ -147,32 +156,8 @@ def box(slug):
     }
 
 
-def number(cell):
-    """The last number of a cell, as a fraction: 1.17% is 0.0117. None if the cell has none,
-    or if it holds a formula in n next to no number.
-    """
-    text = re.sub(r"\$[^$]*\$", " ", cell.replace("\\$", "USD "))
-    text = re.sub(r"\\([.,])", r"\1", text)  # the frozen record escapes a printed dot
-    text = text.split("<br>")[-1]
-    text = text.replace(
-        "the 60% coin", "our coin"
-    )  # the name of the coin, not a number
-    found = re.findall(r"(?<![\w.])(\d[\d,]*\.?\d*)\s*(%?)", text)
-    if len(found) != 1:
-        return None
-    digits, percent = found[0]
-    value = float(digits.replace(",", ""))
-    if "." in digits:
-        places = len(digits.split(".")[1])
-    else:  # "about 228,000" is rounded to the thousand
-        whole = digits.replace(",", "")
-        places = -(len(whole) - len(whole.rstrip("0"))) if len(whole) > 3 else 0
-    scale = 0.01 if percent else 1.0
-    return value * scale, 0.5 * 10**-places * scale
-
-
 def check():
-    good = bad = squares = 0
+    good = bad = searched = 0
 
     def holds(what, ok):
         nonlocal good, bad
@@ -185,6 +170,16 @@ def check():
         table = box(slug)
         width = len(split_row(table["header"]))
         holds(f"{slug}: the table has a variance column", "Variance" in table["header"])
+        holds(
+            f"{slug}: the first column writes each variable as a function, under its name",
+            split_row(table["header"])[0].startswith(
+                "Random variable, as a function of"
+            ),
+        )
+        holds(
+            f"{slug}: the caption holds no example numbers",
+            EXAMPLE.search(table["caption"].replace("{#tbl-rv}", "")) is None,
+        )
         for row in table["rows"]:
             cells = split_row(row)
             name = cells[0][:40]
@@ -193,24 +188,24 @@ def check():
                 f"{slug}: {name}: a symbol, then words",
                 re.match(r"^\$[^$]+\$.*[a-z]{3}", cells[0]) is not None,
             )
+            holds(
+                f"{slug}: {name}: under its name, a function of the outcomes",
+                bool(cells[0].partition(" <br> ")[2].strip()),
+            )
             maths = "".join(re.findall(r"\$[^$]*\$", cells[1]))
             holds(
                 f"{slug}: {name}: an equation for its values and their chances",
                 any(sign in maths for sign in ("=", "\\le", "\\ge", "\\approx", "<")),
             )
-            if width == 5 and "after" not in cells[3] + cells[4]:
-                var, sd = number(cells[3]), number(cells[4])
-                if var and sd:
-                    squares += 1
-                    low = max(sd[0] - sd[1], 0) ** 2
-                    high = (sd[0] + sd[1]) ** 2
-                    holds(
-                        f"{slug}: {name}: the variance {var[0]:g} is the square of the SD {sd[0]:g}",
-                        low - var[1] <= var[0] <= high + var[1],
-                    )
-    holds(
-        f"a variance was compared with its SD in many rows ({squares})", squares >= 30
-    )
+            for index, cell in enumerate(cells):
+                found = EXAMPLE.search(cell if index else cell.replace("\\$1 ", ""))
+                holds(
+                    f"{slug}: {name}: column {index + 1} holds no example numbers"
+                    + (f" ({found.group(0)!r})" if found else ""),
+                    found is None,
+                )
+                searched += 1
+    holds(f"every cell was searched for example numbers ({searched})", searched >= 375)
     formulas(holds)
     want = build()
     holds(
@@ -218,7 +213,7 @@ def check():
         PAGE.exists() and PAGE.read_text() == want,
     )
     print(
-        f"{good}/{good + bad} checks passed, {squares} variances compared with their SD"
+        f"{good}/{good + bad} checks passed, {searched} cells searched for example numbers"
     )
     return bad
 
@@ -227,7 +222,7 @@ def formulas(holds):
     """The formulas that the tables give in letters, tried on several coins and stakes."""
     from fractions import Fraction as Fr
     from itertools import product
-    from math import comb, isclose, log, sqrt
+    from math import comb, isclose, log
 
     sys.path.insert(0, str(REPO / "series/favorable-games/python"))
     from favgames.dp import phi
@@ -339,12 +334,56 @@ def formulas(holds):
             f"{tag}: from half of the goal, the best chance in three tosses is p^3 + 3p^2q",
             phi(exact, 3, Fr(1, 2)) == exact**3 + 3 * exact**2 * (1 - exact),
         )
-        values = [500 * (1 + best) ** (3 - t) * (1 - best) ** t for t in range(4)]
-        mean, _ = moments(values, [comb(3, t) * q**t * p ** (3 - t) for t in range(4)])
-        holds(
-            f"{tag}: Kelly's money after three tosses has the mean 500 (1 + (p-q)^2)^3",
-            isclose(mean, 500 * (1 + (p - q) ** 2) ** 3),
+        values = [(1 + best) ** (3 - t) * (1 - best) ** t for t in range(4)]
+        mean, var = moments(
+            values, [comb(3, t) * q**t * p ** (3 - t) for t in range(4)]
         )
+        holds(
+            f"{tag}: Kelly's multiple after three tosses has the mean (1 + f*^2)^3"
+            " and the variance (1 + 3f*^2)^3 - (1 + f*^2)^6",
+            isclose(mean, (1 + best**2) ** 3)
+            and isclose(
+                var, (1 + 3 * best**2) ** 3 - (1 + best**2) ** 6, abs_tol=1e-12
+            ),
+        )
+        win = p**3 + 3 * p**2 * q
+        _, var = moments([2, 0], [win, 1 - win])
+        holds(
+            f"{tag}: the best money after three tosses, from S_0 = 1, has the variance"
+            " 4 p^2 q^2 (p + 3q)(3p + q)",
+            isclose(var, 4 * p * p * q * q * (p + 3 * q) * (3 * p + q)),
+        )
+        # The first column: every random variable as a function of the tosses.
+        for h in (0, 1):
+            o = 1 + 3 * f  # any odds above 1
+            holds(
+                f"{tag}, H = {h}: V = (1+f)^H (1-f)^(1-H) = 1 - f + 2fH, and its log is"
+                " log(1-f) + H log((1+f)/(1-f))",
+                isclose((1 + f) ** h * (1 - f) ** (1 - h), 1 - f + 2 * f * h)
+                and isclose(
+                    h * log(1 + f) + (1 - h) * log(1 - f),
+                    log(1 - f) + h * log((1 + f) / (1 - f)),
+                ),
+            )
+            holds(
+                f"{tag}, H = {h}: at odds of o, V = 1 - f + ofH",
+                isclose((1 + (o - 1) * f) ** h * (1 - f) ** (1 - h), 1 - f + o * f * h),
+            )
+            holds(
+                f"{tag}, H = {h}: the Brier penalty is (H - g)^2, and the doublings 2H - 1",
+                isclose((h - f) ** 2, (1 - f) ** 2 if h else f**2)
+                and (2 * h - 1) == (1 if h else -1),
+            )
+        n = 9
+        holds(
+            f"{tag}: L_n = n log(1-f) + N_n log((1+f)/(1-f)) has the mean n mu(f; p)",
+            isclose(n * log(1 - f) + n * p * log((1 + f) / (1 - f)), n * mu(f)),
+        )
+        for h in range(n + 1):
+            holds(
+                f"{tag}, N = {h}: the learner's stake 2G - 1 is (2N - n)/(n + 2)",
+                isclose(2 * (h + 1) / (n + 2) - 1, (2 * h - n) / (n + 2)),
+            )
         # Part 8.5: the Brier penalty on a toss of the coin, if the model says heads with chance g = f.
         mean, var = moments([(1 - f) ** 2, f**2], [p, q])
         holds(
@@ -366,11 +405,6 @@ def formulas(holds):
             f"p = {p}, o = {o}: the best stake is (po - 1)/(o - 1)",
             abs(top - (p * o - 1) / (o - 1)) < 2e-4,
         )
-    holds(
-        "the 60% coin: 1/(4pq) is 1.042 and its root 1.021",
-        isclose(1 / 0.96, 1.042, abs_tol=5e-4)
-        and isclose(sqrt(1 / 0.96), 1.021, abs_tol=5e-4),
-    )
 
 
 def sentences(text):

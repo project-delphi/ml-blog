@@ -1453,7 +1453,6 @@ c.cell(
 world_logs = [math.log(v) for v in world_factor]
 for value, printed in zip(world_logs, ("−0.322", "−0.105", "0.281")):
     c.cell(f"tbl-rv: the log {printed}", value, printed.replace("−", "-"))
-c.holds("tbl-rv: the three logs are printed", "−0.322, −0.105 and 0.281" in c.raw)
 log_mean, log_sd = mean_sd(world_logs, world)
 c.cell("tbl-rv: the log factor, mean", log_mean, "0.053")
 c.cell("tbl-rv: the log factor, variance", log_sd**2, "0.069")
@@ -2480,13 +2479,6 @@ c.holds(
     and "the believer about 50 years to be ahead of the holder" in c.text,
 )
 c.prose("while the mean grows like $<>^n$", EO, about=True)
-c.prose("| \\$<> for the slip of 2013 |", option[2013])
-c.prose(
-    "| <> and <> in January 2018 |",
-    test["believer", 1][0][2018 - 2008],
-    test["holder", 1][0][2018 - 2008],
-    about=True,
-)
 
 # --- the notation pass (Ravi, 2026-12-21) -----------------------------------------------
 # Every page says who decides what, a letters column holds symbols only, and no old form is left.

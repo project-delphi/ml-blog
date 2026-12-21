@@ -1256,16 +1256,6 @@ c.prose(
 )
 
 # 9.8: the new row of tbl-rv, its bullet, and the letters
-c.prose(r"${P(\lvert Y_k/R_k \rvert > 1) = <>}$", beyond[0] / len(units))
-c.prose(r"${P(\lvert Y_k/R_k \rvert > 2) = <>}$", beyond[1] / len(units))
-c.prose(r"${P(\lvert Y_k/R_k \rvert > 3) = <>}$", beyond[2] / len(units))
-c.prose("A bell curve would give <>, <> and <>", bell[0], bell[1], bell[2])
-c.prose("close to 0 <br> <>", units.mean())
-c.prose(
-    "1 if the month's forecast came true <br> <> | 1 if the month's forecast came true <br> <>",
-    units.var(),
-    units.std(),
-)
 c.prose(
     "It has <>, a little more. But it lands more than 3 away from 0 on <> days",
     units.var(),
@@ -1274,11 +1264,6 @@ c.prose(
 c.prose(
     "127 of the days are more than three usual moves of the whole bag, <>, away from the mean.",
     3 * MOVE,
-)
-c.prose(
-    "the month's forecast of the risk of day $k$ | from <> to <> |",
-    said.min(),
-    said.max(),
 )
 
 closer = next(line for line in c.raw.splitlines() if line.startswith("If. You. Can't."))
@@ -2481,11 +2466,6 @@ c.prose(
     math.exp(YEAR * math.log(MEAN_FACTOR)),
     math.exp(YEAR * MU),
     about=True,
-)
-c.holds(
-    "9.8: 1,300 heads in 2,520 days on average",
-    round(2520 * P_COIN, -2) == 1300
-    and "| 1,300 in 2,520 days, on average |" in c.text,
 )
 c.holds("9.8: about a century for Kelly's stake", round(sure7(2.65), -2) == 100)
 

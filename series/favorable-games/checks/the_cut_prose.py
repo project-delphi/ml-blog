@@ -132,35 +132,19 @@ for p_, o_ in ((0.55, 2.0), (0.55, 1.91), (0.52, 2.0)):
     )
 
 
-def pair(cell):
-    """The two illustrations under a formula: "$po$ <br> 1.10 and 1.05"."""
-    first, second = cell.split("<br>")[-1].split(" and ")
-    return first.strip(), second.strip()
-
-
 c.holds("tbl-rv has one row for the dollar and one for the log factor", len(rv) == 2)
 c.holds(
-    "tbl-rv gives the general case first: P(D = o) = p, and the best stake in letters",
-    "P(D = o) = p" in rv[0][1] and "f^*(p, o) = (po - 1)/(o - 1)" in rv[1][0],
+    "tbl-rv writes each variable as a function of the toss, then the general case: D = oH,"
+    " P(D = o) = p, and the best stake in letters",
+    "D = o\\,H" in rv[0][0]
+    and "W_k = H_k \\log(po)" in rv[1][0]
+    and "P(D = o) = p" in rv[0][1]
+    and "f^*(p, o) = (po - 1)/(o - 1)" in rv[1][0],
 )
 stats = []
-for k, o in enumerate((2.0, 1.91)):
-    c.cell(f"tbl-rv dollar at {o}: mean", 0.55 * o, pair(rv[0][2])[k])
-    c.cell(f"tbl-rv dollar at {o}: variance", (o * root) ** 2, pair(rv[0][3])[k])
-    c.cell(f"tbl-rv dollar at {o}: SD", o * root, pair(rv[0][4])[k])
+for o in (2.0, 1.91):
     f = best(0.55, o)
     up, down = log(1 + (o - 1) * f), log(1 - f)
-    c.holds(
-        f"tbl-rv log factor at {o}: the two values",
-        f"+{up:.4f}" in rv[1][1] and f"-{-down:.4f}" in rv[1][1],
-    )
-    c.cell(f"tbl-rv log factor at {o}: mean", growth(f, 0.55, o), pair(rv[1][2])[k])
-    c.cell(
-        f"tbl-rv log factor at {o}: variance",
-        ((up - down) * root) ** 2,
-        pair(rv[1][3])[k],
-    )
-    c.cell(f"tbl-rv log factor at {o}: SD", (up - down) * root, pair(rv[1][4])[k])
     stats.append((growth(f, 0.55, o), (up - down) * root))
 c.prose(
     "falls by <>, and its standard deviation by <>",

@@ -522,14 +522,6 @@ c.holds("0.064 x 15.625 = 1", FOUR**3 * Fraction(5, 2) ** 3 == 1)
 c.prose("The chance of being four times as rich is at most $1/4$, or <>.", 0.25)
 
 # --- the letters, and the sentences that later parts quote ------------------------------------------------
-c.prose(
-    "the money of the gambler we are judging, after $n$ tosses | <> after two heads |",
-    4,
-)
-c.prose(
-    "the Kelly gambler's money after the same $n$ tosses | <> after two heads |", 1.2**2
-)
-c.prose("| the ratio to Kelly | <> after two heads |", (5 / 3) ** 2)
 for sentence in (
     "The mean of the long run can differ from the means along the way.",
     "If a quantity can never go below 0, and its means along the way are never above 1, then the mean of the long run is not above 1 either.",
@@ -1350,7 +1342,6 @@ for p_, n_ in ((0.6, 10), (0.55, 7), (0.7, 12)):
         ),
     )
 # 3.5's letters: z_2(2; 1) = 4 and z_2(2; f^*) = 1.44 on the 60% coin
-c.prose("$z_2(2; 1) = <>$ and $z_2(2; f^*) = <>$", 2.0**2, 1.2**2)
 # 3.1's row: the gambler with a share (1 + f)/2 of heads at 50% has a ratio of 1.051^n
 c.holds(
     "3.1: share (1 + f)/2 = 75% at a stake of 50%, ratio 1.051^n",

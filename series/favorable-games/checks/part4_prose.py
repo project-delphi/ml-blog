@@ -462,7 +462,6 @@ c.holds(
     "the all-in-once gambler settles at 5/3 or 0",
     factor("H", 1) == Fraction(5, 3) and factor("T", 1) == 0,
 )
-c.prose(r"\$4 and \$1.44 for the all-in gambler after two heads")
 c.holds(
     "$4 and $1.44, ratio 2.778",
     abs(4 / 1.44 - 2.778) < 5e-4 and abs(1.2**2 - 1.44) < 1e-12,
@@ -495,11 +494,6 @@ c.cell(
     sum((2 * m - 1) * exact[m] for m in range(1, len(exact))) - mean_m**2,
     "1.40",
 )
-c.prose(r"On the 60% coin: ${<>\,x^2 (f - 0.2)^2}$ |", 1 / 2.4 + 1 / 1.6)
-c.prose(
-    r"On the 60% coin: ${<>\,x\,\lvert f - 0.2 \rvert}$ |", (1 / 2.4 + 1 / 1.6) ** 0.5
-)
-c.prose(r"All-in-once: $\sqrt{q/p}$ <br> On the 60% coin: <> <br>", (0.4 / 0.6) ** 0.5)
 c.holds(
     "the next ratio: mean x and variance 1.042 x^2 (f - 0.2)^2, at every stake",
     all(
@@ -513,10 +507,6 @@ c.holds(
         < 1e-12
         for f in (0, 0.1, 0.2, 0.3, 0.5, 0.9, 1)
     ),
-)
-c.prose(
-    "All-in-once: $q/p$ <br> On the 60% coin: <> <br>",
-    0.6 * (5 / 3) ** 2 - 1,
 )
 frozen_at = {1.0: 1.0}  # the ratio of a steady 50%, frozen once it is 2 or more
 for _ in range(10):
@@ -536,11 +526,6 @@ c.cell(
     "tbl-rv: variance of the frozen ratio",
     sum((v - 1) ** 2 * p for v, p in frozen_at.items()),
     "0.77",
-)
-c.prose(
-    "${P(F_{10} \\ge 2) = <>}$ <br> ${P(F_{10} < 2) = <>}$",
-    sum(p for v, p in frozen_at.items() if v >= 2),
-    sum(p for v, p in frozen_at.items() if v < 2),
 )
 
 # --- the five pages: the sentences that each page added (2026-12-20) ------------------------------------
@@ -692,7 +677,7 @@ c.holds("six other ways, none above 1.25", len(others) == 6 and max(others) == 1
 
 # Part 4.5: the "or more" chances add up to the mean, and the row of M adds up to the climb table
 c.prose(
-    "For the rival of the table it is $<> + <> + <> + <> + <> + \\dots = <>$.",
+    "For a rival who stakes 30% on the 60% coin, with $a = 0.5$ and $b = 1$, over 2,000 tosses, it is $<> + <> + <> + <> + <> + \\dots = <>$.",
     exact[1],
     exact[2],
     exact[3],
@@ -1300,11 +1285,8 @@ c.holds(
 
 # 4.5: the new bullet and the two new letters
 c.prose(
-    "at a stake of 50%, it is below a thousandth for good from toss 500 on, with a chance of at least <>%",
+    "at a stake of 50% on the 60% coin, it is below a thousandth for good from toss 500 on, with a chance of at least <>%",
     100 * (1 - settle(500, 0.5, 1e-3)[1]),
-)
-c.prose(
-    "$P(M_{1000} \\ge 1) = <>$, for a rival who stakes 50%", rivals["50%"][0][1000][1]
 )
 
 # --- the notation pass (Ravi, 2026-12-21) -----------------------------------------------
