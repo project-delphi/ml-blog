@@ -63,7 +63,9 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
             their chances are no binomial sums, and each page says why
       - [x] Part 7: Kelly's money is $g_n(h; f^*)$; a stepping stone wins on $N_n$ alone, the best bet
             away from one depends on the order; floor brackets in Kelly's allowance
-      - [ ] Parts 8–10, then `_rv-table.qmd`, `rv_tables.py write` and the variables page
+      - [x] Part 8: the horses are the general case with $K = 3$; 8.5's dot height is a function of $N$
+            alone, while $g$ sets the rest; 8.1's n table got its last column back (separator dashes)
+      - [ ] Parts 9–10, then `_rv-table.qmd`, `rv_tables.py write` and the variables page
 - [ ] **A new sequence, after the notation pass** (Ravi, 2026-12-21: "Maybe an additional post sequence
       to cover the case of multi-class outcomes, multiple fractions, keeping some in cash, commission, and
       also when offered both sides of the market, both buying and selling bets on the outcomes."). Ask

@@ -1705,7 +1705,7 @@ c.cell(
     math.exp(below(100, 0.55)[0]),
     T82[4][2].split()[0],
 )
-c.prose(r"and here $c = <>$", c_share(0.55))
+c.prose(r"and here $c(2g - 1) = <>$", c_share(0.55))
 c.prose(
     "The truth, $g = 60\\%$, has the smallest log-loss in the long run, <>.", loss(0.6)
 )
@@ -1806,20 +1806,17 @@ def stretch(n):
 
 m83, s83 = float(STEPS83.mean()), float(STEPS83.std())
 bag = lambda n: norm.cdf(-m83 * math.sqrt(n) / s83)  # noqa: E731
-c.prose("Over all <> bets the average step is <>.", len(STEPS83), m83)
+c.prose(r"Over all <> bets the average step is $\overline{w} = <>$.", len(STEPS83), m83)
 c.prose(
-    "it is <> on average, give or take <>, more than eleven times as much.", m83, s83
+    r"it is $\overline{w}$ on average, give or take $s = <>$, more than eleven times as much.",
+    s83,
 )
 c.holds("8.3: the give-or-take is more than eleven times the mean", 11 < s83 / m83 < 12)
 c.prose(
-    r"the steps of $n$ bets would add up to $<>\,n$, give or take $<>\sqrt{n}$.",
-    m83,
-    s83,
+    r"the steps of $n$ bets would add up to $n\overline{w}$, give or take $s\sqrt{n}$.",
 )
 c.prose(
-    r"which is $<>\,n / (<>\sqrt{n}) = <>\sqrt{n}$ give-or-takes below its mean.",
-    m83,
-    s83,
+    r"which is $n\overline{w} / (s\sqrt{n}) = \sqrt{n}\,\overline{w}/s = <>\sqrt{n}$ give-or-takes below its mean.",
     m83 / s83,
 )
 c.prose(
@@ -1873,7 +1870,9 @@ for col, n in zip(range(2, 6), (48, 336, 1000, 2000), strict=True):
         sci_holds(f"tbl-n 8.3 n = {n}: the bag", math.log10(b), T83[4][col])
     else:
         c.cell(f"tbl-n 8.3 n = {n}: the bag", b, T83[4][col], about=True)
-c.prose(r"The steps average <>, give or take <>. {#tbl-n}", m83, s83)
+c.prose(
+    r"The steps average $\overline{w} = <>$, give or take $s = <>$. {#tbl-n}", m83, s83
+)
 c.prose("The worst single bet multiplied your money by <>,", math.exp(STEPS83.min()))
 sci_holds(
     "8.3: the worst week", float(stretch(336).min()) / LOG10, r"3.0 \times 10^{-12}"
@@ -1951,7 +1950,8 @@ chance84 = {
     for n in (10, 100, 1000, 10000, 100000)
 }
 c.prose(
-    r"For a model that is right 90% of the time that is $\mu = <>$ a bet.", sure_mu(0.9)
+    r"For a model that is right 90% of the time that is $\mu(0.8; 0.9) = <>$ a bet.",
+    sure_mu(0.9),
 )
 c.prose(
     r"For a model that is right 90% of the time the brink is at $1 - g = <>$. At 0.1% you still grow, by <> a bet. At 0.01% you lose <> a bet.",
@@ -1974,7 +1974,7 @@ c.prose(
     math.exp(chance84[0.999, 100000][0]),
 )
 c.prose(
-    "If you give it 0.01%, $c$ is <>, above your 90%, and the chance goes to 0: <> after 100 bets, and <> after 1,000.",
+    "If you give it 0.01%, $c(2g - 1)$ is <>, above your 90%, and the chance goes to 0: <> after 100 bets, and <> after 1,000.",
     c_share(0.9999),
     math.exp(chance84[0.9999, 100][0]),
     math.exp(chance84[0.9999, 1000][0]),
@@ -2219,7 +2219,7 @@ c.holds(
     [round(10 * p) for p in TEN_P] == [8, 1, 1],
 )
 c.prose(
-    r"With the full bet $\mu = <>$, and $e^{10\mu} = <>$: \$100 end as \$<>. With half of it $\mu = <>$, and $e^{10\mu} = <>$: \$100 end as \$<>.",
+    r"With the full bet $\mu(1; \vec p) = <>$, and $e^{10\mu(1; \vec p)} = <>$: \$100 end as \$<>. With half of it $\mu(\frac12; \vec p) = <>$, and $e^{10\mu(\frac12; \vec p)} = <>$: \$100 end as \$<>.",
     ten_mu(1),
     math.exp(10 * ten_mu(1)),
     100 * math.exp(10 * ten_mu(1)),
@@ -2228,7 +2228,9 @@ c.prose(
     100 * math.exp(10 * ten_mu(0.5)),
     about=True,
 )
-c.prose(r"Its top is at $\theta = <>$, where $\mu = <>$.", top, ten_mu(top))
+c.prose(
+    r"Its top is at $\theta = <>$, where $\mu(\theta; \vec p) = <>$.", top, ten_mu(top)
+)
 c.prose(r"Past the top it falls, through 0 at a brink, $\theta = <>$.", edge)
 c.prose(
     "With the full bet it is <> after 10 bets, <> after 100, and $1.6 \\times 10^{-4}$ after 1,000. With half of it, it is <>, $1 - 3.1 \\times 10^{-4}$ and $1 - 1.0 \\times 10^{-27}$.",
@@ -2343,7 +2345,7 @@ sci_holds(
 c.prose("if the ten bets go on and on, the top is at <>", top)
 q4 = [0.8 * math.log(1.0622), 0.1 * math.log(1.99875), 0.1 * math.log(0.75125)]
 c.prose(
-    r"$\mu = 0.8 \log 1.0622 + 0.1 \log 1.99875 + 0.1 \log 0.75125 = <> + <> - <> = <>$.",
+    r"$\mu(\frac14; \vec p) = 0.8 \log 1.0622 + 0.1 \log 1.99875 + 0.1 \log 0.75125 = <> + <> - <> = <>$.",
     q4[0],
     q4[1],
     -q4[2],
@@ -2373,5 +2375,47 @@ c.prose(
 c.prose("After 100 tosses that is <>, give or take <>", loss(0.55), loss_sd(0.55) / 10)
 c.prose("| <> for Byte in 100 races, on average |", 100 * 0.3)
 c.prose("| <>, give or take <>, after 100 tosses |", loss(0.55), loss_sd(0.55) / 10)
+
+# --- the notation pass (Ravi, 2026-12-21) -----------------------------------------------
+# Every page says who decides what, a letters column holds symbols only, and no old form is left.
+for snippet in (
+    "g_n(N_{n,1}, N_{n,2}, N_{n,3}; \\vec\\lambda, \\vec o)",
+    "**Who decides what.** You decide the split $\\vec\\lambda$.",
+    "**Who decides what.** You decide the model, and with it $g$, the chance that it names,",
+    "**Who decides what.** The model decides every bet, and the Market's prices are given.",
+    "**Who decides what.** You decide $g$, and so the stake $2g - 1$.",
+    "**Who decides what.** The forecaster decides $g$, the chance that it names.",
+    "**Who decides what.** You decide $\\theta$, your share of the full bet.",
+    "(The function $g_n$ and the model's chance $g$ are two different things: the function always carries its $n$.)",
+):
+    c.prose(snippet)
+for old in (
+    "\\\\mu\\(f\\)",
+    "\\\\sigma\\(f\\)",
+    "g\\(N_n\\)",
+    "(?<![a-z_\\\\])g\\(h\\)",
+    "g\\^\\*",
+    "\\\\mu\\(0\\.\\d+\\)",
+    "\\\\mu\\(f\\^\\*\\)",
+    "f\\^\\* = p - q",
+    "\\\\boldsymbol\\\\lambda",
+    "\\$c = \\\\log",
+    "h > c\\\\,n",
+    "\\$c\\$ is",
+    "\\\\mu = [-+]?0\\.\\d",
+):
+    c.holds(f"no Part 8 page writes {old}", not re.search(old, c.raw))
+for slug in PAGES:
+    page = Checker(slug)
+    if "{#tbl-n}" not in page.raw:
+        continue
+    head = page.raw.split("{#tbl-n}")[0].rsplit("\n\n", 2)[-2]
+    if "In letters" not in head:
+        continue
+    for row in page.table("tbl-n"):
+        c.holds(
+            f"{slug} tbl-n letters column has no decimals: {row[1][:40]}",
+            not re.search(r"\d\.\d", row[1]),
+        )
 
 c.finish()
