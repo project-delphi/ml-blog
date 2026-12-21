@@ -962,3 +962,18 @@ of from Z_n = S_n/S_0, changes depending on how we fraction or kelly bet." Page 
   every table for a column under 110 px holding more than 45 characters, a browser step beside the
   `wide` check. A hit inside a collapsed callout has width 0 and is no hit, and neither are the mean,
   variance and SD columns of a `tbl-rv` table, which `_rv-table.qmd` keeps near 100 px by design.
+
+### Letters fixed (2026-12-21)
+
+Ravi: "Fix the letters as you see best and consistent." Four letters meant two things each, and
+each clash is settled one way across the posts, the labs, the checkers and the variables page.
+
+- **$z_n$, not $g_n$.** The multiple's function is $z_n(h; f, o)$, so $Z_n = z_n(N_n; f, o)$: the
+  small letter of the capital, as $h$ is a value of $N_n$. $g$ stays the model's chance of Part 8. The
+  notes above still write $g_n$ where they record what was done before this fix.
+- **$\delta$ is the commission.** $c$ stays the level share $c(f; o)$ of the second pass. Every
+  commission (the overlap lab, Part 8, Part 11) is $\delta$.
+- **$\eta$ is the risk aversion** of Part 7's utilities. $\gamma$ stays the cut of the companion
+  posts, with $\beta = 1 + \gamma$.
+- Batch L re-rendered the 34 pages, the 3 companions and the variables page; 4.1 failed once
+  (render exit 2) and rendered alone afterwards.

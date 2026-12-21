@@ -2493,7 +2493,7 @@ c.holds("9.8: about a century for Kelly's stake", round(sure7(2.65), -2) == 100)
 # --- the notation pass (Ravi, 2026-12-21) -----------------------------------------------
 # Every page says who decides what, a letters column holds symbols only, and no old form is left.
 for snippet in (
-    "g_n(N_n; fs) , \\qquad\\text{where}\\qquad g_n(h; fs) = (1 + fs)^h \\, (1 - fs)^{n - h} .",
+    "z_n(N_n; fs) , \\qquad\\text{where}\\qquad z_n(h; fs) = (1 + fs)^h \\, (1 - fs)^{n - h} .",
     "**Who decides what.** You decide the stake, here 100%, and how long you hold.",
     "**Who decides what.** You decide the stake $f$, and with it the coin's stake $fs$.",
     "**Who decides what.** You decide only how many years $n$ of the past to look at,",

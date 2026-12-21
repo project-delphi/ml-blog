@@ -1323,11 +1323,11 @@ c.prose(
 )
 
 # --- the notation pass (Ravi, 2026-12-21) -----------------------------------------------
-# Kelly's money is g_n(h; f^*), the same function at Kelly's stake; the coin of the ratio's
+# Kelly's money is z_n(h; f^*), the same function at Kelly's stake; the coin of the ratio's
 # mean is (1 + f)/2; no old form is left on a Part 3 page.
 for snippet in (
-    r"g_n(h; f^*) = (1 + f^*)^h (1 - f^*)^{n - h} = (2p)^h (2q)^{n - h}",
-    r"Your ratio to Kelly is $g_n(N_n; f)/g_n(N_n; f^*)$, a function of $N_n$ alone.",
+    r"z_n(h; f^*) = (1 + f^*)^h (1 - f^*)^{n - h} = (2p)^h (2q)^{n - h}",
+    r"Your ratio to Kelly is $z_n(N_n; f)/z_n(N_n; f^*)$, a function of $N_n$ alone.",
     "so we call it the **coin of the ratio's mean**",
     r"the ratio's growth rate is the gambler's minus Kelly's, $\mu(f; p) - \mu(f^*; p)$",
     r"**Who decides what.** You decide your stake $f$. The coin gives $p$, and with it Kelly's stake $f^*(p) = p - q$",
@@ -1340,7 +1340,7 @@ for snippet in (
 for p_, n_ in ((0.6, 10), (0.55, 7), (0.7, 12)):
     fk = 2 * p_ - 1
     c.holds(
-        f"g_n(h; f*) = (2p)^h (2q)^(n - h) on the {p_:.0%} coin",
+        f"z_n(h; f*) = (2p)^h (2q)^(n - h) on the {p_:.0%} coin",
         all(
             math.isclose(
                 (1 + fk) ** h * (1 - fk) ** (n_ - h),
@@ -1349,8 +1349,8 @@ for p_, n_ in ((0.6, 10), (0.55, 7), (0.7, 12)):
             for h in range(n_ + 1)
         ),
     )
-# 3.5's letters: g_2(2; 1) = 4 and g_2(2; f^*) = 1.44 on the 60% coin
-c.prose("$g_2(2; 1) = <>$ and $g_2(2; f^*) = <>$", 2.0**2, 1.2**2)
+# 3.5's letters: z_2(2; 1) = 4 and z_2(2; f^*) = 1.44 on the 60% coin
+c.prose("$z_2(2; 1) = <>$ and $z_2(2; f^*) = <>$", 2.0**2, 1.2**2)
 # 3.1's row: the gambler with a share (1 + f)/2 of heads at 50% has a ratio of 1.051^n
 c.holds(
     "3.1: share (1 + f)/2 = 75% at a stake of 50%, ratio 1.051^n",

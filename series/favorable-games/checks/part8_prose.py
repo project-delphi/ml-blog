@@ -2379,14 +2379,13 @@ c.prose("| <>, give or take <>, after 100 tosses |", loss(0.55), loss_sd(0.55) /
 # --- the notation pass (Ravi, 2026-12-21) -----------------------------------------------
 # Every page says who decides what, a letters column holds symbols only, and no old form is left.
 for snippet in (
-    "g_n(N_{n,1}, N_{n,2}, N_{n,3}; \\vec\\lambda, \\vec o)",
+    "z_n(N_{n,1}, N_{n,2}, N_{n,3}; \\vec\\lambda, \\vec o)",
     "**Who decides what.** You decide the split $\\vec\\lambda$.",
     "**Who decides what.** You decide the model, and with it $g$, the chance that it names,",
     "**Who decides what.** The model decides every bet, and the Market's prices are given.",
     "**Who decides what.** You decide $g$, and so the stake $2g - 1$.",
     "**Who decides what.** The forecaster decides $g$, the chance that it names.",
     "**Who decides what.** You decide $\\theta$, your share of the full bet.",
-    "(The function $g_n$ and the model's chance $g$ are two different things: the function always carries its $n$.)",
 ):
     c.prose(snippet)
 for old in (

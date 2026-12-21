@@ -2352,16 +2352,15 @@ c.prose(
 
 
 # --- the notation pass (Ravi, 2026-12-21) -----------------------------------------------
-# Kelly's money is g_n(h; f^*); every page says who decides what; no old form is left.
+# Kelly's money is z_n(h; f^*); every page says who decides what; no old form is left.
 for snippet in (
-    r"\frac{S_n^*}{S_n} = \frac{g_n(N_n; f^*)}{g_n(N_n; f)}",
+    r"\frac{S_n^*}{S_n} = \frac{z_n(N_n; f^*)}{z_n(N_n; f)}",
     r"**Who decides what.** You decide your stakes. The coin gives $p$, and with it Kelly's stake $f^*(p)$.",
     r"**Who decides what.** You decide the stake of every toss, $f_k$, and here it follows the clock.",
     "**Who decides what.** You decide your stake, 30% here, and the helper's stake is fixed by yours and Kelly's",
     "**Who decides what.** You decide the split: half of your dollar to each gambler, once, before the first toss.",
     r"**Who decides what.** The learner decides only the rule: stake $2G_n - 1$ on toss $n + 1$",
     "**Who decides what.** You decide the list and split your dollar evenly over it, once.",
-    "(The function $g_n(h; f)$ of Part 1.1 is another thing: it always carries its $n$ and its stake.)",
 ):
     c.prose(snippet)
 # 5.4: at even money a stake f1 on heads and f2 on tails is one stake f1 - f2 on heads

@@ -974,14 +974,14 @@ c.prose(r"$d(0.1; 0.4, 3) = <>$", share_mean(0.1, 0.4, 3))
 c.prose(r"$f^*(0.4, 3) = 0.2/2 = <>$", (0.4 * 3 - 1) / (3 - 1))
 c.prose(r"$\mu(0.1; 0.4, 3) = <>$", mu(0.1, 0.4, 3))
 c.prose(r"$\sigma(0.1; 0.4, 3) = <>$", sigma_40)
-c.prose(r"$g_{100}(40; 0.1, 3) = <>$", (1 + 2 * 0.1) ** 40 * (1 - 0.1) ** 60)
-# the factors that a page writes for g_n at a stake and odds
+c.prose(r"$z_{100}(40; 0.1, 3) = <>$", (1 + 2 * 0.1) ** 40 * (1 - 0.1) ** 60)
+# the factors that a page writes for z_n at a stake and odds
 for f, o, win, loss in ((0.1, 3, "1.2", "0.9"), (0.25, 3, "1.5", "0.75")):
     c.holds(
-        f"g_n(h; {f}, {o}): a win is {win}", math.isclose(1 + (o - 1) * f, float(win))
+        f"z_n(h; {f}, {o}): a win is {win}", math.isclose(1 + (o - 1) * f, float(win))
     )
-    c.holds(f"g_n(h; {f}, {o}): a loss is {loss}", math.isclose(1 - f, float(loss)))
-    c.prose(rf"$g_n(h; {f}, {o}) = {win}^h \times {loss}^{{n - h}}$")
+    c.holds(f"z_n(h; {f}, {o}): a loss is {loss}", math.isclose(1 - f, float(loss)))
+    c.prose(rf"$z_n(h; {f}, {o}) = {win}^h \times {loss}^{{n - h}}$")
 # the shares c(f; o) and d(f; p, o): c is the same for every coin, d moves with the coin
 c.holds(
     "c(f; o) does not depend on p, d(f; p, o) does",
@@ -997,8 +997,8 @@ for snippet in (
     r"$$ \mu(f; p, o) = p \log\bigl(1 + (o - 1) f\bigr) + q \log(1 - f) . $$",
     r"$\mu(f; p, 2)$ is the $\mu(f; p)$ of Part 1.2",
     r"f^*(p, o) = \frac{po - 1}{o - 1}",
-    r"Z_n = \frac{S_n}{S_0} = g_n(N_n; f, o)",
-    r"g_n(np; f, o) = e^{n\mu(f; p, o)}",
+    r"Z_n = \frac{S_n}{S_0} = z_n(N_n; f, o)",
+    r"z_n(np; f, o) = e^{n\mu(f; p, o)}",
     r"\mu_k = \mu(f_k; p_k, o_k) = p_k",
     r"f_k^* = f^*(p_k, o_k) = \frac{p_k o_k - 1}{o_k - 1}",
     r"A cut divides your odds by $1 + \gamma$.",

@@ -102,9 +102,9 @@ average, and a star marks the Kelly gambler: $S_n^*$.
 fixed after it. $\\mu(f; p, o)$ is the growth rate of the stake $f$ on a bet that you win with
 chance $p$ at the odds $o$: you choose $f$, and the bet gives $p$ and $o$. At even money the odds
 are left out, $\\mu(f; p)$, and Kelly's stake is $f^*(p) = p - q$, or $f^*$ for short.
-$g_n(h; f, o)$ is what a dollar becomes after $h$ wins in $n$ bets, and $N_n = N(\\vec H) = H_1 +
+$z_n(h; f, o)$ is what a dollar becomes after $h$ wins in $n$ bets, and $N_n = N(\\vec H) = H_1 +
 \\cdots + H_n$ counts the wins in the record $\\vec H$ of the bets. So your multiple is a function
-of a function of the record, $Z_n = g_n(N(\\vec H); f, o)$: you decide $f$, the bet gives $p$ and
+of a function of the record, $Z_n = z_n(N(\\vec H); f, o)$: you decide $f$, the bet gives $p$ and
 $o$, and chance decides $\\vec H$. A stake changes the values that $Z_n$ takes, and never the
 chances of $N_n$ ([Part 1.3](../../../posts/favorable-games-stake-your-edge/#stake-not-coin)).
 Bets with $K$ outcomes $C_1, \\dots, C_K$, with chances $p_i$, odds $o_i$ and stakes $f_i$ that may

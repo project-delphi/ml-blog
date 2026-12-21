@@ -532,7 +532,7 @@ export const ORDERS = (() => {
 })();
 
 // The factor of a race for the stakes w on Byte to win (3.80) and l on Byte to place (1.60),
-// with a commission c on what the race wins as a whole.
+// with a commission δ on what the race wins as a whole.
 export function overlapFactors(w, l, c) {
   return ORDERS.first.map((h, i) => {
     const net = w * ((h === 1 ? 3.8 : 0) - 1) + l * ((ORDERS.placed[i] ? 1.6 : 0) - 1);
@@ -1072,7 +1072,7 @@ export const PLAY = {
     controls: [
       { key: "w", label: "Stake on Byte to win", short: "the win stake", min: 0, max: 0.3, step: 0.005, value: 0.025, fmt: "pct1" },
       { key: "l", label: "Stake on Byte to place", short: "the place stake", min: 0, max: 0.6, step: 0.005, value: 0.11, fmt: "pct1" },
-      { key: "c", label: "Commission on a winning race, c", short: "the commission, c", min: 0, max: 0.2, step: 0.01, value: 0, fmt: pct },
+      { key: "c", label: "Commission on a winning race, δ", short: "the commission, δ", min: 0, max: 0.2, step: 0.01, value: 0, fmt: pct },
     ],
     tiles: [
       { label: "In your pocket", value: ({ w, l }) => pc(1 - w - l) },

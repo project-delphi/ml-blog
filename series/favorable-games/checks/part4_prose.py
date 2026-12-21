@@ -1308,7 +1308,7 @@ c.prose(
 )
 
 # --- the notation pass (Ravi, 2026-12-21) -----------------------------------------------
-# Kelly's money is g_n(h; f^*); every page says who decides what; no old form is left.
+# Kelly's money is z_n(h; f^*); every page says who decides what; no old form is left.
 for snippet in (
     r"**Who decides what.** You decide when to quit. The coin gives $p$, here one half.",
     r"**Who decides what.** You decide the stake $f$ and the lead $r$. The coin gives $p$, and with it Kelly's stake $f^*(p)$.",

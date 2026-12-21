@@ -1871,9 +1871,9 @@ c.prose(
 c.prose("And the mean overshoot settles at <> ([Part 6.5]", settle6)
 
 # --- the notation pass (Ravi, 2026-12-21) -----------------------------------------------
-# Kelly's money is g_n(h; f^*); every page says who decides what; no old form is left.
+# Kelly's money is z_n(h; f^*); every page says who decides what; no old form is left.
 for snippet in (
-    r"S_n = g_n(N_n; f^*) = (2p)^{N_n} (2q)^{n - N_n} ,",
+    r"S_n = z_n(N_n; f^*) = (2p)^{N_n} (2q)^{n - N_n} ,",
     r"**Who decides what.** In this race you decide nothing: Kelly stakes $f^*(p)$",
     "**Who decides what.** You decide the strategy, and with it every stake; here it is a steady 30%.",
     "**Who decides what.** You decide the strategy: the splitter's even split, the learner's guess,",
@@ -1881,11 +1881,11 @@ for snippet in (
     r"**Who decides what.** You pick the goal $x$, and with it $n$, the floor in tosses.",
 ):
     c.prose(snippet)
-# 6.1: holding the goal at toss n is the binomial sum over h with g_n(h; f*) >= x
+# 6.1: holding the goal at toss n is the binomial sum over h with z_n(h; f*) >= x
 for n_ in (100, 1000):
     need = (math.log(1e6) + n_ * math.log(1 / 0.8)) / math.log(1.5)
     c.holds(
-        f"6.1: g_n(h; f*) >= x is h at or above the share of heads, n = {n_}",
+        f"6.1: z_n(h; f*) >= x is h at or above the share of heads, n = {n_}",
         all(
             (h * math.log(1.2) + (n_ - h) * math.log(0.8) >= math.log(1e6))
             == (h >= need - 1e-9)

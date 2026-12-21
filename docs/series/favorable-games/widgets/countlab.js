@@ -53,7 +53,7 @@ export function countLab() {
   const frame = WK.frame({
     title: "A stake moves the money, never the coin",
     note:
-      "Top: the number of heads Nₙ after n tosses (purple bars), whose chances no stake moves, and each count's part of the mean of your money (amber), which is the coin of the mean: a coin that lands heads with chance p(1 + f)/[1 + (p − q)f]. Middle: the distribution of your multiple Zₙ = gₙ(Nₙ; f). Each count of heads keeps its chance, drawn as a stick of the same height, and stands at what it is worth, on a log scale. Bottom: the mean and the gambler in the middle after n tosses, for every stake, with your stake marked.",
+      "Top: the number of heads Nₙ after n tosses (purple bars), whose chances no stake moves, and each count's part of the mean of your money (amber), which is the coin of the mean: a coin that lands heads with chance p(1 + f)/[1 + (p − q)f]. Middle: the distribution of your multiple Zₙ = zₙ(Nₙ; f). Each count of heads keeps its chance, drawn as a stick of the same height, and stands at what it is worth, on a log scale. Bottom: the mean and the gambler in the middle after n tosses, for every stake, with your stake marked.",
   });
   const nS = WK.slider({ label: "Tosses, n", min: 0, max: NS.length - 1, step: 1, value: NS.indexOf(100), fmt: (i) => NS[i].toLocaleString("en-US"), oninput: draw });
   const pS = WK.slider({ label: "Chance of heads, p", min: 0.5, max: 0.75, step: 0.01, value: 0.6, fmt: (v) => v.toFixed(2), oninput: draw });

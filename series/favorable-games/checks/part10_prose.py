@@ -2491,7 +2491,7 @@ c.prose(
 # --- the notation pass (Ravi, 2026-12-21) -----------------------------------------------
 # Every page says who decides what, a letters column holds symbols only, and no old form is left.
 for snippet in (
-    "g_n(N_{n,1}, N_{n,2}, N_{n,3}; \\vec\\lambda, o)",
+    "z_n(N_{n,1}, N_{n,2}, N_{n,3}; \\vec\\lambda, o)",
     "$o$ without subscripts stands for all the $o_{ij}$ together, the menu.",
     "**Who decides what.** Three kinds of things meet here. The classmate *decides* one thing:",
     "**Who decides what.** In the real game the believer chose a new split every January,",

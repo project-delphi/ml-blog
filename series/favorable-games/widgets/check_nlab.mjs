@@ -2716,7 +2716,7 @@ const YEAR_DAYS9 = 252;
     holds(`${tag}: the chances of the counts are the same at another stake`, v.chance.every((c, h) => c === other.chance[h]));
     holds(`${tag}: the chances are binomial`, v.chance.every((c, h) => close(c, pmf(n, h, p))));
     // what each count is worth
-    holds(`${tag}: worth is log g_n(h; f)`, v.worth.every((w, h) => (f >= 1 ? w === (h === n ? n * Math.LN2 : -Infinity) : close(w, money(f, h, n)))));
+    holds(`${tag}: worth is log z_n(h; f)`, v.worth.every((w, h) => (f >= 1 ? w === (h === n ? n * Math.LN2 : -Infinity) : close(w, money(f, h, n)))));
     // the mean, summed by hand
     let mean = 0;
     for (let h = 0; h <= n; h++) mean += pmf(n, h, p) * Math.exp(v.worth[h]);

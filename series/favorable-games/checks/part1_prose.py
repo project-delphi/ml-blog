@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 from favgames import kelly as K
-from prosecheck import Checker
+from prosecheck import REPO, Checker
 from scipy.stats import binom
 
 # Part 1 is five pages. A number may stand on any of them.
@@ -668,7 +668,7 @@ for f in (0.1, 0.4):
 appears(
     "\\mathbb{E}[Z_n] = \\prod_{k=1}^{n} \\bigl[p_k (1 + f) + q_k (1 - f)\\bigr] = \\prod_{k=1}^{n} \\bigl[1 + (p_k - q_k) f\\bigr]"
 )
-appears("Z_n = \\frac{S_n}{S_0} = g_n(N_n; f)")
+appears("Z_n = \\frac{S_n}{S_0} = z_n(N_n; f)")
 appears("&= \\bigl[1 + (p - q)f\\bigr]^n .")
 appears("so $\\mathbb{E}[L_n] = np \\log(1 + f) + nq \\log(1 - f) = n\\,\\mu(f; p)$")
 appears("= \\sqrt{npq} \\times \\log\\frac{1 + f}{1 - f} = \\sigma(f; p)\\sqrt{n}")
@@ -1163,15 +1163,15 @@ c.prose(
 # the letters of the notation pass
 for snippet in (
     r"N_n = N(\vec H) = H_1 + H_2 + \cdots + H_n",
-    r"g_n(h; f) = (1 + f)^h \, (1 - f)^{n - h}",
+    r"z_n(h; f) = (1 + f)^h \, (1 - f)^{n - h}",
     r"\mu(f; p) = \mathbb{E}[W_k] = p \log(1 + f) + q \log(1 - f)",
     r"f^*(p) = p - q",
     r"\mu^* = \mu(f^*; p) = p \log(2p) + q \log(2q)",
-    r"P\bigl(Z_n = g_n(h; f)\bigr) = P(N_n = h) = \operatorname{binom}(n, h, p)",
-    r"Z_n = g_n(N_{n,1}, \dots, N_{n,K}; \vec f, \vec o) = v_1^{N_{n,1}}",
+    r"P\bigl(Z_n = z_n(h; f)\bigr) = P(N_n = h) = \operatorname{binom}(n, h, p)",
+    r"Z_n = z_n(N_{n,1}, \dots, N_{n,K}; \vec f, \vec o) = v_1^{N_{n,1}}",
 ):
     c.prose(snippet)
-c.prose("$g_{100}(60; 0.1) = <>$", worth(60, 100, 0.1))
+c.prose("$z_{100}(60; 0.1) = <>$", worth(60, 100, 0.1))
 c.prose(r"$c(0.1) = <>$", share_ahead(0.1))
 # no page of Part 1 keeps an old form
 for old in (
@@ -1190,6 +1190,36 @@ for slug in PAGES[:4]:
             f"{slug} tbl-n letters column has no decimals: {row[1][:40]}",
             not re.search(r"\d\.\d", row[1]),
         )
+# The letters fix (Ravi, 2026-12-21): the money function is z_n, a value of Z_n, so that G_n and g
+# stay the guessed chance of Parts 5 and 8; an exchange's commission is delta, since c(f; o) is the
+# level share; risk aversion is eta, since gamma is the cut. 1.1 says why the letter is z.
+c.prose(
+    "And the letter is a small $z$ because the function gives the values of $Z_n$: when $N_n = h$, "
+    "your multiple is $Z_n = z_n(h; f)$."
+)
+SERIES = sorted(
+    p.parent.name for p in (REPO / "posts").glob("favorable-games-*/index.qmd")
+)
+SERIES += [
+    "kelly-many-horses",
+    "kelly-where-the-cut-hides",
+    "kelly-overlapping-bets",
+    "kelly-and-mean-variance",
+]
+for slug in SERIES:
+    text = (REPO / "posts" / slug / "index.qmd").read_text()
+    c.holds(
+        f"{slug} names the money function z_n, never g_n",
+        not re.search(r"(?<![A-Za-z\\])g_(?:n|\{|\d)", text),
+    )
+    c.holds(
+        f"{slug} writes no commission c",
+        "(1 - c)(o - 1)" not in text and "$c$, odds" not in text,
+    )
+    c.holds(
+        f"{slug} keeps gamma for the cut",
+        slug != "kelly-and-mean-variance" or "\\gamma" not in text,
+    )
 rows.extend(c.results)
 
 print(f"\n{sum(rows)}/{len(rows)} checks passed")

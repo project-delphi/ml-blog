@@ -2045,10 +2045,10 @@ c.prose(
 )
 
 # --- the notation pass (Ravi, 2026-12-21) -----------------------------------------------
-# Kelly's money is g_n(h; f^*), never g^*; every page says who decides what; no old form is left.
+# Kelly's money is z_n(h; f^*), never g^*; every page says who decides what; no old form is left.
 for snippet in (
-    r"S_n^* = 500\, g_n(N_n; f^*), \qquad \text{where } g_n(h; f^*) = (2p)^h (2q)^{n - h}",
-    r"From $x$ dollars Kelly holds $x\, g_n(N_n; f^*)$ when the bell rings",
+    r"S_n^* = 500\, z_n(N_n; f^*), \qquad \text{where } z_n(h; f^*) = (2p)^h (2q)^{n - h}",
+    r"From $x$ dollars Kelly holds $x\, z_n(N_n; f^*)$ when the bell rings",
     "**Who decides what.** You decide which tickets to buy, and that is the whole plan:",
     r"**Who decides what.** You decide the allowance $j$, and with it the stone that you buy.",
     "**Who decides what.** You decide every bet, and Breiman's best bet depends only on the money",

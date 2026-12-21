@@ -124,7 +124,7 @@ const two = (v) => v.toFixed(2);
 // --- Part 1: the coin at even money ----------------------------------------------------
 
 // Every function from here on takes the odds o last, with even money, o = 2, as the default.
-// A stake f turns h wins in n bets into g_n(h; f, o) = (1 + (o - 1)f)^h (1 - f)^(n - h). You are ahead
+// A stake f turns h wins in n bets into z_n(h; f, o) = (1 + (o - 1)f)^h (1 - f)^(n - h). You are ahead
 // of your start when the share of wins is above aheadShare(f, o), and at or above the mean when
 // it is at least meanShare(f, p, o). Betting everything needs every bet to win.
 export function aheadShare(f, o = 2) {
@@ -285,12 +285,12 @@ export function chanceBehind(n, f, p, o = 2) {
 
 // --- Part 1.3: a stake moves the money, never the coin -----------------------------------
 
-// The coin of the mean: each count's part of the mean, binom(n, h, p) g_n(h; f) / E[Z_n], is
+// The coin of the mean: each count's part of the mean, binom(n, h, p) z_n(h; f) / E[Z_n], is
 // binom(n, h, t) with t = p(1 + f) / (1 + (p - q)f), because p(1 + f) + q(1 - f) = 1 + (p - q)f.
 export const meanCoinOf = (f, p) => (p * (1 + f)) / (1 + (2 * p - 1) * f);
 
 // After n tosses at the stake f on a coin with chance p: the chance of each count of heads h,
-// which no stake moves; what h heads are worth, log g_n(h; f); and each count's part of the
+// which no stake moves; what h heads are worth, log z_n(h; f); and each count's part of the
 // mean. m is the middle count, the same at every stake. The gamblers with `half` heads or more
 // hold at least half of the mean, and `crowd` is their share of all gamblers.
 export function countView(n, f, p) {
@@ -4291,7 +4291,7 @@ SPECS["9.1"] = {
 
 // Part 9.2: the coin that looks like the stock market. Counted against the savings account, a
 // head multiplies your money by 1 + f s and a tail by 1 - f s: Part 1's coin with the stake f s.
-// So your money over the savings account's is g_n(N_n; f s) = (1 + f s)^N_n (1 - f s)^(n - N_n).
+// So your money over the savings account's is z_n(N_n; f s) = (1 + f s)^N_n (1 - f s)^(n - N_n).
 export const COIN9 = { p: 0.5158077938, s: 0.0116930997 };
 const coinShare9 = (f) => {
   const a = f * COIN9.s;
@@ -4652,7 +4652,7 @@ SPECS["10.1"] = {
 };
 
 // Part 10.2: a long shot, bet again and again. You decide the stake f; the bet gives p and o.
-// A win multiplies your money by 1 + (o - 1) f and a loss by 1 - f, so Z_n = g_n(N_n; f, o), with the
+// A win multiplies your money by 1 + (o - 1) f and a loss by 1 - f, so Z_n = z_n(N_n; f, o), with the
 // functions of Part 2.1: logMean, logMiddle, chanceAhead. No win yet: P(N_n = 0) = q^n.
 export const PRIZES10 = [2, 3, 5, 11, 20, 50, 100, 1000, 10000, 1000000];
 const prize10 = (P) => PRIZES10[P.oi];
@@ -4710,7 +4710,7 @@ SPECS["10.2"] = {
 // Part 10.3: the small world played year after year. The fund ends a year at $120 or $80, and
 // the option with the strike $100 costs $10, so a dollar in options becomes $2 or $0. A stake f
 // in options multiplies your money by 1 + f or 1 - f: Part 1's coin, and the same as 5f in
-// stocks, whose year multiplies it by 1 + 0.2 (5f) or 1 - 0.2 (5f). So Z_n = g_n(N_n; f) at even money.
+// stocks, whose year multiplies it by 1 + 0.2 (5f) or 1 - 0.2 (5f). So Z_n = z_n(N_n; f) at even money.
 const brink10 = (p) => criticalAtOdds(p, 2);
 SPECS["10.3"] = {
   title: "As n grows: the small world, year after year",
