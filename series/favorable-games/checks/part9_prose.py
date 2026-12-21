@@ -9,6 +9,7 @@ cache/sp500.json, which favgames.runs.sp500_days writes.
 
 import json
 import math
+import re
 from datetime import date
 
 import numpy as np
@@ -166,7 +167,7 @@ c.prose(
     heads,
 )
 c.prose(
-    r"the chance of heads minus the chance of tails, $f^* = p - q$. Here that is $<> - <> = <>$.",
+    r"the chance of heads minus the chance of tails, $f^*(p) = p - q$. Here that is $<> - <> = <>$.",
     heads,
     1 - heads,
     2 * heads - 1,
@@ -1383,7 +1384,6 @@ c.holds("less than the saver", ends["The believer", "2000"] < ends["The saver", 
 # {#tbl-n}, the lab steps and the new exercises. Worked out here from the days with pandas and
 # scipy, without the tables that nkit.js carries; widgets/check_nlab.mjs checks the labs' tiles
 # against the same numbers.
-import re  # noqa: E402
 
 from scipy.stats import binom, norm  # noqa: E402
 
@@ -1494,13 +1494,13 @@ c.holds(
     abs(YEAR * (math.log(MEAN_FACTOR) - MU) - YEAR * np.var(bill + extra) / 2) < 1e-4,
 )
 c.prose(
-    "Over the bag this gain is <> a day on average, give or take <>.",
+    r"Over the bag this gain is $\overline{a} = <>$ a day on average, give or take $s_a = <>$ ($a$ for *ahead*).",
     GAP.mean(),
     GAP.std(),
     about=True,
 )
 c.prose(
-    "$0.0003013\\,n / (0.01169\\sqrt{n}) = <>\\sqrt{n}$ give-or-takes",
+    r"$n\overline{a} / (s_a\sqrt{n}) = \sqrt{n}\,\overline{a}/s_a = <>\sqrt{n}$ give-or-takes",
     0.0003013 / 0.01169,
     about=True,
 )
@@ -1686,7 +1686,7 @@ c.holds(
     abs((2 * P_COIN - 1) * COIN - EDGE) < 1e-15,
 )
 c.prose(
-    "At 270% that is $\\mu = <>$ a day, or <> a year above the savings account. $\\mu$ is above 0 up to a stake of <>, the brink, twice Kelly's <>",
+    "At $f = 270\\%$ that is $\\mu(fs; p) = <>$ a day, or <> a year above the savings account. $\\mu$ is above 0 up to a stake of <>, the brink, twice Kelly's <>",
     coin_mu(2.7),
     YEAR * coin_mu(2.7),
     BRINK2,
@@ -1902,7 +1902,7 @@ for j, n in enumerate((1, 7, 34, 400)):
     c.cell(f"9.3 tbl-n growth, {n}", grow3(n), t[3][2 + j], about=True)
     c.cell(f"9.3 tbl-n holder, {n}", HOLDER3, t[4][2 + j], about=True)
 c.prose(
-    "The best stake that $n$ years of the past show, if the market never changes: its edge is <> a year and its usual move <>.",
+    r"The best stake that $n$ years of the past show, if the market never changes: its edge is $252\,\overline{y} = <>$ a year and its usual move $s\sqrt{252} = <>$,",
     EDGE_Y,
     RMS_Y,
     about=True,
@@ -2489,5 +2489,46 @@ c.holds(
 )
 c.holds("9.8: about a century for Kelly's stake", round(sure7(2.65), -2) == 100)
 
+
+# --- the notation pass (Ravi, 2026-12-21) -----------------------------------------------
+# Every page says who decides what, a letters column holds symbols only, and no old form is left.
+for snippet in (
+    "g_n(N_n; fs) , \\qquad\\text{where}\\qquad g_n(h; fs) = (1 + fs)^h \\, (1 - fs)^{n - h} .",
+    "**Who decides what.** You decide the stake, here 100%, and how long you hold.",
+    "**Who decides what.** You decide the stake $f$, and with it the coin's stake $fs$.",
+    "**Who decides what.** You decide only how many years $n$ of the past to look at,",
+    "**Who decides what.** The believer and the half-believer decide a stake from the edge that they believe,",
+    "**Who decides what.** You decide the look-back $n$, and with it every forecast $r$:",
+    "**Who decides what.** The steady gambler decides one stake, 132.5%.",
+    "**Who decides what.** You decide the stake $f$, and the holder stakes 100%.",
+):
+    c.prose(snippet)
+for old in (
+    "\\\\mu\\(f\\)",
+    "\\\\sigma\\(f\\)",
+    "g\\(N_n\\)",
+    "(?<![a-z_\\\\])g\\(h\\)",
+    "g\\^\\*",
+    "\\\\mu\\(0\\.\\d+\\)",
+    "\\\\mu\\(f\\^\\*\\)",
+    "f\\^\\* = p - q",
+    "\\\\boldsymbol\\\\lambda",
+    "C_k",
+    "\\\\mu = 0\\.000500",
+    "with \\$\\\\mu = 0\\.000401\\$ \\|",
+):
+    c.holds(f"no Part 9 page writes {old}", not re.search(old, c.raw))
+for slug in PAGES:
+    page = Checker(slug)
+    if "{#tbl-n}" not in page.raw:
+        continue
+    head = page.raw.split("{#tbl-n}")[0].rsplit("\n\n", 2)[-2]
+    if "In letters" not in head:
+        continue
+    for row in page.table("tbl-n"):
+        c.holds(
+            f"{slug} tbl-n letters column has no decimals: {row[1][:40]}",
+            not re.search(r"\d\.\d", row[1]),
+        )
 
 c.finish()
