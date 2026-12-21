@@ -735,4 +735,5 @@ last tick label cut off at the right edge. Look at every lab before committing i
 |---|---|---|
 | 1 | 1.1 to 1.4 a section and a lab each, 1.5 a bullet; $N_n$ and $g(N_n)$ on all five; the world's GDP on 1.1 | done |
 | 2 | 2.1 any odds (the 40% coin grows at half the rate), 2.2 the brink (the middle stands still, chance → ½), 2.3 two coins in turn ($N_n = A + B$ is not binomial; the mean is a product), a lab and an exercise 4 each; 2.4 a bullet; labs checked against brute-force sums at five other odds and for two coins | done |
+| 3 | the ratio as $g(N_n)/g^*(N_n)$, and $\operatorname{binom}(n,h,p) \times$ ratio $= \operatorname{binom}(n,h,\frac{1+f}{2})$ (the coin of the mean) used on every page: 3.1 the crowd at or above Kelly → 0 while its part of the mean → 1; 3.2 doubling, mean $1-(2q)^n$ on three coins, a debt past world GDP after 47 losses; 3.3 your mean ÷ Kelly's mean against the mean of the ratio against the middle; 3.4 Markov proved with the binomial sum, and the chance of a lead of ten rises then fades; a lab and an exercise 4 each; 3.5 a bullet | done |
 | 8.3 | the electricity fortune measured against the world's GDP | done |

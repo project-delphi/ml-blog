@@ -19,6 +19,13 @@ import {
   niceNs,
   curveNs,
   twoCoinAhead,
+  meanCoin,
+  levelShare,
+  ratioAtLeast,
+  middleRatio,
+  holderRatio,
+  doublingMean,
+  peakChance,
 } from "./nkit.js";
 
 let passed = 0;
@@ -34,6 +41,7 @@ function holds(what, ok) {
 // --- 1. the maths, against brute force --------------------------------------------------
 
 function pmf(n, h, p) {
+  if (p >= 1) return h === n ? 1 : 0; // the coin s of betting everything lands heads every time
   let logc = 0;
   for (let i = 1; i <= h; i++) logc += Math.log(n - h + i) - Math.log(i);
   return Math.exp(logc + h * Math.log(p) + (n - h) * Math.log(1 - p));
@@ -92,6 +100,54 @@ holds("p + q = 1 far out", Math.abs(headsAtLeast(10000, 5600, 0.6).p + headsAtLe
 for (const n of [1, 2, 10, 38, 97, 100, 500, 1000, 10000]) holds(`the n slider stops at ${n}`, n === 38 || n === 97 ? true : niceNs(10000).includes(n));
 holds("curve tosses rise", curveNs(10000).every((v, i, a) => i === 0 || v > a[i - 1]));
 
+
+// Part 3: the ratio to Kelly, r(h) = your money over Kelly's after h heads in n tosses.
+const kellyMoney = (p, h, n) => h * Math.log(2 * p) + (n - h) * Math.log(2 * (1 - p));
+const ratioLog = (f, p, h, n) => (f >= 1 ? (h === n ? n * Math.log(1 / p) : -Infinity) : money(f, h, n) - kellyMoney(p, h, n));
+for (const p of [0.5, 0.55, 0.6, 0.7]) {
+  for (const n of [1, 2, 5, 10, 29, 60, 100, 200]) {
+    for (const f of [0, 0.05, 0.1, 0.2, 0.3, 0.5, 0.8, 1]) {
+      const s = meanCoin(f);
+      // the mean of the ratio is 1, and its terms are the chances of the coin s
+      let mean = 0;
+      for (let h = 0; h <= n; h++) mean += pmf(n, h, p) * Math.exp(ratioLog(f, p, h, n));
+      holds(`mean of the ratio (${n}, ${f}, ${p}) is 1`, close(mean, 1));
+      for (const r of [1, 1.5, 2, 10, 12.86]) {
+        const keep = (h) => ratioLog(f, p, h, n) >= Math.log(r) - 1e-12;
+        holds(`ratioAtLeast(${n}, ${f}, ${p}, ${r})`, close(ratioAtLeast(n, f, p, r).p, sumWhere(n, p, keep)));
+        holds(`ratioAtLeast(${n}, ${f}, ${p}, ${r}, s)`, close(ratioAtLeast(n, f, p, r, s).p, sumWhere(n, s, keep)));
+        // Markov: the chance is at most 1/r
+        holds(`Markov (${n}, ${f}, ${p}, ${r})`, ratioAtLeast(n, f, p, r).p <= 1 / r + 1e-12);
+      }
+      if (f < 1) {
+        holds(`middleRatio(${n}, ${f}, ${p})`, close(middleRatio(n, f, p), n * p * Math.log1p(f) + n * (1 - p) * Math.log1p(-f) - n * (p * Math.log(2 * p) + (1 - p) * Math.log(2 * (1 - p)))) || (Math.abs(f - (2 * p - 1)) < 1e-9 && middleRatio(n, f, p) === 0));
+        holds(`holderRatio(${n}, ${f}, ${p})`, close(holderRatio(n, f, p), n * s * Math.log1p(f) + n * (1 - s) * Math.log1p(-f) - n * (s * Math.log(2 * p) + (1 - s) * Math.log(2 * (1 - p)))));
+      }
+    }
+  }
+}
+// all in: the middle holds 1/p^n while p^n > 1/2, then nothing
+holds("all in, middle at n = 1", close(middleRatio(1, 1, 0.6), Math.log(1 / 0.6)) && middleRatio(2, 1, 0.6) === -Infinity);
+// the level share: r = 1 there
+for (const [f, p] of [[0.5, 0.6], [0.1, 0.6], [0.3, 0.55]]) {
+  const c = levelShare(f, p);
+  holds(`levelShare(${f}, ${p})`, Math.abs(c * Math.log1p(f) + (1 - c) * Math.log1p(-f) - (c * Math.log(2 * p) + (1 - c) * Math.log(2 * (1 - p)))) < 1e-12);
+}
+// doubling: the mean by brute force over T, the toss of the first head
+for (const p of [0.3, 0.45, 0.5, 0.6, 0.7])
+  for (const n of [1, 2, 5, 10, 30]) {
+    let mean = 0;
+    for (let t = 1; t <= n; t++) mean += Math.pow(1 - p, t - 1) * p;
+    mean -= Math.pow(1 - p, n) * (Math.pow(2, n) - 1);
+    holds(`doublingMean(${n}, ${p})`, Math.abs(doublingMean(n, p) - mean) < 1e-9 * Math.max(1, Math.abs(mean)));
+  }
+// the peak: the largest chance over n, by a plain loop
+for (const [f, p, r, upto] of [[0.5, 0.6, 10, 200], [1, 0.6, 10, 50], [0.4, 0.6, 2, 300]]) {
+  let best = 0;
+  for (let n = 1; n <= upto; n++) best = Math.max(best, sumWhere(n, p, (h) => ratioLog(f, p, h, n) >= Math.log(r) - 1e-12));
+  holds(`peakChance(${f}, ${p}, ${r})`, close(peakChance(f, p, r, upto).p, best));
+}
+
 // --- 2. the steps of each page against the tiles ------------------------------------------
 
 const ROOT = new URL("../../../", import.meta.url);
@@ -104,6 +160,10 @@ const SLUG = {
   "2.1": "favorable-games-fractions",
   "2.2": "favorable-games-the-brink",
   "2.3": "favorable-games-one-bet-at-a-time",
+  "3.1": "favorable-games-fatou",
+  "3.2": "favorable-games-no-debt",
+  "3.3": "favorable-games-fair-against-kelly",
+  "3.4": "favorable-games-big-lead",
 };
 
 // [page, n, settings, tile, what the tile reads, what the page says]
@@ -227,6 +287,55 @@ const STEPS = [
   ["2.3", 200, { p1: 0.6, f1: 0.2, p2: 0.6, f2: 0.45 }, 0, "+0.00197", "The growth rate is +0.00197, the average of +0.02014 and −0.01620"],
   ["2.3", 200, { p1: 0.6, f1: 0.2, p2: 0.6, f2: 0.45 }, 4, "0.53", "The chance of ending ahead is 0.53 after 200 tosses and only 0.71 after 10,000"],
   ["2.3", 10000, { p1: 0.6, f1: 0.2, p2: 0.6, f2: 0.45 }, 4, "0.71", "The chance of ending ahead is 0.53 after 200 tosses and only 0.71 after 10,000"],
+  ["3.1", 100, { p: 0.6, f: 0.5 }, 1, "67.8%", "To be level with Kelly you need 67.8% heads"],
+  ["3.1", 100, { p: 0.6, f: 0.5 }, 4, "0.062", "A share of 0.062 of the crowd is at or above Kelly, and they hold 0.96 of the mean"],
+  ["3.1", 100, { p: 0.6, f: 0.5 }, 5, "0.96", "A share of 0.062 of the crowd is at or above Kelly, and they hold 0.96 of the mean"],
+  ["3.1", 1000, { p: 0.6, f: 0.5 }, 4, "1.4 × 10⁻⁷", "now $1.4 \\times 10^{-7}$ of the crowd holds $1 - 1.9 \\times 10^{-7}$ of the mean"],
+  ["3.1", 1000, { p: 0.6, f: 0.5 }, 5, "1 − 1.9 × 10⁻⁷", "now $1.4 \\times 10^{-7}$ of the crowd holds $1 - 1.9 \\times 10^{-7}$ of the mean"],
+  ["3.1", 10, { p: 0.6, f: 1 }, 1, "100%", "You need 100% heads"],
+  ["3.1", 10, { p: 0.6, f: 1 }, 4, "0.006", "A share of 0.006 of the crowd is at or above Kelly, which is $0.6^{10}$"],
+  ["3.1", 10, { p: 0.6, f: 1 }, 5, "1", "they hold all of the mean: the last tile reads 1"],
+  ["3.1", 10, { p: 0.6, f: 0.2 }, 4, "1", "the share of the crowd at or above Kelly is 1, and so is their part of the mean"],
+  ["3.1", 10, { p: 0.6, f: 0.2 }, 5, "1", "the share of the crowd at or above Kelly is 1, and so is their part of the mean"],
+  ["3.1", 10, { p: 0.6, f: 0.2 }, 3, "×1.00", "The ratio of the gambler in the middle reads ×1.00"],
+  ["3.1", 1000, { p: 0.6, f: 0.3 }, 1, "62.5%", "Now you need 62.5% heads, and the mean sits at 65%"],
+  ["3.1", 1000, { p: 0.6, f: 0.3 }, 4, "0.049", "0.049 of the crowd holds 0.95 of the mean"],
+  ["3.1", 1000, { p: 0.6, f: 0.3 }, 5, "0.95", "0.049 of the crowd holds 0.95 of the mean"],
+  ["3.1", 10000, { p: 0.6, f: 0.3 }, 4, "1.2 × 10⁻⁷", "At 10,000 tosses it is $1.2 \\times 10^{-7}$ of the crowd"],
+  ["3.2", 10, { p: 0.5 }, 0, "9.8 × 10⁻⁴", "The chance of still losing is $9.8 \\times 10^{-4}$, one in 1,024, and each of those gamblers owes \\$1,023"],
+  ["3.2", 10, { p: 0.5 }, 1, "$1,023", "The chance of still losing is $9.8 \\times 10^{-4}$, one in 1,024, and each of those gamblers owes \\$1,023"],
+  ["3.2", 10, { p: 0.5 }, 3, "$1.00", "the debts come to \\$1.00, the same as the winnings, so the mean is \\$0"],
+  ["3.2", 10, { p: 0.5 }, 2, "$0", "the debts come to \\$1.00, the same as the winnings, so the mean is \\$0"],
+  ["3.2", 50, { p: 0.5 }, 1, "$1.1 × 10¹⁵", "Each debtor now owes $\\$1.1 \\times 10^{15}$, more than the world's GDP for a year"],
+  ["3.2", 50, { p: 0.5 }, 0, "8.9 × 10⁻¹⁶", "The chance of still losing is $8.9 \\times 10^{-16}$, and the mean is still \\$0"],
+  ["3.2", 50, { p: 0.5 }, 2, "$0", "The chance of still losing is $8.9 \\times 10^{-16}$, and the mean is still \\$0"],
+  ["3.2", 100, { p: 0.45 }, 0, "1.1 × 10⁻²⁶", "The chance of still losing is $1.1 \\times 10^{-26}$"],
+  ["3.2", 100, { p: 0.45 }, 3, "$13,781", "come to \\$13,781, and the mean is −\\$13,780"],
+  ["3.2", 100, { p: 0.45 }, 2, "−$13,780", "come to \\$13,781, and the mean is −\\$13,780"],
+  ["3.2", 10, { p: 0.6 }, 3, "$0.11", "shared over the crowd they come to \\$0.11, and the mean is \\$0.89"],
+  ["3.2", 10, { p: 0.6 }, 2, "$0.89", "shared over the crowd they come to \\$0.11, and the mean is \\$0.89"],
+  ["3.3", 100, { p: 0.6, f: 0.5 }, 0, "×273", "Your mean is ×273 Kelly's mean, the mean of your ratio is 1, and the gambler in the middle holds ×0.00446 Kelly's money"],
+  ["3.3", 100, { p: 0.6, f: 0.5 }, 1, "1", "Your mean is ×273 Kelly's mean, the mean of your ratio is 1, and the gambler in the middle holds ×0.00446 Kelly's money"],
+  ["3.3", 100, { p: 0.6, f: 0.5 }, 3, "×0.00446", "Your mean is ×273 Kelly's mean, the mean of your ratio is 1, and the gambler in the middle holds ×0.00446 Kelly's money"],
+  ["3.3", 100, { p: 0.6, f: 0.5 }, 2, "−0.0541", "The growth rate of your ratio is −0.0541"],
+  ["3.3", 1000, { p: 0.6, f: 0.5 }, 0, "×2.3 × 10²⁴", "Your mean is now $2.3 \\times 10^{24}$ times Kelly's"],
+  ["3.3", 1000, { p: 0.6, f: 0.5 }, 3, "×3.1 × 10⁻²⁴", "holds $3.1 \\times 10^{-24}$ times as much as Kelly"],
+  ["3.3", 100, { p: 0.6, f: 0.1 }, 0, "×0.143", "Now your mean is ×0.143 Kelly's mean, but the gambler in the middle holds ×0.601 Kelly's money"],
+  ["3.3", 100, { p: 0.6, f: 0.1 }, 3, "×0.601", "Now your mean is ×0.143 Kelly's mean, but the gambler in the middle holds ×0.601 Kelly's money"],
+  ["3.3", 100, { p: 0.6, f: 0.1 }, 2, "−0.0051", "The growth rate of the ratio is −0.0051"],
+  ["3.3", 10, { p: 0.6, f: 1 }, 0, "×4.18", "Your mean is ×4.18 Kelly's mean, the mean of your ratio is 1, and the gambler in the middle holds 0"],
+  ["3.3", 10, { p: 0.6, f: 1 }, 3, "0", "Your mean is ×4.18 Kelly's mean, the mean of your ratio is 1, and the gambler in the middle holds 0"],
+  ["3.4", 100, { p: 0.6, f: 0.5, r: 10 }, 0, "0.1", "The bound is 0.1, and the chance is 0.0084"],
+  ["3.4", 100, { p: 0.6, f: 0.5, r: 10 }, 1, "0.0084", "The bound is 0.1, and the chance is 0.0084"],
+  ["3.4", 100, { p: 0.6, f: 0.5, r: 10 }, 2, "0.023 at n = 29", "The most it ever gets is 0.023, after 29 tosses"],
+  ["3.4", 10, { p: 0.6, f: 0.5, r: 10 }, 1, "0", "Slide $n$ to 10, and the chance is 0"],
+  ["3.4", 1000, { p: 0.6, f: 0.5, r: 10 }, 1, "4.8 × 10⁻⁸", "The chance is $4.8 \\times 10^{-8}$"],
+  ["3.4", 5, { p: 0.6, f: 1, r: 10 }, 1, "0.078", "The chance is 0.078, which is $0.6^5$, and it is also the most it ever gets"],
+  ["3.4", 5, { p: 0.6, f: 1, r: 10 }, 2, "0.078 at n = 5", "The chance is 0.078, which is $0.6^5$, and it is also the most it ever gets"],
+  ["3.4", 10, { p: 0.6, f: 0.5, r: 2 }, 0, "0.5", "The bound is 0.5, and the chance is 0.17. The most it ever gets is 0.17, after 13 tosses"],
+  ["3.4", 10, { p: 0.6, f: 0.5, r: 2 }, 1, "0.17", "The bound is 0.5, and the chance is 0.17. The most it ever gets is 0.17, after 13 tosses"],
+  ["3.4", 10, { p: 0.6, f: 0.5, r: 2 }, 2, "0.17 at n = 13", "The bound is 0.5, and the chance is 0.17. The most it ever gets is 0.17, after 13 tosses"],
+  ["3.4", 10, { p: 0.6, f: 1, r: 2 }, 2, "0.36 at n = 2", "the chance of a lead of two is largest after two tosses, at 0.36"],
 ];
 
 const texts = {};

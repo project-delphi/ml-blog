@@ -662,4 +662,293 @@ SPECS["2.3"] = {
   ],
 };
 
+// --- Part 3: the ratio to Kelly ----------------------------------------------------------
+// A steady stake f against Kelly's f* = p - q on a coin at even money with p >= 1/2. After h
+// heads in n tosses your money is (1 + f)^h (1 - f)^(n - h), Kelly's is (2p)^h (2q)^(n - h),
+// and your ratio to Kelly is r(h) = e^(h a + (n - h) b), with a and b below. Its mean is 1 at
+// every n: binom(n, h, p) r(h) = binom(n, h, s) with s = (1 + f)/2, which sums to 1. So the
+// terms of the mean are the chances of a coin with chance s of heads.
+
+const kellyEven = (p) => Math.max(0, 2 * p - 1);
+// what a head and a tail do to the log of your ratio to Kelly
+function ratioSteps(f, p) {
+  const k = kellyEven(p);
+  return { a: Math.log1p(f) - Math.log1p(k), b: f >= 1 ? -Infinity : Math.log1p(-f) - Math.log1p(-k) };
+}
+const isKelly = (f, p) => Math.abs(f - kellyEven(p)) < 1e-9;
+export const meanCoin = (f) => (1 + f) / 2;
+
+// The share of heads at which your ratio to Kelly is 1. Above Kelly's stake you are at or
+// above Kelly with at least this share; below it, with at most this share.
+export function levelShare(f, p) {
+  if (isKelly(f, p)) return NaN;
+  if (f >= 1) return 1;
+  const { a, b } = ratioSteps(f, p);
+  return -b / (a - b);
+}
+
+// P(r(N_n) >= r) when N_n counts the heads of a coin with chance `coin` (the real coin, p, or
+// the coin s whose chances are the terms of the mean).
+export function ratioAtLeast(n, f, p, r = 1, coin = p) {
+  const lr = Math.log(r);
+  if (isKelly(f, p)) return lr <= 1e-12 ? headsAtLeast(n, 0, coin) : headsAtLeast(n, n + 1, coin);
+  const { a, b } = ratioSteps(f, p);
+  if (f >= 1) return n * a >= lr - 1e-12 ? headsAtLeast(n, n, coin) : headsAtLeast(n, n + 1, coin);
+  const t = (lr - n * b) / (a - b);
+  if (a > b) return headsAtLeast(n, Math.ceil(t - 1e-9), coin);
+  // fewer heads is better: at most floor(t) heads, the other side of the same tail
+  const above = headsAtLeast(n, Math.floor(t + 1e-9) + 1, coin);
+  return { p: above.q, q: above.p, logp: above.logq, logq: above.logp };
+}
+
+// The log of the ratio of the gambler in the middle, who throws a share p of heads. All in,
+// the middle has thrown only heads while p^n > 1/2, and holds nothing from then on.
+export function middleRatio(n, f, p) {
+  if (isKelly(f, p)) return 0;
+  const { a, b } = ratioSteps(f, p);
+  if (f >= 1) return n * Math.log(p) > -Math.LN2 ? n * a : -Infinity;
+  return n * (p * a + (1 - p) * b);
+}
+
+// The log of the ratio of a gambler who throws a share s = (1 + f)/2 of heads, where the
+// terms of the mean are largest: a typical holder of the mean.
+export function holderRatio(n, f, p) {
+  const { a, b } = ratioSteps(f, p);
+  const s = meanCoin(f);
+  return f >= 1 ? n * a : n * (s * a + (1 - s) * b);
+}
+
+// The growth rate of your ratio, mu(f) - mu(f*).
+export const ratioRate = (f, p) => (f >= 1 ? -Infinity : coinGrowth(f, p) - coinGrowth(kellyEven(p), p));
+
+const P3_SLIDER = { ...P_SLIDER, min: 0.5, max: 0.75 };
+// a share to one decimal of a percent, without a trailing ".0": 67.8%, 75%, 100%
+const pctTrim = (v) => String(Number((v * 100).toFixed(1))) + "%";
+const atLeastWord = (P) => (P.f > kellyEven(P.p) ? "at least" : "at most");
+
+SPECS["3.1"] = {
+  title: "As n grows: who holds the mean of your ratio to Kelly",
+  note:
+    "Your ratio to Kelly at a steady stake f, on a coin at even money. Top, on a log scale: the mean of the ratio, which is 1 at every n; the gambler in the middle of the crowd, who throws a share p of heads; and, dashed, a gambler who throws a share (1 + f)/2 of heads, where most of the mean sits. Bottom: the share of the crowd that holds at least as much as Kelly, and, dashed, the share of the mean that those gamblers hold. The tosses run on a log scale.",
+  n: { label: "Tosses, n", max: 10000, value: 100 },
+  params: [P3_SLIDER, F_SLIDER(0.5)],
+  panels: [
+    {
+      kind: "log",
+      label: "ratio to Kelly",
+      hline: 0,
+      series: [
+        { label: "the mean", colour: "c3", f: () => 0 },
+        { label: "the gambler in the middle", colour: "c1", f: (n, P) => middleRatio(n, P.f, P.p) },
+        { label: "a typical holder of the mean", colour: "c2", dash: true, f: (n, P) => holderRatio(n, P.f, P.p) },
+      ],
+    },
+    {
+      kind: "prob",
+      label: "share",
+      series: [
+        { label: "of the crowd, at or above Kelly", colour: "c1", f: (n, P) => ratioAtLeast(n, P.f, P.p).p },
+        { label: "of the mean, that they hold", colour: "c3", dash: true, f: (n, P) => ratioAtLeast(n, P.f, P.p, 1, meanCoin(P.f)).p },
+      ],
+    },
+  ],
+  tiles: [
+    { label: "Kelly's stake, f*", value: (n, P) => pctBest(kellyEven(P.p)), hint: () => "the edge, p − q" },
+    {
+      label: "Share of heads that leaves you level with Kelly",
+      value: (n, P) => (isKelly(P.f, P.p) ? "any" : pctTrim(levelShare(P.f, P.p))),
+      hint: (P) =>
+        isKelly(P.f, P.p)
+          ? "you are Kelly"
+          : `you need ${atLeastWord(P)} this share; the crowd throws about ${pctTrim(P.p)}, and the mean sits at ${pctTrim(meanCoin(P.f))}`,
+    },
+    { label: "Mean of your ratio to Kelly", value: () => "1", limit: () => "stays 1" },
+    {
+      label: "The gambler in the middle",
+      value: (n, P) => fmtMoney(middleRatio(n, P.f, P.p)),
+      limit: (P) => (isKelly(P.f, P.p) ? "stays 1" : P.f >= 1 ? "is 0 from the first n with pⁿ < ½" : "shrinks toward 0"),
+    },
+    {
+      label: "Share of the crowd at or above Kelly",
+      value: (n, P) => fmtChance(ratioAtLeast(n, P.f, P.p)),
+      limit: (P) => (isKelly(P.f, P.p) ? "stays 1" : "goes to 0"),
+    },
+    {
+      label: "Share of the mean that they hold",
+      value: (n, P) => fmtChance(ratioAtLeast(n, P.f, P.p, 1, meanCoin(P.f))),
+      limit: (P) => (isKelly(P.f, P.p) ? "stays 1" : "goes to 1"),
+    },
+  ],
+};
+
+// Part 3.2: a crowd that doubles the bet after every loss, on credit, and stops at the first
+// win. Its money after n tosses depends only on T, the toss of the first head: $1 ahead if
+// T <= n, and 2^n - 1 dollars in debt if T > n, which has the chance q^n.
+const logOwed = (n) => n * Math.LN2 + Math.log1p(-Math.pow(2, -n));
+const logStillLosing = (n, p) => n * Math.log1p(-p);
+export const doublingMean = (n, p) => -Math.expm1(n * Math.log(2 * (1 - p)));
+const chanceFromLog = (logp) => ({ p: Math.exp(logp), q: -Math.expm1(logp), logp, logq: Math.log(-Math.expm1(logp)) });
+// dollars from the natural log: cents below $100, as "$0.50" and "$1,023", and powers of ten
+// past a million or below a tenth of a cent
+const dollars = (logValue) => {
+  const v = Math.exp(logValue);
+  return v >= 0.001 && v < 100 ? "$" + v.toFixed(2) : fmtMoney(logValue).replace("×", "$");
+};
+// a signed amount of dollars, "−$13,780", "$0.89", "$0"
+function fmtSignedDollars(v) {
+  if (Math.abs(v) < 0.005) return "$0";
+  return (v < 0 ? "−" : "") + dollars(Math.log(Math.abs(v)));
+}
+
+SPECS["3.2"] = {
+  title: "As n grows: doubling the bet on credit",
+  note:
+    "Every gambler bets $1 on heads at even money, doubles the bet after every loss, and stops at the first win. Top, in dollars on a log scale: what each gambler who is still losing owes, 2^n − 1; those debts shared over the whole crowd, q^n × (2^n − 1); and, dashed, the winnings shared over the whole crowd, 1 − q^n. The mean is the winnings minus the debts. The dotted line, once the debts reach it, is what the whole world produced in 2025. Bottom: the chance of still losing after n tosses, and, dashed, the chance of being $1 ahead. The tosses run on a log scale.",
+  n: { label: "Tosses, n", max: 1000, value: 10 },
+  params: [{ key: "p", label: "Chance of heads, p", min: 0.3, max: 0.7, step: 0.01, value: 0.5, fmt: two }],
+  panels: [
+    {
+      kind: "log",
+      label: "dollars",
+      hline: 0,
+      world: true,
+      series: [
+        { label: "each debtor owes", colour: "c1", f: (n) => logOwed(n) },
+        { label: "debts over the crowd", colour: "c3", f: (n, P) => logStillLosing(n, P.p) + logOwed(n) },
+        { label: "winnings over the crowd", colour: "c2", dash: true, f: (n, P) => Math.log(-Math.expm1(logStillLosing(n, P.p))) },
+      ],
+    },
+    {
+      kind: "prob",
+      label: "chance",
+      series: [
+        { label: "still losing", colour: "c1", f: (n, P) => Math.exp(logStillLosing(n, P.p)) },
+        { label: "$1 ahead", colour: "c2", dash: true, f: (n, P) => -Math.expm1(logStillLosing(n, P.p)) },
+      ],
+    },
+  ],
+  tiles: [
+    { label: "Chance of still losing", value: (n, P) => fmtChance(chanceFromLog(logStillLosing(n, P.p))), limit: () => "goes to 0" },
+    { label: "What each of them owes", value: (n) => dollars(logOwed(n)), log: (n) => logOwed(n), limit: () => "grows without limit" },
+    {
+      label: "The mean, per gambler",
+      value: (n, P) => fmtSignedDollars(doublingMean(n, P.p)),
+      limit: (P) => toward(P.p - 0.5, "goes to $1", "falls without limit", "stays $0"),
+    },
+    {
+      label: "The debts, shared over the crowd",
+      value: (n, P) => dollars(logStillLosing(n, P.p) + logOwed(n)),
+      limit: (P) => toward(P.p - 0.5, "shrink toward 0", "grow without limit", "go to $1"),
+    },
+  ],
+};
+
+// Part 3.3: three ways to compare yourself with Kelly. The mean of your money over the mean of
+// Kelly's, the mean of your ratio (1), and the ratio of the gambler in the middle.
+const logMeanEven = (n, f, p) => n * Math.log1p((2 * p - 1) * f);
+const logMiddleEven = (n, f, p) => logMiddle(n, f, p);
+const fmtRate4 = (v) => (v === -Infinity ? "−∞" : Math.abs(v) < 5e-5 ? "0" : (v < 0 ? "−" : "+") + Math.abs(v).toFixed(4));
+
+SPECS["3.3"] = {
+  title: "As n grows: three ways to compare yourself with Kelly",
+  note:
+    "A steady stake f against Kelly's f* = p − q, on a coin at even money. Top: what a dollar becomes, on a log scale: the mean and the gambler in the middle at your stake, and, dashed, the same two for Kelly. The money axis fits the curves up to the n that you choose. Bottom: three ways to compare yourself with Kelly, as multiples of Kelly's money: your mean divided by Kelly's mean; the mean of your ratio to Kelly, which is 1 at every n; and the ratio of the gambler in the middle. The tosses run on a log scale.",
+  n: { label: "Tosses, n", max: 10000, value: 100 },
+  params: [P3_SLIDER, F_SLIDER(0.5)],
+  panels: [
+    {
+      kind: "log",
+      label: "a dollar becomes",
+      hline: 0,
+      world: true,
+      series: [
+        { label: "your mean", colour: "c3", f: (n, P) => logMeanEven(n, P.f, P.p) },
+        { label: "Kelly's mean", colour: "c3", dash: true, f: (n, P) => logMeanEven(n, kellyEven(P.p), P.p) },
+        { label: "your middle", colour: "c1", f: (n, P) => logMiddleEven(n, P.f, P.p) },
+        { label: "Kelly's middle", colour: "c1", dash: true, f: (n, P) => logMiddleEven(n, kellyEven(P.p), P.p) },
+      ],
+    },
+    {
+      kind: "log",
+      label: "multiple of Kelly's money",
+      hline: 0,
+      series: [
+        { label: "mean ÷ Kelly's mean", colour: "c3", f: (n, P) => logMeanEven(n, P.f, P.p) - logMeanEven(n, kellyEven(P.p), P.p) },
+        { label: "mean of the ratio", colour: "c2", f: () => 0 },
+        { label: "the middle's ratio", colour: "c1", f: (n, P) => middleRatio(n, P.f, P.p) },
+      ],
+    },
+  ],
+  tiles: [
+    {
+      label: "Your mean ÷ Kelly's mean",
+      value: (n, P) => fmtMoney(logMeanEven(n, P.f, P.p) - logMeanEven(n, kellyEven(P.p), P.p)),
+      limit: (P) => (isKelly(P.f, P.p) || P.p <= 0.5 ? "stays 1" : toward(P.f - kellyEven(P.p), "grows without limit", "shrinks toward 0", "stays 1")),
+    },
+    { label: "Mean of your ratio to Kelly", value: () => "1", limit: () => "stays 1" },
+    {
+      label: "Growth rate of your ratio",
+      value: (n, P) => (isKelly(P.f, P.p) ? "0" : fmtRate4(ratioRate(P.f, P.p))),
+      hint: (P) => `your μ(f) minus Kelly's μ(f*) = ${coinGrowth(kellyEven(P.p), P.p).toFixed(4)}`,
+    },
+    {
+      label: "The gambler in the middle's ratio",
+      value: (n, P) => fmtMoney(middleRatio(n, P.f, P.p)),
+      limit: (P) => (isKelly(P.f, P.p) ? "stays 1" : P.f >= 1 ? "is 0 from the first n with pⁿ < ½" : "shrinks toward 0"),
+    },
+  ],
+};
+
+// Part 3.4: the chance of holding at least r times as much as Kelly, against Markov's bound
+// 1/r, and the most that chance gets at any n up to the end of the slider.
+let peakMemo = { key: "", value: null };
+export function peakChance(f, p, r, upto = 10000) {
+  const key = [f, p, r, upto].join();
+  if (peakMemo.key === key) return peakMemo.value;
+  let best = { p: 0, n: 0 };
+  for (let n = 1; n <= upto; n++) {
+    const c = ratioAtLeast(n, f, p, r).p;
+    if (c > best.p + 1e-15) best = { p: c, n };
+  }
+  peakMemo = { key, value: best };
+  return best;
+}
+const fmtBound = (r) => String(Number((1 / r).toPrecision(3)));
+const fmtPeak = (v) => (v === 0 ? "0" : v >= 0.1 ? v.toFixed(2) : String(Number(v.toPrecision(2))));
+
+SPECS["3.4"] = {
+  title: "As n grows: the chance of a big lead over Kelly",
+  note:
+    "A steady stake f against Kelly, on a coin at even money. The solid line is the chance that you hold at least r times as much as Kelly after n tosses, worked out exactly from the number of heads. The dashed line is Markov's bound, 1/r, which no strategy can pass. The chances run on a log scale from 1 down to one in ten thousand, and the tosses on a log scale too.",
+  n: { label: "Tosses, n", max: 10000, value: 100 },
+  params: [P3_SLIDER, F_SLIDER(0.5), { key: "r", label: "Lead over Kelly, r", min: 1, max: 20, step: 0.5, value: 10, fmt: (v) => "×" + v }],
+  panels: [
+    {
+      kind: "log",
+      label: "chance",
+      range: () => [-4, 0],
+      series: [
+        { label: "r times Kelly's money or more", colour: "c1", f: (n, P) => ratioAtLeast(n, P.f, P.p, P.r).logp },
+        { label: "the bound, 1/r", colour: "c3", dash: true, f: (n, P) => -Math.log(P.r) },
+      ],
+    },
+  ],
+  tiles: [
+    { label: "The bound, 1/r", value: (n, P) => fmtBound(P.r), hint: () => "no strategy's chance can pass it" },
+    {
+      label: "Chance of r times Kelly's money or more",
+      value: (n, P) => fmtChance(ratioAtLeast(n, P.f, P.p, P.r)),
+      limit: (P) => (isKelly(P.f, P.p) ? (P.r <= 1 ? "stays 1" : "stays 0") : "goes to 0"),
+    },
+    {
+      label: "The most it gets, at any n up to 10,000",
+      value: (n, P) => {
+        const best = peakChance(P.f, P.p, P.r);
+        return best.n ? `${fmtPeak(best.p)} at n = ${best.n.toLocaleString("en-US")}` : "0";
+      },
+      hint: (P) => `the bound is ${fmtBound(P.r)}`,
+    },
+  ],
+};
+
 export { coinGrowth, criticalFraction, kellyFraction, growthStar, mulberry32, growthAt, kellyAtOdds, growthAtOdds, criticalAtOdds };

@@ -793,4 +793,529 @@ c.prose(
 )
 c.prose("a head multiplies Kelly's money by $1 + f^* = 2p$, because $q = 1 - p$")
 
+
+# --- the second pass: as n grows, with the number of heads -----------------------------------
+# A steady stake f against Kelly on a coin at even money. After h heads in n tosses your ratio
+# to Kelly is g(h)/g*(h) = e^(h a + (n - h) b). Each chance binom(n, h, p) times that ratio is
+# binom(n, h, (1 + f)/2), a chance on another coin, so the mean is 1.
+import numpy as np  # noqa: E402
+
+WORLD_GDP = 1.17e14
+
+
+def steps_of(f, p=0.6):
+    """What a head and a tail add to the log of the ratio to Kelly."""
+    a = math.log((1 + f) / (2 * p))
+    b = math.log((1 - f) / (2 * (1 - p))) if f < 1 else -math.inf
+    return a, b
+
+
+def at_least(n, f, r=1.0, p=0.6, coin=None, complement=False):
+    """P(ratio >= r) when the heads come from `coin` (the real coin by default)."""
+    coin = p if coin is None else coin
+    a, b = steps_of(f, p)
+    if f >= 1:
+        ok = n * a >= math.log(r) - 1e-12
+        chance = coin**n if ok else 0.0
+        return 1 - chance if complement else chance
+    t = (math.log(r) - n * b) / (a - b)
+    if a > b:
+        k = math.ceil(t - 1e-9)
+        return binom.cdf(k - 1, n, coin) if complement else binom.sf(k - 1, n, coin)
+    k = math.floor(t + 1e-9)
+    return binom.sf(k, n, coin) if complement else binom.cdf(k, n, coin)
+
+
+def mu_even(f, p=0.6):
+    return p * math.log1p(f) + (1 - p) * math.log1p(-f)
+
+
+def sci(x):
+    """Split x into a mantissa and a power of ten, the mantissa as the pages print it."""
+    e = math.floor(math.log10(x))
+    m = x / 10**e
+    if round(m, 1) >= 10:
+        m, e = m / 10, e + 1
+    return m, e
+
+
+def says_sci(before, x, after=""):
+    m, e = sci(x)
+    c.prose(f"{before}$<> \\times 10^{{{e}}}${after}", m)
+
+
+def says_sci_complement(before, x, after=""):
+    m, e = sci(x)
+    c.prose(f"{before}$1 - <> \\times 10^{{{e}}}${after}", m)
+
+
+def tables_n():
+    """Every pipe table captioned {#tbl-n}, in page order: one each on 3.1 to 3.4."""
+    lines = c.raw.splitlines()
+    out = []
+    for end, line in enumerate(lines):
+        if "{#tbl-n}" not in line:
+            continue
+        while not lines[end].startswith("|"):
+            end -= 1
+        start = end
+        while lines[start - 1].startswith("|"):
+            start -= 1
+        out.append(
+            [
+                [x.strip() for x in row.strip("|").split("|")]
+                for row in lines[start + 2 : end + 1]
+            ]
+        )
+    return out
+
+
+T31, T32, T33, T34 = tables_n()
+
+# 3.1: the mean of the ratio is 1 at every steady stake, by the binomial theorem
+for n in (1, 5, 10, 40):
+    for f in (0, 0.1, 0.3, 0.5, 0.8):
+        a, b = steps_of(f)
+        hs = np.arange(n + 1)
+        mean = float(np.sum(binom.pmf(hs, n, 0.6) * np.exp(hs * a + (n - hs) * b)))
+        tilted = binom.pmf(hs, n, (1 + f) / 2)
+        c.holds(f"3.1: mean of the ratio is 1 (n {n}, f {f})", abs(mean - 1) < 1e-9)
+        c.holds(
+            f"3.1: binom(p) x ratio = binom((1+f)/2) (n {n}, f {f})",
+            np.allclose(binom.pmf(hs, n, 0.6) * np.exp(hs * a + (n - hs) * b), tilted),
+        )
+c.prose("But $(1 + 0.5)/2 = <>$, so most of the mean sits", 0.75)
+c.prose(
+    "A head multiplies your ratio by $1.5/1.2 = <>$, and a tail by $0.5/0.8 = <>$.",
+    1.25,
+    0.625,
+)
+c.prose("Take logs, and use $1/0.625 = <>$", 1.6)
+c.prose("\\frac{\\log 1.6}{\\log 2} = <> ,", math.log(1.6) / math.log(2))
+c.holds("3.1: 1.25 x 1.6 = 2", abs(1.25 * 1.6 - 2) < 1e-12)
+level = math.log(1.6) / math.log(2)
+c.prose("On the real coin that is 60%, below <>, so the first sum goes to 0.", level)
+c.prose(
+    "On the coin of the mean it is 75%, above <>, so the second sum goes to 1.", level
+)
+c.holds(
+    "3.1: the crowd's 60% is below the level share, the mean's 75% above",
+    0.6 < level < 0.75,
+)
+mid50 = math.exp(mu_even(0.5) - mu_even(0.2))
+hold50 = math.exp(0.75 * math.log(1.25) + 0.25 * math.log(0.625))
+row = {r[0]: r for r in T31}
+c.cell(
+    "3.1 tbl-n: middle",
+    mid50,
+    row["The ratio of the gambler in the middle"][2].strip("$").split("^")[0],
+)
+c.cell(
+    "3.1 tbl-n: holder",
+    hold50,
+    row["The ratio of a gambler with 75% heads"][2].strip("$").split("^")[0],
+)
+c.cell(
+    "3.1 tbl-n: crowd",
+    at_least(100, 0.5),
+    row["The share of the crowd at or above Kelly"][2].split()[0],
+)
+c.cell(
+    "3.1 tbl-n: their part",
+    at_least(100, 0.5, coin=0.75),
+    row["The part of the mean that they hold"][2].split()[0],
+)
+c.prose(
+    "After 100 tosses <> of the crowd is at or above Kelly, and those gamblers hold <> of the mean.",
+    at_least(100, 0.5),
+    at_least(100, 0.5, coin=0.75),
+    about=True,
+)
+says_sci(
+    "After 1,000 tosses the share is ",
+    at_least(1000, 0.5),
+    ", about one gambler in seven million",
+)
+c.holds("3.1: about one in seven million", round(1 / at_least(1000, 0.5) / 1e6) == 7)
+says_sci(
+    "they hold all of the mean but ",
+    at_least(1000, 0.5, coin=0.75, complement=True),
+    " of it",
+)
+c.prose("holds $0.947^{100} = <>$ times Kelly's money after 100 tosses", mid50**100)
+# the steps of the lab
+c.prose("To be level with Kelly you need <> heads.", level)
+c.prose(
+    "A share of <> of the crowd is at or above Kelly, and they hold <> of the mean.",
+    at_least(100, 0.5),
+    at_least(100, 0.5, coin=0.75),
+)
+says_sci("Slide $n$ to 1,000: now ", at_least(1000, 0.5), " of the crowd holds")
+says_sci_complement(
+    "of the crowd holds ",
+    at_least(1000, 0.5, coin=0.75, complement=True),
+    " of the mean.",
+)
+c.prose(
+    "A share of <> of the crowd is at or above Kelly, which is $0.6^{10}$",
+    at_least(10, 1.0),
+)
+c.holds("3.1 step 2: 0.6^10 to two figures is 0.006", f"{0.6**10:.2g}" == "0.006")
+level30 = -steps_of(0.3)[1] / (steps_of(0.3)[0] - steps_of(0.3)[1])
+c.prose(
+    "Now you need <> heads, and the mean sits at <>, close to the crowd's 60%.",
+    level30,
+    0.65,
+)
+c.prose(
+    "So the mean escapes more slowly: <> of the crowd holds <> of the mean.",
+    at_least(1000, 0.3),
+    at_least(1000, 0.3, coin=0.65),
+)
+c.holds(
+    "3.1 step 4: more slowly than at 50%", at_least(1000, 0.3) > at_least(1000, 0.5)
+)
+says_sci("At 10,000 tosses it is ", at_least(10000, 0.3), " of the crowd.")
+# exercise 4: the cautious gambler at 10%
+c.prose(
+    "so it multiplies the ratio by $1.1/1.2 = <>$. A tail multiplies it by $0.9/0.8 = <>$.",
+    1.1 / 1.2,
+    0.9 / 0.8,
+)
+level10 = math.log(1.125) / (math.log(1.125) + math.log(1.2 / 1.1))
+c.prose(
+    "which is a share of heads of at most $\\log 1.125 / (\\log 1.125 + \\log \\frac{1.2}{1.1}) = <>$.",
+    level10,
+)
+c.holds(
+    "3.1 ex 4: at most, because fewer heads are better",
+    steps_of(0.1)[0] < 0 < steps_of(0.1)[1],
+)
+c.prose("The mean sits at $(1 + 0.1)/2 = <>$ heads", 0.55)
+c.prose(
+    "it is <> after 100 tosses and <> after 1,000. Their part of the mean goes to 1: <> and then <>.",
+    at_least(100, 0.1),
+    at_least(1000, 0.1),
+    at_least(100, 0.1, coin=0.55),
+    at_least(1000, 0.1, coin=0.55),
+)
+
+# 3.2: doubling the bet on credit
+for q, coin in ((0.5, "fair"), (0.4, "60%"), (0.55, "45%")):
+    for n in (1, 3, 10, 30):
+        winnings, debts = 1 - q**n, q**n * (2**n - 1)
+        c.holds(
+            f"3.2: mean = 1 - (2q)^n on the {coin} coin, n {n}",
+            abs(winnings - debts - (1 - (2 * q) ** n)) < 1e-9,
+        )
+        c.holds(
+            f"3.2: debts = (2q)^n - q^n on the {coin} coin, n {n}",
+            abs(debts - ((2 * q) ** n - q**n)) < 1e-9,
+        )
+row = {r[0]: r for r in T32}
+c.holds(
+    "3.2 tbl-n: debts",
+    row["The debts, shared over the crowd"][2:]
+    == ["$1 - 0.5^n$", "$0.8^n - 0.4^n$", "$1.1^n - 0.55^n$"],
+)
+c.holds("3.2 tbl-n: means", row["The mean"][2:] == ["0", "$1 - 0.8^n$", "$1 - 1.1^n$"])
+c.prose(
+    "which is $-\\$<>$ after ten tosses and $-\\$<>$ after 100.",
+    1.1**10 - 1,
+    1.1**100 - 1,
+    about=True,
+)
+c.prose(
+    "After 47 losses in a row a gambler owes $2^{47} - 1$ dollars, which is $<> \\times 10^{14}$.",
+    (2**47 - 1) / 1e14,
+)
+c.holds(
+    "3.2: 47 is the first run whose debt passes world GDP",
+    2**47 - 1 > WORLD_GDP > 2**46 - 1,
+)
+c.prose(
+    "the chance of 47 losses in a row is $0.5^{47} = <> \\times 10^{-15}$",
+    0.5**47 / 1e-15,
+)
+says_sci(
+    "The chance of still losing is ",
+    0.5**10,
+    ", one in 1,024, and each of those gamblers owes \\$1,023.",
+)
+c.prose(
+    "Shared over the crowd, the debts come to \\$<>, the same as the winnings",
+    1 - 0.5**10,
+)
+c.prose("Each debtor now owes $\\$<> \\times 10^{15}$", (2**50 - 1) / 1e15)
+says_sci("The chance of still losing is ", 0.5**50, ", and the mean is still \\$0.")
+c.holds("3.2 step 2: past world GDP", 2**50 - 1 > WORLD_GDP)
+says_sci("The chance of still losing is ", 0.55**100, ".")
+c.prose(
+    "The debts, shared over the crowd, come to \\$<>, and the mean is −\\$<>.",
+    1.1**100 - 0.55**100,
+    1.1**100 - 1,
+    about=True,
+)
+c.prose(
+    "shared over the crowd they come to \\$<>, and the mean is \\$<>.",
+    0.8**10 - 0.4**10,
+    1 - 0.8**10,
+)
+# exercise 4: the limit of $1,000 on the 45% coin
+c.holds("3.2 ex 4: stuck after nine losses", 2**9 - 1 <= 1000 < 2**10 - 1)
+c.prose("On the 45% coin the chance of nine tails in a row is $0.55^9 = <>$.", 0.55**9)
+c.prose(
+    "$(1 - 0.55^9) \\times 1 - 0.55^9 \\times 511 = 1 - 512 \\times 0.55^9 = 1 - 1.1^9 = -\\$<>$",
+    1.1**9 - 1,
+)
+c.holds(
+    "3.2 ex 4: the three forms agree",
+    abs((1 - 0.55**9) - 0.55**9 * 511 - (1 - 1.1**9)) < 1e-12,
+)
+
+# 3.3: three ways to compare yourself with Kelly
+for n in (1, 4, 12):
+    hs = np.arange(n + 1)
+    for f in (0.1, 0.5, 0.9):
+        fair = float(
+            np.sum(binom.pmf(hs, n, 0.5) * (1 + f) ** hs * (1 - f) ** (n - hs))
+        )
+        c.holds(
+            f"3.3: the mean of the ratio is the mean on a fair coin, 1 (n {n}, f {f})",
+            abs(fair - 1) < 1e-12,
+        )
+row = {r[0]: r for r in T33}
+cells = row["Your mean ÷ Kelly's mean"]
+c.holds(
+    "3.3 tbl-n: 1.02/1.04 and 1.10/1.04",
+    "0.981^n" in cells[2] and "1.058^n" in cells[3],
+)
+c.holds(
+    "3.3 tbl-n: the ratios round",
+    f"{1.02 / 1.04:.3f}" == "0.981" and f"{1.1 / 1.04:.3f}" == "1.058",
+)
+cells = row["The ratio of the gambler in the middle"]
+r10, r50 = mu_even(0.1) - mu_even(0.2), mu_even(0.5) - mu_even(0.2)
+c.holds("3.3 tbl-n: the rates", f"{r10:.4f}" == "-0.0051" and f"{r50:.4f}" == "-0.0541")
+c.holds(
+    "3.3 tbl-n: as powers",
+    f"{math.exp(r10):.3f}" == "0.995" and f"{math.exp(r50):.3f}" == "0.947",
+)
+c.holds("3.3 tbl-n: the cells say so", "0.995^n" in cells[2] and "0.947^n" in cells[3])
+c.prose(
+    "After 100 tosses at a stake of 50%, your mean is <> times Kelly's mean.",
+    (1.1 / 1.04) ** 100,
+    about=True,
+)
+c.prose(
+    "And the gambler in the middle holds <> times as much as Kelly.",
+    math.exp(100 * r50),
+)
+c.prose(
+    "at 10%, after 100 tosses, your mean is <> times Kelly's mean, but the gambler in the middle holds <> times as much as Kelly.",
+    (1.02 / 1.04) ** 100,
+    math.exp(100 * r10),
+)
+c.holds(
+    "3.3: below Kelly's stake the mean in dollars looks worse than the middle",
+    (1.02 / 1.04) ** 100 < math.exp(100 * r10),
+)
+c.prose(
+    "Your mean is ×<> Kelly's mean, the mean of your ratio is 1, and the gambler in the middle holds ×<> Kelly's money.",
+    (1.1 / 1.04) ** 100,
+    math.exp(100 * r50),
+    about=True,
+)
+c.prose("The growth rate of your ratio is −<>.", -r50)
+says_sci("Your mean is now ", (1.1 / 1.04) ** 1000, " times Kelly's")
+says_sci("holds ", math.exp(1000 * r50), " times as much as Kelly")
+c.prose(
+    "Now your mean is ×<> Kelly's mean, but the gambler in the middle holds ×<> Kelly's money.",
+    (1.02 / 1.04) ** 100,
+    math.exp(100 * r10),
+)
+c.prose("The growth rate of the ratio is −<>, much closer to 0 than at 50%.", -r10)
+c.prose(
+    "Your mean is ×<> Kelly's mean, the mean of your ratio is 1, and the gambler in the middle holds 0",
+    (1.2 / 1.04) ** 10,
+)
+c.holds("3.3 step 4: more than half of the crowd has thrown a tail", 0.6**10 < 0.5)
+# exercise 4: the rival at 30% on the 40% coin at odds of 3
+c.prose(
+    "so the rival's mean grows by a factor of $<>$ a bet, and Kelly's by $<>$.",
+    1 + 0.2 * 0.3,
+    1 + 0.2 * 0.1,
+)
+c.prose(
+    "After 100 bets the rival's mean is $(1.06/1.02)^{100} = <>$ times Kelly's mean.",
+    (1.06 / 1.02) ** 100,
+)
+rival = math.exp(
+    100
+    * (
+        0.4 * math.log(1.6)
+        + 0.6 * math.log(0.7)
+        - 0.4 * math.log(1.2)
+        - 0.6 * math.log(0.9)
+    )
+)
+c.prose("But the rival in the middle of the crowd holds <> times Kelly's money", rival)
+
+# 3.4: the chance of a lead of r, against the bound 1/r
+for n in (1, 7, 20):
+    for f in (0.3, 0.5, 1.0):
+        for r in (1.5, 2, 10):
+            c.holds(
+                f"3.4: Markov for a steady stake (n {n}, f {f}, r {r})",
+                at_least(n, f, r) <= 1 / r + 1e-12,
+            )
+NS = np.arange(1, 10001)
+
+
+def chance_curve(f, r):
+    """P(ratio >= r) at every n from 1 to 10,000, on the 60% coin."""
+    a, b = steps_of(f)
+    if f >= 1:
+        return np.where(NS * a >= math.log(r) - 1e-12, 0.6**NS, 0.0)
+    k = np.ceil((math.log(r) - NS * b) / (a - b) - 1e-9)
+    return binom.sf(k - 1, NS, 0.6)
+
+
+peaks = {}
+for f in (0.3, 0.5, 1.0):
+    curve = chance_curve(f, 10)
+    i = int(np.argmax(curve))
+    peaks[f] = (float(curve[i]), int(NS[i]))
+row = [r for r in T34]
+c.holds(
+    "3.4 tbl-n: rows",
+    [r[0] for r in row]
+    == [
+        "after 10 tosses",
+        "after 100 tosses",
+        "after 1,000 tosses",
+        "the most it ever gets, and when",
+        "as $n$ grows",
+    ],
+)
+for i, n in enumerate((10, 100, 1000)):
+    for j, f in enumerate((0.3, 0.5, 1.0)):
+        cell = row[i][j + 1]
+        value = at_least(n, f, 10)
+        if "times" in cell:
+            m, e = sci(value)
+            c.holds(f"3.4 tbl-n: {n} at {f}: {cell}", f"10^{{{e}}}" in cell)
+            c.cell(f"3.4 tbl-n: {n} at {f}", m, cell.strip("$").split()[0])
+        else:
+            c.cell(f"3.4 tbl-n: {n} at {f}", value, cell)
+for j, f in enumerate((0.3, 0.5, 1.0)):
+    value, when = peaks[f]
+    shown, after = row[3][j + 1].split(", after ")
+    c.cell(f"3.4 tbl-n: peak at {f}", value, shown)
+    c.holds(
+        f"3.4 tbl-n: peak at {f} after {when}",
+        after == f"{when} tosses" or after == f"{when:,} tosses",
+    )
+c.holds(
+    "3.4: none of them gets to the bound of 0.1",
+    all(v < 0.1 for v, _ in peaks.values()),
+)
+grid = [round(0.3 + 0.05 * i, 2) for i in range(15)]
+grid_peaks = []
+for f in grid:
+    curve = chance_curve(f, 10)
+    i = int(np.argmax(curve))
+    grid_peaks.append((float(curve[i]), int(NS[i]), float(curve[999])))
+c.holds(
+    "3.4: of the three, bolder stakes peak higher",
+    peaks[0.3][0] < peaks[0.5][0] < peaks[1.0][0],
+)
+c.holds(
+    "3.4: of the three, bolder stakes peak sooner",
+    peaks[0.3][1] > peaks[0.5][1] > peaks[1.0][1],
+)
+c.holds(
+    "3.4: on a grid, a bolder stake never peaks lower",
+    all(x[0] <= y[0] + 1e-12 for x, y in zip(grid_peaks, grid_peaks[1:])),
+)
+c.holds(
+    "3.4: bolder stakes peak sooner",
+    all(x[1] >= y[1] for x, y in zip(grid_peaks, grid_peaks[1:])),
+)
+c.holds(
+    "3.4: bolder stakes have fallen further by 1,000 tosses",
+    all(x[2] > y[2] for x, y in zip(grid_peaks, grid_peaks[1:])),
+)
+c.prose("After the fifth toss their ratio is $(5/3)^5 = <>$ or 0", (5 / 3) ** 5)
+c.prose(
+    "The bound is 0.1, and the chance is <>. The most it ever gets is <>, after <> tosses.",
+    at_least(100, 0.5, 10),
+    *peaks[0.5],
+)
+c.prose("ten heads in a row only make $1.25^{10} = <>$.", 1.25**10)
+c.holds("3.4 step 1: zero after ten tosses", at_least(10, 0.5, 10) == 0)
+says_sci(
+    "The chance is ", at_least(1000, 0.5, 10), ", and the solid line has left the panel"
+)
+c.prose(
+    "The chance is <>, which is $0.6^5$, and it is also the most it ever gets.", 0.6**5
+)
+curve2 = chance_curve(0.5, 2)
+i2 = int(np.argmax(curve2))
+c.prose(
+    "The bound is 0.5, and the chance is <>. The most it ever gets is <>, after <> tosses: a third of the bound.",
+    at_least(10, 0.5, 2),
+    float(curve2[i2]),
+    int(NS[i2]),
+)
+c.holds(
+    "3.4 step 4: a third of the bound",
+    round(3 * float(curve2[i2]) / 0.5) == 1
+    and abs(float(curve2[i2]) / 0.5 - 1 / 3) < 0.02,
+)
+curve2all = chance_curve(1.0, 2)
+c.prose(
+    "all in, the chance of a lead of two is largest after two tosses, at <>.",
+    float(curve2all.max()),
+)
+c.holds(
+    "3.4 step 4: all in, the peak for a lead of two is after two tosses",
+    int(NS[int(np.argmax(curve2all))]) == 2,
+)
+# exercise 4: all in on the 40% coin at odds of 3, a lead of ten
+c.prose(
+    "so it is $2.5^2 = <>$ after two heads, which is not enough, and $2.5^3 = <>$ after three.",
+    2.5**2,
+    2.5**3,
+)
+c.prose("with a chance of $0.4^3 = <>$", 0.4**3)
+c.prose("and $0.064 \\times 15.6 = <>$", 0.4**3 * 2.5**3)
+
+# 3.5: the bullet
+c.prose(
+    "the share of the crowd at or above Kelly is <> after ten tosses, <> after 100",
+    at_least(10, 0.5),
+    at_least(100, 0.5),
+)
+says_sci("after 100 and ", at_least(1000, 0.5), " after 1,000.")
+c.prose(
+    "The part of the mean that they hold is <>, <> and",
+    at_least(10, 0.5, coin=0.75),
+    at_least(100, 0.5, coin=0.75),
+)
+says_sci_complement(
+    "The part of the mean that they hold is 0.78, 0.96 and ",
+    at_least(1000, 0.5, coin=0.75, complement=True),
+    ".",
+)
+c.prose(
+    "The gambler in the middle has a ratio of $<>^n$, while your mean in dollars is $<>^n$ times Kelly's",
+    mid50,
+    1.1 / 1.04,
+)
+c.prose(
+    "And the chance of ten times Kelly's money is at most <>, after <> tosses",
+    *peaks[0.5],
+)
+
 c.finish()

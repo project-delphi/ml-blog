@@ -97,7 +97,9 @@ export function nLab(id) {
       lo = 0;
       hi = 1;
     } else if (panel.range) {
+      // a fixed range; on a log panel it is in powers of ten, and the values are natural logs
       [lo, hi] = panel.range(P);
+      if (panel.kind === "log") toY = (v) => v / Math.LN10;
     } else {
       // A log panel fits the money up to the n on the slider, so the curves leave through
       // the top past it: drawn to n = 10,000 at once, a fortune of 10^800 flattens the rest.
