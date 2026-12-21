@@ -88,6 +88,8 @@ export function nLab(id) {
 
   function drawPanel(svg, panel, data, n, P, clipId) {
     const values = data.series;
+    // a dashed line across the panel, fixed or set by the sliders (such as the goal of a race)
+    const hv = panel.hlineOf ? panel.hlineOf(P) : panel.hline;
     WK.clear(svg);
     const H = HEIGHT[panel.kind];
     let lo;
@@ -104,7 +106,7 @@ export function nLab(id) {
       // A log panel fits the money up to the n on the slider, so the curves leave through
       // the top past it: drawn to n = 10,000 at once, a fortune of 10^800 flattens the rest.
       const upto = (arr) => (panel.kind === "log" ? arr.filter((_, i) => xs[i] <= n) : arr);
-      const now = [...panel.series.map((s) => s.f(n, P)), ...(panel.band ? panel.band.f(n, P) : [])];
+      const now = [...panel.series.map((s) => s.f(n, P)), ...(panel.band ? panel.band.f(n, P) : []), ...(panel.kind === "log" && hv !== undefined ? [hv] : [])];
       const finite = [...values.flatMap(upto), ...(data.band ? upto(data.band).flat() : []), ...now].filter(Number.isFinite);
       if (panel.kind === "log") {
         const d = finite.length ? finite.map((v) => v / Math.LN10) : [0];
@@ -116,8 +118,8 @@ export function nLab(id) {
         }
         toY = (v) => v / Math.LN10;
       } else {
-        lo = Math.min(...finite, panel.hline ?? Infinity);
-        hi = Math.max(...finite, panel.hline ?? -Infinity);
+        lo = Math.min(...finite, hv ?? Infinity);
+        hi = Math.max(...finite, hv ?? -Infinity);
         const pad = (hi - lo) * 0.06 || 0.01;
         lo -= pad;
         hi += pad;
@@ -137,10 +139,11 @@ export function nLab(id) {
       if (x(k) + s.length * 3.4 > W - 2) text(svg, W - 2, H - B + 16, s, "end");
       else text(svg, x(k), H - B + 16, s);
     }
-    text(svg, (L + W - R) / 2, H - 4, "tosses, n (log scale)");
+    // spec.n.axis names the x axis when n counts something other than tosses
+    text(svg, (L + W - R) / 2, H - 4, `${spec.n.axis ?? "tosses, n"} (log scale)`);
     text(svg, 4, 12, panel.label, "start");
-    if (panel.hline !== undefined) {
-      const v = panel.kind === "log" ? panel.hline / Math.LN10 : panel.hline;
+    if (hv !== undefined && Number.isFinite(hv)) {
+      const v = panel.kind === "log" ? hv / Math.LN10 : hv;
       svg.appendChild(WK.h("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "ink", "stroke-dasharray": "4 3", "stroke-width": 1 }));
     }
     // A fortune of a dollar that passes this line is more than the world produces in a year.

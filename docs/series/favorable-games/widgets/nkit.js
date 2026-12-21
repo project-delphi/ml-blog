@@ -11,7 +11,7 @@
 // A series' f(n, P) gives the value after n tosses for the settings P. On a "log" panel it
 // gives the natural log of the value, so 10^-300 and 10^800 both fit; -Infinity means 0.
 
-import { coinGrowth, criticalFraction, kellyFraction, growthStar, fmtMultiple, logFactorial, mulberry32, growthAt, kellyAtOdds, growthAtOdds, criticalAtOdds } from "./favkit.js";
+import { coinGrowth, criticalFraction, kellyFraction, growthStar, fmtMultiple, logFactorial, mulberry32, growthAt, kellyAtOdds, growthAtOdds, criticalAtOdds, raceBill, fmtGoal } from "./favkit.js";
 
 // --- numbers of tosses --------------------------------------------------------------
 
@@ -1944,5 +1944,442 @@ SPECS["5.6"] = {
   ],
 };
 
+
+// --- Part 6: the race to a goal -------------------------------------------------------------
+
+// A coin on which one tail takes back exactly two heads: 2p is the golden ratio, 2q = 1/(2p)^2.
+export const GOLDEN = (1 + Math.sqrt(5)) / 4;
+const isGolden = (p) => Math.abs(p - GOLDEN) < 1e-9;
+
+// Gamblers as the race wants them: the log of the money after h heads and t tails from $1, and
+// the shortfall of the stake they choose next. On the golden coin Kelly's climb is kept on its
+// lattice, so that a goal on it is hit exactly and not missed by a rounding.
+export function kellyBettor(p) {
+  const up = Math.log(2 * p);
+  if (isGolden(p)) return { climb: (h, t) => up * (h - 2 * t), short: () => 0 };
+  const down = Math.log(2 * (1 - p));
+  return { climb: (h, t) => up * h + down * t, short: () => 0 };
+}
+export function steadyBettor(f, p) {
+  const win = Math.log1p(f);
+  const lose = Math.log1p(-f);
+  const s = shortfall(f, p);
+  return { climb: (h, t) => win * h + lose * t, short: () => s };
+}
+
+// The crowd of Part 6.2, toss by toss. Everybody starts with $1 and races to the goal e^y. After
+// each toss n up to nMax: the chance that the race is over and the chance that it is not; the
+// mean number of tosses when a referee stops every race at toss n, which is the sum of the
+// chances of still racing before each toss; the mean distance covered by then, where a race that
+// is over counts with the place where it landed; and the mean sum of the shortfalls by then.
+// racing[i] is the chance of lo + i heads without having reached the goal.
+const RACE_TINY = 1e-280;
+export function raceCurve({ climb, short }, y, p, nMax) {
+  const q = 1 - p;
+  const over = new Float64Array(nMax + 1);
+  const still = new Float64Array(nMax + 1);
+  const sofar = new Float64Array(nMax + 1);
+  const covered = new Float64Array(nMax + 1);
+  const shorts = new Float64Array(nMax + 1);
+  let racing = new Float64Array(64);
+  racing[0] = 1;
+  let lo = 0;
+  let hi = 0;
+  let arrived = 0;
+  let landed = 0;
+  let tosses = 0;
+  let shortfalls = 0;
+  for (let n = 0; ; n++) {
+    let left = 0;
+    let climbing = 0;
+    let next = 0;
+    for (let h = lo; h <= hi; h++) {
+      const r = racing[h - lo];
+      if (r === 0) continue;
+      left += r;
+      climbing += r * climb(h, n - h);
+      next += r * short(h, n - h);
+    }
+    over[n] = arrived;
+    still[n] = left;
+    sofar[n] = tosses;
+    covered[n] = landed + climbing;
+    shorts[n] = shortfalls;
+    if (n === nMax) break;
+    if (left === 0) {
+      // everybody is home, and nothing changes any more
+      over.fill(arrived, n + 1);
+      sofar.fill(tosses, n + 1);
+      covered.fill(landed, n + 1);
+      shorts.fill(shortfalls, n + 1);
+      break;
+    }
+    tosses += left; // everybody who is still racing makes toss n + 1
+    shortfalls += next;
+    const size = hi - lo + 2;
+    if (size > racing.length) {
+      const bigger = new Float64Array(2 * size);
+      bigger.set(racing.subarray(0, hi - lo + 1));
+      racing = bigger;
+    }
+    racing[size - 1] = 0;
+    for (let i = size - 1; i > 0; i--) racing[i] = p * racing[i - 1] + q * racing[i];
+    racing[0] *= q;
+    hi += 1;
+    for (let h = lo; h <= hi; h++) {
+      const r = racing[h - lo];
+      if (r === 0) continue;
+      const c = climb(h, n + 1 - h);
+      if (c >= y) {
+        arrived += r;
+        landed += r * c;
+        racing[h - lo] = 0;
+      }
+    }
+    while (hi > lo && racing[hi - lo] <= RACE_TINY) hi -= 1;
+    let drop = 0;
+    while (drop < hi - lo && racing[drop] <= RACE_TINY) drop += 1;
+    if (drop > 0) {
+      racing.copyWithin(0, drop, hi - lo + 1);
+      lo += drop;
+    }
+    if (hi === lo && racing[0] <= RACE_TINY) racing[0] = 0;
+  }
+  return { over, still, sofar, covered, shorts };
+}
+
+// The curves are long arrays, so they get a small cache of their own.
+const curveCache = new Map();
+function curveOf(key, make) {
+  if (!curveCache.has(key)) {
+    if (curveCache.size > 24) curveCache.delete(curveCache.keys().next().value);
+    curveCache.set(key, make());
+  }
+  return curveCache.get(key);
+}
+const N6 = 10000;
+const kellyRace = (p, e) => curveOf(`k ${p} ${e}`, () => raceCurve(kellyBettor(p), e * Math.LN10, p, N6));
+const steadyRace = (f, p, e) => curveOf(`s ${f} ${p} ${e}`, () => raceCurve(steadyBettor(f, p), e * Math.LN10, p, N6));
+// The whole race, to the end, for the limits: a referee at toss 10,000 still cuts a sliver off the slow ones.
+const kellyBill = (p, e) => curveOf(`kb ${p} ${e}`, () => raceBill(kellyBettor(p), e * Math.LN10, { p, tol: 1e-13 }));
+const steadyBill = (f, p, e) => curveOf(`sb ${f} ${p} ${e}`, () => raceBill(steadyBettor(f, p), e * Math.LN10, { p, tol: 1e-13 }));
+const overBy = (c, n) => ({ p: c.over[n], q: c.still[n], logp: Math.log(c.over[n]), logq: Math.log(c.still[n]) });
+
+// Kelly's money after n tosses is (2p)^N_n (2q)^(n - N_n). It is at or past the goal e^y when the
+// heads are at least (y + n log(1/2q)) / log(p/q), which is this share of the n tosses.
+export const goalShare = (n, p, y) => (y - n * Math.log(2 * (1 - p))) / (n * Math.log(p / (1 - p)));
+export const atGoal = (n, p, y) => headsAtLeast(n, Math.ceil(goalShare(n, p, y) * n - 1e-9), p);
+// the share of heads that leaves Kelly's money where it started, which goalShare closes in on
+const kellyLevel = (p) => -Math.log(2 * (1 - p)) / Math.log(p / (1 - p));
+const logKellyMiddle = (n, p) => {
+  const h = medianHeads(n, p);
+  return h * Math.log(2 * p) + (n - h) * Math.log(2 * (1 - p));
+};
+const goalOf = (P) => fmtGoal(Math.pow(10, P.e));
+const GOAL_SLIDER = (value) => ({ key: "e", label: "The goal, starting from $1", min: 1, max: 12, step: 1, value, fmt: (e) => fmtGoal(Math.pow(10, e)) });
+const P6_SLIDER = { key: "p", label: "Chance of heads, p", min: 0.55, max: 0.75, step: 0.01, value: 0.6, fmt: two };
+const fmtTosses = (v) => v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmtShare = (v) => (v > 1 ? "more than 100%" : pct1(v));
+
+SPECS["6.1"] = {
+  title: "As n grows: when Kelly's race is over",
+  note:
+    "Kelly races from $1 to the goal. Top, on a log scale: Kelly's money in the middle game, (2p)^N × (2q)^(n − N) with the middle number of heads N, and the mean, [1 + (p − q)^2]^n. The flat dashed line is the goal, and the dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the chance that the race is over by toss n, and the chance that Kelly holds the goal or more at toss n. The first is larger, because a gambler who reached the goal earlier may have fallen back below it. The tosses run on a log scale.",
+  n: { label: "Tosses, n", max: N6, value: 100 },
+  params: [P6_SLIDER, GOAL_SLIDER(6)],
+  panels: [
+    {
+      kind: "log",
+      label: "Kelly's money",
+      hlineOf: (P) => P.e * Math.LN10,
+      world: true,
+      series: [
+        { label: "the middle game", colour: "c1", f: (n, P) => logKellyMiddle(n, P.p) },
+        { label: "the mean", colour: "c3", dash: true, f: (n, P) => n * Math.log1p((2 * P.p - 1) ** 2) },
+      ],
+    },
+    {
+      kind: "prob",
+      label: "chance",
+      series: [
+        { label: "the race is over by toss n", colour: "c1", f: (n, P) => kellyRace(P.p, P.e).over[n] },
+        { label: "at or past the goal at toss n", colour: "c3", dash: true, f: (n, P) => atGoal(n, P.p, P.e * Math.LN10).p },
+      ],
+    },
+  ],
+  tiles: [
+    { label: "Chance that the race is over by toss n", value: (n, P) => fmtChance(overBy(kellyRace(P.p, P.e), n)), limit: () => "goes to 1" },
+    { label: "Chance that Kelly holds the goal or more at toss n", value: (n, P) => fmtChance(atGoal(n, P.p, P.e * Math.LN10)), limit: () => "goes to 1" },
+    {
+      label: "The share of heads that this takes",
+      value: (n, P) => fmtShare(goalShare(n, P.p, P.e * Math.LN10)),
+      limit: (P) => `closes in on ${pct1(kellyLevel(P.p))}, below the coin's ${pct(P.p)}`,
+    },
+    {
+      label: "Kelly's money in the middle game",
+      value: (n, P) => dollars(logKellyMiddle(n, P.p)),
+      log: (n, P) => logKellyMiddle(n, P.p),
+      limit: () => "grows without limit",
+    },
+    {
+      label: "The mean length of the race",
+      value: (n, P) => fmtTosses(kellyBill(P.p, P.e).tosses),
+      hint: (P) => `the floor is ${fmtTosses((P.e * Math.LN10) / growthStar(P.p))} tosses, and the rest is the overshoot`,
+    },
+  ],
+};
+
+// Part 6.2: a referee stops every race at toss n. On the 60% coin, your gambler always stakes f.
+const P_RACE = 0.6;
+SPECS["6.2"] = {
+  title: "As n grows: the bill when a referee stops the race",
+  note:
+    "Your gambler always stakes f on the 60% coin and races from $1 to the goal. A referee stops every race at toss n, whether it is over or not. Top, in tosses: the mean number of tosses that your gambler has made by then; the mean distance covered by then, divided by Kelly's speed μ*, where a race that is over counts with where it landed; and the mean sum of the shortfalls by then, divided by μ*. The first is always the sum of the other two. Bottom: the share of the crowd that is still racing at toss n, for your gambler and for Kelly. The tosses run on a log scale.",
+  n: { label: "The referee stops at toss n", max: N6, value: 500 },
+  params: [{ key: "f", label: "Your gambler always stakes", min: 0.1, max: 0.3, step: 0.01, value: 0.3, fmt: pct }, GOAL_SLIDER(6)],
+  panels: [
+    {
+      kind: "lin",
+      label: "your gambler, in tosses",
+      series: [
+        { label: "tosses so far", colour: "c1", f: (n, P) => steadyRace(P.f, P_RACE, P.e).sofar[n] },
+        { label: "distance ÷ μ*", colour: "c3", dash: true, f: (n, P) => steadyRace(P.f, P_RACE, P.e).covered[n] / growthStar(P_RACE) },
+        { label: "shortfalls ÷ μ*", colour: "c2", dash: true, f: (n, P) => steadyRace(P.f, P_RACE, P.e).shorts[n] / growthStar(P_RACE) },
+      ],
+    },
+    {
+      kind: "prob",
+      label: "still racing",
+      series: [
+        { label: "your gambler", colour: "c1", f: (n, P) => steadyRace(P.f, P_RACE, P.e).still[n] },
+        { label: "Kelly", colour: "c3", dash: true, f: (n, P) => kellyRace(P_RACE, P.e).still[n] },
+      ],
+    },
+  ],
+  tiles: [
+    {
+      label: "The mean number of tosses so far",
+      value: (n, P) => fmtTosses(steadyRace(P.f, P_RACE, P.e).sofar[n]),
+      limit: (P) => `closes in on ${fmtTosses(steadyBill(P.f, P_RACE, P.e).tosses)}, the mean length of the race`,
+    },
+    {
+      label: "The mean distance covered so far ÷ μ*",
+      value: (n, P) => fmtTosses(steadyRace(P.f, P_RACE, P.e).covered[n] / growthStar(P_RACE)),
+      limit: (P) => `closes in on ${fmtTosses((P.e * Math.LN10) / growthStar(P_RACE) + steadyBill(P.f, P_RACE, P.e).past)}: the way to the goal and past it`,
+    },
+    {
+      label: "The mean sum of the shortfalls so far ÷ μ*",
+      value: (n, P) => fmtTosses(steadyRace(P.f, P_RACE, P.e).shorts[n] / growthStar(P_RACE)),
+      limit: (P) => `closes in on ${fmtTosses(steadyBill(P.f, P_RACE, P.e).short)}`,
+    },
+    {
+      label: "The share still racing",
+      value: (n, P) => fmtChance(flip(overBy(steadyRace(P.f, P_RACE, P.e), n))),
+      limit: () => "goes to 0",
+    },
+  ],
+};
+
+// Part 6.3: the right side of Breiman's Theorem 1, summed only up to toss n. The mean shortfalls
+// of tosses 1 to n add up to the mean log of the gap after n tosses (Part 5.2), and divided by
+// mu* they are tosses.
+const sumSplitter = (n, p) => splitterAt(n, p, 1 - p).meanLog;
+const sumLearner = (n, p) => learnerAt(n, p).meanLog;
+const sumSteady = (n, f, p) => n * shortfall(f, p);
+const fmtLater = (v) => (v < 0.05 ? "0" : v < 100 ? v.toFixed(1) : Math.round(v).toLocaleString("en-US"));
+SPECS["6.3"] = {
+  title: "As n grows: Breiman's sum, up to toss n",
+  note:
+    "The mean shortfalls of tosses 1 to n, added up and divided by Kelly's speed μ*, for three rivals: the splitter, who knows that the chance of heads is p or 1 − p; the learner, who uses Laplace's rule; and your gambler, who always stakes f. Theorem 1 takes this sum over the whole endless game, and that is how many tosses later than Kelly a rival reaches a goal that is far away. The flat dashed line is the splitter's limit, log 2 / μ*. The tosses and the tosses later than Kelly both run on a log scale.",
+  n: { label: "Tosses, n", max: N6, value: 100 },
+  params: [{ ...P6_SLIDER, step: 0.05 }, { key: "f", label: "Your gambler always stakes", min: 0.1, max: 0.3, step: 0.01, value: 0.3, fmt: pct }],
+  panels: [
+    {
+      kind: "log",
+      label: "tosses later than Kelly",
+      hlineOf: (P) => Math.log(Math.LN2 / growthStar(P.p)),
+      series: [
+        { label: "the splitter", colour: "c3", f: (n, P) => Math.log(sumSplitter(n, P.p) / growthStar(P.p)) },
+        { label: "the learner", colour: "c1", f: (n, P) => Math.log(sumLearner(n, P.p) / growthStar(P.p)) },
+        { label: "your gambler", colour: "c2", dash: true, f: (n, P) => Math.log(sumSteady(n, P.f, P.p) / growthStar(P.p)) },
+      ],
+    },
+  ],
+  tiles: [
+    { label: "The splitter, in tosses", value: (n, P) => fmtLater(sumSplitter(n, P.p) / growthStar(P.p)), limit: (P) => `closes in on log 2 / μ* = ${(Math.LN2 / growthStar(P.p)).toFixed(1)}` },
+    {
+      label: "The learner, in tosses",
+      value: (n, P) => fmtLater(sumLearner(n, P.p) / growthStar(P.p)),
+      limit: (P) => `grows without limit, by about ${(Math.LN10 / (2 * growthStar(P.p))).toFixed(0)} each time n is ten times as large`,
+    },
+    {
+      label: "Your gambler, in tosses",
+      value: (n, P) => fmtLater(sumSteady(n, P.f, P.p) / growthStar(P.p)),
+      limit: (P) => (shortfall(P.f, P.p) < 1e-12 ? "stays 0: this is Kelly's stake" : `grows without limit, by ${(shortfall(P.f, P.p) / growthStar(P.p)).toFixed(3)} with every toss`),
+    },
+    {
+      label: "The goal of a race whose floor is n tosses",
+      value: (n, P) => dollars(n * growthStar(P.p)),
+      log: (n, P) => n * growthStar(P.p),
+      hint: () => "e to the power n μ*, from $1",
+    },
+  ],
+};
+
+// Part 6.4: the two-thirds game from $14 to $36. A win, with chance 2/3, pays two dollars for every
+// dollar bet. The first bet is b dollars, and after it comes the threshold rule at $20: stake half
+// below $20, and from $20 on bet to the goal. Every amount here is a whole number of dollars divided
+// by a power of 2. A double holds it exactly, except on paths far too rare to count, so each amount is kept
+// apart under its own key.
+export const HAYES6 = { p: 2 / 3, start: 14, goal: 36, threshold: 20 };
+export function firstBetRace(b, nMax = 1000) {
+  const { p, start, goal, threshold } = HAYES6;
+  const q = 1 - p;
+  const over = new Float64Array(nMax + 1);
+  const still = new Float64Array(nMax + 1);
+  const sofar = new Float64Array(nMax + 1);
+  let now = new Map([[start, 1]]);
+  let arrived = 0;
+  let tosses = 0;
+  still[0] = 1;
+  for (let n = 1; n <= nMax; n++) {
+    let left = 0;
+    for (const w of now.values()) left += w;
+    tosses += left;
+    const next = new Map();
+    const add = (a, w) => {
+      if (a >= goal - 1e-9) arrived += w;
+      else if (w > RACE_TINY) next.set(a, (next.get(a) || 0) + w);
+    };
+    for (const [a, w] of now) {
+      const bet = n === 1 ? b : a < threshold ? a / 2 : (goal - a) / 2;
+      add(a + 2 * bet, p * w);
+      add(a - bet, q * w);
+    }
+    now = next;
+    let rest = 0;
+    for (const w of now.values()) rest += w;
+    over[n] = arrived;
+    still[n] = rest;
+    sofar[n] = tosses;
+  }
+  return { over, still, sofar };
+}
+const N64 = 1000;
+const betRace = (b) => curveOf(`b ${b}`, () => firstBetRace(b, N64));
+const fmtPlays = (v) => v.toFixed(2);
+SPECS["6.4"] = {
+  title: "As n grows: your first bet from $14",
+  note:
+    "The two-thirds game: a win, with chance 2/3, brings two dollars for every dollar that you bet. You hold $14, and the goal is $36. You choose the first bet. After it you play the threshold rule at $20: you stake half below $20, and from $20 on you bet to the goal. Top: the chance that you are at the goal by play n, for your first bet and, dashed, for the bet to the goal at once, $11. Bottom: the mean number of plays so far, if a referee stops every race at play n. The plays run on a log scale.",
+  n: { label: "Plays, n", axis: "plays, n", max: N64, value: 2 },
+  params: [{ key: "b", label: "Your first bet", min: 1, max: 11, step: 1, value: 5, fmt: (b) => "$" + b }],
+  panels: [
+    {
+      kind: "prob",
+      label: "chance of being at $36",
+      series: [
+        { label: "your first bet", colour: "c1", f: (n, P) => betRace(P.b).over[n] },
+        { label: "the bet to the goal, $11", colour: "c3", dash: true, f: (n) => betRace(11).over[n] },
+      ],
+    },
+    {
+      kind: "lin",
+      label: "mean plays so far",
+      series: [
+        { label: "your first bet", colour: "c1", f: (n, P) => betRace(P.b).sofar[n] },
+        { label: "the bet to the goal, $11", colour: "c3", dash: true, f: (n) => betRace(11).sofar[n] },
+      ],
+    },
+  ],
+  tiles: [
+    { label: "Your first bet: chance of being at $36 by play n", value: (n, P) => fmtChance(overBy(betRace(P.b), n)), limit: () => "goes to 1" },
+    { label: "The bet to the goal: chance of being at $36 by play n", value: (n) => fmtChance(overBy(betRace(11), n)), limit: () => "goes to 1" },
+    {
+      label: "Your first bet: mean plays so far",
+      value: (n, P) => fmtPlays(betRace(P.b).sofar[n]),
+      limit: (P) => `closes in on ${fmtPlays(betRace(P.b).sofar[N64])}, the mean number of plays`,
+    },
+    { label: "The bet to the goal: mean plays so far", value: (n) => fmtPlays(betRace(11).sofar[n]), limit: () => `closes in on ${fmtPlays(betRace(11).sofar[N64])}` },
+  ],
+};
+
+// Part 6.5: Kelly above the floor, as the goal moves away. A race whose floor is n tosses has the
+// goal e^(n mu*). Kelly's mean is the floor plus the mean overshoot divided by mu*, and nobody's
+// mean is below the floor, so that is the most that looking at the goal can save.
+export const COINS6 = [0.55, 0.6, 0.65, 0.7, 0.75, GOLDEN];
+const fmtCoin = (p) => (isGolden(p) ? "0.809, the golden coin" : two(p));
+// On the 60% coin a path with exactly 60% heads lands right on the goal e^(n mu*) when 0.6n is a whole
+// number. It has reached the goal, S >= x, so a climb that misses y only by a rounding counts.
+export const kellyAbove = (n, p) => curveOf(`a ${n} ${p}`, () => raceBill(kellyBettor(p), n * growthStar(p) - 1e-9, { p }).past);
+// Where it settles: the mean overshoot far from the start is E[H^2] / (2 E[H]), with H the height
+// of a new record, the first climb above 0 (Part 6.3's buses). Undefined on a lattice coin.
+export function aboveLimit(p) {
+  if (isGolden(p)) return NaN;
+  return curveOf(`lim ${p}`, () => {
+    const { climb } = kellyBettor(p);
+    const q = 1 - p;
+    let racing = new Map([[0, 1]]);
+    let m1 = 0;
+    let m2 = 0;
+    for (let n = 0; racing.size > 0 && n < 100000; n++) {
+      const next = new Map();
+      for (const [h, w] of racing) {
+        for (const [h2, w2] of [
+          [h + 1, p * w],
+          [h, q * w],
+        ]) {
+          const c = climb(h2, n + 1 - h2);
+          if (c > 0) {
+            m1 += w2 * c;
+            m2 += w2 * c * c;
+          } else if (w2 > 1e-18) next.set(h2, (next.get(h2) || 0) + w2);
+        }
+      }
+      racing = next;
+    }
+    return m2 / (2 * m1) / growthStar(p);
+  });
+}
+SPECS["6.5"] = {
+  title: "As n grows: what looking at the goal can save",
+  note:
+    "A race from $1 whose floor is n tosses: its goal is e to the power n μ*. No strategy needs fewer tosses on average than the floor. The solid line is how many tosses Kelly needs on top of it, which is Kelly's mean overshoot divided by μ*, and so the most that any strategy that looks at the goal can save. The dashed line is where it settles when the goal is far away. On the golden coin one tail takes back exactly two heads, and it never settles. The floors run on a log scale.",
+  n: { label: "The floor, n tosses", axis: "the floor, n tosses", max: N64, value: 10 },
+  params: [{ key: "c", label: "The coin's chance of heads", min: 0, max: COINS6.length - 1, step: 1, value: 1, fmt: (i) => fmtCoin(COINS6[i]) }],
+  panels: [
+    {
+      kind: "lin",
+      label: "Kelly's tosses above the floor",
+      series: [
+        { label: "Kelly", colour: "c1", f: (n, P) => kellyAbove(n, COINS6[P.c]) },
+        { label: "where it settles", colour: "c3", dash: true, f: (n, P) => aboveLimit(COINS6[P.c]) },
+      ],
+    },
+  ],
+  tiles: [
+    {
+      label: "Kelly's mean number of tosses above the floor",
+      value: (n, P) => kellyAbove(n, COINS6[P.c]).toFixed(2),
+      limit: (P) => (isGolden(COINS6[P.c]) ? "never settles: on this coin a tail takes back exactly two heads" : `settles at ${aboveLimit(COINS6[P.c]).toFixed(2)}`),
+    },
+    {
+      label: "As a share of Kelly's race",
+      value: (n, P) => pct2(kellyAbove(n, COINS6[P.c]) / (n + kellyAbove(n, COINS6[P.c]))),
+      limit: () => "goes to 0",
+    },
+    {
+      label: "The most that Kelly can be above the floor",
+      value: (n, P) => (Math.log(2 * COINS6[P.c]) / growthStar(COINS6[P.c])).toFixed(2),
+      hint: () => "log 2p / μ*: Kelly lands less than one head past the goal",
+    },
+    {
+      label: "The goal of this race",
+      value: (n, P) => dollars(n * growthStar(COINS6[P.c])),
+      log: (n, P) => n * growthStar(COINS6[P.c]),
+      hint: () => "e to the power n μ*, from $1",
+    },
+  ],
+};
 
 export { coinGrowth, criticalFraction, kellyFraction, growthStar, mulberry32, growthAt, kellyAtOdds, growthAtOdds, criticalAtOdds };

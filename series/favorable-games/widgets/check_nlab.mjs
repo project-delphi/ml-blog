@@ -41,7 +41,19 @@ import {
   listLog,
   listAt,
   onList,
+  GOLDEN,
+  HAYES6,
+  kellyBettor,
+  steadyBettor,
+  raceCurve,
+  atGoal,
+  goalShare,
+  firstBetRace,
+  kellyAbove,
+  WORLD_GDP,
+  growthStar,
 } from "./nkit.js";
+import { raceBill } from "./favkit.js";
 
 let passed = 0;
 let failed = 0;
@@ -421,6 +433,108 @@ for (const [n, K, p] of [[1000, 100, 0.6], [20000, 100, 0.6], [1000, 4, 0.6], [5
   holds(`listLog(${n}, h, ${p}, ${K}) against the whole sum`, ok);
 }
 
+// Part 6, against every path. A race stops at the first toss with a climb of y or more; the
+// referee stops the rest at toss n. Each path of n tosses is played toss by toss.
+function racePaths(bettor, y, p, n) {
+  const out = { over: 0, sofar: 0, covered: 0, shorts: 0 };
+  paths(n, p, (heads, chance) => {
+    let h = 0;
+    let t = 0;
+    let stop = n;
+    for (let k = 0; k < n; k++) {
+      out.shorts += chance * bettor.short(h, t);
+      if (heads[k]) h++;
+      else t++;
+      if (bettor.climb(h, t) >= y) {
+        stop = k + 1;
+        out.over += chance;
+        break;
+      }
+    }
+    out.sofar += chance * stop;
+    out.covered += chance * bettor.climb(h, t);
+  });
+  return out;
+}
+for (const [name, bettor, y, p] of [
+  ["Kelly to $3", kellyBettor(0.6), Math.log(3), 0.6],
+  ["Kelly to $1.5 at 0.7", kellyBettor(0.7), Math.log(1.5), 0.7],
+  ["30% to $2", steadyBettor(0.3, 0.6), Math.log(2), 0.6],
+  ["10% to $1.3", steadyBettor(0.1, 0.6), Math.log(1.3), 0.6],
+  ["Kelly on the golden coin to $2", kellyBettor(GOLDEN), Math.log(2), GOLDEN],
+]) {
+  const curve = raceCurve(bettor, y, p, 14);
+  let ok = true;
+  for (const n of [1, 2, 3, 5, 8, 11, 14]) {
+    const b = racePaths(bettor, y, p, n);
+    ok &&= close(curve.over[n], b.over) && close(curve.still[n], 1 - b.over) && close(curve.sofar[n], b.sofar);
+    ok &&= close(curve.covered[n], b.covered) && close(curve.shorts[n], b.shorts);
+  }
+  holds(`raceCurve, ${name}, against every path of up to 14 tosses`, ok);
+}
+// The bill holds at every toss: mu* times the tosses so far is the distance plus the shortfalls.
+for (const [f, e] of [[0.3, 6], [0.1, 12], [0.2, 1], [0.25, 3]]) {
+  const c = raceCurve(steadyBettor(f, 0.6), e * Math.LN10, 0.6, 10000);
+  let ok = true;
+  for (const n of [1, 10, 100, 500, 1000, 3000, 10000]) ok &&= Math.abs(growthStar(0.6) * c.sofar[n] - c.covered[n] - c.shorts[n]) < 1e-9 * c.sofar[n] + 1e-12;
+  // and to the end of the race it is the bill of favkit's raceBill
+  const bill = raceBill(steadyBettor(f, 0.6), e * Math.LN10, { p: 0.6, tol: 1e-13 });
+  ok &&= Math.abs(c.sofar[10000] - bill.tosses) < 1e-3 && Math.abs(c.shorts[10000] / growthStar(0.6) - bill.short) < 1e-3;
+  holds(`the referee's bill holds at every toss, ${f} to 10^${e}`, ok);
+}
+// Kelly at or past the goal at toss n: the binomial sum over the heads whose climb reaches y
+for (const [p, y] of [[0.6, Math.log(1e6)], [0.55, Math.log(1e12)], [0.75, Math.log(10)]]) {
+  let ok = true;
+  for (const n of [1, 50, 100, 686, 1000, 5000]) {
+    const want = sumWhere(n, p, (h) => h * Math.log(2 * p) + (n - h) * Math.log(2 * (1 - p)) >= y);
+    ok &&= close(atGoal(n, p, y).p, want);
+    ok &&= Math.abs(goalShare(n, p, y) * n * Math.log(p / (1 - p)) + n * Math.log(2 * (1 - p)) - y) < 1e-9;
+  }
+  holds(`atGoal and goalShare at p = ${p}`, ok);
+}
+// The two-thirds game from $14 to $36, every play by hand for the first 12 plays
+{
+  const { p, start, goal, threshold } = HAYES6;
+  for (let b = 1; b <= 11; b++) {
+    const c = firstBetRace(b, 12);
+    let ok = true;
+    for (const n of [1, 2, 3, 5, 8, 12]) {
+      let over = 0;
+      let sofar = 0;
+      paths(n, p, (wins, chance) => {
+        let a = start;
+        let stop = n;
+        for (let k = 0; k < n; k++) {
+          const bet = k === 0 ? b : a < threshold ? a / 2 : (goal - a) / 2;
+          a = wins[k] ? a + 2 * bet : a - bet;
+          if (a >= goal) {
+            stop = k + 1;
+            over += chance;
+            break;
+          }
+        }
+        sofar += chance * stop;
+      });
+      ok &&= close(c.over[n], over) && close(c.sofar[n], sofar);
+    }
+    holds(`firstBetRace(${b}) against every path of up to 12 plays`, ok);
+  }
+  const r5 = firstBetRace(5);
+  const r11 = firstBetRace(11);
+  holds("the bet of $5: 4/9 by play 2, 20/27 by play 3, mean 13/3", close(r5.over[2], 4 / 9) && close(r5.over[3], 20 / 27) && Math.abs(r5.sofar[1000] - 13 / 3) < 1e-12);
+  holds("the bet to the goal: 2/3 by plays 1 to 4, mean 14/3", [1, 2, 3, 4].every((n) => close(r11.over[n], 2 / 3)) && Math.abs(r11.sofar[1000] - 14 / 3) < 1e-12);
+  let ahead = true;
+  for (let n = 3; n <= 1000; n++) ahead &&= r5.over[n] > r11.over[n] || r5.still[n] < r11.still[n];
+  holds("the bet of $5 is ahead of the bet to the goal at every play from 3 on", ahead);
+  holds("the mean plays so far cross between plays 16 and 17", r5.sofar[16] > r11.sofar[16] && r5.sofar[17] < r11.sofar[17]);
+  for (const [b, mean] of [[2, 14 / 3], [7, 14 / 3]]) holds(`the first bet of $${b} has the mean ${mean}`, Math.abs(firstBetRace(b).sofar[1000] - mean) < 1e-12);
+}
+// Kelly above the floor: the bill's overshoot is the race to the end, counted toss by toss
+for (const [n, p] of [[10, 0.6], [100, 0.6], [12, 0.75], [100, GOLDEN]]) {
+  const c = raceCurve(kellyBettor(p), n * growthStar(p) - 1e-9, p, 20000);
+  holds(`kellyAbove(${n}, ${p.toFixed(3)}) is the mean race minus the floor`, Math.abs(c.sofar[20000] - n - kellyAbove(n, p)) < 1e-6);
+}
+
 // --- 2. the steps of each page against the tiles ------------------------------------------
 
 const ROOT = new URL("../../../", import.meta.url);
@@ -447,6 +561,11 @@ const SLUG = {
   "5.4": "favorable-games-the-splitter",
   "5.5": "favorable-games-the-learner",
   "5.6": "favorable-games-endless-list",
+  "6.1": "favorable-games-race",
+  "6.2": "favorable-games-the-bill",
+  "6.3": "favorable-games-the-floor",
+  "6.4": "favorable-games-bet-to-the-goal",
+  "6.5": "favorable-games-nearly-right",
 };
 
 // [page, n, settings, tile, what the tile reads, what the page says]
@@ -816,6 +935,123 @@ const STEPS = [
   ["5.6", 100000, { p: 0.6, K: 6 }, 2, "0", "The typical gap is 206, and the learner's 205, and the chance that the list does better is 0."],
   ["5.6", 1000, { p: 0.7, K: 1 }, 0, "3,014", "The lab shows the same 3,014 with 5 candidates, the coin at 70% and 1,000 tosses."],
   ["5.6", 1000, { p: 0.6, K: 6 }, 3, "1,001", "With 1,001 candidates the gap closes in on 1,001 and never gets there"],
+  ["6.1", 100, { p: 0.6, e: 6 }, 2, "89.1%", "At toss 100 the goal needs 89.1% heads, and the race is over with a chance of $4.2 \\times 10^{-11}$."],
+  ["6.1", 100, { p: 0.6, e: 6 }, 0, "4.2 × 10⁻¹¹", "At toss 100 the goal needs 89.1% heads, and the race is over with a chance of $4.2 \\times 10^{-11}$."],
+  ["6.1", 500, { p: 0.6, e: 6 }, 2, "61.8%", "At toss 500 it needs 61.8%, and the chance is 0.24."],
+  ["6.1", 500, { p: 0.6, e: 6 }, 0, "0.24", "At toss 500 it needs 61.8%, and the chance is 0.24."],
+  ["6.1", 700, { p: 0.6, e: 6 }, 2, "59.9%", "At toss 700 it needs 59.9%, less than the coin's 60%, and the chance is 0.59."],
+  ["6.1", 700, { p: 0.6, e: 6 }, 0, "0.59", "At toss 700 it needs 59.9%, less than the coin's 60%, and the chance is 0.59."],
+  ["6.1", 1000, { p: 0.6, e: 6 }, 0, "0.88", "The race is over with a chance of 0.88, and then $1 - 4.0 \\times 10^{-22}$."],
+  ["6.1", 10000, { p: 0.6, e: 6 }, 0, "1 − 4.0 × 10⁻²²", "The race is over with a chance of 0.88, and then $1 - 4.0 \\times 10^{-22}$."],
+  ["6.1", 1000, { p: 0.6, e: 6 }, 1, "0.84", "is a little smaller, 0.84 and then $1 - 3.0 \\times 10^{-21}$"],
+  ["6.1", 10000, { p: 0.6, e: 6 }, 1, "1 − 3.0 × 10⁻²¹", "is a little smaller, 0.84 and then $1 - 3.0 \\times 10^{-21}$"],
+  ["6.1", 1000, { p: 0.6, e: 6 }, 2, "58.4%", "The goal needs 58.4% heads, and then 55.4%."],
+  ["6.1", 10000, { p: 0.6, e: 6 }, 2, "55.4%", "The goal needs 58.4% heads, and then 55.4%."],
+  ["6.1", 100, { p: 0.6, e: 6 }, 2, "89.1%", "the share is 89.1% at toss 100, 58.4% at toss 1,000, and 55.4% at toss 10,000"],
+  ["6.1", 1000, { p: 0.6, e: 6 }, 2, "58.4%", "the share is 89.1% at toss 100, 58.4% at toss 1,000, and 55.4% at toss 10,000"],
+  ["6.1", 10000, { p: 0.6, e: 6 }, 2, "55.4%", "the share is 89.1% at toss 100, 58.4% at toss 1,000, and 55.4% at toss 10,000"],
+  ["6.1", 686, { p: 0.6, e: 6 }, 1, "0.50", "at toss 686 about half of the gamblers hold the goal or more, and the chance is 0.50"],
+  ["6.1", 1000, { p: 0.6, e: 6 }, 3, "$5.6 × 10⁸", "| \\$560 million in the middle game at toss 1,000 |"],
+  ["6.1", 1000, { p: 0.6, e: 6 }, 2, "58.4%", "| 58.4% at toss 1,000 |"],
+  ["6.1", 1000, { p: 0.6, e: 6 }, 1, "0.84", "| 0.84 at toss 1,000 |"],
+  ["6.1", 1000, { p: 0.6, e: 6 }, 0, "0.88", "| 0.88 at toss 1,000 |"],
+  ["6.1", 10000, { p: 0.6, e: 6 }, 3, "$2.8 × 10⁸⁷", "After 10,000 tosses Kelly holds $\\$2.8 \\times 10^{87}$ in the middle game"],
+  ["6.1", 1000, { p: 0.6, e: 12 }, 0, "0.14", "Now the race is over with a chance of only 0.14."],
+  ["6.1", 1000, { p: 0.6, e: 12 }, 4, "1,376.37", "and the mean race takes 1,376.37"],
+  ["6.1", 2000, { p: 0.6, e: 12 }, 0, "0.94", "At toss 2,000 the chance is 0.94."],
+  ["6.1", 10000, { p: 0.55, e: 12 }, 4, "5,525.68", "The race to \\$1 trillion takes 5,525.68 tosses on average, and at toss 10,000 it is over with a chance of 0.9916."],
+  ["6.1", 10000, { p: 0.55, e: 12 }, 0, "0.9916", "The race to \\$1 trillion takes 5,525.68 tosses on average, and at toss 10,000 it is over with a chance of 0.9916."],
+  ["6.2", 500, { f: 0.3, e: 6 }, 0, "468.84", "the referee at toss 500 finds $468.84 = 343.41 + 125.43$"],
+  ["6.2", 500, { f: 0.3, e: 6 }, 1, "343.41", "the referee at toss 500 finds $468.84 = 343.41 + 125.43$"],
+  ["6.2", 500, { f: 0.3, e: 6 }, 2, "125.43", "the referee at toss 500 finds $468.84 = 343.41 + 125.43$"],
+  ["6.2", 500, { f: 0.3, e: 6 }, 3, "0.76", "| 0.76 at toss 500, 0.34 at toss 1,000 |"],
+  ["6.2", 1000, { f: 0.3, e: 6 }, 3, "0.34", "| 0.76 at toss 500, 0.34 at toss 1,000 |"],
+  ["6.2", 500, { f: 0.3, e: 6 }, 0, "468.84", "| 468.84 at toss 500 |"],
+  ["6.2", 500, { f: 0.3, e: 6 }, 1, "343.41", "| 343.41 at toss 500 |"],
+  ["6.2", 500, { f: 0.3, e: 6 }, 2, "125.43", "| 125.43 at toss 500 |"],
+  ["6.2", 500, { f: 0.2, e: 6 }, 3, "0.76", "Of the crowd, 76% are still racing, the 760 of the first section."],
+  ["6.2", 500, { f: 0.2, e: 6 }, 0, "478.39", "The mean number of tosses so far is 478.39, and all of it is distance: Kelly has no shortfalls."],
+  ["6.2", 500, { f: 0.2, e: 6 }, 1, "478.39", "The mean number of tosses so far is 478.39, and all of it is distance: Kelly has no shortfalls."],
+  ["6.2", 500, { f: 0.2, e: 6 }, 2, "0.00", "The mean number of tosses so far is 478.39, and all of it is distance: Kelly has no shortfalls."],
+  ["6.2", 500, { f: 0.3, e: 6 }, 0, "468.84", "At toss 500 the mean number of tosses so far is 468.84: 343.41 for the distance, and 125.43 for the shortfalls."],
+  ["6.2", 500, { f: 0.3, e: 6 }, 1, "343.41", "At toss 500 the mean number of tosses so far is 468.84: 343.41 for the distance, and 125.43 for the shortfalls."],
+  ["6.2", 500, { f: 0.3, e: 6 }, 2, "125.43", "At toss 500 the mean number of tosses so far is 468.84: 343.41 for the distance, and 125.43 for the shortfalls."],
+  ["6.2", 1000, { f: 0.3, e: 6 }, 0, "734.65", "At toss 1,000 the mean number of tosses so far is 734.65, with 538.10 for the distance and 196.54 for the shortfalls (up to rounding), and 34% are still racing."],
+  ["6.2", 1000, { f: 0.3, e: 6 }, 1, "538.10", "At toss 1,000 the mean number of tosses so far is 734.65, with 538.10 for the distance and 196.54 for the shortfalls (up to rounding), and 34% are still racing."],
+  ["6.2", 1000, { f: 0.3, e: 6 }, 2, "196.54", "At toss 1,000 the mean number of tosses so far is 734.65, with 538.10 for the distance and 196.54 for the shortfalls (up to rounding), and 34% are still racing."],
+  ["6.2", 1000, { f: 0.3, e: 6 }, 3, "0.34", "At toss 1,000 the mean number of tosses so far is 734.65, with 538.10 for the distance and 196.54 for the shortfalls (up to rounding), and 34% are still racing."],
+  ["6.2", 10000, { f: 0.3, e: 6 }, 0, "944.79", "At toss 10,000 the bill reads $944.79 = 692.03 + 252.76$."],
+  ["6.2", 10000, { f: 0.3, e: 6 }, 1, "692.03", "At toss 10,000 the bill reads $944.79 = 692.03 + 252.76$."],
+  ["6.2", 10000, { f: 0.3, e: 6 }, 2, "252.76", "At toss 10,000 the bill reads $944.79 = 692.03 + 252.76$."],
+  ["6.2", 10000, { f: 0.3, e: 6 }, 3, "9.0 × 10⁻⁷", "A share of $9.0 \\times 10^{-7}$ is still racing"],
+  ["6.2", 10000, { f: 0.3, e: 1 }, 0, "164.17", "This race takes 164.17 tosses on average, and more than a quarter of that is shortfalls: 43.92 tosses, against 120.25 for the distance."],
+  ["6.2", 10000, { f: 0.3, e: 1 }, 1, "120.25", "This race takes 164.17 tosses on average, and more than a quarter of that is shortfalls: 43.92 tosses, against 120.25 for the distance."],
+  ["6.2", 10000, { f: 0.3, e: 1 }, 2, "43.92", "This race takes 164.17 tosses on average, and more than a quarter of that is shortfalls: 43.92 tosses, against 120.25 for the distance."],
+  ["6.3", 100, { p: 0.6, f: 0.3 }, 0, "31.6", "The splitter's sum is worth 31.6 tosses, then 34.4, and still 34.4."],
+  ["6.3", 1000, { p: 0.6, f: 0.3 }, 0, "34.4", "The splitter's sum is worth 31.6 tosses, then 34.4, and still 34.4."],
+  ["6.3", 10000, { p: 0.6, f: 0.3 }, 0, "34.4", "The splitter's sum is worth 31.6 tosses, then 34.4, and still 34.4."],
+  ["6.3", 100, { p: 0.6, f: 0.3 }, 1, "79.8", "The learner's is worth 79.8, then 137 and 194"],
+  ["6.3", 1000, { p: 0.6, f: 0.3 }, 1, "137", "The learner's is worth 79.8, then 137 and 194"],
+  ["6.3", 10000, { p: 0.6, f: 0.3 }, 1, "194", "The learner's is worth 79.8, then 137 and 194"],
+  ["6.3", 100, { p: 0.6, f: 0.3 }, 2, "26.8", "Your gambler's, at 30%, is worth 26.8, then 268 and 2,675."],
+  ["6.3", 1000, { p: 0.6, f: 0.3 }, 2, "268", "Your gambler's, at 30%, is worth 26.8, then 268 and 2,675."],
+  ["6.3", 10000, { p: 0.6, f: 0.3 }, 2, "2,675", "Your gambler's, at 30%, is worth 26.8, then 268 and 2,675."],
+  ["6.3", 100, { p: 0.6, f: 0.3 }, 0, "31.6", "Divided by $\\mu^*$, it is worth 31.6 tosses after 100 tosses and 34.4 after 1,000."],
+  ["6.3", 1000, { p: 0.6, f: 0.3 }, 0, "34.4", "Divided by $\\mu^*$, it is worth 31.6 tosses after 100 tosses and 34.4 after 1,000."],
+  ["6.3", 100, { p: 0.6, f: 0.3 }, 1, "79.8", "it is worth 79.8 tosses after 100 tosses, 137 after 1,000, and 194 after 10,000."],
+  ["6.3", 1000, { p: 0.6, f: 0.3 }, 1, "137", "it is worth 79.8 tosses after 100 tosses, 137 after 1,000, and 194 after 10,000."],
+  ["6.3", 10000, { p: 0.6, f: 0.3 }, 1, "194", "it is worth 79.8 tosses after 100 tosses, 137 after 1,000, and 194 after 10,000."],
+  ["6.3", 100, { p: 0.6, f: 0.3 }, 2, "26.8", "the sum is worth 26.8 tosses after 100 tosses and 2,675 after 10,000."],
+  ["6.3", 10000, { p: 0.6, f: 0.3 }, 2, "2,675", "the sum is worth 26.8 tosses after 100 tosses and 2,675 after 10,000."],
+  ["6.3", 100, { p: 0.6, f: 0.3 }, 0, "31.6", "| worth 31.6 tosses after 100 tosses |"],
+  ["6.3", 1000, { p: 0.6, f: 0.3 }, 1, "137", "| worth 137 tosses after 1,000 tosses |"],
+  ["6.3", 1000, { p: 0.6, f: 0.3 }, 2, "268", "| worth 268 tosses after 1,000 tosses, at 30% |"],
+  ["6.3", 1000, { p: 0.6, f: 0.3 }, 3, "$5.6 × 10⁸", "| \\$560 million for $n = 1{,}000$ |"],
+  ["6.3", 10000, { p: 0.6, f: 0.3 }, 3, "$2.8 × 10⁸⁷", "A race whose floor is 10,000 tosses goes from \\$1 to $\\$2.8 \\times 10^{87}$"],
+  ["6.3", 1000, { p: 0.6, f: 0.3 }, 3, "$5.6 × 10⁸", "which is the floor of a race to \\$560 million"],
+  ["6.3", 500, { p: 0.6, f: 0.25 }, 2, "32.8", "Your gambler's sum goes from 32.8 tosses to 39.4, and so it passes the splitter's 34.4 on the way."],
+  ["6.3", 600, { p: 0.6, f: 0.25 }, 2, "39.4", "Your gambler's sum goes from 32.8 tosses to 39.4, and so it passes the splitter's 34.4 on the way."],
+  ["6.3", 600, { p: 0.6, f: 0.25 }, 0, "34.4", "Your gambler's sum goes from 32.8 tosses to 39.4, and so it passes the splitter's 34.4 on the way."],
+  ["6.3", 2000, { p: 0.6, f: 0.25 }, 2, "131", "Your gambler's sum is 131 against the learner's 154, and then 197 against 164."],
+  ["6.3", 2000, { p: 0.6, f: 0.25 }, 1, "154", "Your gambler's sum is 131 against the learner's 154, and then 197 against 164."],
+  ["6.3", 3000, { p: 0.6, f: 0.25 }, 2, "197", "Your gambler's sum is 131 against the learner's 154, and then 197 against 164."],
+  ["6.3", 3000, { p: 0.6, f: 0.25 }, 1, "164", "Your gambler's sum is 131 against the learner's 154, and then 197 against 164."],
+  ["6.3", 1000, { p: 0.75, f: 0.25 }, 0, "5.3", "The splitter's sum is worth only $\\log 2/0.1308 = 5.3$ tosses"],
+  ["6.3", 1000, { p: 0.75, f: 0.25 }, 1, "22.0", "and the learner's 22.0"],
+  ["6.3", 1000, { p: 0.75, f: 0.25 }, 2, "270", "their sum is worth 270 tosses"],
+  ["6.3", 10000, { p: 0.6, f: 0.25 }, 3, "$2.8 × 10⁸⁷", "The last tile is the goal of a race whose floor is 10,000 tosses, $\\$2.8 \\times 10^{87}$."],
+  ["6.4", 2, { b: 5 }, 0, "0.44", "You are at the goal with a chance of 0.44, and the bet to the goal is there with 0.67."],
+  ["6.4", 2, { b: 5 }, 1, "0.67", "You are at the goal with a chance of 0.44, and the bet to the goal is there with 0.67."],
+  ["6.4", 2, { b: 5 }, 2, "2.00", "The mean numbers of plays so far are 2.00 and 1.33."],
+  ["6.4", 2, { b: 5 }, 3, "1.33", "The mean numbers of plays so far are 2.00 and 1.33."],
+  ["6.4", 5, { b: 5 }, 0, "0.84", "At play 5 your chance is 0.84, against 0.73."],
+  ["6.4", 5, { b: 5 }, 1, "0.73", "At play 5 your chance is 0.84, against 0.73."],
+  ["6.4", 5, { b: 5 }, 2, "3.07", "The mean numbers of plays so far are 3.07 and 2.33 at play 5, 4.12 and 4.21 at play 20, and 4.33 and 4.67 at play 100."],
+  ["6.4", 5, { b: 5 }, 3, "2.33", "The mean numbers of plays so far are 3.07 and 2.33 at play 5, 4.12 and 4.21 at play 20, and 4.33 and 4.67 at play 100."],
+  ["6.4", 20, { b: 5 }, 2, "4.12", "The mean numbers of plays so far are 3.07 and 2.33 at play 5, 4.12 and 4.21 at play 20, and 4.33 and 4.67 at play 100."],
+  ["6.4", 20, { b: 5 }, 3, "4.21", "The mean numbers of plays so far are 3.07 and 2.33 at play 5, 4.12 and 4.21 at play 20, and 4.33 and 4.67 at play 100."],
+  ["6.4", 100, { b: 5 }, 2, "4.33", "The mean numbers of plays so far are 3.07 and 2.33 at play 5, 4.12 and 4.21 at play 20, and 4.33 and 4.67 at play 100."],
+  ["6.4", 100, { b: 5 }, 3, "4.67", "The mean numbers of plays so far are 3.07 and 2.33 at play 5, 4.12 and 4.21 at play 20, and 4.33 and 4.67 at play 100."],
+  ["6.4", 3, { b: 5 }, 2, "2.56", "| 2.56 after 3 plays |"],
+  ["6.4", 1, { b: 11 }, 0, "0.67", "The chance of being there is 0.67."],
+  ["6.5", 10, { c: 1 }, 3, "$1.22", "The goal is only \\$1.22, but Kelly needs 5.62 tosses more than the floor, 35.96% of the race."],
+  ["6.5", 10, { c: 1 }, 0, "5.62", "The goal is only \\$1.22, but Kelly needs 5.62 tosses more than the floor, 35.96% of the race."],
+  ["6.5", 10, { c: 1 }, 1, "35.96%", "The goal is only \\$1.22, but Kelly needs 5.62 tosses more than the floor, 35.96% of the race."],
+  ["6.5", 100, { c: 1 }, 0, "4.02", "Kelly is 4.02 and then 4.10 tosses above it, which is 3.86% and then 0.41% of the race."],
+  ["6.5", 1000, { c: 1 }, 0, "4.10", "Kelly is 4.02 and then 4.10 tosses above it, which is 3.86% and then 0.41% of the race."],
+  ["6.5", 100, { c: 1 }, 1, "3.86%", "Kelly is 4.02 and then 4.10 tosses above it, which is 3.86% and then 0.41% of the race."],
+  ["6.5", 1000, { c: 1 }, 1, "0.41%", "Kelly is 4.02 and then 4.10 tosses above it, which is 3.86% and then 0.41% of the race."],
+  ["6.5", 1000, { c: 1 }, 3, "$5.6 × 10⁸", "| \\$560 million |"],
+  ["6.5", 1000, { c: 1 }, 0, "4.10", "| 4.10 tosses |"],
+  ["6.5", 1000, { c: 1 }, 1, "0.41%", "| 0.41% |"],
+  ["6.5", 686, { c: 1 }, 1, "0.6%", "it is 0.6% at \\$1,000,000, where $n = 686$"],
+  ["6.5", 1000, { c: 0 }, 0, "8.71", "At a floor of 1,000 tosses Kelly is 8.71 tosses above it, which is where it settles, and the most that it can be is 19.03."],
+  ["6.5", 1000, { c: 0 }, 2, "19.03", "At a floor of 1,000 tosses Kelly is 8.71 tosses above it, which is where it settles, and the most that it can be is 19.03."],
+  ["6.5", 100, { c: 5 }, 0, "0.69", "At a floor of 100 tosses Kelly is 0.69 tosses above it, at 700 only 0.15, and at 1,000 it is 2.22, close to the most there can be, 2.34."],
+  ["6.5", 700, { c: 5 }, 0, "0.15", "At a floor of 100 tosses Kelly is 0.69 tosses above it, at 700 only 0.15, and at 1,000 it is 2.22, close to the most there can be, 2.34."],
+  ["6.5", 1000, { c: 5 }, 0, "2.22", "At a floor of 100 tosses Kelly is 0.69 tosses above it, at 700 only 0.15, and at 1,000 it is 2.22, close to the most there can be, 2.34."],
+  ["6.5", 1000, { c: 5 }, 2, "2.34", "At a floor of 100 tosses Kelly is 0.69 tosses above it, at 700 only 0.15, and at 1,000 it is 2.22, close to the most there can be, 2.34."],
+  ["6.5", 1000, { c: 5 }, 3, "$1.8 × 10⁸⁹", "At a floor of 1,000 tosses the goal is $\\$1.8 \\times 10^{89}$"],
 ];
 
 // [page, settings, tile, what the tile says as n grows, what the page says]
@@ -832,6 +1068,34 @@ const LIMITS = [
   ["5.6", { p: 0.6, K: 2 }, 0, "closes in on 6, the length of the list", "| closes in on 6 |"],
   ["5.6", { p: 0.6, K: 1 }, 0, "grows without limit: 60% is not on the list", "grows without limit, like $5\\,e^{0.0201 n}$"],
   ["5.6", { p: 0.6, K: 5 }, 2, "goes to 1", "the chance that the list does better goes to 1"],
+  ["6.1", { p: 0.6, e: 6 }, 2, "closes in on 55.0%, below the coin's 60%", "which is $0.2231/0.4055 = 55.0\\%$ on our coin"],
+  ["6.1", { p: 0.6, e: 6 }, 0, "goes to 1", "| 0.88 at toss 1,000 | goes to 1 |"],
+  ["6.1", { p: 0.6, e: 12 }, 4, "the floor is 1,372.25 tosses, and the rest is the overshoot", "The floor is twice as far away, at 1,372.25 tosses"],
+  ["6.1", { p: 0.55, e: 12 }, 2, "closes in on 52.5%, below the coin's 55%", "closes in on 52.5% here, which is below the coin's 55%"],
+  ["6.2", { f: 0.3, e: 6 }, 0, "closes in on 944.80, the mean length of the race", "the whole race takes 944.80"],
+  ["6.2", { f: 0.3, e: 6 }, 0, "closes in on 944.80, the mean length of the race", "closes in on $\\mathbb{E}[T(x)]$, here 944.80"],
+  ["6.2", { f: 0.3, e: 6 }, 1, "closes in on 692.03: the way to the goal and past it", "here 692.03"],
+  ["6.2", { f: 0.3, e: 6 }, 2, "closes in on 252.76", "here 252.76"],
+  ["6.2", { f: 0.3, e: 6 }, 3, "goes to 0", "| 0.76 at toss 500, 0.34 at toss 1,000 | goes to 0 |"],
+  ["6.3", { p: 0.6, f: 0.3 }, 0, "closes in on log 2 / μ* = 34.4", "closes in on $\\log 2$, worth 34.4 tosses"],
+  ["6.3", { p: 0.6, f: 0.3 }, 1, "grows without limit, by about 57 each time n is ten times as large", "it adds about $\\log 10/(2\\mu^*) = 57$ tosses"],
+  ["6.3", { p: 0.6, f: 0.3 }, 2, "grows without limit, by 0.268 with every toss", "At 30% one toss costs $0.005387/0.0201355 = 0.268$ of a toss"],
+  ["6.4", { b: 1 }, 2, "closes in on 5.65, the mean number of plays", "5.65 for \\$1,"],
+  ["6.4", { b: 2 }, 2, "closes in on 4.67, the mean number of plays", "4.67 for \\$2,"],
+  ["6.4", { b: 3 }, 2, "closes in on 4.62, the mean number of plays", "4.62 for \\$3,"],
+  ["6.4", { b: 4 }, 2, "closes in on 4.58, the mean number of plays", "4.58 for \\$4,"],
+  ["6.4", { b: 5 }, 2, "closes in on 4.33, the mean number of plays", "4.33 for \\$5,"],
+  ["6.4", { b: 6 }, 2, "closes in on 4.76, the mean number of plays", "4.76 for \\$6,"],
+  ["6.4", { b: 7 }, 2, "closes in on 4.67, the mean number of plays", "4.67 for \\$7,"],
+  ["6.4", { b: 8 }, 2, "closes in on 4.74, the mean number of plays", "4.74 for \\$8,"],
+  ["6.4", { b: 9 }, 2, "closes in on 4.91, the mean number of plays", "4.91 for \\$9,"],
+  ["6.4", { b: 10 }, 2, "closes in on 5.52, the mean number of plays", "5.52 for \\$10,"],
+  ["6.4", { b: 11 }, 2, "closes in on 4.67, the mean number of plays", "and 4.67 for \\$11."],
+  ["6.4", { b: 5 }, 0, "goes to 1", "| $\\frac49$ after 2 plays, $\\frac{20}{27}$ after 3 | goes to 1 |"],
+  ["6.5", { c: 1 }, 0, "settles at 4.12", "where it settles, at 4.12"],
+  ["6.5", { c: 1 }, 1, "goes to 0", "| 0.41% | goes to 0 |"],
+  ["6.5", { c: 0 }, 0, "settles at 8.71", "Kelly is 8.71 tosses above it, which is where it settles"],
+  ["6.5", { c: 5 }, 0, "never settles: on this coin a tail takes back exactly two heads", "It never settles."],
 ];
 
 const texts = {};
@@ -849,6 +1113,13 @@ for (const [id, P, k, want, says] of LIMITS) {
   texts[id] ??= page(SLUG[id]);
   holds(`${id}: the page says "${says}"`, texts[id].includes(says));
 }
+// Part 6: the money tiles that the steps say pass the world's GDP, and the first bets that
+// cannot be at the goal after one play
+holds("6.3: the goal of a race whose floor is 10,000 tosses is more than the world's GDP", SPECS["6.3"].tiles[3].log(10000, { p: 0.6, f: 0.25 }) > Math.log(WORLD_GDP));
+holds("6.5: the goal at a floor of 1,000 on the golden coin is more than the world's GDP", SPECS["6.5"].tiles[3].log(1000, { c: 5 }) > Math.log(WORLD_GDP));
+holds("6.5: the goal at a floor of 1,000 on the 60% coin is not", SPECS["6.5"].tiles[3].log(1000, { c: 1 }) < Math.log(WORLD_GDP));
+holds("6.4: no first bet below $11 can be at the goal after one play", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].every((b) => SPECS["6.4"].tiles[0].value(1, { b }) === "0"));
+holds("6.4: of the whole dollars, $5 has the smallest mean", [1, 2, 3, 4, 6, 7, 8, 9, 10, 11].every((b) => firstBetRace(b).sofar[1000] > firstBetRace(5).sofar[1000] + 0.01));
 // every page mounts its own lab
 for (const [id, slug] of Object.entries(SLUG)) holds(`${slug} mounts nLab("${id}")`, page(slug).includes(`nLab("${id}")`));
 // every spec's settings start on the slider
