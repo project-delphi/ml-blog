@@ -5,6 +5,7 @@ The lab's numbers are checked by widgets/check_part4.mjs.
 
 import math
 import random
+import re
 from fractions import Fraction
 from itertools import product
 
@@ -1198,7 +1199,7 @@ for row in T44[:6]:
     for col, f in ((1, 0.5), (3, 0.1)):
         now, bound, direct = settle(n, f, 1e-3)
         c.holds(
-            f"4.4: the coin of the mean gives the direct sum (n {n}, f {f})",
+            f"4.4: the coin of the ratio's mean gives the direct sum (n {n}, f {f})",
             abs(bound - direct) <= 1e-9 * max(direct, 1e-300) + 1e-300,
         )
         for k, value in ((col, now), (col + 1, bound)):
@@ -1255,7 +1256,7 @@ c.prose(
     0.55 * math.log(1.1 / 1.2) + 0.45 * math.log(0.9 / 0.8),
 )
 c.holds(
-    "4.4: on the coin of the mean the log of the ratio rises at every stake but Kelly's",
+    "4.4: on the coin of the ratio's mean the log of the ratio rises at every stake but Kelly's",
     all(
         (1 + f) / 2 * ratio_steps(f)[0] + (1 - f) / 2 * ratio_steps(f)[1] > 0
         for f in np.linspace(0.001, 0.999, 999)
@@ -1305,5 +1306,40 @@ c.prose(
 c.prose(
     "$P(M_{1000} \\ge 1) = <>$, for a rival who stakes 50%", rivals["50%"][0][1000][1]
 )
+
+# --- the notation pass (Ravi, 2026-12-21) -----------------------------------------------
+# Kelly's money is g_n(h; f^*); every page says who decides what; no old form is left.
+for snippet in (
+    r"**Who decides what.** You decide when to quit. The coin gives $p$, here one half.",
+    r"**Who decides what.** You decide the stake $f$ and the lead $r$. The coin gives $p$, and with it Kelly's stake $f^*(p)$.",
+    "**Who decides what.** The rival decides their stake, and the trader decides when to buy and when to sell.",
+    r"**Who decides what.** You decide the stake $f$, and the level $\varepsilon$ is yours to pick.",
+    "coin of the ratio's mean",
+):
+    c.prose(snippet)
+for old in (
+    r"\\mu\(f\)",
+    r"\\sigma\(f\)",
+    r"g\(N_n\)",
+    r"(?<![a-z_])g\(h\)",
+    r"g\^\*",
+    r"\\mu\(0\.\d+\)",
+    r"\\mu\(f\^\*\)",
+    r"f\^\* = p - q",
+    r"coin of the mean(?! for your money)",
+):
+    c.holds(f"no Part 4 page writes {old}", not re.search(old, c.raw))
+for slug in PAGES:
+    page = Checker(slug)
+    if "{#tbl-n}" not in page.raw:
+        continue
+    head = page.raw.split("{#tbl-n}")[0].rsplit("\n\n", 2)[-2]
+    if "In letters" not in head:
+        continue
+    for row in page.table("tbl-n"):
+        c.holds(
+            f"{slug} tbl-n letters column has no decimals: {row[1][:40]}",
+            not re.search(r"\d\.\d", row[1]),
+        )
 
 c.finish()

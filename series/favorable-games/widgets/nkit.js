@@ -377,7 +377,7 @@ SPECS["1.2"] = {
 SPECS["1.3"] = {
   title: "As n grows: Kelly against your stake, on the same tosses",
   note:
-    "Top: what a dollar becomes for the gambler in the middle, at the best stake f* = p − q and at your stake, on a log scale. The money axis fits the curves up to the n that you choose, and the dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the chance that Kelly is ahead of you after n tosses, when you both bet on the same coin, and the chance that you are ahead of your start. The tosses run on a log scale.",
+    "Top: what a dollar becomes for the gambler in the middle, at the best stake f*(p) = p − q and at your stake, on a log scale. The money axis fits the curves up to the n that you choose, and the dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the chance that Kelly is ahead of you after n tosses, when you both bet on the same coin, and the chance that you are ahead of your start. The tosses run on a log scale.",
   n: { label: "Tosses, n", max: 10000, value: 100 },
   params: [P_SLIDER, F_SLIDER(0.1, 0.95)],
   panels: [
@@ -1592,7 +1592,7 @@ const settles = (P) => P.a > 0.5 + 1e-9;
 SPECS["5.2"] = {
   title: "As n grows: stakes that close in on Kelly's, slowly or fast",
   note:
-    "On toss k you stake Kelly's stake f* = p − q, plus 40% divided by k to the power on the slider. With the power 0.5 you are the slow gambler of the page, who adds 40%/√k, and with the power 1 the fast one, who adds 40%/k. Top: the log of the gap. The line is its mean, which is the sum of your shortfalls so far, and the band reaches one standard deviation either side. Dashed: the log of the mean gap. Bottom: the chance that you are ahead of Kelly, with a gap below 1. The tosses run on a log scale.",
+    "On toss k you stake Kelly's stake f*(p) = p − q, plus 40% divided by k to the power on the slider. With the power 0.5 you are the slow gambler of the page, who adds 40%/√k, and with the power 1 the fast one, who adds 40%/k. Top: the log of the gap. The line is its mean, which is the sum of your shortfalls so far, and the band reaches one standard deviation either side. Dashed: the log of the mean gap. Bottom: the chance that you are ahead of Kelly, with a gap below 1. The tosses run on a log scale.",
   n: { label: "Tosses, n", max: N4, value: 100 },
   params: [P3_SLIDER, { key: "a", label: "The power of k in your stake", min: 0.4, max: 1.5, step: 0.05, value: 0.5, fmt: two }],
   panels: [

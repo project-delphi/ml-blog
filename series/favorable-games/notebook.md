@@ -56,7 +56,8 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
             count lab (Ravi's "median and mean", 2026-12-21)
       - [x] Part 2: the cut is now $\gamma$, because $c(f; o)$ is the share of wins that keeps you level
       - [x] Part 3: Kelly's money is $g_n(h; f^*)$, and 3.1's coin is the coin of the ratio's mean
-      - [ ] Parts 4–10, then `_rv-table.qmd`, `rv_tables.py write` and the variables page
+      - [x] Part 4: the outcomes that depend on the order (quitter, lead at some time, climbs) say so
+      - [ ] Parts 5–10, then `_rv-table.qmd`, `rv_tables.py write` and the variables page
 - [ ] **A new sequence, after the notation pass** (Ravi, 2026-12-21: "Maybe an additional post sequence
       to cover the case of multi-class outcomes, multiple fractions, keeping some in cash, commission, and
       also when offered both sides of the market, both buying and selling bets on the outcomes."). Ask
