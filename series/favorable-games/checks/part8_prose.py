@@ -1242,14 +1242,79 @@ c.holds(
 c.holds("a Brier penalty is never more than 1", ((1 - chance(T[1000])) ** 2).max() <= 1)
 
 # the two new exercises
-p_, g_ = 0.6, 0.55
+# the 70% coin of 8.2's exercise 4: the Brier score can't tell models A and B apart (review of 2026-12-20)
+for g_ in (0.6, 0.8):
+    c.holds(
+        f"Brier mean of g = {g_} on the 70% coin is 0.22",
+        round(0.7 * (1 - g_) ** 2 + 0.3 * g_**2, 10)
+        == round(0.21 + 0.1**2, 10)
+        == 0.22,
+    )
 c.prose(
-    "On the 60% coin, $g = 0.6$ gives $0.6 \\times 0.4 = <>$",
-    p_ * (1 - p_) ** 2 + (1 - p_) * p_**2,
+    "model A, with $g = 0.6$, gives $0.7 \\times 0.3 + 0.1^2 = <>$", 0.7 * 0.3 + 0.1**2
 )
 c.prose(
-    "and $g = 0.55$ gives $0.24 + 0.05^2 = <>$.",
-    p_ * (1 - g_) ** 2 + (1 - p_) * g_**2,
+    "The log-loss gave A <> and B <>.",
+    -0.7 * log(0.6) - 0.3 * log(0.4),
+    -0.7 * log(0.8) - 0.3 * log(0.2),
+)
+# the Market's top groups fail the luck test (review of 2026-12-20)
+mg = np.clip(np.digitize(M, np.linspace(0, 1, 11)) - 1, 0, 9)
+m8 = mg == 8
+m_sd = math.sqrt(M[m8].mean() * (1 - M[m8].mean()) / m8.sum())
+c.prose(
+    "Its group from 80% to 90% has <> bets. There the Market said <> on average, and UP came <> of the time.",
+    m8.sum(),
+    M[m8].mean(),
+    came[m8].mean(),
+)
+c.prose(
+    r"The give-or-take is $\sqrt{<> \times <>/<>} = <>$, less than one point.",
+    round(M[m8].mean(), 3),
+    1 - round(M[m8].mean(), 3),
+    m8.sum(),
+    m_sd,
+)
+c.prose(
+    "So the miss of <> points is more than four give-or-takes.",
+    100 * (M[m8].mean() - came[m8].mean()),
+    about=True,
+)
+c.holds(
+    f"more than four, and less than five: {(M[m8].mean() - came[m8].mean()) / m_sd:.2f}",
+    4 < (M[m8].mean() - came[m8].mean()) / m_sd < 5,
+)
+m9 = mg == 9
+c.holds(
+    "the top group is too sure as well",
+    (M[m9].mean() - came[m9].mean())
+    / math.sqrt(M[m9].mean() * (1 - M[m9].mean()) / m9.sum())
+    > 4,
+)
+c.prose(
+    "but it puts 1,000 trees only <> behind the Market, while your money falls by <> a half-hour.",
+    brier(T[1000]) - brier(M),
+    log_loss(T[1000]) - log_loss(M),
+    about=True,
+)
+c.holds(
+    "the Brier score ranks the four as the money does",
+    brier(T[100]) < brier(M) < brier(T[1000]) < brier(always),
+)
+c.prose(
+    "It gives one side less than 1% in <> bets, and the Market does so in <>.",
+    int(((T[1000] < 0.01) | (T[1000] > 0.99)).sum()),
+    int(((M < 0.01) | (M > 0.99)).sum()),
+)
+c.prose(
+    "your one sure mistake, <>, costs less than the Market's two careful ones, $2 \\times 0.64 = <>$.",
+    0.999**2,
+    2 * 0.64,
+)
+c.prose("2% more money adds $\\log 1.02 = <>$ to the log.", log(1.02))
+c.prose(
+    "Their log-loss is 0.3096. That is better than *both*, and $0.3348 - 0.3096 = <>$ is the average step in the second row.",
+    0.3348 - 0.3096,
 )
 c.holds(
     "the average Brier penalty is pq + (g - p)^2 for every g",
@@ -1257,6 +1322,7 @@ c.holds(
         abs(p_ * (1 - g) ** 2 + (1 - p_) * g**2 - (p_ * (1 - p_) + (g - p_) ** 2))
         < 1e-12
         for g in np.linspace(0, 1, 21)
+        for p_ in (0.6, 0.7)
     ),
 )
 
