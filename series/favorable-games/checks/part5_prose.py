@@ -5,6 +5,7 @@ The lab's numbers are checked by widgets/check_part5.mjs.
 
 import math
 import random
+import re
 from itertools import product
 
 import numpy as np
@@ -287,7 +288,7 @@ c.holds(
 c.prose("Every missed toss has a shortfall of <>", shortfall(0))
 c.prose(r"and the gap stays at $1.2/2 = <>$ for ever", 1.2 / 2)
 c.prose(
-    r"this is $\mu(0.3) = <>$. If they have chosen 10%, it is $\mu(0.1) = <>$.",
+    r"this is $\mu(0.3; 0.6) = <>$. If they have chosen 10%, it is $\mu(0.1; 0.6) = <>$.",
     growth(0.3),
     growth(0.1),
 )
@@ -1071,7 +1072,7 @@ for n, guess, guess_sd, stake, stake_sd in (
     c.cell(f"sd of the stake after {n} tosses", 2 * sd, stake_sd)
 
 # --- capital mu: the learner's random growth rate (2026-12-19) -----------------------------------
-c.prose(r"took the value $\mu(-1/3) = <>$", growth(-1 / 3))
+c.prose(r"took the value $\mu(-1/3; 0.6) = <>$", growth(-1 / 3))
 for n, mean_, sd_, short_ in (
     (100, "0.0153", "0.0070", "0.0049"),
     (1000, "0.0196", "0.0007", "0.0005"),
@@ -1555,9 +1556,9 @@ c.prose(
     about=True,
 )
 c.prose(
-    r"$\displaystyle\sum_{h \,>\, <>\,n} \operatorname{binom}(n, h, p)$ at 30% | <> after 1,000 tosses |",
-    share30,
+    r"| <> after 1,000 tosses at 30%, which needs more than <> heads |",
     steady_ahead(1000, 0.3),
+    share30,
 )
 c.prose(
     r"| typically <> after 1,000 tosses | grows without limit, about like $n^{<>}$ |",
@@ -1570,9 +1571,9 @@ c.prose(
     math.log(1.04) / math.log(2),
 )
 c.prose(
-    r"| the chance that fewer than <> of the misses are heads | <> after 1,000 tosses |",
-    sit_share(),
+    r"| <> after 1,000 tosses, with $c(f^*) = <>$ |",
     sit_ahead(10),
+    sit_share(),
 )
 c.prose(
     r"For the gambler at 30% that is $<> \times n$. For the sitter-out it is $<> \times (\lfloor \log_2 n \rfloor + 1)$.",
@@ -2349,5 +2350,52 @@ c.prose(
     steady_mean,
 )
 
+
+# --- the notation pass (Ravi, 2026-12-21) -----------------------------------------------
+# Kelly's money is g_n(h; f^*); every page says who decides what; no old form is left.
+for snippet in (
+    r"\frac{S_n^*}{S_n} = \frac{g_n(N_n; f^*)}{g_n(N_n; f)}",
+    r"**Who decides what.** You decide your stakes. The coin gives $p$, and with it Kelly's stake $f^*(p)$.",
+    r"**Who decides what.** You decide the stake of every toss, $f_k$, and here it follows the clock.",
+    "**Who decides what.** You decide your stake, 30% here, and the helper's stake is fixed by yours and Kelly's",
+    "**Who decides what.** You decide the split: half of your dollar to each gambler, once, before the first toss.",
+    r"**Who decides what.** The learner decides only the rule: stake $2G_n - 1$ on toss $n + 1$",
+    "**Who decides what.** You decide the list and split your dollar evenly over it, once.",
+    "(The function $g_n(h; f)$ of Part 1.1 is another thing: it always carries its $n$ and its stake.)",
+):
+    c.prose(snippet)
+# 5.4: at even money a stake f1 on heads and f2 on tails is one stake f1 - f2 on heads
+for f1, f2 in ((0.3, 0.1), (0.25, 0.25), (0.05, 0.4)):
+    c.holds(
+        f"5.4: heads {f1}, tails {f2} is one stake {f1 - f2:+.2f} on heads",
+        math.isclose(1 - f1 - f2 + 2 * f1, 1 + (f1 - f2))
+        and math.isclose(1 - f1 - f2 + 2 * f2, 1 - (f1 - f2)),
+    )
+for old in (
+    r"\\mu\(f\)",
+    r"\\sigma\(f\)",
+    r"g\(N_n\)",
+    r"(?<![a-z_])g\(h\)",
+    r"g\^\*",
+    r"\\mu\(0\.\d+\)",
+    r"\\mu\(-1/3\)",
+    r"\\mu\(f\^\*\)",
+    r"\\sigma\(f\^\*\)",
+    r"\\mu\(2G_n - 1\)",
+    r"f\^\* = p - q",
+):
+    c.holds(f"no Part 5 page writes {old}", not re.search(old, c.raw))
+for slug in PAGES:
+    page = Checker(slug)
+    if "{#tbl-n}" not in page.raw:
+        continue
+    head = page.raw.split("{#tbl-n}")[0].rsplit("\n\n", 2)[-2]
+    if "In letters" not in head:
+        continue
+    for row in page.table("tbl-n"):
+        c.holds(
+            f"{slug} tbl-n letters column has no decimals: {row[1][:40]}",
+            not re.search(r"\d\.\d", row[1]),
+        )
 
 c.finish()
