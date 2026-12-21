@@ -11,7 +11,7 @@
 // A series' f(n, P) gives the value after n tosses for the settings P. On a "log" panel it
 // gives the natural log of the value, so 10^-300 and 10^800 both fit; -Infinity means 0.
 
-import { coinGrowth, criticalFraction, kellyFraction, growthStar, fmtMultiple, logFactorial, mulberry32 } from "./favkit.js";
+import { coinGrowth, criticalFraction, kellyFraction, growthStar, fmtMultiple, logFactorial, mulberry32, growthAt, kellyAtOdds, growthAtOdds, criticalAtOdds } from "./favkit.js";
 
 // --- numbers of tosses --------------------------------------------------------------
 
@@ -110,7 +110,8 @@ export function fmtChance(t) {
 // Three significant figures below 100, so that 1.02 does not read as 1.
 export function fmtMoney(logValue) {
   if (logValue === -Infinity) return "0";
-  if (Math.abs(logValue / Math.LN10) >= 6) return fmtMultiple(logValue);
+  // a million and more, or less than a thousandth, in powers of ten
+  if (logValue / Math.LN10 >= 6 || logValue / Math.LN10 < -3) return fmtMultiple(logValue);
   const v = Math.exp(logValue);
   return "×" + (v >= 100 ? Math.round(v).toLocaleString("en-US") : v.toPrecision(3));
 }
@@ -122,40 +123,41 @@ const two = (v) => v.toFixed(2);
 
 // --- Part 1: the coin at even money ----------------------------------------------------
 
-// A stake f turns h heads in n tosses into (1 + f)^h (1 - f)^(n - h). You are ahead of your
-// start when the share of heads is above aheadShare(f), and at or above the mean when it is
-// at least meanShare(f, p). Betting everything needs every toss to land heads.
-export function aheadShare(f) {
+// Every function from here on takes the odds o last, with even money, o = 2, as the default.
+// A stake f turns h wins in n bets into g(h) = (1 + (o - 1)f)^h (1 - f)^(n - h). You are ahead
+// of your start when the share of wins is above aheadShare(f, o), and at or above the mean when
+// it is at least meanShare(f, p, o). Betting everything needs every bet to win.
+export function aheadShare(f, o = 2) {
   if (f >= 1) return 1;
   if (f <= 0) return Infinity;
-  return -Math.log1p(-f) / (Math.log1p(f) - Math.log1p(-f));
+  return -Math.log1p(-f) / (Math.log1p((o - 1) * f) - Math.log1p(-f));
 }
 
-export function meanShare(f, p) {
+export function meanShare(f, p, o = 2) {
   if (f >= 1) return 1;
   if (f <= 0) return 0;
-  return (Math.log1p((2 * p - 1) * f) - Math.log1p(-f)) / (Math.log1p(f) - Math.log1p(-f));
+  return (Math.log1p((p * o - 1) * f) - Math.log1p(-f)) / (Math.log1p((o - 1) * f) - Math.log1p(-f));
 }
 
-// P(S_n > S_0): more than aheadShare(f) * n heads. All in, that is n heads out of n.
-export function chanceAhead(n, f, p) {
+// P(S_n > S_0): more than aheadShare(f, o) * n wins. All in, that is n wins out of n.
+export function chanceAhead(n, f, p, o = 2) {
   if (f <= 0) return { p: 0, q: 1, logp: -Infinity, logq: 0 };
   if (f >= 1) return headsAtLeast(n, n, p);
-  return headsAtLeast(n, Math.floor(aheadShare(f) * n + 1e-9) + 1, p);
+  return headsAtLeast(n, Math.floor(aheadShare(f, o) * n + 1e-9) + 1, p);
 }
 
-// P(S_n >= E[S_n]): at least meanShare(f, p) * n heads.
-export function chanceAtMean(n, f, p) {
+// P(S_n >= E[S_n]): at least meanShare(f, p, o) * n wins.
+export function chanceAtMean(n, f, p, o = 2) {
   if (f <= 0) return { p: 1, q: 0, logp: 0, logq: -Infinity };
   if (f >= 1) return headsAtLeast(n, n, p);
-  return headsAtLeast(n, Math.ceil(meanShare(f, p) * n - 1e-9), p);
+  return headsAtLeast(n, Math.ceil(meanShare(f, p, o) * n - 1e-9), p);
 }
 
 // The logs of the mean fortune and of the fortune of the gambler in the middle, per dollar.
-export const logMean = (n, f, p) => n * Math.log1p((2 * p - 1) * f);
-// All in, the middle holds 2^n while more than half the crowd still has money (p^n > 1/2),
-// and 0 from then on; at any other stake it is the share-p-of-heads rule, e^(n mu(f)).
-export const logMiddle = (n, f, p) => (f >= 1 ? (n * Math.log(p) > -Math.LN2 ? n * Math.LN2 : -Infinity) : n * coinGrowth(f, p));
+export const logMean = (n, f, p, o = 2) => n * Math.log1p((p * o - 1) * f);
+// All in, the middle holds o^n while more than half the crowd still has money (p^n > 1/2),
+// and 0 from then on; at any other stake it is g(np) = e^(n mu(f)).
+export const logMiddle = (n, f, p, o = 2) => (f >= 1 ? (n * Math.log(p) > -Math.LN2 ? n * Math.log(o) : -Infinity) : n * growthAt(f, p, o));
 
 // The words for where a quantity goes as n grows.
 const toward = (rate, up, down, flat) => (rate > 1e-12 ? up : rate < -1e-12 ? down : flat);
@@ -223,7 +225,7 @@ export const SPECS = {
 };
 
 // sigma(f), the standard deviation of one log factor (Part 1.4).
-export const coinSigma = (f, p) => Math.sqrt(p * (1 - p)) * (Math.log1p(f) - Math.log1p(-f));
+export const coinSigma = (f, p, o = 2) => Math.sqrt(p * (1 - p)) * (Math.log1p((o - 1) * f) - Math.log1p(-f));
 
 // P(|H/n - p| <= width): the share of heads lands within `width` of p.
 export function chanceShareNear(n, p, width = 0.01) {
@@ -262,11 +264,11 @@ export function averageSteps(p, f, xs, count = 20, seed = 1961) {
 
 // Kelly's stake against yours on the same tosses: with h heads Kelly is ahead when
 // h log((1 + f*)/(1 + f)) + (n - h) log((1 - f*)/(1 - f)) > 0.
-export function chanceKellyAhead(n, f, p) {
-  const fs = kellyFraction(p);
+export function chanceKellyAhead(n, f, p, o = 2) {
+  const fs = kellyAtOdds(p, o);
   if (Math.abs(f - fs) < 1e-12) return { p: 0, q: 1, logp: -Infinity, logq: 0 };
-  if (f >= 1) return headsAtLeast(n, 0, p); // all in, you are broke at the first tail, and Kelly never is
-  const a = Math.log1p(fs) - Math.log1p(f);
+  if (f >= 1) return headsAtLeast(n, 0, p); // all in, you are broke at the first loss, and Kelly never is
+  const a = Math.log1p((o - 1) * fs) - Math.log1p((o - 1) * f);
   const b = Math.log1p(-fs) - Math.log1p(-f);
   const share = -b / (a - b);
   if (f < fs) return headsAtLeast(n, Math.floor(share * n + 1e-9) + 1, p);
@@ -275,8 +277,8 @@ export function chanceKellyAhead(n, f, p) {
 }
 
 // P(S_n < S_0): no more than aheadShare(f) * n heads.
-export function chanceBehind(n, f, p) {
-  const t = chanceAhead(n, f, p);
+export function chanceBehind(n, f, p, o = 2) {
+  const t = chanceAhead(n, f, p, o);
   if (f <= 0) return { p: 0, q: 1, logp: -Infinity, logq: 0 };
   return { p: t.q, q: t.p, logp: t.logq, logq: t.logp };
 }
@@ -419,4 +421,245 @@ SPECS["1.4"] = {
   ],
 };
 
-export { coinGrowth, criticalFraction, kellyFraction, growthStar, mulberry32 };
+// --- Part 2: any odds ------------------------------------------------------------------------
+
+const PW_SLIDER = { key: "p", label: "Chance of a win, p", min: 0.05, max: 0.95, step: 0.01, value: 0.4, fmt: two };
+const O_SLIDER = { key: "o", label: "Odds, o", min: 1.1, max: 10, step: 0.1, value: 3, fmt: (v) => v.toFixed(1) };
+const fmtEdge = (v) => (v < 0 ? "−" : "+") + Math.abs(v).toFixed(2);
+// a stake to two decimals of a percent, without trailing zeros: 10%, 6.25%
+const pctBest = (v) => String(Number((v * 100).toFixed(2))) + "%";
+const pct1 = (v) => (v * 100).toFixed(1) + "%";
+
+// Where the chance of ending ahead goes: to 1 when the bet wins more often than the share of
+// wins that leaves you where you started, and to 0 when it wins less often.
+const aheadLimit = (P) =>
+  P.f <= 0 ? "stays 0" : P.f >= 1 ? "goes to 0" : toward(P.p - aheadShare(P.f, P.o), "goes to 1", "goes to 0", "stays near ½");
+
+SPECS["2.1"] = {
+  title: "As n grows: any chance, any odds",
+  note:
+    "Top: what a dollar becomes after n bets, on a log scale: the mean, [1 + (po − 1)f]^n, the gambler in the middle at your stake, e^(nμ(f)), and, dashed, the gambler in the middle at the best stake, f* = (po − 1)/(o − 1). The money axis fits the curves up to the n that you choose, and the dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the chance that you end ahead of the dollar that you started with, and the chance that you end at or above the mean. The bets run on a log scale.",
+  n: { label: "Bets, n", max: 10000, value: 100 },
+  params: [PW_SLIDER, O_SLIDER, F_SLIDER(0.1, 0.95)],
+  panels: [
+    {
+      kind: "log",
+      label: "a dollar becomes",
+      hline: 0,
+      world: true,
+      series: [
+        { label: "the mean", colour: "c3", f: (n, P) => logMean(n, P.f, P.p, P.o) },
+        { label: "the middle, at your stake", colour: "c1", f: (n, P) => logMiddle(n, P.f, P.p, P.o) },
+        { label: "the middle, at the best stake", colour: "c2", dash: true, f: (n, P) => n * growthAtOdds(P.p, P.o) },
+      ],
+    },
+    {
+      kind: "prob",
+      label: "chance",
+      series: [
+        { label: "ahead of the start", colour: "c1", f: (n, P) => chanceAhead(n, P.f, P.p, P.o).p },
+        { label: "at or above the mean", colour: "c3", dash: true, f: (n, P) => chanceAtMean(n, P.f, P.p, P.o).p },
+      ],
+    },
+  ],
+  tiles: [
+    { label: "Your edge, po − 1", value: (n, P) => fmtEdge(P.p * P.o - 1), hint: (P) => (P.p * P.o > 1 ? "a good bet" : "no edge: the best stake is nothing") },
+    { label: "The best stake, f*", value: (n, P) => pctBest(kellyAtOdds(P.p, P.o)), hint: () => "your edge over o − 1" },
+    {
+      label: "Share of wins that you need to end ahead",
+      value: (n, P) => (P.f <= 0 ? "–" : P.f >= 1 ? "100%" : pct1(aheadShare(P.f, P.o))),
+      hint: (P) => "the bet wins " + pct1(P.p) + " of the time",
+    },
+    {
+      label: "The gambler in the middle",
+      value: (n, P) => fmtMoney(logMiddle(n, P.f, P.p, P.o)),
+      log: (n, P) => logMiddle(n, P.f, P.p, P.o),
+      limit: (P) => (P.f >= 1 ? "is 0 from the first n with pⁿ < ½" : toward(growthAt(P.f, P.p, P.o), "grows without limit", "shrinks toward 0", "stays 1")),
+    },
+    { label: "Chance of ending ahead", value: (n, P) => fmtChance(chanceAhead(n, P.f, P.p, P.o)), limit: aheadLimit },
+    {
+      label: "Chance of reaching the mean",
+      value: (n, P) => fmtChance(chanceAtMean(n, P.f, P.p, P.o)),
+      // the mean needs a larger share of wins than p at every stake, edge or none (Jensen)
+      limit: (P) => (P.f <= 0 ? "stays 1" : "goes to 0"),
+    },
+  ],
+};
+
+// Part 2.2: the stake as a multiple m of the best stake, to see the brink at about m = 2.
+const stakeOf = (P) => Math.min(0.99, P.m * kellyAtOdds(P.p, P.o));
+const withStake = (P) => ({ ...P, f: stakeOf(P) });
+
+SPECS["2.2"] = {
+  title: "As n grows: below the brink, at it, and past it",
+  note:
+    "The stake is a multiple m of the best stake: m = 1 is the best stake, and m = 2 is twice it. Top: what a dollar becomes after n bets, on a log scale: the mean, the gambler in the middle at your stake, and, dashed, the gambler in the middle at the best stake. The money axis fits the curves up to the n that you choose, and the dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the chance that you end ahead of the dollar that you started with. The bets run on a log scale.",
+  n: { label: "Bets, n", max: 10000, value: 100 },
+  params: [
+    { ...PW_SLIDER, value: 0.6 },
+    { ...O_SLIDER, value: 2 },
+    { key: "m", label: "Stake, as a multiple of the best stake", min: 0, max: 3, step: 0.05, value: 2, fmt: (v) => v.toFixed(2) + " × f*" },
+  ],
+  panels: [
+    {
+      kind: "log",
+      label: "a dollar becomes",
+      hline: 0,
+      world: true,
+      series: [
+        { label: "the mean", colour: "c3", f: (n, P) => logMean(n, stakeOf(P), P.p, P.o) },
+        { label: "the middle, at your stake", colour: "c1", f: (n, P) => logMiddle(n, stakeOf(P), P.p, P.o) },
+        { label: "the middle, at the best stake", colour: "c2", dash: true, f: (n, P) => n * growthAtOdds(P.p, P.o) },
+      ],
+    },
+    {
+      kind: "prob",
+      label: "chance",
+      series: [{ label: "ahead of the start", colour: "c1", f: (n, P) => chanceAhead(n, stakeOf(P), P.p, P.o).p }],
+    },
+  ],
+  tiles: [
+    {
+      label: "Your stake, f",
+      value: (n, P) => pctBest(stakeOf(P)),
+      hint: (P) => (kellyAtOdds(P.p, P.o) > 0 ? "the best stake is " + pctBest(kellyAtOdds(P.p, P.o)) : "no edge: the best stake is nothing"),
+    },
+    {
+      label: "The brink, f_c",
+      value: (n, P) => (kellyAtOdds(P.p, P.o) > 0 ? pct1(criticalAtOdds(P.p, P.o)) : "–"),
+      hint: (P) => (kellyAtOdds(P.p, P.o) > 0 ? (criticalAtOdds(P.p, P.o) / kellyAtOdds(P.p, P.o)).toFixed(2) + " times the best stake" : ""),
+    },
+    { label: "Gain, (po − 1)f", value: (n, P) => ((P.p * P.o - 1) * stakeOf(P)).toFixed(4), hint: () => "per bet" },
+    {
+      label: "Drag, gain − μ(f)",
+      value: (n, P) => ((P.p * P.o - 1) * stakeOf(P) - growthAt(stakeOf(P), P.p, P.o)).toFixed(4),
+      hint: (P) => "so the growth rate is " + fmtRate(growthAt(stakeOf(P), P.p, P.o)),
+    },
+    {
+      label: "The gambler in the middle",
+      value: (n, P) => fmtMoney(logMiddle(n, stakeOf(P), P.p, P.o)),
+      log: (n, P) => logMiddle(n, stakeOf(P), P.p, P.o),
+      limit: (P) => toward(growthAt(stakeOf(P), P.p, P.o), "grows without limit", "shrinks toward 0", "stays 1"),
+    },
+    { label: "Chance of ending ahead", value: (n, P) => fmtChance(chanceAhead(n, stakeOf(P), P.p, P.o)), limit: (P) => aheadLimit(withStake(P)) },
+  ],
+};
+
+// Part 2.3: two coins tossed in turn, coin 1 on tosses 1, 3, 5, ... and coin 2 on tosses
+// 2, 4, 6, ..., each at even money with a stake of its own. After n tosses coin 1 has had
+// m1 = ceil(n/2) of them and coin 2 m2 = floor(n/2). With A wins on coin 1 and B on coin 2
+// the log of your multiple is A a1 + (m1 - A) b1 + B a2 + (m2 - B) b2, with a = log(1 + f)
+// and b = log(1 - f). The number of wins A + B is not binomial, so the chance of ending ahead
+// is a sum over A of P(A) P(B above the line that A leaves), worked out in logs.
+const lae = (x, y) => (x === -Infinity ? y : y === -Infinity ? x : Math.max(x, y) + Math.log1p(Math.exp(-Math.abs(x - y))));
+function lse(arr) {
+  let m = -Infinity;
+  for (const v of arr) if (v > m) m = v;
+  if (m === -Infinity) return -Infinity;
+  let t = 0;
+  for (const v of arr) t += Math.exp(v - m);
+  return m + Math.log(t);
+}
+const tosses = (n) => [Math.ceil(n / 2), Math.floor(n / 2)];
+
+export function twoCoinAhead(n, p1, f1, p2, f2) {
+  const [m1, m2] = tosses(n);
+  if (f1 <= 0 && f2 <= 0) return { p: 0, q: 1, logp: -Infinity, logq: 0 };
+  if (f2 <= 0 || m2 === 0) return chanceAhead(m1, f1, p1);
+  if (f1 <= 0) return chanceAhead(m2, f2, p2);
+  const a1 = Math.log1p(f1);
+  const b1 = Math.log1p(-f1);
+  const a2 = Math.log1p(f2);
+  const b2 = Math.log1p(-f2);
+  const surv = new Array(m2 + 2).fill(-Infinity); // log P(B >= k)
+  const cdf = new Array(m2 + 1).fill(-Infinity); // log P(B <= k)
+  for (let k = m2; k >= 0; k--) surv[k] = lae(surv[k + 1], logPmf(m2, k, p2));
+  for (let k = 0; k <= m2; k++) cdf[k] = lae(k > 0 ? cdf[k - 1] : -Infinity, logPmf(m2, k, p2));
+  const up = [];
+  const down = [];
+  for (let A = 0; A <= m1; A++) {
+    const la = logPmf(m1, A, p1);
+    const t = -(A * a1 + (m1 - A) * b1 + m2 * b2) / (a2 - b2); // ahead when B > t
+    const k = Math.floor(t + 1e-9) + 1;
+    up.push(la + (k <= 0 ? 0 : k > m2 ? -Infinity : surv[k]));
+    down.push(la + (k <= 0 ? -Infinity : k > m2 ? 0 : cdf[k - 1]));
+  }
+  const logp = lse(up);
+  const logq = lse(down);
+  return { p: Math.exp(logp), q: Math.exp(logq), logp, logq };
+}
+
+const fmtRate5 = (v) => (Math.abs(v) < 5e-6 ? "0" : (v < 0 ? "−" : "+") + Math.abs(v).toFixed(5));
+const twoMu = (P) => [coinGrowth(P.f1, P.p1), coinGrowth(P.f2, P.p2)];
+const twoMiddle = (n, P) => {
+  const [m1, m2] = tosses(n);
+  const [u1, u2] = twoMu(P);
+  return m1 * u1 + m2 * u2;
+};
+const twoMean = (n, P) => {
+  const [m1, m2] = tosses(n);
+  return m1 * Math.log1p((2 * P.p1 - 1) * P.f1) + m2 * Math.log1p((2 * P.p2 - 1) * P.f2);
+};
+const twoBest = (n, P) => {
+  const [m1, m2] = tosses(n);
+  return m1 * growthStar(P.p1) * (P.p1 > 0.5) + m2 * growthStar(P.p2) * (P.p2 > 0.5);
+};
+const coinSlider = (i, value) => ({ key: "p" + i, label: `Coin ${i}: chance of heads, p${i === 1 ? "₁" : "₂"}`, min: 0.05, max: 0.95, step: 0.01, value, fmt: two });
+const stakeSlider = (i, value) => ({ key: "f" + i, label: `Coin ${i}: stake, f${i === 1 ? "₁" : "₂"}`, min: 0, max: 0.95, step: 0.01, value, fmt: pct });
+
+SPECS["2.3"] = {
+  title: "As n grows: two coins in turn, a stake for each",
+  note:
+    "Coin 1 is tossed first, then coin 2, then coin 1 again, and so on, both at even money. Top: what a dollar becomes after n tosses, on a log scale: the mean, the gambler in the middle at your two stakes, who wins a share p₁ of coin 1's tosses and p₂ of coin 2's, and, dashed, the gambler in the middle at each coin's best stake. The money axis fits the curves up to the n that you choose, and the dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the chance that you end ahead of the dollar that you started with. The tosses run on a log scale.",
+  n: { label: "Tosses, n", max: 10000, value: 200 },
+  params: [coinSlider(1, 0.6), stakeSlider(1, 0.2), coinSlider(2, 0.45), stakeSlider(2, 0)],
+  panels: [
+    {
+      kind: "log",
+      label: "a dollar becomes",
+      hline: 0,
+      world: true,
+      series: [
+        { label: "the mean", colour: "c3", f: twoMean },
+        { label: "the middle, at your stakes", colour: "c1", f: twoMiddle },
+        { label: "the middle, at the best stakes", colour: "c2", dash: true, f: twoBest },
+      ],
+    },
+    {
+      kind: "prob",
+      label: "chance",
+      series: [{ label: "ahead of the start", colour: "c1", f: (n, P) => twoCoinAhead(n, P.p1, P.f1, P.p2, P.f2).p }],
+    },
+  ],
+  tiles: [
+    {
+      label: "Your strategy's growth rate, μ̄",
+      value: (n, P) => fmtRate5((twoMu(P)[0] + twoMu(P)[1]) / 2),
+      hint: (P) => "the average of " + fmtRate5(twoMu(P)[0]) + " and " + fmtRate5(twoMu(P)[1]),
+    },
+    {
+      label: "The best stakes",
+      value: (n, P) => pctBest(Math.max(0, 2 * P.p1 - 1)) + " and " + pctBest(Math.max(0, 2 * P.p2 - 1)),
+      hint: () => "each coin's own edge, or nothing",
+    },
+    {
+      label: "The mean",
+      value: (n, P) => fmtMoney(twoMean(n, P)),
+      log: twoMean,
+      limit: (P) => toward(Math.log1p((2 * P.p1 - 1) * P.f1) + Math.log1p((2 * P.p2 - 1) * P.f2), "grows without limit", "shrinks toward 0", "stays 1"),
+    },
+    {
+      label: "The gambler in the middle",
+      value: (n, P) => fmtMoney(twoMiddle(n, P)),
+      log: twoMiddle,
+      limit: (P) => toward(twoMu(P)[0] + twoMu(P)[1], "grows without limit", "shrinks toward 0", "stays 1"),
+    },
+    {
+      label: "Chance of ending ahead",
+      value: (n, P) => fmtChance(twoCoinAhead(n, P.p1, P.f1, P.p2, P.f2)),
+      limit: (P) => (P.f1 <= 0 && P.f2 <= 0 ? "stays 0" : toward(twoMu(P)[0] + twoMu(P)[1], "goes to 1", "goes to 0", "stays near ½")),
+    },
+  ],
+};
+
+export { coinGrowth, criticalFraction, kellyFraction, growthStar, mulberry32, growthAt, kellyAtOdds, growthAtOdds, criticalAtOdds };

@@ -734,4 +734,5 @@ last tick label cut off at the right edge. Look at every lab before committing i
 | Part | Pages | State |
 |---|---|---|
 | 1 | 1.1 to 1.4 a section and a lab each, 1.5 a bullet; $N_n$ and $g(N_n)$ on all five; the world's GDP on 1.1 | done |
+| 2 | 2.1 any odds (the 40% coin grows at half the rate), 2.2 the brink (the middle stands still, chance → ½), 2.3 two coins in turn ($N_n = A + B$ is not binomial; the mean is a product), a lab and an exercise 4 each; 2.4 a bullet; labs checked against brute-force sums at five other odds and for two coins | done |
 | 8.3 | the electricity fortune measured against the world's GDP | done |

@@ -625,7 +625,9 @@ holds(
         for f in (0.05, 0.2, 0.7)
     ),
 )
-appears("So among bets with the same edge, the rarer the win, the smaller the stake.")
+appears(
+    "So among bets with the same edge, the rarer the win, the smaller the stake, and the slower your money grows"
+)
 holds(
     "... and not among all bets: the exercise coin wins less often and stakes more",
     best(0.5, 3) > best(0.6, 2),
@@ -665,6 +667,301 @@ say(
 appears("$\\sigma(0.1) = 0.141$")
 say("the strategy of Part 2.3 grows at", (mu(0.2, 0.6) + 0) / 2, 0.0101, 5e-5)
 appears("and it grew at 0.0101 per toss")
+
+# --- the second pass: as the bets go on (Ravi, 2026-12-20) ------------------------------
+# Every number below is worked out again from scipy's binomial, independently of nkit.js.
+
+
+def share_ahead(f, o):
+    """The share of wins above which g(h) = (1 + (o - 1)f)^h (1 - f)^(n - h) is above 1."""
+    return -math.log1p(-f) / (math.log1p((o - 1) * f) - math.log1p(-f))
+
+
+def share_mean(f, p, o):
+    """The share of wins at or above which g(h) is at least the mean [1 + (po - 1)f]^n."""
+    return (math.log1p((p * o - 1) * f) - math.log1p(-f)) / (
+        math.log1p((o - 1) * f) - math.log1p(-f)
+    )
+
+
+def p_ahead(n, f, p, o):
+    return float(binom.sf(math.floor(share_ahead(f, o) * n + 1e-9), n, p))
+
+
+def p_at_mean(n, f, p, o):
+    return float(binom.sf(math.ceil(share_mean(f, p, o) * n - 1e-9) - 1, n, p))
+
+
+def first_past(rate, level):
+    return math.floor(math.log(level) / rate) + 1
+
+
+WORLD_GDP = 1.17e14
+
+# 2.1: the mean of g(N_n) at odds o, by brute force against the binomial theorem
+for n, f, pp, o in ((12, 0.1, 0.4, 3), (30, 0.2, 0.6, 2), (25, 0.04, 0.2, 6)):
+    g = [(1 + (o - 1) * f) ** h * (1 - f) ** (n - h) for h in range(n + 1)]
+    by_sum = sum(g[h] * binom.pmf(h, n, pp) for h in range(n + 1))
+    holds(
+        f"2.1: E[g(N_n)] = [1 + (po - 1)f]^n at n={n}, p={pp}, o={o}",
+        math.isclose(by_sum, (1 + (pp * o - 1) * f) ** n, rel_tol=1e-9),
+    )
+say("2.1: growth rate, 40% coin at 10%", mu(0.1, 0.4, 3), 0.0097, 5e-5)
+say("2.1: growth rate, 60% coin at 20%", mu(0.2, 0.6, 2), 0.0201, 5e-5)
+say("2.1: the 40% coin's middle per bet", math.exp(mu(0.1, 0.4, 3)), 1.0098, 5e-5)
+say("2.1: the 60% coin's middle per bet", math.exp(mu(0.2, 0.6, 2)), 1.0203, 5e-5)
+for label, f, pp, o, c_q, d_q in (
+    ("60% coin", 0.2, 0.6, 2, 0.550, 0.647),
+    ("40% coin", 0.1, 0.4, 3, 0.366, 0.435),
+):
+    say(f"2.1: {label}, the share to end ahead", share_ahead(f, o), c_q, 5e-4)
+    say(f"2.1: {label}, the share to reach the mean", share_mean(f, pp, o), d_q, 5e-4)
+holds(
+    "2.1: 1,000 times, 60% coin after 344 bets",
+    first_past(mu(0.2, 0.6, 2), 1000) == 344,
+)
+holds(
+    "2.1: 1,000 times, 40% coin after 712 bets",
+    first_past(mu(0.1, 0.4, 3), 1000) == 712,
+)
+holds(
+    "2.1: the world's GDP, 60% coin after 1,609",
+    first_past(mu(0.2, 0.6, 2), WORLD_GDP) == 1609,
+)
+holds(
+    "2.1: the world's GDP, 40% coin after 3,336",
+    first_past(mu(0.1, 0.4, 3), WORLD_GDP) == 3336,
+)
+appears("after 344 bets on the 60% coin, and after 712 bets on the 40% coin")
+appears("after 1,609 and after 3,336")
+say("2.1: P(ahead) 40% coin at 10%, 100 bets", p_ahead(100, 0.1, 0.4, 3), 0.76, 0.005)
+say(
+    "2.1: P(ahead) 40% coin at 10%, 1,000 bets", p_ahead(1000, 0.1, 0.4, 3), 0.985, 5e-4
+)
+say("2.1: 1 - P(ahead), 10,000 bets", 1 - p_ahead(10000, 0.1, 0.4, 3), 2.2e-12, 5e-14)
+for n, q_, tol in ((100, 0.24, 0.005), (1000, 0.011, 5e-4), (10000, 5.3e-13, 5e-15)):
+    say(f"2.1: P(mean) 40% coin at 10%, {n:,} bets", p_at_mean(n, 0.1, 0.4, 3), q_, tol)
+say("2.1: the share to end ahead, 40% coin at 20%", share_ahead(0.2, 3), 0.399, 5e-4)
+for n, q_ in ((100, 0.54), (1000, 0.54), (10000, 0.60)):
+    say(
+        f"2.1: P(ahead) 40% coin at 20%, {n:,} bets", p_ahead(n, 0.2, 0.4, 3), q_, 0.005
+    )
+for n, f, pp, o, q_ in (
+    (100, 0.1, 0.4, 3, 2.64),
+    (100, 0.2, 0.6, 2, 7.49),
+    (100, 0.2, 0.4, 3, 1.07),
+    (1000, 0.2, 0.4, 3, 2.02),
+    (100, 0.04, 0.2, 6, 1.46),
+    (1000, 0.04, 0.2, 6, 45.0),
+):
+    say(
+        f"2.1 lab: the middle, p={pp}, o={o}, f={f}, n={n:,}",
+        math.exp(n * mu(f, pp, o)),
+        q_,
+        0.005,
+    )
+say(
+    "2.1 lab: the middle, 40% coin, 10,000 bets, in 1e42",
+    math.exp(10000 * mu(0.1, 0.4, 3) - 42 * math.log(10)),
+    1.5,
+    0.05,
+)
+say(
+    "2.1 lab: the middle, 60% coin, 10,000 bets, in 1e87",
+    math.exp(10000 * mu(0.2, 0.6, 2) - 87 * math.log(10)),
+    2.8,
+    0.05,
+)
+say("2.1 exercise 4: log(4/3)/log 2", math.log(4 / 3) / math.log(2), 0.415, 5e-4)
+holds(
+    "2.1 exercise 4: equals the share for p = 0.5, o = 3, f = 25%",
+    math.isclose(share_ahead(0.25, 3), math.log(4 / 3) / math.log(2)),
+)
+
+# 2.2: below the brink, at it, past it, on the 60% coin
+fc = K.critical_at_odds(0.6, 2.0) if hasattr(K, "critical_at_odds") else None
+if fc is None:
+    lo, hi = 0.2, 0.999
+    for _ in range(200):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if mu(mid, 0.6) > 0 else (lo, mid)
+    fc = (lo + hi) / 2
+say("2.2: the brink of the 60% coin", fc, 0.389, 5e-4)
+say("2.2: the brink over the best stake", fc / 0.2, 1.95, 0.005)
+say("2.2: the mean factor at the brink", 1 + 0.2 * fc, 1.0779, 5e-5)
+say("2.2: the share to end ahead at the brink", share_ahead(fc, 2), 0.600, 5e-4)
+say("2.2: the share to end ahead at 40%", share_ahead(0.4, 2), 0.603, 5e-4)
+say("2.2: the share to end ahead at 20%", share_ahead(0.2, 2), 0.550, 5e-4)
+say("2.2: P(ahead) at 20%, 100 bets", p_ahead(100, 0.2, 0.6, 2), 0.82, 0.005)
+for n, q_, tol in ((100, 0.46, 0.005), (1000, 0.49, 0.005), (10000, 0.50, 0.005)):
+    say(
+        f"2.2: P(N_n > 0.6 n), {n:,} bets",
+        float(binom.sf(math.floor(0.6 * n), n, 0.6)),
+        q_,
+        tol,
+    )
+for n, q_ in ((100, 0.46), (1000, 0.44), (10000, 0.28)):
+    say(f"2.2: P(ahead) at 40%, {n:,} bets", p_ahead(n, 0.4, 0.6, 2), q_, 0.005)
+say("2.2 lab: gain at 40%", 0.2 * 0.4, 0.0800, 5e-5)
+say("2.2 lab: drag at 40%", 0.2 * 0.4 - mu(0.4, 0.6), 0.0824, 5e-5)
+say("2.2 lab: growth at 40%", mu(0.4, 0.6), -0.0024, 5e-5)
+say("2.2 lab: the middle at 40%, 100 bets", math.exp(100 * mu(0.4, 0.6)), 0.783, 5e-4)
+say(
+    "2.2 lab: the middle at 40%, 10,000 bets, in 1e-11",
+    math.exp(10000 * mu(0.4, 0.6) + 11 * math.log(10)),
+    2.4,
+    0.05,
+)
+say("2.2 lab: drag at 20%", 0.2 * 0.2 - mu(0.2, 0.6), 0.0199, 5e-5)
+say("2.2 lab: growth at 38%", mu(0.38, 0.6), 0.0020, 5e-5)
+say("2.2 lab: growth at 39%", mu(0.39, 0.6), -0.0001, 5e-5)
+say(
+    "2.2 lab: the middle at 38%, 10,000 bets, in 1e8",
+    math.exp(10000 * mu(0.38, 0.6) - 8 * math.log(10)),
+    6.9,
+    0.05,
+)
+say(
+    "2.2 lab: the middle at 39%, 10,000 bets",
+    math.exp(10000 * mu(0.39, 0.6)),
+    0.256,
+    5e-4,
+)
+lo, hi = 0.1, 0.999
+for _ in range(200):
+    mid = (lo + hi) / 2
+    lo, hi = (mid, hi) if mu(mid, 0.4, 3) > 0 else (lo, mid)
+say(
+    "2.2 lab: the 40% coin's brink over its best stake",
+    (lo + hi) / 2 / 0.1,
+    2.04,
+    0.005,
+)
+say("2.2 lab: growth, 40% coin at 20%", mu(0.2, 0.4, 3), 0.0007, 5e-5)
+say(
+    "2.2 lab: the middle, 40% coin at 20%, 10,000 bets",
+    math.exp(10000 * mu(0.2, 0.4, 3)),
+    1127,
+    0.5,
+)
+say(
+    "2.2 exercise 4: the middle at the brink of p = 0.5, o = 3",
+    2**500 * 0.5**500,
+    1,
+    1e-12,
+)
+
+# 2.3: two coins in turn, by brute force over the heads of each coin
+
+
+def two_ahead(n, p1, f1, p2, f2):
+    m1, m2 = (n + 1) // 2, n // 2
+    a = np.arange(m1 + 1)[:, None]
+    b = np.arange(m2 + 1)[None, :]
+    log_z = (
+        a * math.log1p(f1)
+        + (m1 - a) * math.log1p(-f1)
+        + b * math.log1p(f2)
+        + (m2 - b) * math.log1p(-f2)
+    )
+    chance = np.outer(
+        binom.pmf(np.arange(m1 + 1), m1, p1), binom.pmf(np.arange(m2 + 1), m2, p2)
+    )
+    return float(chance[log_z > 1e-12].sum())
+
+
+say("2.3: E[N_200]", 100 * 0.6 + 100 * 0.45, 105, 1e-9)
+say("2.3: Var[N_200]", 100 * 0.24 + 100 * 0.45 * 0.55, 48.75, 1e-9)
+say("2.3: a binomial's variance with that mean", 200 * 0.525 * 0.475, 49.875, 1e-9)
+say("2.3: the share to end ahead at 5%", share_ahead(0.05, 2), 0.5125, 5e-5)
+for n, q_, tol in ((200, 0.64, 0.005), (1000, 0.79, 0.005), (10000, 0.9941, 5e-5)):
+    say(
+        f"2.3: P(ahead), 5% on both, {n:,} tosses",
+        two_ahead(n, 0.6, 0.05, 0.45, 0.05),
+        q_,
+        tol,
+    )
+for n, q_, tol in ((200, 0.22, 0.005), (1000, 0.051, 5e-4), (10000, 1.4e-7, 5e-9)):
+    say(
+        f"2.3: P(ahead), 20% on both, {n:,} tosses",
+        two_ahead(n, 0.6, 0.2, 0.45, 0.2),
+        q_,
+        tol,
+    )
+say(
+    "2.3: P(ahead), 20% and nothing, 200 tosses",
+    two_ahead(200, 0.6, 0.2, 0.45, 0.0),
+    0.82,
+    0.005,
+)
+say(
+    "2.3: 1 - P(ahead), 20% and nothing, 10,000",
+    1 - two_ahead(10000, 0.6, 0.2, 0.45, 0.0),
+    5.0e-13,
+    5e-14,
+)
+for n, q_ in ((200, 0.53), (10000, 0.71)):
+    say(
+        f"2.3: P(ahead), 20% and 45% on a 60% coin, {n:,}",
+        two_ahead(n, 0.6, 0.2, 0.6, 0.45),
+        q_,
+        0.005,
+    )
+say("2.3: the mean factor of a pair, 20% on both", 1.04 * 0.98, 1.0192, 1e-9)
+say("2.3 lab: the mean after 200, 20% on both", (1.04 * 0.98) ** 100, 6.70, 0.005)
+for label, rate, q_ in (
+    ("20% and nothing", (mu(0.2, 0.6) + 0) / 2, 0.01007),
+    ("5% on both", (mu(0.05, 0.6) + mu(0.05, 0.45)) / 2, 0.00125),
+    ("20% on both", (mu(0.2, 0.6) + mu(0.2, 0.45)) / 2, -0.01027),
+    ("20% and 45%", (mu(0.2, 0.6) + mu(0.45, 0.6)) / 2, 0.00197),
+):
+    say(f"2.3: the growth rate of {label}", rate, q_, 5e-6)
+say("2.3 lab: 45% on the 60% coin", mu(0.45, 0.6), -0.01620, 5e-6)
+say(
+    "2.3 lab: the middle, 20% and 45%... 20% and nothing at 10,000, in 1e43",
+    math.exp(5000 * mu(0.2, 0.6) - 43 * math.log(10)),
+    5.3,
+    0.05,
+)
+say(
+    "2.3 lab: the middle, 5% on both, 200",
+    math.exp(100 * (mu(0.05, 0.6) + mu(0.05, 0.45))),
+    1.28,
+    0.005,
+)
+say(
+    "2.3 lab: the middle, 5% on both, 10,000",
+    math.exp(5000 * (mu(0.05, 0.6) + mu(0.05, 0.45))),
+    269740,
+    5,
+)
+say(
+    "2.3 lab: the middle, 20% on both, 200",
+    math.exp(100 * (mu(0.2, 0.6) + mu(0.2, 0.45))),
+    0.128,
+    5e-4,
+)
+
+# 2.4: the new bullet
+say(
+    "2.4: sigma of the 40% coin at 10%",
+    math.sqrt(0.24) * (math.log(1.2) - math.log(0.9)),
+    0.141,
+    5e-4,
+)
+say(
+    "2.4: SD of the average step after 100",
+    math.sqrt(0.24) * (math.log(1.2) - math.log(0.9)) / 10,
+    0.014,
+    5e-4,
+)
+say(
+    "2.4: SD of the average step after 10,000",
+    math.sqrt(0.24) * (math.log(1.2) - math.log(0.9)) / 100,
+    0.0014,
+    5e-5,
+)
+appears("Five things are worth knowing about this table.")
 
 print(f"\n{sum(rows)}/{len(rows)} checks passed")
 raise SystemExit(0 if all(rows) else 1)

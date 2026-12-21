@@ -185,7 +185,7 @@ export function nLab(id) {
     for (const { t, st, hint } of tiles) {
       st.set(t.value(n, P));
       if (!hint) continue;
-      hint.textContent = t.limit ? "as n grows: " + t.limit(P) : "";
+      hint.textContent = t.limit ? "as n grows: " + t.limit(P) : t.hint ? t.hint(P) : "";
       // a tile of money says so once a dollar has become more than the world's GDP for a year
       if (t.log && t.log(n, P) > Math.log(WORLD_GDP)) hint.textContent += ". Already more than the world's GDP for a year.";
     }
