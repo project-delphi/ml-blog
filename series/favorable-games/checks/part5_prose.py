@@ -477,7 +477,7 @@ c.prose(
     100 * 0.49 / 10,
 )
 c.prose("On the 60% coin that is $<>/\\sqrt{n}$.", 2 * math.sqrt(0.24))
-c.prose("On the 60% coin the same sum reads $(<>/n)/1.92$", 0.98**2)
+c.prose("On the 60% coin the same division reads $(<>/n)/1.92$", 0.98**2)
 c.holds(
     "the general rule gives the same numbers: 2 sqrt(pq) and 8pq",
     abs(2 * math.sqrt(0.24) - 0.98) < 5e-3 and abs(8 * 0.24 - 1.92) < 1e-12,
@@ -960,9 +960,9 @@ c.prose(
     "There are <> square numbers up to 10,000",
     sum(1 for i in range(1, 200) if i * i <= 10_000),
 )
-c.prose(
-    r"Your guess is $(2 + 1)/(3 + 2) = 3/5$. So you stake $2 \times 3/5 - 1 = <>$",
-    laplace("HHT"),
+c.holds(
+    "the guess after two heads in three tosses is 3/5, a stake of 20%",
+    abs(laplace("HHT") - 0.2) < 1e-12,
 )
 c.holds(
     "from toss 1,000,000 to 2,000,000 the costs add up to half of log 2",
@@ -1127,19 +1127,17 @@ c.holds(
 c.prose("and a stake of 20% has a shortfall of <>", short70)
 c.prose("The shortfalls add up to $10 \\times 0.0216 = <>$", 10 * short70)
 c.prose(
-    "A head multiplies the gap by $1.4/1.2 = <>$, and a tail by $0.6/0.8 = <>$.",
+    "A head multiplies the gap by $1.4/1.2 = 7/6 = <>$, and a tail by $0.6/0.8 = <>$.",
     1.4 / 1.2,
     0.6 / 0.8,
 )
-c.prose(
-    "the gap stops at $1.167^7 \\times 0.75^3 = <>$, which is $e^{0.216}$",
-    (1.4 / 1.2) ** 7 * 0.75**3,
+c.holds(
+    "the gap of seven heads and three tails is e^0.216", "which is $e^{0.216}$" in c.raw
 )
 c.holds(
     "... and that is e to the sum",
     abs((1.4 / 1.2) ** 7 * 0.75**3 - math.exp(10 * short70)) < 1e-9,
 )
-c.prose("After ten heads it stops at $1.167^{10} = <>$.", (1.4 / 1.2) ** 10)
 c.prose(
     "The fast gambler's sum stops at <>.",
     sum(shortfall(fast(k)) for k in range(1, 100_001)),
@@ -1183,18 +1181,18 @@ c.prose(
     0.65 * math.log(1.2 / 1.3) + 0.35 * math.log(0.8 / 0.7),
 )
 c.prose(
-    "Meanwhile every toss brings interest of at least <>, lucky or not.",
+    "and every toss brings interest of at least <>, lucky or not.",
     1.25**2 / (1.3 * 1.2),
 )
 c.holds("... and a tail brings more", 0.75**2 / (0.7 * 0.8) > 1.25**2 / (1.3 * 1.2))
 
 # Part 5.4, the formulas, the figure and the exercise
 c.prose(
-    "With $d = 4$ on our coin, $(p/q)^d = 1.5^4 = <>$, and the stake is $20\\% \\times 4.06/6.06 = <>\\%$",
+    "With $h - t = 4$ on our coin, $(p/q)^4 = 1.5^4 = <>$, and the stake is $20\\% \\times 4.06/6.06 = <>\\%$",
     1.5**4,
     100 * 0.2 * (1.5**4 - 1) / (1.5**4 + 1),
 )
-c.prose("With $d = 4$ that is $2/(1 + (2/3)^4) = <>$", 2 / (1 + (2 / 3) ** 4))
+c.prose("With $h - t = 4$ that is $2/(1 + (2/3)^4) = <>$", 2 / (1 + (2 / 3) ** 4))
 c.holds(
     "the two formulas are the stake and the gap of the splitter",
     abs(split_stake(4) - 0.2 * (1.5**4 - 1) / (1.5**4 + 1)) < 1e-12
@@ -1259,5 +1257,125 @@ c.prose(
     (1001 / 0.65) ** 2 / 1e6,
 )
 c.prose("when $\\sqrt{n} = 1{,}001/0.65 = <>$", 1001 / 0.65, about=True)
+
+# --- the reader review (2026-12-20): numbers that the fixes added ---------------------------------
+c.prose(r"On our coin $\mu^*$ is <>, and $e^{<>} = <>$.", BEST, BEST, math.exp(BEST))
+c.prose(
+    r"With seven heads and three tails the gap stops at $(7/6)^7 \times 0.75^3 = <>$",
+    (7 / 6) ** 7 * 0.75**3,
+)
+c.prose(r"After ten heads it stops at $(7/6)^{10} = <>$.", (7 / 6) ** 10)
+
+# 5.3: the game of fig-interest
+lucky = np.random.default_rng(53).random(2000) < 0.6
+yours = np.cumsum(np.where(lucky, math.log(1.3 / 1.2), math.log(0.7 / 0.8)))
+helpers = 2 * np.cumsum(np.where(lucky, math.log(1.25 / 1.2), math.log(0.75 / 0.8)))
+c.prose(
+    "That game has <> heads in 2,000 tosses, a few more than the <> of the middle,",
+    lucky.sum(),
+    0.6 * 2000,
+)
+c.holds(
+    f"in the picture the helper falls about a third as fast: {helpers[-1] / yours[-1]:.2f}",
+    round(3 * helpers[-1] / yours[-1]) == 1
+    and "it falls only about a third as fast" in c.text,
+)
+lift_you = math.log(1.3 / 1.2) - math.log(0.7 / 0.8)
+lift_helper = 2 * (math.log(1.25 / 1.2) - math.log(0.75 / 0.8))
+c.holds(
+    f"each extra head lifts both lines by about the same: {lift_you:.3f} and {lift_helper:.3f}",
+    abs(lift_you - lift_helper) < 0.01,
+)
+
+# 5.4: the tie
+c.prose(
+    "tails are ahead after ten tosses with a chance of <>, and the two are level with a chance of <>.",
+    binom.cdf(4, 10, P),
+    binom.pmf(5, 10, P),
+)
+c.prose(
+    r"So the classmate picks the wrong side with a chance of $<>\% + <>\%/2$, which is about <>.",
+    100 * binom.cdf(4, 10, P),
+    100 * binom.pmf(5, 10, P),
+    binom.cdf(4, 10, P) + binom.pmf(5, 10, P) / 2,
+    about=True,
+)
+
+# 5.5: the dive in fig-learner
+marks = np.unique(np.round(np.logspace(0, 5, 161)).astype(int))
+games = np.cumsum(np.random.default_rng(1961).random((6, 100_000)) < 0.6, axis=1)[
+    :, marks - 1
+]
+
+
+def plugin_gap(n, heads):
+    """Kelly's money over the learner's: (n + 1) times the chance of these heads."""
+    return (n + 1) * binom.pmf(heads, n, P)
+
+
+dives = plugin_gap(marks, games)
+late = marks >= 50
+low = np.unravel_index(np.argmin(np.where(late, dives, np.inf)), dives.shape)
+c.prose(
+    "In one game the gap is <> at toss <>, so there the learner is almost seven times as rich as Kelly. In that game only <> of the first",
+    dives[low],
+    marks[low[1]],
+    games[low] / marks[low[1]],
+    about=True,
+)
+c.holds(f"almost seven times: {1 / dives[low]:.2f}", 6.5 < 1 / dives[low] < 7)
+c.prose(
+    r"so your guess is $(2 + 1)/(5 + 2) = 3/7$. The stake on heads is $2 \times 3/7 - 1 = -1/7$, which is <> on tails.",
+    1 / 7,
+)
+c.prose(
+    r"Its growth rate on the 60% coin is $0.6 \log\frac67 + 0.4 \log\frac87 = <>$, so its shortfall is $<> + <> = <>$.",
+    growth(-1 / 7),
+    BEST,
+    -growth(-1 / 7),
+    shortfall(-1 / 7),
+)
+h90 = np.arange(10_001)
+gap90 = median(10_001 * binom.pmf(h90, 10_000, 0.9), binom.pmf(h90, 10_000, 0.9))
+c.prose(
+    "on a coin with 90% heads the typical gap after 10,000 tosses is about <>.",
+    gap90,
+    about=True,
+)
+c.holds(
+    "about three times as large whenever the game gets ten times as long",
+    round(math.sqrt(10)) == 3,
+)
+
+# 5.6: the learner is a splitter over every chance between 0 and 1, exactly
+for heads, tails in ((3, 1), (7, 3), (0, 5)):
+    spread = (
+        2 ** (heads + tails)
+        * quad(lambda x, a=heads, b=tails: x**a * (1 - x) ** b, 0, 1)[0]
+    )
+    exact = (
+        2 ** (heads + tails)
+        * math.factorial(heads)
+        * math.factorial(tails)
+        / math.factorial(heads + tails + 1)
+    )
+    c.holds(
+        f"equal shares over every chance hold the learner's money after {heads} heads and {tails} tails",
+        abs(spread - exact) < 1e-12,
+    )
+
+# 5.7: practically nobody is ahead after 10,000 tosses at 30%
+h_all = np.arange(10_001)
+ahead = binom.pmf(h_all, 10_000, P)[
+    h_all * math.log(1.2 / 1.3) + (10_000 - h_all) * math.log(0.8 / 0.7) < 0
+].sum()
+c.holds(
+    f"about one gambler in nine million: one in {1 / ahead:,.0f}",
+    round(1 / ahead / 1e6) == 9,
+)
+c.holds(
+    "the slow gambler costs about 0.083/k", abs(0.4**2 / (8 * P * Q) - 0.083) < 0.0005
+)
+
 
 c.finish()
