@@ -28,9 +28,11 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
       `posts/<slug>/index.qmd`, not a draft in a scratchpad
 - [x] Part 8 `favorable-games-boosted-trees`: two review rounds (7/6/7, then 8/7), all points worked in
 - [ ] **Checkpoint B:** Ravi reads Parts 1–7, the landing page and the edition
-- [ ] **The split into pages** (2026-12-20): Part 1 was the pilot, in five pages. Ravi approved the format
+- [x] **The split into pages** (2026-12-20): Part 1 was the pilot, in five pages. Ravi approved the format
       ("So much better, keep going like this"), so every part is cut the same way, one commit each. See
-      "The split into pages" at the end of this file. Its table "Progress of the split" says how far it is
+      "The split into pages" at the end of this file. All ten parts are cut (last: Part 10, `459fc196`),
+      and one reader has reviewed each part's pages, with every finding worked in (Parts 9 and 10 in the
+      two commits after it). **Next: the second pass below**
 - [ ] **Second pass, after the split is done** (Ravi, 2026-12-20: "Let's put expressions and their limits as
       number of tosses goes large in the prose. For example the mean and median in part 1. Do this for each
       part. Add some interactivity in each decimal post. Clarity is vitally important. You can do this after
@@ -476,7 +478,7 @@ before it. Commit one part at a time.
 | 7 | 7.1 `favorable-games-sawtooth` (Your Money Is a Number of Lottery Tickets), 7.2 `favorable-games-nearest-stone` (Bet to the Nearest Stepping Stone), 7.3 `favorable-games-the-triangles` (The Triangles, and the Missing Coin), 7.4 `favorable-games-kelly-catches-up` (With More Time, Kelly Catches Up), 7.5 `favorable-games-last-theorem` (Breiman's Last Theorem), 7.6 `favorable-games-press-play-7` (Press Play: A Few Tosses to the Goal) | `b5414f81` |
 | 8 | 8.1 `favorable-games-boosted-trees` (On Every Horse, Bet Its Chance), 8.2 `favorable-games-log-loss` (The Market Is a Forecaster Too), 8.3 `favorable-games-electricity` (Boosted Trees Bet on Electricity), 8.4 `favorable-games-too-sure` (Right More Often Than the Market, and Broke), 8.5 `favorable-games-check-the-chances` (Do the Chances Come True?), 8.6 `favorable-games-bet-half` (Bet Half, and Average the Two Forecasts), 8.7 `favorable-games-press-play-8` (Press Play: Three Horses, and How You Split) | `785b9f35` |
 | 9 | 9.1 `favorable-games-sp500` (A Day on the Stock Market Is a Toss), 9.2 `favorable-games-best-stake` (The Best Stake Is the Edge Divided by the Variance), 9.3 `favorable-games-six-tosses` (A Year of the Stock Market Is Worth Six Tosses), 9.4 `favorable-games-wrong-belief` (What a Wrong Belief Costs, and Why You Bet Half), 9.5 `favorable-games-wild-days` (The Last Month Is a Good Teacher of the Risk), 9.6 `favorable-games-follow-the-risk` (Twice as Wild, Half the Stake), 9.7 `favorable-games-the-test` (One History Is One Game), 9.8 `favorable-games-press-play-9` (Press Play: Thirty-Four Years of Wall Street) | `6b74b83e` |
-| 10 | 10.1 `favorable-games-spy-leaps` (An Option Pays Many Times Its Price, or Nothing), 10.2 `favorable-games-the-ceiling` (However Large the Prize, the Stake Has a Ceiling), 10.3 `favorable-games-hidden-loan` (An Option Is Stocks With a Hidden Loan), 10.4 `favorable-games-how-wild` (The Price Tells You How Wild the Year Will Be), 10.5 `favorable-games-several-bets` (Several Bets at the Same Time), 10.6 `favorable-games-worth-its-price` (Is the Option Worth Its Price? It Depends on the Crashes), 10.7 `favorable-games-options-test` (Four Gamblers Buy Options at the Real Prices), 10.8 `favorable-games-press-play-10` (Press Play: Savings, Stocks and an Option) | the commit after `6b74b83e` |
+| 10 | 10.1 `favorable-games-spy-leaps` (An Option Can Pay Many Times Its Price, or Nothing), 10.2 `favorable-games-the-ceiling` (However Large the Prize, the Stake Has a Ceiling), 10.3 `favorable-games-hidden-loan` (An Option Is Stocks With a Hidden Loan), 10.4 `favorable-games-how-wild` (The Price Is the Market's Forecast of How Wild the Year Will Be), 10.5 `favorable-games-several-bets` (Several Bets at the Same Time), 10.6 `favorable-games-worth-its-price` (Is the Option Worth Its Price? It Depends on the Crashes), 10.7 `favorable-games-options-test` (Four Gamblers Meet the Real Prices of Options), 10.8 `favorable-games-press-play-10` (Press Play: Savings, Stocks and an Option) | `459fc196` |
 
 **Conventions that Part 3 added.**
 
@@ -625,3 +627,26 @@ before it. Commit one part at a time.
   The same goes for `parts.yml`: `series-nav.lua` parses it on every page of the series, so one `\$` in a
   description there fails every render at the filter stage, after all the cells have run ("YAML parse
   exception … unknown escape character" under `main.lua`). Batch J lost five renders to it.
+
+**What the reader reviews of Parts 9 and 10 taught.** Five wrong statements and ten stumbles between
+the two reports (`split-part9-reader.md`, `split-part10-reader.md`), all worked in.
+
+- A rule that a later page refutes survives on the summary surfaces. "You need the option's loan"
+  was refuted on 10.6 by the post's own program, yet it was still in 10.5's subtitle, description,
+  cover title and three sentences, and in 10.8's eight lines. When a part's conclusion changes, grep
+  every summary: subtitle, description, cover title, "in three sentences", the eight lines, the ten
+  sentences.
+- A conclusion needs a home. Part 10 ended on the lab with no page that said what to do; 10.8 now has
+  "Stay below the ceiling, and compare the price with the right price", linking 10.2, 10.6 and 10.7.
+- A claim about a calibration plot needs its give-or-take. "From the fifth group on, the dots lie
+  close to the diagonal" failed at the seventh group with a fixed 6%; with the bootstrap give-or-take
+  (2,000 redraws, seed 1961), none of groups 5 to 10 is two away, and group 4 is 2.5 away.
+- One quantity, one number, across pages. 9.7 worked with a variance of a year that was not 9.2's.
+  It now uses 0.0344 everywhere, so its best stakes (87%, 145%) agree with the formula of 9.2, and the
+  program's grid answer (85%) is named as such.
+- A gambler keeps the name of the page that introduced them: the doubter of 9.7, not "a careful
+  gambler" on 10.6 and 10.7.
+- Each lab step says what the reader should see (9.8: 96%, less than a hundredth of a cent, a top
+  between 0% and more than 500%). `check_part9.mjs` asserts those outcomes.
+- Why half the stake doesn't halve the fall: say it in logs. A fall of 86% takes 1.98 off the log;
+  half of that is a fall of 63%, and the smaller drag takes it to 55%.

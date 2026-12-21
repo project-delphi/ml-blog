@@ -98,7 +98,7 @@ for k, end in enumerate(ends, 1):
     c.cell(f"tbl-payoff {end}: options", payoff / PRICE, in_options[k])
 c.holds("$8 is the mean cost for a fund of $100", round(100 * january.cost.mean()) == 8)
 c.prose(
-    "The option of 2013 cost <> for a fund of <>. For a fund of \\$100 that makes <>.",
+    "The option of 2013 cost <> for a fund of <>, which is <> for a fund of \\$100.",
     lucky.ask,
     lucky.spot,
     100 * lucky.ask / lucky.spot,
@@ -486,7 +486,7 @@ c.prose(
     8,
 )
 c.prose("If you believe in an edge of <>, the mean has to be <>.", 0.02, 1.02)
-c.prose("The row with <> is the one for a careful gambler.", past / 2)
+c.prose("The row with <> is the one for the doubter of", past / 2)
 c.prose(
     "Here \\$1 in options becomes <> on average, and \\$1 in stocks only <>.",
     means[0.047][0],
@@ -944,7 +944,16 @@ c.prose(
     early["edges"][0],
     about=True,
 )
-c.prose("So the program puts <> of their money into options.", early["splits"][0][1])
+c.prose(
+    "So the program puts <> of their money into options and the other <> into stocks.",
+    early["splits"][0][1],
+    early["splits"][0][0],
+)
+c.prose(
+    "In 2001 the program put <> into options and in 2002 <>, and the rest into stocks each time.",
+    early["splits"][1][1],
+    early["splits"][2][1],
+)
 c.holds(
     "the rest is in stocks",
     all(math.isclose(sum(split), 1) for split in early["splits"]),
@@ -1119,9 +1128,9 @@ made = np.concatenate(
     [rng.choice(factors, (2_000, 252)).prod(axis=1) for _ in range(20)]
 )
 worth = np.maximum(made / made.mean() - 1, 0).mean()
-c.holds("about 7.40", abs(100 * single["option"] - 7.40) < 0.06)
 c.prose(
-    "The right price for them is about \\$7.40, and not <>. So at <> the option is still too expensive,",
+    "The right price for them is about <>, and not <>. So at <> the option is still too expensive,",
+    100 * single["option"],
     8 * means[0][0],
     8,
 )
@@ -1321,13 +1330,19 @@ mistake = {
 c.holds(f"tbl-mistake as read: {mistake}", len(mistake) == 3)
 stay, wilder_ = zip(*mistake.values())
 c.prose(
-    "they get <> and not <>, so they give up <>. If they get wilder, they get <> and not <>, so they give up <>.",
+    "they get <> and not <>, so they give up <>. If they get wilder, they get <> and not <>, so they give up about <>.",
     stay[1],
     max(stay),
     max(stay) - stay[1],
     wilder_[1],
     max(wilder_),
-    max(wilder_) - wilder_[1],
+    max(stock_row[1], option_row[1]) - five_row[1],
+    about=True,
+)
+c.prose(
+    "Without rounding, the two losses are <> and <>.)",
+    max(stock_row[0], option_row[0]) - five_row[0],
+    max(stock_row[1], option_row[1]) - five_row[1],
 )
 c.prose(
     "The two mistakes of the page cost <> and <>.",
@@ -1368,7 +1383,7 @@ c.prose(
 for said in (
     "a dollar in the option became \\$1.75 on average, and nothing five times.",
     "18 slips leave the best stake anywhere from 9% to 81%.",
-    "In 8,264 real years the option is worth \\$5.57 and costs \\$8,",
+    "In a bag of 8,264 years cut from 34 real ones the option is worth \\$5.57 and costs \\$8,",
     "the best stake of the 18 Januaries is 48%",
     "they lost 54% of their money in one year.",
 ):
@@ -1475,5 +1490,44 @@ c.cell("sd of the mean of 18 slips", january.option.std(ddof=0) / math.sqrt(18),
 c.cell("the same from the printed numbers", 1.34 / 4.24, "0.32")
 c.cell("years of days in the big bag", 8516 / 252, "34", about=True)
 c.holds("the big bag has one year for nearly every day", 8516 - 252 == 8264)
+
+
+# --- the reader's review of the split (split-part10-reader.md) ------------------------------------
+# 10.5: the best stake with stocks and a loan alone, finding 22
+three = np.array(
+    [[1, 0.75, 0.0], [1, 1.0, 0.0], [1, 1.25, 2.5]]
+)  # the small world of 10.5
+grid = np.arange(0, 3.0001, 0.005)
+alone = []
+for x in ((0.35, 0.2, 0.45), (0.3, 0.2, 0.5), (0.25, 0.2, 0.55), (0.2, 0.2, 0.6)):
+    rates = np.array(x) @ np.log(1 + np.outer(three[:, 1] - 1, grid))
+    alone.append(round(float(grid[np.argmax(rates)]), 3))
+c.holds(f"stocks and a loan alone: {alone}", alone == [0.5, 1.0, 1.5, 2.0])
+c.prose("the best stake would be <>, <>, <> and <> for the four edges.)", *alone)
+# 10.6: the wilder bag, finding 7
+stretch = found["wilder_bag"]["times"]
+c.prose("and move it <> times as far from the average log as it was.", stretch)
+toy = np.array([0.6, 0.9, 1.1, 1.3, 1.5])
+log_toy = np.log(toy)
+by_hand = np.exp(log_toy.mean() + stretch * (log_toy - log_toy.mean()))
+by_hand = by_hand / by_hand.mean() * toy.mean()
+c.holds(
+    "the recipe in words is the one of favgames.leaps.wilder",
+    np.allclose(by_hand, L.wilder(toy, stretch)),
+)
+# 10.8: the spread of the factor if stocks and options were independent, finding 37
+small = np.array([0.25, 0.20, 0.55])
+var_stocks = small @ three[:, 1] ** 2 - (small @ three[:, 1]) ** 2
+var_option = small @ three[:, 2] ** 2 - (small @ three[:, 2]) ** 2
+c.cell("the variance of stocks in the small world", var_stocks, "0.044")
+c.cell("the variance of options in the small world", var_option, "1.55")
+c.prose(
+    r"would give $\sqrt{0.7^2 \times 0.044 + 0.1^2 \times 1.55} = <>$.",
+    math.sqrt(0.49 * var_stocks + 0.01 * var_option),
+)
+c.holds(
+    "the same from the printed numbers",
+    round(math.sqrt(0.49 * 0.044 + 0.01 * 1.55), 2) == 0.19,
+)
 
 c.finish()
