@@ -4528,4 +4528,443 @@ SPECS["9.7"] = {
   ],
 };
 
+// --- Part 10: options on the S&P 500, where a year is a slip from a bag ---------------------
+// The real pages read the 18 Januaries of cache/leaps-bets.csv: the option bought on the first
+// trading day of January with the strike nearest the price of the fund, kept to its last day.
+
+// the year, and what $1 became in the option, in stocks and in the savings account
+export const JAN10 = [
+  [2008, 0, 0.656851, 1.01384],
+  [2009, 1.434209, 1.247349, 1.001484],
+  [2010, 1.195841, 1.143071, 1.00137],
+  [2011, 0, 1.024595, 1.000514],
+  [2012, 1.34821, 1.170971, 1.000864],
+  [2013, 4.294134, 1.277651, 1.000568],
+  [2014, 2.209808, 1.145001, 1.000317],
+  [2015, 0, 0.998722, 1.000521],
+  [2016, 1.62446, 1.144546, 1.003215],
+  [2017, 3.078406, 1.216459, 1.009478],
+  [2018, 0, 0.948512, 1.019743],
+  [2019, 3.514232, 1.323134, 1.020975],
+  [2020, 2.434287, 1.156392, 1.003619],
+  [2021, 3.495893, 1.31261, 1.000447],
+  [2022, 0, 0.810112, 1.020912],
+  [2023, 2.169296, 1.260002, 1.052624],
+  [2024, 2.827663, 1.252807, 1.051887],
+  [2025, 1.867806, 1.182253, 1.04203],
+];
+const avg10 = (g) => JAN10.reduce((s, r) => s + g(r), 0) / JAN10.length;
+// E[O_k], the chance p that the option pays anything, E[V_k] and mu = E[log V_k]
+export const BAG10 = { option: avg10((r) => r[1]), pays: avg10((r) => (r[1] > 0 ? 1 : 0)), stocks: avg10((r) => r[2]), mu: avg10((r) => Math.log(r[2])) };
+// Part 10.1: all in the option every year, a dollar keeps anything only if every option paid,
+// so P(Z_n > 0) = P(N_n = n) = p^n. The gambler in the middle: the middle of all 18^n products
+// for n = 1 and 2; from n = 3 on fewer than half hold anything, since p^3 < 1/2.
+export function optionMiddle10(n) {
+  if (Math.pow(BAG10.pays, n) < 0.5) return -Infinity;
+  let all = [1];
+  for (let k = 0; k < n; k++) all = all.flatMap((v) => JAN10.map((r) => v * r[1]));
+  all.sort((a, b) => a - b);
+  const m = all.length / 2;
+  const mid = all.length % 2 ? all[Math.floor(m)] : (all[m - 1] + all[m]) / 2;
+  return mid > 0 ? Math.log(mid) : -Infinity;
+}
+export const holdsAnything10 = (n) => chanceFromLog(n * Math.log(BAG10.pays));
+const STOPS101 = [1, 2, 3, 4, 5, 7, 10, 15, 18, 25, 30, 40, 50, 58, 75, 100];
+const NAMED101 = { 1: "a year", 18: "as many as the real Januaries", 58: "the mean passes the world's GDP" };
+SPECS["10.1"] = {
+  title: "As n grows: all in the option, or all in stocks, year after year",
+  note:
+    "Every year is a slip drawn from the bag of the 18 Januaries from 2008 to 2025, independently of the other years, and you put all your money into the option, or all of it into stocks. Top: the mean of what a dollar becomes in the option and in stocks, and the gambler in the middle in stocks, on a log scale. The dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the chance that you still hold anything. The years run on a log scale.",
+  n: { label: "Years, n", axis: "years, n", max: 100, value: 1, stops: STOPS101, fmt: yearsFmt9(NAMED101) },
+  params: [],
+  panels: [
+    {
+      kind: "log",
+      label: "a dollar becomes",
+      hline: 0,
+      world: true,
+      series: [
+        { label: "option: the mean", colour: "c3", f: (n) => n * Math.log(BAG10.option) },
+        { label: "stocks: the mean", colour: "c2", dash: true, f: (n) => n * Math.log(BAG10.stocks) },
+        { label: "stocks: the gambler in the middle", colour: "c1", f: (n) => n * BAG10.mu },
+      ],
+    },
+    {
+      kind: "prob",
+      label: "chance",
+      series: [
+        { label: "all in the option: holds anything", colour: "c3", f: (n) => holdsAnything10(n).p },
+        { label: "all in stocks: holds anything", colour: "c1", dash: true, f: () => 1 },
+      ],
+    },
+  ],
+  tiles: [
+    { label: "All in the option: the mean of what $1 becomes", value: (n) => fmtMoney(n * Math.log(BAG10.option)), log: (n) => n * Math.log(BAG10.option), limit: () => "grows without limit, like 1.75ⁿ" },
+    { label: "All in the option: the chance of holding anything", value: (n) => fmtChance(holdsAnything10(n)), limit: () => "goes to 0, like (13/18)ⁿ" },
+    { label: "All in the option: the gambler in the middle", value: (n) => fmtMoney(optionMiddle10(n)), hint: () => "$0 from 3 years on, when fewer than half hold anything" },
+    { label: "All in stocks: the gambler in the middle", value: (n) => fmtMoney(n * BAG10.mu), log: (n) => n * BAG10.mu, limit: () => "grows without limit, like 1.11ⁿ" },
+  ],
+};
+
+// Part 10.2: a long shot, bet again and again. You decide the stake f; the bet gives p and o.
+// A win multiplies your money by 1 + (o - 1) f and a loss by 1 - f, so Z_n = g(N_n), with the
+// functions of Part 2.1: logMean, logMiddle, chanceAhead. No win yet: P(N_n = 0) = q^n.
+export const PRIZES10 = [2, 3, 5, 11, 20, 50, 100, 1000, 10000, 1000000];
+const prize10 = (P) => PRIZES10[P.oi];
+export const noWinYet10 = (n, p) => chanceFromLog(n * Math.log1p(-p));
+const fmtKelly10 = (v) => (v <= 0 ? "0%, no edge" : String(Number((v * 100).toPrecision(6))) + "%");
+SPECS["10.2"] = {
+  title: "As n grows: a long shot, bet again and again",
+  note:
+    "Every bet wins with the chance p, and then a dollar that you staked becomes o dollars; if it loses, the dollar is gone. You stake the share f of your money every time. Top: the mean of what a dollar becomes, the gambler in the middle, and the gambler in the middle at Kelly's stake, on a log scale. The dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the chance of being ahead of your starting dollar, and the chance that no bet has won yet. The bets run on a log scale.",
+  n: { label: "Bets, n", axis: "bets, n", max: 10000, value: 10 },
+  params: [
+    { key: "p", label: "Chance of a win, p", min: 0.01, max: 0.5, step: 0.01, value: 0.1, fmt: two },
+    { key: "oi", label: "A winning $1 becomes o dollars", min: 0, max: PRIZES10.length - 1, step: 1, value: 6, fmt: (i) => "$" + PRIZES10[i].toLocaleString("en-US") },
+    { key: "f", label: "Your stake, f", min: 0.01, max: 0.99, step: 0.01, value: 0.09, fmt: pct },
+  ],
+  panels: [
+    {
+      kind: "log",
+      label: "a dollar becomes",
+      hline: 0,
+      world: true,
+      series: [
+        { label: "the mean", colour: "c3", f: (n, P) => logMean(n, P.f, P.p, prize10(P)) },
+        { label: "the gambler in the middle", colour: "c1", f: (n, P) => logMiddle(n, P.f, P.p, prize10(P)) },
+        { label: "the middle, at Kelly's stake", colour: "c2", dash: true, f: (n, P) => n * growthAtOdds(P.p, prize10(P)) },
+      ],
+    },
+    {
+      kind: "prob",
+      label: "chance",
+      series: [
+        { label: "ahead of your dollar", colour: "c1", f: (n, P) => chanceAhead(n, P.f, P.p, prize10(P)).p },
+        { label: "no win yet", colour: "c3", dash: true, f: (n, P) => noWinYet10(n, P.p).p },
+      ],
+    },
+  ],
+  tiles: [
+    {
+      label: "The mean of what $1 becomes",
+      value: (n, P) => fmtMoney(logMean(n, P.f, P.p, prize10(P))),
+      log: (n, P) => logMean(n, P.f, P.p, prize10(P)),
+      limit: (P) => toward(P.p * prize10(P) - 1, "grows without limit, like [1 + (po − 1)f]ⁿ", "shrinks toward 0, like [1 + (po − 1)f]ⁿ", "stays 1"),
+    },
+    {
+      label: "The gambler in the middle",
+      value: (n, P) => fmtMoney(logMiddle(n, P.f, P.p, prize10(P))),
+      log: (n, P) => logMiddle(n, P.f, P.p, prize10(P)),
+      limit: (P) => `${toward(growthAt(P.f, P.p, prize10(P)), "grows without limit", "shrinks toward 0", "stays 1")}. Kelly's stake: ${fmtKelly10(kellyAtOdds(P.p, prize10(P)))}`,
+    },
+    { label: "Chance of being ahead of your dollar", value: (n, P) => fmtChance(chanceAhead(n, P.f, P.p, prize10(P))), limit: (P) => aheadLimit({ ...P, o: prize10(P) }) },
+    { label: "Chance that no bet has won yet", value: (n, P) => fmtChance(noWinYet10(n, P.p)), limit: () => "goes to 0, like qⁿ" },
+  ],
+};
+
+// Part 10.3: the small world played year after year. The fund ends a year at $120 or $80, and
+// the option with the strike $100 costs $10, so a dollar in options becomes $2 or $0. A stake f
+// in options multiplies your money by 1 + f or 1 - f: Part 1's coin, and the same as 5f in
+// stocks, whose year multiplies it by 1 + 0.2 (5f) or 1 - 0.2 (5f). So Z_n = g(N_n) at even money.
+const brink10 = (p) => criticalAtOdds(p, 2);
+SPECS["10.3"] = {
+  title: "As n grows: the small world, year after year",
+  note:
+    "Every year the fund starts at $100 and ends at $120, with the chance p, or at $80. The option with the strike $100 costs $10, so a dollar in options becomes $2 or nothing. You put the share f of your money into options every year. Top: the mean of what a dollar becomes, the gambler in the middle, and the gambler in the middle at Kelly's stake, on a log scale. Bottom: the chance of being ahead of your starting dollar. The years run on a log scale.",
+  n: { label: "Years, n", axis: "years, n", max: 10000, value: 10 },
+  params: [
+    { key: "p", label: "Chance that the fund rises, p", min: 0.4, max: 0.75, step: 0.01, value: 0.6, fmt: two },
+    { key: "f", label: "Your stake in options, f", min: 0.01, max: 0.99, step: 0.01, value: 0.2, fmt: pct },
+  ],
+  panels: [
+    {
+      kind: "log",
+      label: "a dollar becomes",
+      hline: 0,
+      world: true,
+      series: [
+        { label: "the mean", colour: "c3", f: (n, P) => logMean(n, P.f, P.p) },
+        { label: "the gambler in the middle", colour: "c1", f: (n, P) => logMiddle(n, P.f, P.p) },
+        { label: "the middle, at Kelly's stake", colour: "c2", dash: true, f: (n, P) => n * growthAtOdds(P.p, 2) },
+      ],
+    },
+    { kind: "prob", label: "chance", series: [{ label: "ahead of your dollar", colour: "c1", f: (n, P) => chanceAhead(n, P.f, P.p).p }] },
+  ],
+  tiles: [
+    {
+      label: "The same bet in stocks",
+      value: (n, P) => pct(5 * P.f),
+      hint: (P) => (brink10(P.p) > 0 ? `the brink: about ${Math.round(100 * brink10(P.p))}% in options, ${5 * Math.round(100 * brink10(P.p))}% in stocks` : P.p < 0.5 - 1e-9 ? "stocks lose on average: every stake shrinks the gambler in the middle" : "no edge: every stake shrinks the gambler in the middle"),
+    },
+    { label: "The mean of what $1 becomes", value: (n, P) => fmtMoney(logMean(n, P.f, P.p)), log: (n, P) => logMean(n, P.f, P.p), limit: (P) => toward(2 * P.p - 1, "grows without limit", "shrinks toward 0", "stays 1") },
+    { label: "The gambler in the middle", value: (n, P) => fmtMoney(logMiddle(n, P.f, P.p)), log: (n, P) => logMiddle(n, P.f, P.p), limit: (P) => toward(growthAt(P.f, P.p, 2), "grows without limit", "shrinks toward 0", "stays 1") },
+    { label: "Chance of being ahead of your dollar", value: (n, P) => fmtChance(chanceAhead(n, P.f, P.p)), limit: (P) => aheadLimit({ ...P, o: 2 }) },
+  ],
+};
+
+// Part 10.4: the seller of the option, year after year. A quiet year moves the fund by $10 and a
+// wild year by $40. Selling for the price c and building the option, the seller is left with
+// c - |x - 100| / 2: c - 5 in a quiet year and c - 20 in a wild one. With N_n wild years out of
+// n, they hold (c - 5) n - 15 N_n dollars, and they are ahead when N_n < n (c - 5) / 15.
+const QUIET10 = 10;
+const WILD10 = 40;
+export const sellerYear10 = (P) => P.c - QUIET10 / 2 - ((WILD10 - QUIET10) / 2) * P.w;
+// P(N_n < n (c - 5) / 15), with N_n ~ Binomial(n, w)
+export function sellerAhead10(n, P) {
+  const lim = (n * (P.c - QUIET10 / 2)) / ((WILD10 - QUIET10) / 2);
+  if (lim <= 0) return { p: 0, q: 1, logp: -Infinity, logq: 0 };
+  const k = Math.ceil(lim - 1e-9); // ahead when N_n <= k - 1
+  if (k > n) return { p: 1, q: 0, logp: 0, logq: -Infinity };
+  const t = headsAtLeast(n, k, P.w);
+  return { p: t.q, q: t.p, logp: t.logq, logq: t.logp };
+}
+// the middle 95% of the seller's dollars per year, from the 2.5% and 97.5% points of N_n
+const sellerBand10 = (n, P) => [P.c - QUIET10 / 2 - (15 * heads8(n, P.w, 0.975)) / n, P.c - QUIET10 / 2 - (15 * heads8(n, P.w, 0.025)) / n];
+const moneyFmt10 = (v) => "$" + (Number.isInteger(v) ? String(v) : v.toFixed(2));
+SPECS["10.4"] = {
+  title: "As n grows: the seller of the option, year after year",
+  note:
+    "Every year is quiet, and moves the fund by $10, or wild, with the chance p_wild, and moves it by $40. The seller sells the option with the strike $100 every January at the Market's price, builds it with half a piece of the fund and a loan, and puts aside what is left at the end of the year. Top: the seller's dollars per year, averaged over the n years, with the band that holds the middle 95%. Bottom: the chance that the seller is ahead after n years. The years run on a log scale.",
+  n: { label: "Years, n", axis: "years, n", max: 10000, value: 1 },
+  params: [
+    { key: "c", label: "The Market's price of the option", min: 5, max: 20, step: 0.5, value: 10, fmt: moneyFmt10 },
+    { key: "w", label: "Chance of a wild year, p_wild", min: 0.01, max: 0.99, step: 0.01, value: 0.25, fmt: two },
+  ],
+  panels: [
+    {
+      kind: "lin",
+      label: "the seller's dollars per year",
+      hline: 0,
+      band: { colour: "c1", f: (n, P) => sellerBand10(n, P) },
+      series: [{ label: "the mean", colour: "c1", f: (n, P) => sellerYear10(P) }],
+    },
+    { kind: "prob", label: "chance", series: [{ label: "the seller is ahead", colour: "c1", f: (n, P) => sellerAhead10(n, P).p }] },
+  ],
+  tiles: [
+    { label: "How far the fund moves in a year, on average", value: (n, P) => moneyFmt10(QUIET10 + (WILD10 - QUIET10) * P.w), hint: (P) => `the price of ${moneyFmt10(P.c)} pays for a move of ${moneyFmt10(2 * P.c)}` },
+    { label: "The seller's mean in a year", value: (n, P) => fmtSignedDollars(sellerYear10(P)), hint: () => "the same in every year" },
+    { label: "The seller's mean after n years", value: (n, P) => fmtSignedDollars(n * sellerYear10(P)), limit: (P) => toward(sellerYear10(P), "grows like n", "falls like n", "stays $0") },
+    { label: "Chance that the seller is ahead", value: (n, P) => fmtChance(sellerAhead10(n, P)), limit: (P) => toward(sellerYear10(P), "goes to 1", "goes to 0", "closes in on ½") },
+  ],
+};
+
+// Part 10.5: the small world with three ends, $75, $100 or $125, year after year. Your belief e
+// is the edge of stocks: the chances are p = (0.4 - 2e, 0.2, 0.4 + 2e). One gambler holds the
+// share s in stocks, the other s/5 in options, and both keep the rest in savings: the same mean,
+// since the option magnifies the edge five times. N_{n,i} counts the years that ended in end i,
+// so each multiple is a function of the counts: Z_n = v_1^N_{n,1} v_2^N_{n,2} v_3^N_{n,3}.
+export function world10(P) {
+  const p = [0.4 - 2 * P.e, 0.2, 0.4 + 2 * P.e];
+  const t = P.s / 5;
+  const stocks = [1 - 0.25 * P.s, 1, 1 + 0.25 * P.s];
+  const option = [1 - t, 1 - t, 1 + 1.5 * t];
+  const mean = p[0] * stocks[0] + p[1] * stocks[1] + p[2] * stocks[2];
+  const mu = (v) => p.reduce((acc, pi, i) => acc + pi * Math.log(v[i]), 0);
+  return { p, stocks, option, mean, muStocks: mu(stocks), muOption: mu(option) };
+}
+// P(the stocks gambler is ahead of the options gambler after n years): the log of the ratio is
+// l_1 N_{n,1} + l_2 N_{n,2} + l_3 N_{n,3}, with l_i = log(stocks_i / option_i). With N_{n,3} = n -
+// N_{n,1} - N_{n,2}, it is above 0 when N_{n,1} < (l_3 n + (l_2 - l_3) N_{n,2}) / (l_3 - l_1). Given
+// N_{n,2} = y, N_{n,1} is binomial with n - y tries and the chance p_1 / (p_1 + p_3).
+export function stocksAhead10(n, P) {
+  const W = world10(P);
+  const l = W.stocks.map((v, i) => Math.log(v / W.option[i]));
+  const D = l[2] - l[0];
+  const q1 = W.p[0] / (W.p[0] + W.p[2]);
+  const sd = Math.sqrt(n * W.p[1] * (1 - W.p[1]));
+  const lo = Math.max(0, Math.floor(n * W.p[1] - 9 * sd - 1));
+  const hi = Math.min(n, Math.ceil(n * W.p[1] + 9 * sd + 1));
+  let sum = 0;
+  for (let y = lo; y <= hi; y++) {
+    const py = Math.exp(logPmf(n, y, W.p[1]));
+    if (py < 1e-300) continue;
+    const k = Math.ceil((l[2] * n + (l[1] - l[2]) * y) / D - 1e-9); // ahead when N_{n,1} <= k - 1
+    const below = k <= 0 ? 0 : k > n - y ? 1 : headsAtLeast(n - y, k, q1).q;
+    sum += py * below;
+  }
+  return Math.min(1, sum);
+}
+const ahead10 = (n, P) => chanceFromLog(Math.log(Math.max(stocksAhead10(n, P), 1e-300)));
+const EDGE10 = { key: "e", label: "Your belief: the edge of stocks", min: 0, max: 0.1, step: 0.005, value: 0.025, fmt: (v) => String(Number((v * 100).toFixed(1))) + "%" };
+const S10 = { key: "s", label: "Stake in stocks, s (in options: s/5)", min: 0.05, max: 1, step: 0.05, value: 0.5, fmt: pct };
+SPECS["10.5"] = {
+  title: "As n grows: stocks against options, with the same mean",
+  note:
+    "Every year the fund ends at $75, $100 or $125, and a dollar in options becomes $2.50 or nothing. One gambler holds the share s in stocks, the other s/5 in options, and both keep the rest in the savings account, so both have the same mean. Top: the mean, and the two gamblers in the middle, on a log scale. Bottom: the chance that the gambler with stocks is ahead of the gambler with options, worked out exactly from the counts of the three ends. The years run on a log scale.",
+  n: { label: "Years, n", axis: "years, n", max: 10000, value: 10 },
+  params: [EDGE10, S10],
+  panels: [
+    {
+      kind: "log",
+      label: "a dollar becomes",
+      hline: 0,
+      world: true,
+      series: [
+        { label: "the mean, for both", colour: "c3", f: (n, P) => n * Math.log(world10(P).mean) },
+        { label: "the middle, with stocks", colour: "c1", f: (n, P) => n * world10(P).muStocks },
+        { label: "the middle, with options", colour: "c2", dash: true, f: (n, P) => n * world10(P).muOption },
+      ],
+    },
+    { kind: "prob", label: "chance", series: [{ label: "stocks ahead of options", colour: "c1", f: (n, P) => stocksAhead10(n, P) }] },
+  ],
+  tiles: [
+    { label: "The mean, for both", value: (n, P) => fmtMoney(n * Math.log(world10(P).mean)), log: (n, P) => n * Math.log(world10(P).mean), limit: (P) => toward(P.e, "grows without limit", "shrinks", "stays 1") },
+    { label: "The gambler in the middle, with stocks", value: (n, P) => fmtMoney(n * world10(P).muStocks), log: (n, P) => n * world10(P).muStocks, hint: (P) => `a growth rate of ${fmtRate4(world10(P).muStocks)} a year` },
+    { label: "The gambler in the middle, with options", value: (n, P) => fmtMoney(n * world10(P).muOption), log: (n, P) => n * world10(P).muOption, hint: (P) => `a growth rate of ${fmtRate4(world10(P).muOption)} a year` },
+    { label: "Chance that stocks are ahead of options", value: (n, P) => fmtChance(ahead10(n, P)), limit: (P) => toward(world10(P).muStocks - world10(P).muOption, "goes to 1, slowly", "goes to 0", "closes in on ½") },
+  ],
+};
+
+// Part 10.6: the bag of 8,264 years of Part 10.6, made wilder by t (every log moved t times as far
+// from the mean log, and the mean kept), with an edge of 4.7% and the option at $8. For every t:
+// t, the right price of the option for a fund of $100, the growth rates of 100% in stocks, of 95%
+// in stocks with 5% in options, and of 20% in options with 80% in savings, and the mean and the
+// standard deviation of the yearly log lead of 100% in stocks over 20% in options
+// (scratchpad/mk10.py, from cache/sp500-days.csv.gz)
+export const WILDER10 = [
+  [1.0, 5.5675, 0.033677, 0.029173, -0.004157, 0.037834, 0.124583],
+  [1.01, 5.6201, 0.033438, 0.029129, -0.003246, 0.036683, 0.125567],
+  [1.02, 5.6728, 0.033197, 0.029081, -0.002338, 0.035535, 0.126552],
+  [1.03, 5.7254, 0.032954, 0.029030, -0.001433, 0.034387, 0.127537],
+  [1.04, 5.7779, 0.032709, 0.028976, -0.000532, 0.033240, 0.128522],
+  [1.05, 5.8304, 0.032461, 0.028919, 0.000367, 0.032095, 0.129507],
+  [1.06, 5.8828, 0.032212, 0.028860, 0.001262, 0.030950, 0.130492],
+  [1.07, 5.9352, 0.031960, 0.028797, 0.002154, 0.029806, 0.131477],
+  [1.08, 5.9875, 0.031706, 0.028732, 0.003043, 0.028663, 0.132462],
+  [1.09, 6.0398, 0.031451, 0.028664, 0.003930, 0.027520, 0.133445],
+  [1.1, 6.0920, 0.031192, 0.028593, 0.004815, 0.026378, 0.134427],
+  [1.11, 6.1441, 0.030932, 0.028520, 0.005695, 0.025237, 0.135411],
+  [1.12, 6.1962, 0.030670, 0.028443, 0.006572, 0.024098, 0.136395],
+  [1.13, 6.2483, 0.030406, 0.028363, 0.007446, 0.022960, 0.137380],
+  [1.14, 6.3003, 0.030139, 0.028281, 0.008316, 0.021823, 0.138365],
+  [1.15, 6.3523, 0.029870, 0.028196, 0.009184, 0.020686, 0.139349],
+  [1.16, 6.4042, 0.029600, 0.028108, 0.010049, 0.019551, 0.140334],
+  [1.17, 6.4561, 0.029327, 0.028017, 0.010911, 0.018416, 0.141318],
+  [1.18, 6.5079, 0.029052, 0.027923, 0.011770, 0.017282, 0.142301],
+  [1.19, 6.5596, 0.028775, 0.027826, 0.012625, 0.016149, 0.143286],
+  [1.2, 6.6113, 0.028495, 0.027727, 0.013478, 0.015018, 0.144270],
+  [1.21, 6.6630, 0.028214, 0.027625, 0.014327, 0.013888, 0.145255],
+  [1.22, 6.7146, 0.027931, 0.027520, 0.015173, 0.012758, 0.146240],
+  [1.23, 6.7661, 0.027645, 0.027412, 0.016016, 0.011629, 0.147225],
+  [1.24, 6.8176, 0.027358, 0.027301, 0.016857, 0.010500, 0.148208],
+  [1.25, 6.8690, 0.027068, 0.027188, 0.017695, 0.009373, 0.149193],
+  [1.26, 6.9204, 0.026776, 0.027071, 0.018529, 0.008247, 0.150178],
+  [1.27, 6.9717, 0.026483, 0.026952, 0.019361, 0.007122, 0.151163],
+  [1.28, 7.0230, 0.026187, 0.026831, 0.020189, 0.005997, 0.152148],
+  [1.29, 7.0742, 0.025889, 0.026706, 0.021015, 0.004874, 0.153133],
+  [1.3, 7.1254, 0.025589, 0.026579, 0.021837, 0.003752, 0.154119],
+  [1.31, 7.1766, 0.025287, 0.026448, 0.022655, 0.002632, 0.155106],
+  [1.32, 7.2276, 0.024983, 0.026315, 0.023471, 0.001512, 0.156094],
+  [1.33, 7.2787, 0.024677, 0.026179, 0.024283, 0.000394, 0.157081],
+  [1.34, 7.3297, 0.024369, 0.026040, 0.025092, -0.000724, 0.158069],
+  [1.35, 7.3806, 0.024058, 0.025899, 0.025898, -0.001840, 0.159058],
+  [1.36, 7.4315, 0.023746, 0.025754, 0.026701, -0.002954, 0.160048],
+  [1.37, 7.4823, 0.023432, 0.025607, 0.027499, -0.004068, 0.161039],
+  [1.38, 7.5331, 0.023115, 0.025457, 0.028295, -0.005180, 0.162030],
+  [1.39, 7.5838, 0.022797, 0.025304, 0.029088, -0.006291, 0.163022],
+  [1.4, 7.6345, 0.022477, 0.025148, 0.029877, -0.007400, 0.164015],
+  [1.41, 7.6851, 0.022154, 0.024990, 0.030663, -0.008509, 0.165009],
+  [1.42, 7.7357, 0.021830, 0.024829, 0.031445, -0.009615, 0.166004],
+  [1.43, 7.7863, 0.021503, 0.024664, 0.032225, -0.010721, 0.166999],
+  [1.44, 7.8367, 0.021175, 0.024498, 0.033001, -0.011827, 0.167994],
+  [1.45, 7.8872, 0.020844, 0.024328, 0.033775, -0.012931, 0.168990],
+  [1.46, 7.9376, 0.020512, 0.024156, 0.034545, -0.014034, 0.169987],
+  [1.47, 7.9879, 0.020177, 0.023981, 0.035313, -0.015136, 0.170984],
+  [1.48, 8.0382, 0.019841, 0.023804, 0.036079, -0.016238, 0.171980],
+  [1.49, 8.0885, 0.019502, 0.023623, 0.036841, -0.017339, 0.172977],
+  [1.5, 8.1387, 0.019161, 0.023440, 0.037600, -0.018439, 0.173975],
+  [1.51, 8.1889, 0.018819, 0.023255, 0.038356, -0.019537, 0.174974],
+  [1.52, 8.2390, 0.018474, 0.023066, 0.039109, -0.020634, 0.175974],
+  [1.53, 8.2890, 0.018128, 0.022875, 0.039860, -0.021732, 0.176973],
+  [1.54, 8.3391, 0.017779, 0.022682, 0.040608, -0.022829, 0.177971],
+  [1.55, 8.3890, 0.017429, 0.022486, 0.041353, -0.023924, 0.178971],
+  [1.56, 8.4390, 0.017077, 0.022287, 0.042096, -0.025019, 0.179971],
+  [1.57, 8.4888, 0.016722, 0.022085, 0.042835, -0.026112, 0.180973],
+  [1.58, 8.5387, 0.016366, 0.021881, 0.043571, -0.027205, 0.181975],
+  [1.59, 8.5885, 0.016007, 0.021674, 0.044304, -0.028297, 0.182977],
+  [1.6, 8.6382, 0.015647, 0.021464, 0.045035, -0.029388, 0.183981],
+];
+export const wildRow10 = (t) => WILDER10[Math.round((t - 1) * 100)];
+// P(100% in stocks is ahead of 20% in options after n years), by the bell curve
+export const stocksOverOptions10 = (n, t) => {
+  const r = wildRow10(t);
+  return bell9((r[5] * Math.sqrt(n)) / r[6]);
+};
+const STOPS106 = [1, 2, 3, 5, 7, 10, 15, 20, 25, 34, 50, 75, 100, 150, 200, 300, 500, 1000];
+SPECS["10.6"] = {
+  title: "As n grows: three splits, in years as wild as you choose",
+  note:
+    "Every year is drawn from the bag of 8,264 years, made wilder by the factor that you choose: at ×1.00 it is the old bag, and at ×1.47 the option's right price is $8. Your edge is 4.7%, and the option costs $8. Top: what a dollar becomes for the gambler in the middle with each of three splits, counted against the savings account, on a log scale; the split with 20% in options keeps the other 80% in savings. Bottom: the chance that 100% in stocks is ahead of 20% in options, by the bell curve. The years run on a log scale.",
+  n: { label: "Years, n", axis: "years, n", max: 1000, value: 10, stops: STOPS106, fmt: yearsFmt9({ 34: "as long as our data" }) },
+  params: [{ key: "t", label: "How wild the years are", min: 1, max: 1.6, step: 0.01, value: 1, fmt: (v) => "×" + v.toFixed(2) }],
+  panels: [
+    {
+      kind: "log",
+      label: "a dollar becomes, against savings",
+      hline: 0,
+      world: true,
+      series: [
+        { label: "100% in stocks", colour: "c1", f: (n, P) => n * wildRow10(P.t)[2] },
+        { label: "95% in stocks, 5% in options", colour: "c2", dash: true, f: (n, P) => n * wildRow10(P.t)[3] },
+        { label: "20% in options", colour: "c3", f: (n, P) => n * wildRow10(P.t)[4] },
+      ],
+    },
+    { kind: "prob", label: "chance", series: [{ label: "100% in stocks ahead of 20% in options", colour: "c1", f: (n, P) => stocksOverOptions10(n, P.t).p }] },
+  ],
+  tiles: [
+    { label: "The right price of the option in these years", value: (n, P) => "$" + wildRow10(P.t)[1].toFixed(2), hint: () => "it costs $8" },
+    { label: "The gambler in the middle, 100% in stocks", value: (n, P) => fmtMoney(n * wildRow10(P.t)[2]), log: (n, P) => n * wildRow10(P.t)[2], hint: (P) => `a growth rate of ${fmtRate4(wildRow10(P.t)[2])} a year` },
+    { label: "The gambler in the middle, 20% in options", value: (n, P) => fmtMoney(n * wildRow10(P.t)[4]), log: (n, P) => n * wildRow10(P.t)[4], hint: (P) => `a growth rate of ${fmtRate4(wildRow10(P.t)[4])} a year` },
+    { label: "Chance that 100% in stocks is ahead of 20% in options", value: (n, P) => fmtChance(stocksOverOptions10(n, P.t)), limit: (P) => toward(wildRow10(P.t)[5], "goes to 1", "goes to 0", "stays ½") },
+  ],
+};
+
+// Part 10.7: the four games of the test, with the coming years drawn from a game's own 18. For
+// each game: its month, the mean and the standard deviation of a year's log lead of the believer
+// over the holder, the growth rates of the believer and of the holder, and the number of years in
+// which the believer lost more than half (from cache/leaps.json, test, the paths)
+export const GAMES10 = [
+  ["January", 0.074954, 0.322425, 0.179647, 0.104693, 1],
+  ["April", 0.023423, 0.260058, 0.128959, 0.105536, 0],
+  ["July", 0.029239, 0.236667, 0.145282, 0.116043, 0],
+  ["October", 0.077377, 0.28823, 0.200183, 0.122806, 0],
+];
+export const believerAhead10 = (n, g) => bell9((GAMES10[g][1] * Math.sqrt(n)) / GAMES10[g][2]);
+export const sureYears10 = (g) => Math.pow((1.645 * GAMES10[g][2]) / GAMES10[g][1], 2);
+export const deepYear10 = (n, g) => (GAMES10[g][5] === 0 ? { p: 0, q: 1, logp: -Infinity, logq: 0 } : chanceFromLog(Math.log(-Math.expm1(n * Math.log1p(-GAMES10[g][5] / 18)))));
+const STOPS107 = [1, 2, 3, 5, 7, 10, 15, 18, 25, 34, 50, 75, 100, 150, 200, 300, 500, 1000];
+SPECS["10.7"] = {
+  title: "As n grows: the believer against the holder",
+  note:
+    "Every coming year is drawn from the 18 years of the game that you choose, with the believer's split and the holder's result of that year. Top: what a dollar becomes for the believer in the middle and for the holder in the middle, on a log scale. The dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the chance that the believer is ahead of the holder, by the bell curve, and the chance of at least one year in which the believer loses more than half. The years run on a log scale.",
+  n: { label: "Years, n", axis: "years, n", max: 1000, value: 18, stops: STOPS107, fmt: yearsFmt9({ 18: "as long as the test" }) },
+  params: [{ key: "g", label: "The game starts in", min: 0, max: 3, step: 1, value: 0, fmt: (i) => GAMES10[i][0] }],
+  panels: [
+    {
+      kind: "log",
+      label: "a dollar becomes",
+      hline: 0,
+      world: true,
+      series: [
+        { label: "the believer in the middle", colour: "c3", f: (n, P) => n * GAMES10[P.g][3] },
+        { label: "the holder in the middle", colour: "c1", f: (n, P) => n * GAMES10[P.g][4] },
+      ],
+    },
+    {
+      kind: "prob",
+      label: "chance",
+      series: [
+        { label: "the believer is ahead", colour: "c3", f: (n, P) => believerAhead10(n, P.g).p },
+        { label: "a year that loses more than half", colour: "c2", dash: true, f: (n, P) => deepYear10(n, P.g).p },
+      ],
+    },
+  ],
+  tiles: [
+    { label: "A year's lead of the believer, in logs", value: (n, P) => "+" + GAMES10[P.g][1].toFixed(3), hint: (P) => `give or take ${GAMES10[P.g][2].toFixed(3)}` },
+    { label: "The believer in the middle, for every $1 of the holder", value: (n, P) => fmtMoney(n * GAMES10[P.g][1]), limit: () => "grows without limit" },
+    { label: "Chance that the believer is ahead", value: (n, P) => fmtChance(believerAhead10(n, P.g)), limit: () => "goes to 1" },
+    { label: "Years until the believer is 95% sure to be ahead", value: (n, P) => Math.round(sureYears10(P.g)).toLocaleString("en-US"), hint: () => "by the bell curve" },
+  ],
+};
+
 export { coinGrowth, criticalFraction, kellyFraction, growthStar, mulberry32, growthAt, kellyAtOdds, growthAtOdds, criticalAtOdds };

@@ -85,6 +85,7 @@ import {
   tenAhead8,
   tenTop8,
   stretch9, bagBehind9, DAY9, COIN9, coinGrowth9, coinMean9, coinAhead9, coinShare9, BOX9, best9, top9, holder9, pastSd9, pastWrong9, pastGrowth9, EDGES9, BELIEF9, HILL9, look9, LOOK_ALL9, edgeOff9, follow9, FOLLOWER9, hillGrowth9, aheadHolder9, aheadSaver9, sureYears9,
+  JAN10, BAG10, optionMiddle10, holdsAnything10, PRIZES10, noWinYet10, sellerYear10, sellerAhead10, world10, stocksAhead10, WILDER10, wildRow10, stocksOverOptions10, GAMES10, believerAhead10, sureYears10, deepYear10, logMean, logMiddle, growthAt, kellyAtOdds, growthAtOdds, criticalAtOdds,
 } from "./nkit.js";
 import { mulberry32 } from "./favkit.js";
 import { raceBill } from "./favkit.js";
@@ -1204,6 +1205,175 @@ function normalBelow8(z) {
   return 0.5 - (s * h) / 3 / Math.sqrt(2 * Math.PI);
 }
 
+// Part 10: every table of the labs, rebuilt from the caches, and every chance by brute force
+{
+  const near = (a, b, tol) => Math.abs(a - b) <= tol;
+  const rel = (a, b, tol) => Math.abs(a - b) <= tol * Math.abs(b) + 1e-12;
+  const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
+  const sdOf = (a) => {
+    const m = mean(a);
+    return Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / a.length);
+  };
+  // 10.1: the 18 Januaries of cache/leaps-bets.csv
+  const csv = readFileSync(new URL("../cache/leaps-bets.csv", import.meta.url), "utf8").trim().split("\n");
+  const head = csv[0].split(",");
+  const col = (k) => head.indexOf(k);
+  const jan = csv
+    .slice(1)
+    .map((l) => l.split(","))
+    .filter((r) => Number(r[col("month")]) === 1 && Number(r[col("wanted")]) === 1)
+    .map((r) => [Number(r[col("year")]), Number(r[col("option")]), Number(r[col("stocks")]), Number(r[col("savings")])]);
+  holds(
+    "10.1: JAN10 is the 18 Januaries of leaps-bets.csv, to six decimals",
+    jan.length === 18 && JAN10.length === 18 && jan.every((r, i) => r[0] === JAN10[i][0] && [1, 2, 3].every((c) => near(r[c], JAN10[i][c], 5e-7))),
+  );
+  holds(
+    "10.1: BAG10 from the slips: E[O_k] = 1.74968, p = 13/18, E[V_k] = 1.1262, mu = 0.1047",
+    near(BAG10.option, 1.74968, 5e-6) && near(BAG10.pays, 13 / 18, 1e-12) && near(BAG10.stocks, 1.12617, 5e-6) && near(BAG10.mu, 0.104693, 5e-6),
+  );
+  {
+    const middleOf = (n) => {
+      let all = [1];
+      for (let k = 0; k < n; k++) all = all.flatMap((v) => jan.map((r) => v * r[1]));
+      all.sort((a, b) => a - b);
+      const m = all.length / 2;
+      return all.length % 2 ? all[Math.floor(m)] : (all[m - 1] + all[m]) / 2;
+    };
+    holds(
+      "10.1: the gambler in the middle all in the option: the middle slip, the middle of 324 products, and 0 from 3 years on",
+      near(Math.exp(optionMiddle10(1)), middleOf(1), 1e-9) && near(Math.exp(optionMiddle10(2)), middleOf(2), 1e-9) && middleOf(3) === 0 && optionMiddle10(3) === -Infinity && optionMiddle10(20) === -Infinity,
+    );
+    holds("10.1: P(Z_n > 0) = P(N_n = n) = p^n, against the binomial", [1, 3, 10, 18, 58].every((n) => rel(holdsAnything10(n).p, pmf(n, n, 13 / 18), 1e-9)));
+    holds("10.1: the mean is the chance of holding anything times the mean of a paying slip to the n", [1, 3, 18].every((n) => rel(Math.pow(BAG10.option, n), Math.pow(13 / 18, n) * Math.pow((BAG10.option * 18) / 13, n), 1e-12)));
+  }
+  // 10.2: the long shot, Z_n = g(N_n): the chance of being ahead and of no win yet, against sums of the binomial
+  {
+    const aheadBrute = (n, f, p, o) => {
+      let s = 0;
+      for (let h = 0; h <= n; h++) if (h * Math.log1p((o - 1) * f) + (n - h) * Math.log1p(-f) > 0) s += pmf(n, h, p);
+      return s;
+    };
+    const cases = [
+      [10, 0.09, 0.1, 100],
+      [30, 0.09, 0.1, 100],
+      [100, 0.09, 0.1, 100],
+      [10, 0.5, 0.1, 100],
+      [30, 0.5, 0.1, 100],
+      [100, 0.5, 0.1, 100],
+      [300, 0.5, 0.1, 1e6],
+      [40, 0.3, 0.2, 11],
+    ];
+    holds("10.2: P(g(N_n) > 1), the chance of being ahead, against a sum of the binomial", cases.every(([n, f, p, o]) => near(chanceAhead(n, f, p, o).p, aheadBrute(n, f, p, o), 1e-10)));
+    holds("10.2: no win yet is P(N_n = 0) = q^n", [10, 22, 100].every((n) => rel(noWinYet10(n, 0.1).p, pmf(n, 0, 0.1), 1e-9)));
+    holds(
+      "10.2: the mean is the sum of g(h) binom(n, h, p), and the middle is g(np)",
+      [10, 30].every((n) => {
+        let m = 0;
+        for (let h = 0; h <= n; h++) m += Math.pow(1 + 99 * 0.09, h) * Math.pow(0.91, n - h) * pmf(n, h, 0.1);
+        return rel(Math.exp(logMean(n, 0.09, 0.1, 100)), m, 1e-9) && rel(logMiddle(n, 0.09, 0.1, 100), 0.1 * n * Math.log1p(99 * 0.09) + 0.9 * n * Math.log1p(-0.09), 1e-12);
+      }),
+    );
+    holds("10.2: Kelly's stake p - q/(o - 1): 9.09% at a prize of $100, 9.99991% at $1,000,000, and the middle stops growing at 32%", near(kellyAtOdds(0.1, 100), 1 / 11, 1e-12) && near(kellyAtOdds(0.1, 1e6), 0.1 - 0.9 / 999999, 1e-15) && near(criticalAtOdds(0.1, 100), 0.3215, 5e-4));
+    holds("10.2: the prizes of the slider", PRIZES10.join(",") === "2,3,5,11,20,50,100,1000,10000,1000000");
+  }
+  // 10.3: f in options and 5f in stocks are the same function of N_n
+  {
+    const same = [0.05, 0.2, 0.39, 0.5].every((f) => [0, 3, 7, 10].every((h) => {
+      const opt = Math.pow(1 - f + 2 * f, h) * Math.pow(1 - f, 10 - h);
+      const stk = Math.pow(1 + 0.2 * 5 * f, h) * Math.pow(1 - 0.2 * 5 * f, 10 - h);
+      return rel(opt, stk, 1e-12);
+    }));
+    holds("10.3: a dollar in options becomes $2 or $0, and f in options is 5f in stocks, toss by toss", same);
+    holds("10.3: the brink at p = 0.6 is about 39% in options", near(criticalAtOdds(0.6, 2), 0.38939, 5e-5));
+  }
+  // 10.4: the seller holds (c - 5) n - 15 N_n, and is ahead when that is above 0
+  {
+    const brute = (n, c, w) => {
+      let s = 0;
+      for (let h = 0; h <= n; h++) if ((c - 5) * n - 15 * h > 1e-9) s += pmf(n, h, w);
+      return s;
+    };
+    const cases = [[1, 10, 0.25], [10, 10, 0.25], [100, 10, 0.25], [3, 10, 0.25], [30, 10, 0.4], [100, 10, 0.4], [300, 12, 0.4], [10, 5, 0.3], [10, 20, 0.9]];
+    holds("10.4: the chance that the seller is ahead, against a sum of the binomial", cases.every(([n, c, w]) => near(sellerAhead10(n, { c, w }).p, brute(n, c, w), 1e-10)));
+    holds("10.4: the seller's mean in a year is c - 5 - 15 p_wild: $1.25, -$1 and $1", near(sellerYear10({ c: 10, w: 0.25 }), 1.25, 1e-12) && near(sellerYear10({ c: 10, w: 0.4 }), -1, 1e-12) && near(sellerYear10({ c: 12, w: 0.4 }), 1, 1e-12));
+    holds("10.4: the rule of the seller, 10 - |x - 100|/2, gives the third row of the insurance table", [50, 80, 100, 120, 140].map((x) => 10 - Math.abs(x - 100) / 2).join(",") === "-15,0,10,0,-10");
+    const band = SPECS["10.4"].panels[0].band.f(1000, { c: 10, w: 0.25 });
+    holds("10.4: at 1,000 years the band of the middle 95% lies above $0, around $1.25", band[0] > 0 && band[0] < 1.25 && band[1] > 1.25);
+  }
+  // 10.5: the chance that stocks are ahead of options, by a double sum over the multinomial counts
+  {
+    const brute = (n, P) => {
+      const W = world10(P);
+      return multiAhead(n, W.p, W.stocks.map((v, i) => Math.log(v / W.option[i])));
+    };
+    const cases = [[1, { e: 0.025, s: 0.5 }], [10, { e: 0.025, s: 0.5 }], [100, { e: 0.025, s: 0.5 }], [300, { e: 0.025, s: 0.5 }], [100, { e: 0, s: 0.5 }], [200, { e: 0.1, s: 1 }], [50, { e: 0.05, s: 0.2 }]];
+    holds("10.5: the chance that stocks are ahead of options, against a double sum over the multinomial counts", cases.every(([n, P]) => near(stocksAhead10(n, P), brute(n, P), 1e-9)));
+    const W = world10({ e: 0.025, s: 0.5 });
+    holds("10.5: both gamblers have the mean factor 1.0125, and the growth rates 0.0063 and 0.0049", near(W.mean, 1.0125, 1e-12) && near(W.p.reduce((s, p, i) => s + p * W.option[i], 0), 1.0125, 1e-12) && near(W.muStocks, 0.006266, 5e-7) && near(W.muOption, 0.004945, 5e-7));
+    holds("10.5: the same mean at every edge and stake", [0, 0.05, 0.1].every((e) => [0.1, 0.5, 1].every((s) => {
+      const V = world10({ e, s });
+      return near(V.mean, V.p.reduce((acc, p, i) => acc + p * V.option[i], 0), 1e-12);
+    })));
+    holds("10.5: stocks are ahead for 95 gamblers in 100 first at 4,168 years, about 4,200", stocksAhead10(4167, { e: 0.025, s: 0.5 }) < 0.95 && stocksAhead10(4168, { e: 0.025, s: 0.5 }) >= 0.95);
+  }
+  // 10.6: WILDER10, rebuilt from the days: years of 252 days, made wilder, at an edge of 4.7%
+  {
+    const days = gunzipSync(readFileSync(new URL("../cache/sp500-days.csv.gz", import.meta.url))).toString("utf8").trim().split("\n");
+    const hd = days[0].split(",");
+    const [ib, ix] = ["bill", "extra"].map((k) => hd.indexOf(k));
+    const lr = days.slice(1).map((l) => {
+      const r = l.split(",");
+      return Math.log((1 + Number(r[ib]) + Number(r[ix])) / (1 + Number(r[ib])));
+    });
+    const c = [0];
+    for (const v of lr) c.push(c[c.length - 1] + v);
+    const years = [];
+    for (let i = 252; i < lr.length; i++) years.push(Math.exp(c[i + 1] - c[i + 1 - 252]));
+    holds(`10.6: ${years.length} years of 252 days`, years.length === 8264);
+    const ly = years.map(Math.log);
+    const mly = mean(ly);
+    const my = mean(years);
+    const bad = [];
+    for (const row of WILDER10) {
+      const t = row[0];
+      const moved0 = t === 1 ? years.slice() : ly.map((v) => Math.exp(mly + t * (v - mly)));
+      const mm = mean(moved0);
+      const b = moved0.map((v) => (v / mm) * (t === 1 ? 1 : my));
+      const bm = mean(b);
+      const fair = b.map((v) => v / bm);
+      const price = 100 * mean(fair.map((v) => Math.max(v - 1, 0)));
+      const moved = fair.map((v) => v * 1.047);
+      const call = moved.map((v) => Math.max(v - 1, 0) / 0.08);
+      const lS = moved.map(Math.log);
+      const lF = moved.map((v, i) => Math.log(0.95 * v + 0.05 * call[i]));
+      const lO = call.map((v) => Math.log(0.8 + 0.2 * v));
+      const gap = lS.map((v, i) => v - lO[i]);
+      const ok = near(price, row[1], 6e-5) && near(mean(lS), row[2], 6e-7) && near(mean(lF), row[3], 6e-7) && near(mean(lO), row[4], 6e-7) && near(mean(gap), row[5], 6e-7) && near(sdOf(gap), row[6], 6e-7);
+      if (!ok) bad.push(String(t));
+    }
+    holds(`10.6: every row of WILDER10 from the days${bad.length ? ": " + bad.slice(0, 4).join(", ") : ""}`, bad.length === 0 && WILDER10.length === 61);
+    holds("10.6: at 1.47 the right price is nearly $8, and the two splits grow equally between 1.33 and 1.34", near(wildRow10(1.47)[1], 8, 0.02) && wildRow10(1.33)[5] > 0 && wildRow10(1.34)[5] < 0);
+    holds("10.6: the chance that stocks are ahead is the bell curve's above -mean sqrt(n)/sd", near(stocksOverOptions10(34, 1).p, 1 - normalBelow8(-(WILDER10[0][5] * Math.sqrt(34)) / WILDER10[0][6]), 1e-6));
+  }
+  // 10.7: GAMES10 from the paths of the test
+  {
+    const test = JSON.parse(readFileSync(new URL("../cache/leaps.json", import.meta.url), "utf8")).test;
+    const bad = [];
+    ["1", "4", "7", "10"].forEach((g, i) => {
+      const fb = test[g].believer.path.slice(1).map((v, k) => v / test[g].believer.path[k]);
+      const fh = test[g].holder.path.slice(1).map((v, k) => v / test[g].holder.path[k]);
+      const lead = fb.map((v, k) => Math.log(v / fh[k]));
+      const row = GAMES10[i];
+      const ok = fb.length === 18 && near(mean(lead), row[1], 6e-7) && near(sdOf(lead), row[2], 6e-7) && near(mean(fb.map(Math.log)), row[3], 6e-7) && near(mean(fh.map(Math.log)), row[4], 6e-7) && fb.filter((v) => v < 0.5).length === row[5];
+      if (!ok) bad.push(row[0]);
+    });
+    holds(`10.7: GAMES10 from the paths of the four games${bad.length ? ": " + bad.join(", ") : ""}`, bad.length === 0);
+    holds("10.7: after 18 years e^(18 x lead) is what really happened, $25.37 against $6.58", rel(Math.exp(18 * GAMES10[0][1]), 25.3722 / 6.58291, 1e-4));
+    holds("10.7: P(N_n >= 1) = 1 - (17/18)^n, against the binomial", [18, 50, 100].every((n) => rel(deepYear10(n, 0).p, 1 - pmf(n, 0, 1 / 18), 1e-9)));
+    holds("10.7: 95% sure after about 50, 334, 177 and 38 years", [50.07, 333.57, 177.29, 37.55].every((v, g) => near(sureYears10(g), v, 0.01)));
+  }
+}
+
 // --- 2. the steps of each page against the tiles ------------------------------------------
 
 const ROOT = new URL("../../../", import.meta.url);
@@ -1253,6 +1423,13 @@ const SLUG = {
   "9.5": "favorable-games-wild-days",
   "9.6": "favorable-games-follow-the-risk",
   "9.7": "favorable-games-the-test",
+  "10.1": "favorable-games-spy-leaps",
+  "10.2": "favorable-games-the-ceiling",
+  "10.3": "favorable-games-hidden-loan",
+  "10.4": "favorable-games-how-wild",
+  "10.5": "favorable-games-several-bets",
+  "10.6": "favorable-games-worth-its-price",
+  "10.7": "favorable-games-options-test",
 };
 
 // [page, n, settings, tile, what the tile reads, what the page says]
@@ -2174,6 +2351,146 @@ const STEPS = [
   ["9.7", 106, { f: 4.5 }, 1, "0.43", "| $1.4 \\times 10^{-4}$ | 0.9983 | 0.95 | 0.43 |"],
   ["9.7", 106, { f: 1.325 }, 3, "33", "| never | 33 | 106 | never |"],
   ["9.7", 106, { f: 2.65 }, 3, "106", "| never | 33 | 106 | never |"],
+  ["10.1", 1, {}, 0, "×1.75", "All in the option, the mean is ×1.75, and 0.72 of the gamblers hold anything."],
+  ["10.1", 1, {}, 1, "0.72", "All in the option, the mean is ×1.75, and 0.72 of the gamblers hold anything."],
+  ["10.1", 1, {}, 2, "×1.75", "The gambler in the middle holds ×1.75 too."],
+  ["10.1", 3, {}, 0, "×5.36", "The mean is ×5.36, but the chance of holding anything has fallen to 0.38."],
+  ["10.1", 3, {}, 1, "0.38", "The mean is ×5.36, but the chance of holding anything has fallen to 0.38."],
+  ["10.1", 3, {}, 2, "0", "So the gambler in the middle holds 0."],
+  ["10.1", 18, {}, 0, "×23,619", "The mean is ×23,619, and the chance of holding anything is 0.0029."],
+  ["10.1", 18, {}, 1, "0.0029", "The mean is ×23,619, and the chance of holding anything is 0.0029."],
+  ["10.1", 18, {}, 3, "×6.58", "All in stocks, the gambler in the middle holds ×6.58."],
+  ["10.1", 58, {}, 1, "6.4 × 10⁻⁹", "The mean passes the world's GDP for a year, and the chance of holding anything is 6.4 × 10⁻⁹."],
+  ["10.1", 10, {}, 0, "×269", "| ×1.75 | ×5.36 | ×269 | ×23,619 | grows without limit |"],
+  ["10.1", 10, {}, 2, "0", "| ×1.75 | \\$0 | \\$0 | \\$0 | \\$0 from 3 years on |"],
+  ["10.1", 3, {}, 3, "×1.37", "| ×1.11 | ×1.37 | ×2.85 | ×6.58 | grows without limit, more slowly than the mean |"],
+  ["10.1", 10, {}, 3, "×2.85", "| ×1.11 | ×1.37 | ×2.85 | ×6.58 | grows without limit, more slowly than the mean |"],
+  ["10.1", 1, {}, 3, "×1.11", "| ×1.11 | ×1.37 | ×2.85 | ×6.58 | grows without limit, more slowly than the mean |"],
+  ["10.2", 10, { p: 0.1, oi: 6, f: 0.09 }, 1, "×4.24", "The gambler in the middle holds ×4.24. The chance of being ahead is 0.65, and the chance that no bet has won yet is 0.35."],
+  ["10.2", 10, { p: 0.1, oi: 6, f: 0.09 }, 2, "0.65", "The gambler in the middle holds ×4.24. The chance of being ahead is 0.65, and the chance that no bet has won yet is 0.35."],
+  ["10.2", 10, { p: 0.1, oi: 6, f: 0.09 }, 3, "0.35", "The gambler in the middle holds ×4.24. The chance of being ahead is 0.65, and the chance that no bet has won yet is 0.35."],
+  ["10.2", 1000, { p: 0.1, oi: 6, f: 0.09 }, 2, "1 − 3.8 × 10⁻¹³", "The chance of being ahead is now $1 - 3.8 \\times 10^{-13}$, and the chance of no win yet is $1.7 \\times 10^{-46}$."],
+  ["10.2", 1000, { p: 0.1, oi: 6, f: 0.09 }, 3, "1.7 × 10⁻⁴⁶", "The chance of being ahead is now $1 - 3.8 \\times 10^{-13}$, and the chance of no win yet is $1.7 \\times 10^{-46}$."],
+  ["10.2", 1000, { p: 0.1, oi: 6, f: 0.5 }, 1, "×2.5 × 10⁻¹⁰¹", "the gambler in the middle holds $2.5 \\times 10^{-101}$ of their dollar, and the chance of being ahead falls to $2.8 \\times 10^{-7}$."],
+  ["10.2", 1000, { p: 0.1, oi: 6, f: 0.5 }, 2, "2.8 × 10⁻⁷", "the gambler in the middle holds $2.5 \\times 10^{-101}$ of their dollar, and the chance of being ahead falls to $2.8 \\times 10^{-7}$."],
+  ["10.2", 10, { p: 0.1, oi: 6, f: 0.09 }, 0, "×377", "| ×377 | $\\times 5.4 \\times 10^{7}$ | $\\times 5.9 \\times 10^{25}$ | $\\times 4.8 \\times 10^{257}$ | grows without limit |"],
+  ["10.2", 30, { p: 0.1, oi: 6, f: 0.09 }, 0, "×5.4 × 10⁷", "| ×377 | $\\times 5.4 \\times 10^{7}$ | $\\times 5.9 \\times 10^{25}$ | $\\times 4.8 \\times 10^{257}$ | grows without limit |"],
+  ["10.2", 100, { p: 0.1, oi: 6, f: 0.09 }, 0, "×5.9 × 10²⁵", "| ×377 | $\\times 5.4 \\times 10^{7}$ | $\\times 5.9 \\times 10^{25}$ | $\\times 4.8 \\times 10^{257}$ | grows without limit |"],
+  ["10.2", 1000, { p: 0.1, oi: 6, f: 0.09 }, 0, "×4.8 × 10²⁵⁷", "| ×377 | $\\times 5.4 \\times 10^{7}$ | $\\times 5.9 \\times 10^{25}$ | $\\times 4.8 \\times 10^{257}$ | grows without limit |"],
+  ["10.2", 30, { p: 0.1, oi: 6, f: 0.09 }, 1, "×76.3", "| ×4.24 | ×76.3 | $\\times 1.9 \\times 10^{6}$ | $\\times 5.6 \\times 10^{62}$ | grows without limit |"],
+  ["10.2", 100, { p: 0.1, oi: 6, f: 0.09 }, 1, "×1.9 × 10⁶", "| ×4.24 | ×76.3 | $\\times 1.9 \\times 10^{6}$ | $\\times 5.6 \\times 10^{62}$ | grows without limit |"],
+  ["10.2", 1000, { p: 0.1, oi: 6, f: 0.09 }, 1, "×5.6 × 10⁶²", "| ×4.24 | ×76.3 | $\\times 1.9 \\times 10^{6}$ | $\\times 5.6 \\times 10^{62}$ | grows without limit |"],
+  ["10.2", 30, { p: 0.1, oi: 6, f: 0.09 }, 2, "0.82", "| 0.65 | 0.82 | 0.992 | $1 - 3.8 \\times 10^{-13}$ | goes to 1, because $c$ is below $p$ |"],
+  ["10.2", 10, { p: 0.1, oi: 6, f: 0.5 }, 0, "×2.5 × 10⁷", "| $\\times 2.5 \\times 10^{7}$ | $\\times 1.6 \\times 10^{22}$ | $\\times 1.1 \\times 10^{74}$ | $\\times 2.3 \\times 10^{740}$ | grows without limit, faster |"],
+  ["10.2", 30, { p: 0.1, oi: 6, f: 0.5 }, 0, "×1.6 × 10²²", "| $\\times 2.5 \\times 10^{7}$ | $\\times 1.6 \\times 10^{22}$ | $\\times 1.1 \\times 10^{74}$ | $\\times 2.3 \\times 10^{740}$ | grows without limit, faster |"],
+  ["10.2", 100, { p: 0.1, oi: 6, f: 0.5 }, 0, "×1.1 × 10⁷⁴", "| $\\times 2.5 \\times 10^{7}$ | $\\times 1.6 \\times 10^{22}$ | $\\times 1.1 \\times 10^{74}$ | $\\times 2.3 \\times 10^{740}$ | grows without limit, faster |"],
+  ["10.2", 1000, { p: 0.1, oi: 6, f: 0.5 }, 0, "×2.3 × 10⁷⁴⁰", "| $\\times 2.5 \\times 10^{7}$ | $\\times 1.6 \\times 10^{22}$ | $\\times 1.1 \\times 10^{74}$ | $\\times 2.3 \\times 10^{740}$ | grows without limit, faster |"],
+  ["10.2", 10, { p: 0.1, oi: 6, f: 0.5 }, 1, "×0.0986", "| ×0.0986 | ×0.00096 | $\\times 8.7 \\times 10^{-11}$ | $\\times 2.5 \\times 10^{-101}$ | shrinks toward 0 |"],
+  ["10.2", 30, { p: 0.1, oi: 6, f: 0.5 }, 1, "×0.00096", "| ×0.0986 | ×0.00096 | $\\times 8.7 \\times 10^{-11}$ | $\\times 2.5 \\times 10^{-101}$ | shrinks toward 0 |"],
+  ["10.2", 100, { p: 0.1, oi: 6, f: 0.5 }, 1, "×8.7 × 10⁻¹¹", "| ×0.0986 | ×0.00096 | $\\times 8.7 \\times 10^{-11}$ | $\\times 2.5 \\times 10^{-101}$ | shrinks toward 0 |"],
+  ["10.2", 10, { p: 0.1, oi: 6, f: 0.5 }, 2, "0.26", "| 0.26 | 0.18 | 0.040 | $2.8 \\times 10^{-7}$ | goes to 0, because $c$ is above $p$ |"],
+  ["10.2", 30, { p: 0.1, oi: 6, f: 0.5 }, 2, "0.18", "| 0.26 | 0.18 | 0.040 | $2.8 \\times 10^{-7}$ | goes to 0, because $c$ is above $p$ |"],
+  ["10.2", 100, { p: 0.1, oi: 6, f: 0.5 }, 2, "0.04", "| 0.26 | 0.18 | 0.040 | $2.8 \\times 10^{-7}$ | goes to 0, because $c$ is above $p$ |"],
+  ["10.2", 30, { p: 0.1, oi: 6, f: 0.09 }, 3, "0.042", "| 0.35 | 0.042 | $2.7 \\times 10^{-5}$ | $1.7 \\times 10^{-46}$ | goes to 0 |"],
+  ["10.2", 100, { p: 0.1, oi: 6, f: 0.09 }, 3, "2.7 × 10⁻⁵", "| 0.35 | 0.042 | $2.7 \\times 10^{-5}$ | $1.7 \\times 10^{-46}$ | goes to 0 |"],
+  ["10.3", 10, { p: 0.6, f: 0.2 }, 0, "100%", "That is the same as 100% in stocks."],
+  ["10.3", 10, { p: 0.6, f: 0.2 }, 2, "×1.22", "The gambler in the middle holds ×1.22, and the chance of being ahead is 0.63."],
+  ["10.3", 10, { p: 0.6, f: 0.2 }, 3, "0.63", "The gambler in the middle holds ×1.22, and the chance of being ahead is 0.63."],
+  ["10.3", 1000, { p: 0.6, f: 0.2 }, 2, "×5.6 × 10⁸", "The gambler in the middle holds $\\times 5.6 \\times 10^{8}$, and the chance of being ahead is 0.9993."],
+  ["10.3", 1000, { p: 0.6, f: 0.2 }, 3, "0.9993", "The gambler in the middle holds $\\times 5.6 \\times 10^{8}$, and the chance of being ahead is 0.9993."],
+  ["10.3", 1000, { p: 0.6, f: 0.5 }, 0, "250%", "**Set the stake to 50%, the same as 250% in stocks.**"],
+  ["10.3", 1000, { p: 0.6, f: 0.5 }, 2, "×1.7 × 10⁻¹⁵", "the gambler in the middle holds $\\times 1.7 \\times 10^{-15}$, and the chance of being ahead is 0.024."],
+  ["10.3", 1000, { p: 0.6, f: 0.5 }, 3, "0.024", "the gambler in the middle holds $\\times 1.7 \\times 10^{-15}$, and the chance of being ahead is 0.024."],
+  ["10.3", 1000, { p: 0.5, f: 0.2 }, 1, "×1.00", "The mean stays ×1.00, but the gambler in the middle holds $\\times 1.4 \\times 10^{-9}$ after 1,000 years."],
+  ["10.3", 1000, { p: 0.5, f: 0.2 }, 2, "×1.4 × 10⁻⁹", "The mean stays ×1.00, but the gambler in the middle holds $\\times 1.4 \\times 10^{-9}$ after 1,000 years."],
+  ["10.3", 100, { p: 0.5, f: 0.2 }, 2, "×0.130", "the gambler in the middle holds 13 cents of their dollar after 100 years, and the chance of being ahead is 0.14."],
+  ["10.3", 100, { p: 0.5, f: 0.2 }, 3, "0.14", "the gambler in the middle holds 13 cents of their dollar after 100 years, and the chance of being ahead is 0.14."],
+  ["10.3", 10, { p: 0.6, f: 0.2 }, 1, "×1.48", "| ×1.48 | ×3.24 | ×50.5 | $\\times 1.1 \\times 10^{17}$ | grows without limit |"],
+  ["10.3", 30, { p: 0.6, f: 0.2 }, 1, "×3.24", "| ×1.48 | ×3.24 | ×50.5 | $\\times 1.1 \\times 10^{17}$ | grows without limit |"],
+  ["10.3", 100, { p: 0.6, f: 0.2 }, 1, "×50.5", "| ×1.48 | ×3.24 | ×50.5 | $\\times 1.1 \\times 10^{17}$ | grows without limit |"],
+  ["10.3", 1000, { p: 0.6, f: 0.2 }, 1, "×1.1 × 10¹⁷", "| ×1.48 | ×3.24 | ×50.5 | $\\times 1.1 \\times 10^{17}$ | grows without limit |"],
+  ["10.3", 30, { p: 0.6, f: 0.2 }, 2, "×1.83", "| ×1.22 | ×1.83 | ×7.49 | $\\times 5.6 \\times 10^{8}$ | grows without limit |"],
+  ["10.3", 100, { p: 0.6, f: 0.2 }, 2, "×7.49", "| ×1.22 | ×1.83 | ×7.49 | $\\times 5.6 \\times 10^{8}$ | grows without limit |"],
+  ["10.3", 30, { p: 0.6, f: 0.2 }, 3, "0.71", "| 0.63 | 0.71 | 0.82 | 0.9993 | goes to 1, because $c$ is below $p$ |"],
+  ["10.3", 100, { p: 0.6, f: 0.2 }, 3, "0.82", "| 0.63 | 0.71 | 0.82 | 0.9993 | goes to 1, because $c$ is below $p$ |"],
+  ["10.3", 10, { p: 0.6, f: 0.5 }, 1, "×2.59", "| ×2.59 | ×17.4 | ×13,781 | $\\times 2.5 \\times 10^{41}$ | grows without limit, faster |"],
+  ["10.3", 30, { p: 0.6, f: 0.5 }, 1, "×17.4", "| ×2.59 | ×17.4 | ×13,781 | $\\times 2.5 \\times 10^{41}$ | grows without limit, faster |"],
+  ["10.3", 100, { p: 0.6, f: 0.5 }, 1, "×13,781", "| ×2.59 | ×17.4 | ×13,781 | $\\times 2.5 \\times 10^{41}$ | grows without limit, faster |"],
+  ["10.3", 1000, { p: 0.6, f: 0.5 }, 1, "×2.5 × 10⁴¹", "| ×2.59 | ×17.4 | ×13,781 | $\\times 2.5 \\times 10^{41}$ | grows without limit, faster |"],
+  ["10.3", 10, { p: 0.6, f: 0.5 }, 2, "×0.712", "| ×0.712 | ×0.361 | ×0.0334 | $\\times 1.7 \\times 10^{-15}$ | shrinks toward 0 |"],
+  ["10.3", 30, { p: 0.6, f: 0.5 }, 2, "×0.361", "| ×0.712 | ×0.361 | ×0.0334 | $\\times 1.7 \\times 10^{-15}$ | shrinks toward 0 |"],
+  ["10.3", 100, { p: 0.6, f: 0.5 }, 2, "×0.0334", "| ×0.712 | ×0.361 | ×0.0334 | $\\times 1.7 \\times 10^{-15}$ | shrinks toward 0 |"],
+  ["10.3", 10, { p: 0.6, f: 0.5 }, 3, "0.38", "| 0.38 | 0.43 | 0.24 | 0.024 | goes to 0, because $c$ is above $p$ |"],
+  ["10.3", 30, { p: 0.6, f: 0.5 }, 3, "0.43", "| 0.38 | 0.43 | 0.24 | 0.024 | goes to 0, because $c$ is above $p$ |"],
+  ["10.3", 100, { p: 0.6, f: 0.5 }, 3, "0.24", "| 0.38 | 0.43 | 0.24 | 0.024 | goes to 0, because $c$ is above $p$ |"],
+  ["10.4", 1, { c: 10, w: 0.25 }, 0, "$17.50", "The fund moves \\$17.50 on average, less than the \\$20 that the price paid for."],
+  ["10.4", 1, { c: 10, w: 0.25 }, 2, "$1.25", "The seller's mean is \\$1.25, and the chance that they are ahead is 0.75."],
+  ["10.4", 1, { c: 10, w: 0.25 }, 3, "0.75", "The seller's mean is \\$1.25, and the chance that they are ahead is 0.75."],
+  ["10.4", 1000, { c: 10, w: 0.25 }, 2, "$1,250", "The seller's mean is \\$1,250, and the chance that they are ahead is $1 - 1.7 \\times 10^{-9}$."],
+  ["10.4", 1000, { c: 10, w: 0.25 }, 3, "1 − 1.7 × 10⁻⁹", "The seller's mean is \\$1,250, and the chance that they are ahead is $1 - 1.7 \\times 10^{-9}$."],
+  ["10.4", 1000, { c: 10, w: 0.4 }, 0, "$22", "Now the fund moves \\$22 on average."],
+  ["10.4", 1000, { c: 10, w: 0.4 }, 2, "−$1,000", "The seller's mean is −\\$1,000, and the chance that they are ahead is $7.2 \\times 10^{-6}$."],
+  ["10.4", 1000, { c: 10, w: 0.4 }, 3, "7.2 × 10⁻⁶", "The seller's mean is −\\$1,000, and the chance that they are ahead is $7.2 \\times 10^{-6}$."],
+  ["10.4", 1000, { c: 12, w: 0.4 }, 2, "$1,000", "The seller's mean turns to \\$1,000, and the chance that they are ahead is $1 - 1.0 \\times 10^{-5}$."],
+  ["10.4", 1000, { c: 12, w: 0.4 }, 3, "1 − 1.0 × 10⁻⁵", "The seller's mean turns to \\$1,000, and the chance that they are ahead is $1 - 1.0 \\times 10^{-5}$."],
+  ["10.4", 10, { c: 10, w: 0.25 }, 2, "$12.50", "| \\$1.25 | \\$12.50 | \\$125 | \\$1,250 | grows like $n$ |"],
+  ["10.4", 100, { c: 10, w: 0.25 }, 2, "$125", "| \\$1.25 | \\$12.50 | \\$125 | \\$1,250 | grows like $n$ |"],
+  ["10.4", 10, { c: 10, w: 0.25 }, 3, "0.78", "| 0.75 | 0.78 | 0.97 | $1 - 1.7 \\times 10^{-9}$ | goes to 1 |"],
+  ["10.4", 100, { c: 10, w: 0.25 }, 3, "0.97", "| 0.75 | 0.78 | 0.97 | $1 - 1.7 \\times 10^{-9}$ | goes to 1 |"],
+  ["10.4", 1, { c: 10, w: 0.4 }, 2, "−$1.00", "| −\\$1.00 | −\\$10.00 | −\\$100 | −\\$1,000 | falls like $n$ |"],
+  ["10.4", 10, { c: 10, w: 0.4 }, 2, "−$10.00", "| −\\$1.00 | −\\$10.00 | −\\$100 | −\\$1,000 | falls like $n$ |"],
+  ["10.4", 100, { c: 10, w: 0.4 }, 2, "−$100", "| −\\$1.00 | −\\$10.00 | −\\$100 | −\\$1,000 | falls like $n$ |"],
+  ["10.4", 1, { c: 10, w: 0.4 }, 3, "0.60", "| 0.60 | 0.38 | 0.091 | $7.2 \\times 10^{-6}$ | goes to 0 |"],
+  ["10.4", 10, { c: 10, w: 0.4 }, 3, "0.38", "| 0.60 | 0.38 | 0.091 | $7.2 \\times 10^{-6}$ | goes to 0 |"],
+  ["10.4", 100, { c: 10, w: 0.4 }, 3, "0.091", "| 0.60 | 0.38 | 0.091 | $7.2 \\times 10^{-6}$ | goes to 0 |"],
+  ["10.5", 10, { e: 0.025, s: 0.5 }, 0, "×1.13", "The mean is ×1.13 for both, and the chance that stocks are ahead is 0.60."],
+  ["10.5", 10, { e: 0.025, s: 0.5 }, 3, "0.60", "The mean is ×1.13 for both, and the chance that stocks are ahead is 0.60."],
+  ["10.5", 1000, { e: 0.025, s: 0.5 }, 1, "×527", "The gambler in the middle with stocks holds ×527, the one with options ×140, and the chance that stocks are ahead is 0.79."],
+  ["10.5", 1000, { e: 0.025, s: 0.5 }, 2, "×140", "The gambler in the middle with stocks holds ×527, the one with options ×140, and the chance that stocks are ahead is 0.79."],
+  ["10.5", 1000, { e: 0.025, s: 0.5 }, 3, "0.79", "The gambler in the middle with stocks holds ×527, the one with options ×140, and the chance that stocks are ahead is 0.79."],
+  ["10.5", 10000, { e: 0.025, s: 0.5 }, 3, "0.9946", "The chance is now 0.9946."],
+  ["10.5", 1000, { e: 0, s: 0.5 }, 0, "×1.00", "The mean stays ×1.00. Both gamblers in the middle shrink, the one with options faster, and stocks are ahead with the chance 0.73."],
+  ["10.5", 1000, { e: 0, s: 0.5 }, 3, "0.73", "The mean stays ×1.00. Both gamblers in the middle shrink, the one with options faster, and stocks are ahead with the chance 0.73."],
+  ["10.5", 100, { e: 0.025, s: 0.5 }, 0, "×3.46", "| ×1.13 | ×3.46 | ×248,332 | $\\times 8.9 \\times 10^{53}$ | grows without limit |"],
+  ["10.5", 1000, { e: 0.025, s: 0.5 }, 0, "×248,332", "| ×1.13 | ×3.46 | ×248,332 | $\\times 8.9 \\times 10^{53}$ | grows without limit |"],
+  ["10.5", 10000, { e: 0.025, s: 0.5 }, 0, "×8.9 × 10⁵³", "| ×1.13 | ×3.46 | ×248,332 | $\\times 8.9 \\times 10^{53}$ | grows without limit |"],
+  ["10.5", 10, { e: 0.025, s: 0.5 }, 1, "×1.06", "| ×1.06 | ×1.87 | ×527 | $\\times 1.6 \\times 10^{27}$ | grows without limit |"],
+  ["10.5", 100, { e: 0.025, s: 0.5 }, 1, "×1.87", "| ×1.06 | ×1.87 | ×527 | $\\times 1.6 \\times 10^{27}$ | grows without limit |"],
+  ["10.5", 10000, { e: 0.025, s: 0.5 }, 1, "×1.6 × 10²⁷", "| ×1.06 | ×1.87 | ×527 | $\\times 1.6 \\times 10^{27}$ | grows without limit |"],
+  ["10.5", 10, { e: 0.025, s: 0.5 }, 2, "×1.05", "| ×1.05 | ×1.64 | ×140 | $\\times 3.0 \\times 10^{21}$ | grows without limit, more slowly |"],
+  ["10.5", 100, { e: 0.025, s: 0.5 }, 2, "×1.64", "| ×1.05 | ×1.64 | ×140 | $\\times 3.0 \\times 10^{21}$ | grows without limit, more slowly |"],
+  ["10.5", 10000, { e: 0.025, s: 0.5 }, 2, "×3.0 × 10²¹", "| ×1.05 | ×1.64 | ×140 | $\\times 3.0 \\times 10^{21}$ | grows without limit, more slowly |"],
+  ["10.5", 100, { e: 0.025, s: 0.5 }, 3, "0.59", "| 0.60 | 0.59 | 0.79 | 0.9946 | goes to 1, slowly |"],
+  ["10.6", 10, { t: 1 }, 0, "$5.57", "The right price is \\$5.57."],
+  ["10.6", 10, { t: 1 }, 1, "×1.40", "The gambler in the middle with 100% in stocks holds ×1.40, the one with 20% in options ×0.959, and the chance that stocks are ahead is 0.83."],
+  ["10.6", 10, { t: 1 }, 2, "×0.959", "The gambler in the middle with 100% in stocks holds ×1.40, the one with 20% in options ×0.959, and the chance that stocks are ahead is 0.83."],
+  ["10.6", 10, { t: 1 }, 3, "0.83", "The gambler in the middle with 100% in stocks holds ×1.40, the one with 20% in options ×0.959, and the chance that stocks are ahead is 0.83."],
+  ["10.6", 34, { t: 1 }, 3, "0.96", "The chance that stocks are ahead is now 0.96."],
+  ["10.6", 34, { t: 1.47 }, 0, "$7.99", "The right price is \\$7.99, nearly the \\$8 that the option costs."],
+  ["10.6", 34, { t: 1.47 }, 1, "×1.99", "Now the gambler in the middle with options holds ×3.32 and the one with stocks ×1.99, but the chance that stocks are ahead is still 0.30."],
+  ["10.6", 34, { t: 1.47 }, 2, "×3.32", "Now the gambler in the middle with options holds ×3.32 and the one with stocks ×1.99, but the chance that stocks are ahead is still 0.30."],
+  ["10.6", 34, { t: 1.47 }, 3, "0.30", "Now the gambler in the middle with options holds ×3.32 and the one with stocks ×1.99, but the chance that stocks are ahead is still 0.30."],
+  ["10.6", 1000, { t: 1.33 }, 0, "$7.28", "The right price is \\$7.28, and the two splits grow at nearly the same rate. So even after 1,000 years the chance that stocks are ahead is only 0.53."],
+  ["10.6", 1000, { t: 1.33 }, 3, "0.53", "The right price is \\$7.28, and the two splits grow at nearly the same rate. So even after 1,000 years the chance that stocks are ahead is only 0.53."],
+  ["10.6", 100, { t: 1 }, 3, "0.9988", "| 0.83 | 0.96 | 0.9988 | $1 - 3.9 \\times 10^{-22}$ | goes to 1 |"],
+  ["10.6", 1000, { t: 1 }, 3, "1 − 3.9 × 10⁻²²", "| 0.83 | 0.96 | 0.9988 | $1 - 3.9 \\times 10^{-22}$ | goes to 1 |"],
+  ["10.7", 18, { g: 0 }, 1, "×3.85", "The believer in the middle holds ×3.85 for every dollar of the holder, and the chance that the believer is ahead is 0.84. To be 95% sure takes about 50 years."],
+  ["10.7", 18, { g: 0 }, 2, "0.84", "The believer in the middle holds ×3.85 for every dollar of the holder, and the chance that the believer is ahead is 0.84. To be 95% sure takes about 50 years."],
+  ["10.7", 18, { g: 0 }, 3, "50", "The believer in the middle holds ×3.85 for every dollar of the holder, and the chance that the believer is ahead is 0.84. To be 95% sure takes about 50 years."],
+  ["10.7", 50, { g: 0 }, 1, "×42.4", "The chance is now 0.95, and the believer in the middle holds ×42.4 for every dollar of the holder."],
+  ["10.7", 50, { g: 0 }, 2, "0.95", "The chance is now 0.95, and the believer in the middle holds ×42.4 for every dollar of the holder."],
+  ["10.7", 18, { g: 1 }, 0, "+0.023", "The lead is only 0.023 a year, so the believer holds ×1.52, the chance is 0.65, and to be 95% sure takes about 334 years."],
+  ["10.7", 18, { g: 1 }, 1, "×1.52", "The lead is only 0.023 a year, so the believer holds ×1.52, the chance is 0.65, and to be 95% sure takes about 334 years."],
+  ["10.7", 18, { g: 1 }, 2, "0.65", "The lead is only 0.023 a year, so the believer holds ×1.52, the chance is 0.65, and to be 95% sure takes about 334 years."],
+  ["10.7", 18, { g: 1 }, 3, "334", "The lead is only 0.023 a year, so the believer holds ×1.52, the chance is 0.65, and to be 95% sure takes about 334 years."],
+  ["10.7", 18, { g: 3 }, 0, "+0.077", "The lead is 0.077 a year. After 18 years the believer holds ×4.03, the chance is 0.87, and to be 95% sure takes about 38 years."],
+  ["10.7", 18, { g: 3 }, 1, "×4.03", "The lead is 0.077 a year. After 18 years the believer holds ×4.03, the chance is 0.87, and to be 95% sure takes about 38 years."],
+  ["10.7", 18, { g: 3 }, 2, "0.87", "The lead is 0.077 a year. After 18 years the believer holds ×4.03, the chance is 0.87, and to be 95% sure takes about 38 years."],
+  ["10.7", 18, { g: 3 }, 3, "38", "The lead is 0.077 a year. After 18 years the believer holds ×4.03, the chance is 0.87, and to be 95% sure takes about 38 years."],
+  ["10.7", 100, { g: 0 }, 1, "×1,800", "| ×3.85 | ×42.4 | ×1,800 | $\\times 3.6 \\times 10^{32}$ | grows without limit |"],
+  ["10.7", 1000, { g: 0 }, 1, "×3.6 × 10³²", "| ×3.85 | ×42.4 | ×1,800 | $\\times 3.6 \\times 10^{32}$ | grows without limit |"],
+  ["10.7", 100, { g: 0 }, 2, "0.99", "| 0.84 | 0.95 | 0.99 | $1 - 9.8 \\times 10^{-14}$ | goes to 1 |"],
+  ["10.7", 1000, { g: 0 }, 2, "1 − 9.8 × 10⁻¹⁴", "| 0.84 | 0.95 | 0.99 | $1 - 9.8 \\times 10^{-14}$ | goes to 1 |"],
 ];
 
 // [page, settings, tile, what the tile says as n grows, what the page says]
@@ -2293,6 +2610,34 @@ const LIMITS = [
   ["9.7", { f: 2.65 }, 1, "goes to 1", "| goes to 0 | goes to 1 | goes to 1 | goes to 0 |"],
   ["9.7", { f: 4.5 }, 1, "goes to 0", "| goes to 0 | goes to 1 | goes to 1 | goes to 0 |"],
   ["9.7", { f: 2.65 }, 3, "never below 100%, and never from about 430% on, where you grow more slowly than the holder", "every stake from 100% to about 430% gets ahead of the holder"],
+  ["10.1", {}, 0, "grows without limit, like 1.75ⁿ", "All in the option, the mean grows like $1.75^n$"],
+  ["10.1", {}, 1, "goes to 0, like (13/18)ⁿ", "| 72% | 38% | 3.9% | 0.29% | goes to 0 |"],
+  ["10.1", {}, 2, "$0 from 3 years on, when fewer than half hold anything", "| \\$0 from 3 years on |"],
+  ["10.1", {}, 3, "grows without limit, like 1.11ⁿ", "so they hold $e^{n\\mu} = 1.11^n$"],
+  ["10.2", { p: 0.1, oi: 6, f: 0.09 }, 1, "grows without limit. Kelly's stake: 9.09091%", "| ×4.24 | ×76.3 |"],
+  ["10.2", { p: 0.1, oi: 6, f: 0.5 }, 1, "shrinks toward 0. Kelly's stake: 9.09091%", "| shrinks toward 0 |"],
+  ["10.2", { p: 0.1, oi: 9, f: 0.5 }, 1, "grows without limit. Kelly's stake: 9.99991%", "But Kelly's stake is 9.99991%, still below 10%, the chance of winning."],
+  ["10.2", { p: 0.1, oi: 6, f: 0.09 }, 2, "goes to 1", "goes to 1, because $c$ is below $p$"],
+  ["10.2", { p: 0.1, oi: 6, f: 0.5 }, 2, "goes to 0", "goes to 0, because $c$ is above $p$"],
+  ["10.2", { p: 0.1, oi: 6, f: 0.09 }, 3, "goes to 0, like qⁿ", "| $P(N_n = 0) = q^n$ |"],
+  ["10.3", { p: 0.6, f: 0.2 }, 0, "the brink: about 39% in options, 195% in stocks", "at about 39% in options, which is about 195% in stocks"],
+  ["10.3", { p: 0.5, f: 0.2 }, 0, "no edge: every stake shrinks the gambler in the middle", "which is below 0 for every stake above 0"],
+  ["10.3", { p: 0.6, f: 0.2 }, 3, "goes to 1", "goes to 1, because $c$ is below $p$"],
+  ["10.3", { p: 0.6, f: 0.5 }, 3, "goes to 0", "goes to 0, because $c$ is above $p$"],
+  ["10.3", { p: 0.6, f: 0.5 }, 2, "shrinks toward 0", "| shrinks toward 0 |"],
+  ["10.4", { c: 12, w: 0.4 }, 0, "the price of $12 pays for a move of $24", "A price of \\$12 pays for a move of \\$24"],
+  ["10.4", { c: 10, w: 0.25 }, 2, "grows like n", "| grows like $n$ |"],
+  ["10.4", { c: 10, w: 0.4 }, 2, "falls like n", "| falls like $n$ |"],
+  ["10.4", { c: 10, w: 0.25 }, 3, "goes to 1", "| $1 - 1.7 \\times 10^{-9}$ | goes to 1 |"],
+  ["10.4", { c: 10, w: 0.4 }, 3, "goes to 0", "| $7.2 \\times 10^{-6}$ | goes to 0 |"],
+  ["10.5", { e: 0.025, s: 0.5 }, 1, "a growth rate of +0.0063 a year", "But their gamblers in the middle grow at 0.0063 and at 0.0049 a year."],
+  ["10.5", { e: 0.025, s: 0.5 }, 2, "a growth rate of +0.0049 a year", "But their gamblers in the middle grow at 0.0063 and at 0.0049 a year."],
+  ["10.5", { e: 0.025, s: 0.5 }, 3, "goes to 1, slowly", "| goes to 1, slowly |"],
+  ["10.6", { t: 1 }, 1, "a growth rate of +0.0337 a year", "| 100% in stocks | **+0.034** | +0.020 |"],
+  ["10.6", { t: 1 }, 3, "goes to 1", "| $1 - 3.9 \\times 10^{-22}$ | goes to 1 |"],
+  ["10.6", { t: 1.47 }, 3, "goes to 0", "but the chance that stocks are ahead is still 0.30"],
+  ["10.7", { g: 0 }, 0, "give or take 0.322", "A year's log lead of the believer over the holder is 0.07495 on average, with a standard deviation of 0.322"],
+  ["10.7", { g: 0 }, 2, "goes to 1", "| 0.84 | 0.95 | 0.99 | $1 - 9.8 \\times 10^{-14}$ | goes to 1 |"],
 ];
 
 const texts = {};
@@ -2339,9 +2684,27 @@ const YEAR_DAYS9 = 252;
   holds("9.7: the holder's in about 307 and 320", round(hillGrowth9(1), US, 307) && round(hillGrowth9(1), W, 320));
   holds("9.7: at 265%, the middle dollar is below the world's GDP at 200 years and above it at 250", SPECS["9.7"].tiles[0].log(200, { f: 2.65 }) < W && SPECS["9.7"].tiles[0].log(250, { f: 2.65 }) > W);
 }
-// every n that a Part 8 or Part 9 step names is a stop of its slider
+// Part 10: the fortunes that the pages say pass the world's GDP
+{
+  const W = Math.log(WORLD_GDP);
+  const first = (logAt) => {
+    let n = 1;
+    while (logAt(n) <= W) n++;
+    return n;
+  };
+  const about = (rate, want) => Math.abs(W / rate - want) < 0.5;
+  holds("10.1: all in the option, the mean of a dollar passes the world's GDP after 58 years", first((n) => SPECS["10.1"].tiles[0].log(n)) === 58);
+  holds("10.1: all in stocks, the gambler in the middle passes it in about 309 years", about(BAG10.mu, 309));
+  holds("10.2: at a stake of 50%, the mean passes the world's GDP after 20 bets, when the middle holds less than a cent", first((n) => logMean(n, 0.5, 0.1, 100)) === 20 && Math.exp(logMiddle(20, 0.5, 0.1, 100)) < 0.01);
+  holds("10.2: at 9%, the gambler in the middle passes it in about 224 bets", about(growthAt(0.09, 0.1, 100), 224));
+  holds("10.3: at 20% in options, the gambler in the middle passes the world's GDP after 1,609 years", first((n) => logMiddle(n, 0.2, 0.6)) === 1609);
+  holds("10.5: the mean of both passes the world's GDP after 2,608 years", first((n) => n * Math.log(world10({ e: 0.025, s: 0.5 }).mean)) === 2608);
+  holds("10.6: the best splits of the two bags grow at about 0.035 a year at most, and need more than 900 years", Math.abs(Math.max(wildRow10(1)[2], wildRow10(1.47)[4]) - 0.035) < 0.0005 && Math.max(wildRow10(1)[2], wildRow10(1.47)[4]) < W / 900);
+  holds("10.7: the believer in the middle grows at 0.180 a year and passes the world's GDP in about 180 years", Math.abs(GAMES10[0][3] - 0.18) < 0.0005 && about(GAMES10[0][3], 180));
+}
+// every n that a Part 8, 9 or 10 step names is a stop of its slider
 for (const [id, n] of STEPS) {
-  if (!/^[89]\./.test(id)) continue;
+  if (!/^([89]|10)\./.test(id)) continue;
   const spec = SPECS[id];
   holds(`${id}: the slider stops at ${n}`, (spec.n.stops ?? niceNs(spec.n.max)).includes(n));
 }

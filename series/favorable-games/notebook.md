@@ -33,7 +33,8 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
       "The split into pages" at the end of this file. All ten parts are cut (last: Part 10, `459fc196`),
       and one reader has reviewed each part's pages, with every finding worked in (Parts 9 and 10 in the
       two commits after it). **Next: the second pass below**
-- [ ] **Second pass, in progress: Parts 1 to 9 done, Part 10 next** (see "The second pass: as n grows" at the end of this file; Ravi, 2026-12-20: "Let's put expressions and their limits as
+- [ ] **Second pass: all ten parts done (Part 10 on 2026-12-21); left: rebuild the variables page with
+      `rv_tables.py write` and render it once** (see "The second pass: as n grows" at the end of this file; Ravi, 2026-12-20: "Let's put expressions and their limits as
       number of tosses goes large in the prose. For example the mean and median in part 1. Do this for each
       part. Add some interactivity in each decimal post. Clarity is vitally important. You can do this after
       the first pass is done."). Two jobs, page by page, once every part is cut:
@@ -47,8 +48,14 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
          price follows how wild the year will be, has no picture on the page yet (Part 10 review, finding 19).
 - [ ] **Notation pass, after Part 10's second pass** (Ravi, 2026-12-21: "make the variable symbols chosen
       consistent", the general case with $ classes and bets that change, function notation). The scheme and the
-      steps are in "The notation pass" at the end of this file. Part 10's second pass is written in the new
-      letters, so it is converted once.
+      steps are in "The notation pass" at the end of this file. Part 10's second pass is written in the
+      current letters ($Z_n = g(N_n)$ with $g(h) = \dots$, bold $\boldsymbol\lambda$, 10.5's $o_{ij}$), so it is
+      converted with the rest. Two rules of 2026-12-21 go into every part in the same pass: the
+      symbols-only letters column and the "Who decides what" paragraph (see "The notation pass").
+- [ ] **A new sequence, after the notation pass** (Ravi, 2026-12-21: "Maybe an additional post sequence
+      to cover the case of multi-class outcomes, multiple fractions, keeping some in cash, commission, and
+      also when offered both sides of the market, both buying and selling bets on the outcomes."). Ask
+      Ravi where it goes, a Part 11 or a series of its own, before writing any of it.
 - [ ] **Third job, after the second pass** (Ravi, 2026-12-20: "After the planned work is done, can you add in
       some examples of the wealth distribution over different values of n,p,o,f. Interactive, with button
       options and the distribution properties, such as mean, median, mode, support, iqr, sd, variance,
@@ -747,6 +754,7 @@ last tick label cut off at the right edge. Look at every lab before committing i
 | 8 | $n$ counts races or bets, and every money is a function of the counts: 8.1 $Z_n = \prod_i (\lambda_i o_i)^{N_{n,i}}$ with multinomial counts $N_{n,i}$ (a new letter), mean $(\sum_i p_i\lambda_i o_i)^n$, middle $e^{n\mu}$; betting the chances is Kelly's 60% coin in the races Ada doesn't win ($\mu = \frac12 \times 0.0201$), ahead 0.76 / 0.99 / $1 - 5.4\times10^{-13}$, and all on Byte passes world GDP at 178 races with $0.3^{178}$ left; 8.2 $Z_n = (2g)^{N_n}(2(1-g))^{n-N_n}$ is stake $2g - 1$, the log-loss $\overline{Q}_n$ (a new letter) is a straight line in $N_n/n$ with SD $\sqrt{pq}\lvert\log\frac{g}{1-g}\rvert/\sqrt n$, and the truth (0.82 at 100 tosses) is below the Market less often than the 55% model (0.94); 8.3 every stretch of $n$ real bets (table built from `cache/elec-bets.csv.gz`, slider stops at a day, a week, 30 days): shrank 13.3% of weeks against the bag's 5.4%, none from 1,995 half-hours; 8.4 the 50% Market as the coin with $N_n$ right bets, brink $1 - g = 0.099\%$ at $p = 0.9$ (bisected on the log, $7.9\times10^{-31}$ at 0.99); 8.5 one dot, $N \sim \text{Binomial}(n, p)$ with $p$ the true chance (was $t$, which is Part 7's tails), the miss in give-or-takes grows like $\sqrt n$; 8.6 the ten bets drawn on and on with share $\theta$ (a new letter): mean $(1 + 0.499\theta)^n$, the ten bets *are* the gambler in the middle ($e^{10\mu}$ gives \$14.77, \$385, \$243), top of the hill 65.1%, brink 96.8%, the full bet's mean passes world GDP at 81 bets with 97% of it on 0.02% of gamblers; 8.7 a fifth bullet and rows for $N_{n,i}$, $\overline{Q}_n$, $\theta$. Checks: `part8_prose.py` sums every multinomial count by enumeration; `check_nlab.mjs` rebuilds the stretch table from the CSV. Pitfalls: nkit's `normalBelow` is good to 1e-7 relative, not 1e-12; "27%" printed whole needs `about`; the 33.33% split of tbl-n is unreachable on a 1% slider (33/33/34 gives other numbers), so no step uses it | done |
 | 8.3 | the electricity fortune measured against the world's GDP | done |
 | 9 | $n$ counts trading days or years of real prices (`cache/sp500-days.csv.gz`): 9.1 $Z_n = V_1 \cdots V_n$; drawn from the bag the mean is $\mathbb{E}[V_k]^n$ (1.0004696 a day) and the middle $e^{n\mu}$ ($\mu = 0.000401$), 0.017 a year apart, half the variance 0.0344 of the factor; every real stretch against the bag's bell curve: behind savings in 20.8% of years against 34%, 24.1% of five years against 18%, none from 3,569 days (the worst 14-year stretch, 1997 to 2011, 0.7% behind), but 34 years hold two such stretches; GDP in about 307 (US) and 320 (world) years; 9.2 against savings the market is Part 1's coin with the stake $fs$: $g(N_n) = (1+fs)^{N_n}(1-fs)^{n-N_n}$, $c(fs)$ 50.79% at 270% against $p$ = 51.58%, brink 540%, ahead after ten years 0.90 at 100% and 0.79 at 270%; 9.3 the past's stake is off by $1/(0.1856\sqrt n) \approx 539\%/\sqrt n$, at or below 0% or past 540% with $2\Phi(-0.502\sqrt n)$, and costs $1/(2n)$ a year (a closed box), so with fewer than ten years the holder wins on average; 9.4 at a true edge of 3% the believer's chance → 0, the half-believer's and the holder's → 1, slowly (0.31 / 0.59 / 0.66 after 34 years); 9.5 the look-back from a week to all the days: best at 23 days, the month within 0.002, all the days −3.027; the edge stays $18.56\sqrt{252/n}$ points off (86 years for 2 points); 9.6 the follower's lead 0.0137 a year against a luck of 0.137, all real stretches ahead from 5,959 days but they overlap, drawn pasts 77% at 30 years; 9.7 every stake from 100% to about 430% beats the holder in the end, 95% sure after 106 years at 265% and 33 at 132.5%, Kelly's dollar past the world's GDP in about 215 years; 9.8 a bullet and an $N_n$ row. Checks: `check_nlab.mjs` rebuilds every Part 9 lab table from the CSV in JavaScript (stretches, the moved bag, the look-back penalties with two-pass variances for short windows, the follower, the stake grid) and redraws the pasts with another seed; `part9_prose.py` recomputes every new number with pandas and scipy. Pitfalls: logs at four decimals moved a three-figure money (×0.651 for ×0.652), so the tables carry six; the drawn pasts' decimals were seed noise (±0.7 points at 20,000 draws), so 200,000 draws and whole percents; $18.6\sqrt{252/n}$ didn't round-trip to 131.8 and 64.3, $18.56$ does; the drag is half the variance of $V_k$ (0.0344), not of $\log V_k$ (0.0345); the stake grid must match the slider's 2.5% steps (132.5% had read the 135% row); "after 307 years" for a crossing at 307.25 became "in about" | done |
+| 10 | $n$ counts years (bets on 10.2), and every money is a function of counts: 10.1 the bag of the 18 Januaries, $Z_n = O_1 \cdots O_n$, $\mathbb{E}[Z_n] = 1.75^n$, $P(Z_n > 0) = P(N_n = n) = (13/18)^n$, so the middle holds \$0 from year 3, and the mean passes the world's GDP after 58 years when $6.4 \times 10^{-9}$ hold anything (about 50 of 8 billion, each more than $10^{22}$ dollars); stocks' middle $e^{0.1047n}$; 10.2 the long shot $p = 0.1$, $o = 100$ with $g(h) = (1+(o-1)f)^h(1-f)^{n-h}$, 9% against 50% (the 50% mean passes the world's GDP after 20 bets while its middle holds under a cent), no win yet $q^n$; 10.3 $f$ in options and $5f$ in stocks are the same $g$, the brink about 39% (195% in stocks), no edge gives $\mu = \frac12\log(1-f^2)$; 10.4 the seller holds $5n - 15N_n$, a sum, ahead when $N_n < n/3$, and a price $a/2$ pays for a move of $a$; 10.5 three multinomial counts, the quotient of stocks over options gains 0.0013 ± 0.052 a year, 95% only from 4,168 years (an exact double sum), the mean past the world's GDP at 2,608; 10.6 a mistake costs $e^{-n\Delta\mu}$, the old bag 0.0378 ± 0.125 (96 in 100 see it in 34 years), the wilder 0.0154 ± 0.171 (70 in 100); 10.7 the believer's log lead 0.07495 ± 0.322, ×3.85 after 18 years (what happened), 95% after about 50 years, April 334, a deep year $1 - (17/18)^n$; 10.8 a sixth bullet and four letter rows. Every section has a "Who decides what" paragraph, and the letters column holds symbols only. Checks: `check_nlab.mjs` rebuilds JAN10 from the CSV, WILDER10 from the days and GAMES10 from leaps.json, and brute-forces every chance; `part10_prose.py` recomputes every new number with scipy (1,069 checks in all). Pitfalls: printed numbers that didn't round-trip, all fixed: $e^{0.075 \times 18} = 3.857$ against the true ×3.85 (now 0.07495), April's 0.023 and 0.26 gave 346 years, not 334 (now 0.0234 and 0.260), \$25.37/\$6.58 = 3.856 (dropped), $0.96^{14} = 0.565$ called "about 57 cents" (56.5: now "a little more than half"), and 68% from a cost printed 0.0116, which gives 67.4% (now "about two thirds"); $5.5^{19}$ is \$116.6 trillion, so "after 20 bets" rests on the \$117 trillion yardstick; 10.4's `WILD10` clashed with 10.6's table (now `WILDER10`); 10.1 wrote $\Pr$, every other page $P$ | done |
 
 ## The notation pass: one scheme, the general case first
 
@@ -783,6 +791,26 @@ before the semicolon and what is given after it.**
 
 So the bridge from the general case to the coin is a substitution ($K = 2$, $f_{k,2} = 0$, nothing changes
 with $k$), never a change of letters.
+
+### Two rules for every part (Ravi, 2026-12-21)
+
+- **The letters column holds symbols only.** "In the tables for expressions, let's leave out specific
+  values, only the equations in symbols please." A cell of the *In letters* column of a `{#tbl-n}` table
+  is an expression and nothing else; the values it takes go in the caption and in the value columns.
+  Part 10 is written this way. Parts 1 to 9 still have numbers there (9.1: "with $\mu = 0.000401$",
+  "below $-0.0258\sqrt{n}$"); they are fixed in this pass.
+- **Say who decides what, and what is a function of what.** "Carefully check the equations, with
+  clarity on what can be decided and what is given, when random variables are functions of other
+  random variables, Like Z_n is a function of the number of Heads (or Wins)." Every Part 10 section
+  has a paragraph **Who decides what.**: you decide $f$ or $\boldsymbol\lambda$; the bet or the world
+  gives $p$, $o$ and the prices; chance decides the $H_k$; $N_n = H_1 + \cdots + H_n$ is a function of
+  the $H_k$; $Z_n = g(N_n)$ is a function of $N_n$. Every other part gets the same paragraph where a
+  page first follows a quantity over $n$.
+
+**A menu of bets.** 10.5 writes $o_{ij}$ for what \$1 in bet $j$ (savings, stocks, options) brings back
+in outcome $i$, and $v_i = \sum_j \lambda_j o_{ij}$. In the scheme this is the general case with a
+menu: $j$ names a menu bet (decision 3), and when the menu is one bet per class, $o_{ij} = o_i$ if
+$j = i$ and 0 otherwise, plus the pocket. Add it to the scheme's table as a row when the pass starts.
 
 ### Decisions
 
