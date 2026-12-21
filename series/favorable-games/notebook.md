@@ -43,7 +43,8 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
          anything is $p^n$, which shrinks to 0. General case in letters first, then the 60% coin.
       2. Every page N.M gets something to play with. Pages with a lab already have it. The others need a
          small one that fits the page's one idea (my reading: a slider or a play button on that page's own
-         picture, not a second copy of the part's play lab).
+         picture, not a second copy of the part's play lab). Page 10.4 needs it most: its title's claim, that the
+         price follows how wild the year will be, has no picture on the page yet (Part 10 review, finding 19).
 - [ ] **Third job, after the second pass** (Ravi, 2026-12-20: "After the planned work is done, can you add in
       some examples of the wealth distribution over different values of n,p,o,f. Interactive, with button
       options and the distribution properties, such as mean, median, mode, support, iqr, sd, variance,
