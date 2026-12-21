@@ -33,8 +33,8 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
       "The split into pages" at the end of this file. All ten parts are cut (last: Part 10, `459fc196`),
       and one reader has reviewed each part's pages, with every finding worked in (Parts 9 and 10 in the
       two commits after it). **Next: the second pass below**
-- [ ] **Second pass: all ten parts done (Part 10 on 2026-12-21); left: rebuild the variables page with
-      `rv_tables.py write` and render it once** (see "The second pass: as n grows" at the end of this file; Ravi, 2026-12-20: "Let's put expressions and their limits as
+- [x] **Second pass: all ten parts done (Part 10 on 2026-12-21); the variables page rebuilt with
+      `rv_tables.py write` and rendered in the notation pass** (see "The second pass: as n grows" at the end of this file; Ravi, 2026-12-20: "Let's put expressions and their limits as
       number of tosses goes large in the prose. For example the mean and median in part 1. Do this for each
       part. Add some interactivity in each decimal post. Clarity is vitally important. You can do this after
       the first pass is done."). Two jobs, page by page, once every part is cut:
@@ -46,7 +46,7 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
          small one that fits the page's one idea (my reading: a slider or a play button on that page's own
          picture, not a second copy of the part's play lab). Page 10.4 needs it most: its title's claim, that the
          price follows how wild the year will be, has no picture on the page yet (Part 10 review, finding 19).
-- [ ] **Notation pass, after Part 10's second pass** (Ravi, 2026-12-21: "make the variable symbols chosen
+- [x] **Notation pass, after Part 10's second pass** (Ravi, 2026-12-21: "make the variable symbols chosen
       consistent", the general case with $K$ classes and bets that change, function notation). The scheme and the
       steps are in "The notation pass" at the end of this file. Part 10's second pass is written in the
       current letters ($Z_n = g(N_n)$ with $g(h) = \dots$, bold $\boldsymbol\lambda$, 10.5's $o_{ij}$), so it is
@@ -70,7 +70,12 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
       - [x] Part 10: $\vec\lambda$ for the split, $o$ for the whole menu; 10.1's paragraph carries the label
             and 10.7 gains one (the bag of 18 slips is the general case with $K = 18$); check_nlab's quotes
             of 8.2–10.3 brought up to date; 10.6's exponent written as $\exp$ so it wraps
-      - [ ] `rv_tables.py write` with the "How to read a function" header, and the variables page
+      - [x] `rv_tables.py write` with the "How to read a function" header, and the variables page
+      - [x] Two companions: the cut post writes $f^*(p, o)$ and $\mu(f^*; p, o)$, mean–variance
+            $\mu(f; p)$. **Open for Ravi:** the cut post's $c$ is an exchange's commission and
+            mean–variance's $\gamma$ is risk aversion, while the series uses $c(f; o)$ for the level share
+            and $\gamma$ for the cut. Renaming either is his call.
+      - [ ] A reader agent reads Parts 1 and 2 in the new letters
 - [ ] **A new sequence, after the notation pass** (Ravi, 2026-12-21: "Maybe an additional post sequence
       to cover the case of multi-class outcomes, multiple fractions, keeping some in cash, commission, and
       also when offered both sides of the market, both buying and selling bets on the outcomes."). Ask
@@ -917,3 +922,43 @@ of from Z_n = S_n/S_0, changes depending on how we fraction or kelly bet." Page 
 5. Page 1.5 got an eighth bullet, "A stake changes the values in a row, never the chances". The same
    idea fits Part 2 (odds), Part 5 and Part 8 (the horses: the counts are multinomial and no split moves
    them); say it there in one line and link to `#stake-not-coin`.
+
+### Conventions settled on Parts 3 to 10 (2026-12-21)
+
+- **The level share** is $c(f; o)$ wherever a page names it, $c(f)$ at even money; Part 8's share for the
+  stake $2g - 1$ is $c(2g - 1)$, and Part 10's long shot and small world write $c(f; o)$ and $c(f)$ in the
+  text, the table and the caption. A caption with numbers writes the function with numbers:
+  $\mu(0.09; 0.1, 100) = 0.1445$ and $c(0.09; 100) = 3.95\%$.
+- **Order or count.** Every "Who decides what" says whether the quantity is a function of $N_n$ alone or of
+  the whole record $\vec H$. Of the record: Part 4's quitter, lead at some time, climbs and trader; Part 5's
+  sitter-out and slow gambler; every race of Part 6 ($T(x)$, the overshoot); Part 7's best strategy away from
+  a stepping stone; the real stretches of 8.3, 9.1 and 9.6 and the look-backs of 9.5. Of $N_n$ alone: the
+  helper, the splitter, the learner, the list, Kelly in every part, a stepping stone.
+- **A stake moves values, not chances.** The line of 1.3's `#stake-not-coin` is said in 5.4, 8.1, 8.4, 8.6 and
+  9.2, each time with a link.
+- **Part 8.** $Z_n = g_n(N_{n,1}, N_{n,2}, N_{n,3}; \vec\lambda, \vec o)$, $\mu(\vec\lambda; \vec p, \vec o)$; the
+  horses are the general case with $K = 3$ and no pocket. The model's chance $g$ stays; 8.2 and 8.7 say once
+  that the function $g_n$ always carries its $n$. 8.4's growth rate is $\mu(2g - 1; p)$. 8.6 names the full
+  bet's factors $v_1, v_2, v_3$ and writes $\mu(\theta; \vec p)$. 8.3 writes $\overline{w}$ and $s$ for the
+  average step of all 27,263 bets and its standard deviation.
+- **Part 9.** $C_k$ is gone: the coin's toss is $H_k$ and its move $s(2H_k - 1)$. 9.1's gain over savings is
+  $\overline{a}$, $s_a$ ($a$ for *ahead*); 9.2's money over savings is $g_n(N_n; fs)$ with $\mu(fs; p)$; 9.3's
+  letters use $s\sqrt{252}$, $252\,\overline{y}$ and "top"; 9.4 and 9.6 define a gambler's $\mu$ and $\sigma$ per
+  year in the caption.
+- **Part 10.** $\vec\lambda$ replaces the bold $\boldsymbol\lambda$. $o$ without subscripts is the whole menu
+  of the $o_{ij}$, so the growth rate is $\mu(\vec\lambda; \vec p, o)$; a menu with one bet per outcome is the
+  general case of 1.1, and 10.5 and 10.8 say so. 10.1's "Three kinds of things meet here" carries the
+  bold label. 10.7's bag of 18 slips is the general case with $K = 18$: the lead depends on how many times
+  each slip comes out, $N_{n,1}, \ldots, N_{n,18}$, and the deep years are the count of 2018's slip.
+- **Press-play pages** carry no "Who decides what"; their parts' pages do.
+- **Batches.** A render batch in the background is stopped after 30 minutes unless it is given a longer
+  timeout, and an idle Mac sleeps under it (the-helper hung for an hour on 2026-12-21). Start every batch
+  under `caffeinate -i -s` with a two-hour timeout. One part per batch keeps a failure easy to place.
+- **Wide tables.** The longer function forms pushed press-play-5's `#tbl-rv` 6 px past the main column. A
+  long formula cell splits into two math spans at a minus sign, `${n\mu^*}$ ${{} - n\,\mu(f; p)}$`, so it
+  can wrap; `rv_tables.py` reads the spans joined. A long exponent cannot wrap at all, so a table writes
+  $\exp\bigl(\dots\bigr)$ instead (10.6). A pipe table with long lines takes its column widths from the
+  separator's dashes: 8.1's `|:---------|…|---|` left "As n grows" 3/17 of the room. Each batch now measures
+  every table for a column under 110 px holding more than 45 characters, a browser step beside the
+  `wide` check. A hit inside a collapsed callout has width 0 and is no hit, and neither are the mean,
+  variance and SD columns of a `tbl-rv` table, which `_rv-table.qmd` keeps near 100 px by design.

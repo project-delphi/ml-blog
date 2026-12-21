@@ -141,7 +141,7 @@ def pair(cell):
 c.holds("tbl-rv has one row for the dollar and one for the log factor", len(rv) == 2)
 c.holds(
     "tbl-rv gives the general case first: P(D = o) = p, and the best stake in letters",
-    "P(D = o) = p" in rv[0][1] and "f^* = (po - 1)/(o - 1)" in rv[1][0],
+    "P(D = o) = p" in rv[0][1] and "f^*(p, o) = (po - 1)/(o - 1)" in rv[1][0],
 )
 stats = []
 for k, o in enumerate((2.0, 1.91)):
