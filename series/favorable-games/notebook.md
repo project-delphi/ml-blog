@@ -59,7 +59,9 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
       - [x] Part 4: the outcomes that depend on the order (quitter, lead at some time, climbs) say so
       - [x] Part 5: the learner's random stake sits before the semicolon, $\mu(2G_n - 1; p)$; the
             splitter links back to 1.3; three press-play-5 table cells wrap at the minus sign
-      - [ ] Parts 6–10, then `_rv-table.qmd`, `rv_tables.py write` and the variables page
+      - [x] Part 6: the race, the bill, the goal and the overshoot are functions of the whole record, so
+            their chances are no binomial sums, and each page says why
+      - [ ] Parts 7–10, then `_rv-table.qmd`, `rv_tables.py write` and the variables page
 - [ ] **A new sequence, after the notation pass** (Ravi, 2026-12-21: "Maybe an additional post sequence
       to cover the case of multi-class outcomes, multiple fractions, keeping some in cash, commission, and
       also when offered both sides of the market, both buying and selling bets on the outcomes."). Ask

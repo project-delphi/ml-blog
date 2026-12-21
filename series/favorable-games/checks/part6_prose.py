@@ -1069,7 +1069,7 @@ c.holds(
 )
 c.holds("6.1: the race climbed 13.8155 + 0.1461", "climbed $13.8155 + 0.1461$" in c.raw)
 # 6.3: a steady stake's own growth rate is its speed
-c.prose(r"On the 60% coin $\mu(0.3) = <>$ ([Part 6.2]", mu - short30)
+c.prose(r"On the 60% coin $\mu(0.3; 0.6) = <>$ ([Part 6.2]", mu - short30)
 c.holds(
     "6.3: a steady stake's bill: T mu* = way + overshoot + T (mu* - mu(f)) gives T = (way + overshoot) / mu(f)",
     abs(race("30%").plays * (mu - short30) - (log(GOAL) + race("30%").overshoot))
@@ -1869,5 +1869,56 @@ c.prose(
     about=True,
 )
 c.prose("And the mean overshoot settles at <> ([Part 6.5]", settle6)
+
+# --- the notation pass (Ravi, 2026-12-21) -----------------------------------------------
+# Kelly's money is g_n(h; f^*); every page says who decides what; no old form is left.
+for snippet in (
+    r"S_n = g_n(N_n; f^*) = (2p)^{N_n} (2q)^{n - N_n} ,",
+    r"**Who decides what.** In this race you decide nothing: Kelly stakes $f^*(p)$",
+    "**Who decides what.** You decide the strategy, and with it every stake; here it is a steady 30%.",
+    "**Who decides what.** You decide the strategy: the splitter's even split, the learner's guess,",
+    "**Who decides what.** You decide every bet, and a bet may depend on the money that you hold:",
+    r"**Who decides what.** You pick the goal $x$, and with it $n$, the floor in tosses.",
+):
+    c.prose(snippet)
+# 6.1: holding the goal at toss n is the binomial sum over h with g_n(h; f*) >= x
+for n_ in (100, 1000):
+    need = (math.log(1e6) + n_ * math.log(1 / 0.8)) / math.log(1.5)
+    c.holds(
+        f"6.1: g_n(h; f*) >= x is h at or above the share of heads, n = {n_}",
+        all(
+            (h * math.log(1.2) + (n_ - h) * math.log(0.8) >= math.log(1e6))
+            == (h >= need - 1e-9)
+            for h in range(n_ + 1)
+        ),
+    )
+# 6.4: the two-thirds game is o = 3, and $11 at once: a loss then a win leaves $6
+c.holds(
+    "6.4: Kelly at p = 2/3, o = 3 stakes half; 14 - 11 = 3, and a win at half doubles it to 6",
+    abs((2 / 3 * 3 - 1) / (3 - 1) - 0.5) < 1e-12 and 14 - 11 == 3 and 3 + 2 * 1.5 == 6,
+)
+for old in (
+    r"\\mu\(f\)",
+    r"\\sigma\(f\)",
+    r"g\(N_n\)",
+    r"(?<![a-z_])g\(h\)",
+    r"g\^\*",
+    r"\\mu\(0\.\d+\)",
+    r"\\mu\(f\^\*\)",
+    r"f\^\* = p - q",
+):
+    c.holds(f"no Part 6 page writes {old}", not re.search(old, c.raw))
+for slug in PAGES:
+    page = Checker(slug)
+    if "{#tbl-n}" not in page.raw:
+        continue
+    head = page.raw.split("{#tbl-n}")[0].rsplit("\n\n", 2)[-2]
+    if "In letters" not in head:
+        continue
+    for row in page.table("tbl-n"):
+        c.holds(
+            f"{slug} tbl-n letters column has no decimals: {row[1][:40]}",
+            not re.search(r"\d\.\d", row[1]),
+        )
 
 c.finish()
