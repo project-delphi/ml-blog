@@ -33,7 +33,7 @@ POSTS = [
     ("favorable-games-press-play-7", "Part 7"),
     ("favorable-games-press-play-8", "Part 8"),
     ("favorable-games-press-play-9", "Part 9"),
-    ("favorable-games-spy-leaps", "Part 10"),
+    ("favorable-games-press-play-10", "Part 10"),
     ("kelly-many-horses", "Real odds"),
     ("kelly-where-the-cut-hides", "Real odds"),
     ("kelly-overlapping-bets", "Real odds"),

@@ -21,7 +21,17 @@ from favgames.paths import CACHE
 from prosecheck import REPO, Checker, num
 
 np.seterr(divide="ignore")
-c = Checker("favorable-games-spy-leaps")
+PAGES = (
+    "favorable-games-spy-leaps",
+    "favorable-games-the-ceiling",
+    "favorable-games-hidden-loan",
+    "favorable-games-how-wild",
+    "favorable-games-several-bets",
+    "favorable-games-worth-its-price",
+    "favorable-games-options-test",
+    "favorable-games-press-play-10",
+)
+c = Checker(*PAGES)
 found = json.loads((CACHE / "leaps.json").read_text())
 days = S.load()
 january = L.load_bets().set_index("year")
@@ -52,7 +62,10 @@ c.holds(
     "both first days are January 2",
     january.day[2013] == "2013-01-02" and january.day[2008] == "2008-01-02",
 )
-c.prose("one piece of our stock fund from Part 9 costs <>.", lucky.spot)
+c.prose(
+    "one piece of our stock fund from [Part 9.1](../favorable-games-sp500/) costs <>.",
+    lucky.spot,
+)
 c.prose(
     r"You pay <> for a right: on the last day of the year you may buy one piece for <>,",
     lucky.ask,
@@ -425,10 +438,15 @@ c.prose("**With an edge of <> or <>,** you would like to have more stocks", 0.07
 path = ((1 + days.bill + days.extra) / (1 + days.bill)).cumprod()
 years = (path / path.shift(252)).dropna().to_numpy()
 past = years.mean() - 1
-c.prose("In Part 9 we had <> trading days, and <> of them make a year.", len(days), 252)
+c.prose(
+    "In [Part 9.1](../favorable-games-sp500/) we had <> trading days, and <> of them make a year.",
+    len(days),
+    252,
+)
 c.prose("Our program finds <> such years", len(years))
 c.prose(
-    "In this bag, stocks have an edge of <> a year, nearly the same as in Part 9.", past
+    "In this bag, stocks have an edge of <> a year, nearly the same as in [Part 9.1](../favorable-games-sp500/).",
+    past,
 )
 c.holds("nearly the same as in Part 9", abs(past - days.extra.mean() * 252) < 0.002)
 
@@ -1174,6 +1192,188 @@ c.holds(
     and round(believed @ np.log(final), 3) == 0.056,
 )
 
+# --- the pages of Part 10 (2026-12-20): exercises and summaries that the split added ------------------
+# 10.1
+c.holds(
+    "the $10 option: nothing at $90, $1 at $110, $3 at $130",
+    [max(e - 100, 0) / 10 for e in (90, 110, 130)] == [0, 1, 3],
+)
+c.prose(
+    "In 2011 the fund ended about <> below the price of its first day.",
+    1 - deals[2011].final / deals[2011].spot,
+    about=True,
+)
+c.holds("the option of 2011 paid nothing", option[2011] == 0)
+c.holds(
+    "the first January, 2008, is one of the five",
+    option[2008] == 0 and (option == 0).sum() == 5,
+)
+c.prose(
+    "2. A dollar in an option that costs \\$8 for a fund of \\$100 doubles if the fund rises by <>, comes back if it rises by <>,",
+    0.16,
+    0.08,
+)
+c.holds(
+    "$8 option: +16% doubles, +8% breaks even",
+    abs(16 / 8 - 2) < 1e-12 and abs(8 / 8 - 1) < 1e-12,
+)
+# 10.2
+c.prose("So the best stake is $1.5/9 = <>$.", 1.5 / 9)
+c.prose(
+    "With the other formula it is $0.25 - 0.75/9 = 0.25 - <> = <>$ again.",
+    0.75 / 9,
+    0.25 - 0.75 / 9,
+)
+win = math.log((0.9 + 0.1 * 1e6) / (0.95 + 0.05 * 1e6))
+c.prose(
+    "a lead of $\\log 2 = <>$, and that happens one time in ten: $0.1 \\times 0.69 = <>$.",
+    win,
+    0.1 * 0.69,
+)
+c.prose(
+    "and that costs $\\log(0.95/0.90) = <>$, nine times in ten: $0.9 \\times 0.054 = <>$.",
+    math.log(0.95 / 0.90),
+    0.9 * 0.054,
+)
+c.holds(
+    f"10% wins by about 0.02 ({0.1 * win - 0.9 * math.log(0.95 / 0.9):.4f})",
+    round(0.1 * win - 0.9 * math.log(0.95 / 0.9), 2) == 0.02,
+)
+c.holds(
+    "for a million the best stake is a hair below 10%",
+    0.0999 < 0.1 - 0.9 / (1e6 - 1) < 0.1,
+)
+c.prose(
+    "With $o = 20$ the best stake is $0.3 - 0.7/19 = <>$, or about <>.",
+    0.3 - 0.7 / 19,
+    0.3 - 0.7 / 19,
+    about=True,
+)
+# 10.3
+c.holds(
+    "$130/$90: three quarters of a piece, a loan of $67.50, a price of $7.50",
+    30 / 40 == 0.75 and 0.75 * 90 == 67.5 and 75 - 67.5 == 7.5,
+)
+c.prose("so Kelly's stake is $p - q = 0.55 - 0.45 = <>$, or 10%.", 0.55 - 0.45)
+c.holds(
+    "10% in options is 50% in stocks",
+    (20 + 90, 0 + 90) == (50 * 1.2 + 50, 50 * 0.8 + 50),
+)
+c.prose(
+    "A dollar in stocks becomes $0.70 \\times 1.20 + 0.30 \\times 0.80 = <>$ dollars on average, an edge of <>. A dollar in options becomes $0.70 \\times 2 = <>$ dollars, an edge of <>.",
+    0.7 * 1.2 + 0.3 * 0.8,
+    0.7 * 1.2 + 0.3 * 0.8 - 1,
+    0.7 * 2,
+    0.7 * 2 - 1,
+)
+# 10.4
+c.holds(
+    "a = 25: borrow $37.50, pay $12.50, magnify 4 times",
+    50 - 25 / 2 == 37.5 and 25 / 2 == 12.5 and 100 / 25 == 4,
+)
+for end, built, real in ((60, -10, 0), (130, 25, 30)):
+    c.holds(
+        f"the fund ends at ${end}: built {built}, real {real}",
+        end / 2 - 40 == built and max(end - 100, 0) == real,
+    )
+c.prose("The pair costs $10 - 6 = <>$ dollars.", 4)
+c.prose("The break-even chance is the price divided by the prize, $4/10 = <>$.", 0.4)
+# 10.5
+c.prose(
+    "$0.25 \\log 0.75 + 0.20 \\log 1 + 0.55 \\log 1.25 = <> + 0 + <> = <>$.",
+    0.25 * math.log(0.75),
+    0.55 * math.log(1.25),
+    0.25 * math.log(0.75) + 0.55 * math.log(1.25),
+)
+c.prose("a part of $1.125/1.375 = <>$.", 1.125 / 1.375)
+c.prose(
+    "The mean is $0.25 \\times 1 + 0.20 \\times 1 + 0.55 \\times 0.818 = <>$, just the share that you put into stocks.",
+    0.25 + 0.20 + 0.55 * 0.818,
+)
+c.holds(
+    "and the share in stocks is 90%",
+    abs(0.25 + 0.20 + 0.55 * 1.125 / 1.375 - 0.9) < 1e-12,
+)
+# 10.6
+c.prose(
+    "so the \\$8 option pays back $8 \\times 0.70 = <>$ dollars on average.", 8 * 0.70
+)
+c.prose(
+    "With the unrounded mean, <>, it is \\$<>, the right price of this page.",
+    means[0][0],
+    8 * means[0][0],
+)
+c.prose(
+    "On average the insurance pays back $300{,}000/500 = <>$ dollars a year,",
+    300_000 / 500,
+)
+c.prose(
+    "so your growth rate is $0.002 \\log 0.25 = <>$ a year.", 0.002 * math.log(0.25)
+)
+c.prose(
+    "so your growth rate is $\\log(399{,}000/400{,}000) = <>$.", math.log(399 / 400)
+)
+c.holds("the insurance grows faster", math.log(399 / 400) > 0.002 * math.log(0.25))
+mistake = {
+    row[0]: [float(v.strip("*").replace("−", "-")) for v in row[1:]]
+    for row in c.table("tbl-mistake")
+}
+c.holds(f"tbl-mistake as read: {mistake}", len(mistake) == 3)
+stay, wilder_ = zip(*mistake.values())
+c.prose(
+    "they get <> and not <>, so they give up <>. If they get wilder, they get <> and not <>, so they give up <>.",
+    stay[1],
+    max(stay),
+    max(stay) - stay[1],
+    wilder_[1],
+    max(wilder_),
+    max(wilder_) - wilder_[1],
+)
+c.prose(
+    "The two mistakes of the page cost <> and <>.",
+    max(wilder_) - wilder_[0],
+    max(stay) - stay[2],
+)
+c.holds(
+    "5% in options has the smallest worst case",
+    max(max(stay) - stay[1], max(wilder_) - wilder_[1])
+    < min(
+        max(max(stay) - stay[0], max(wilder_) - wilder_[0]),
+        max(max(stay) - stay[2], max(wilder_) - wilder_[2]),
+    ),
+)
+# 10.7
+c.prose(
+    "For the believer that is $\\log 25.37 / 18 = <>$, and for the holder $\\log 6.58 / 18 = <>$.",
+    math.log(25.37) / 18,
+    math.log(6.58) / 18,
+)
+s18 = float(january.savings[2018])
+c.prose("into the savings account, which paid <> that year.", s18 - 1)
+c.holds("the option of 2018 paid nothing", option[2018] == 0)
+c.prose("The 45% grew to $0.45 \\times 1.0197 = <>$ dollars", 0.45 * s18)
+c.prose("So the believer lost <> in this year.", 1 - 0.45 * s18, about=True)
+c.prose(
+    "they would have kept $0.70 \\times 1.0197 = <>$ dollars, a loss of <>.",
+    0.70 * s18,
+    1 - 0.70 * s18,
+    about=True,
+)
+c.prose(
+    "so after three years you have $0.95^3 = <>$ dollars. With 20% you have $0.8^3 = <>$ dollars,",
+    0.95**3,
+    0.8**3,
+)
+# 10.8 and the three sentences repeat numbers that are checked above; make sure that they repeat them exactly
+for said in (
+    "a dollar in the option became \\$1.75 on average, and nothing five times.",
+    "18 slips leave the best stake anywhere from 9% to 81%.",
+    "In 8,264 real years the option is worth \\$5.57 and costs \\$8,",
+    "the best stake of the 18 Januaries is 48%",
+    "they lost 54% of their money in one year.",
+):
+    c.holds(f"repeated as checked: {said[:50]}", said in c.text)
+
 # --- the end ------------------------------------------------------------------------------------------------
 links = [part for part in c.raw.split("](../")[1:]]
 slugs = [part.split("/")[0] for part in links if not part.startswith("../series/")]
@@ -1185,12 +1385,17 @@ c.holds(
     == edition.read_text().count("[Unpacked in [Part")
     == 5,
 )
+ten = c.raw[c.raw.index("## Ten parts in ten sentences") :].split(
+    "If you want to go on from here"
+)[0]
+ten_slugs = re.findall(r"\]\(\.\./(favorable-games-[a-z0-9-]+)/\)", ten)
 c.holds(
-    f"all nine other parts are linked, Part 1 once more for its play lab, and all exist ({len(slugs)})",
-    len(set(slugs)) == 9
-    and len(slugs) == 10
-    and slugs.count("favorable-games-wealthy-friend") == 2
-    and all((REPO / "posts" / s / "index.qmd").exists() for s in slugs),
+    f"the ten sentences link the first pages of the nine other parts ({len(ten_slugs)})",
+    len(ten_slugs) == len(set(ten_slugs)) == 9,
+)
+c.holds(
+    f"every page that Part 10 links to exists ({len(set(slugs))} pages)",
+    all((REPO / "posts" / s / "index.qmd").exists() for s in set(slugs)),
 )
 c.prose("It has only <> pages,", 78 - 65 + 1)
 c.holds("the closer has 10 words", "Bet. What. You. Know. Keep. Enough. To. Play. Again. Tomorrow." in c.text)  # fmt: skip

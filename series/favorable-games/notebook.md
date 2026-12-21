@@ -475,8 +475,8 @@ before it. Commit one part at a time.
 | 6 | 6.1 `favorable-games-race` (Time Is Distance Divided by Speed), 6.2 `favorable-games-the-bill` (The Bill of a Race), 6.3 `favorable-games-the-floor` (Nobody Beats Kelly by Ten Tosses), 6.4 `favorable-games-bet-to-the-goal` (The Bet to the Goal), 6.5 `favorable-games-nearly-right` (A Guess That Is Nearly Right), 6.6 `favorable-games-press-play-6` (Press Play: The Race to a Goal) | `3a856739` |
 | 7 | 7.1 `favorable-games-sawtooth` (Your Money Is a Number of Lottery Tickets), 7.2 `favorable-games-nearest-stone` (Bet to the Nearest Stepping Stone), 7.3 `favorable-games-the-triangles` (The Triangles, and the Missing Coin), 7.4 `favorable-games-kelly-catches-up` (With More Time, Kelly Catches Up), 7.5 `favorable-games-last-theorem` (Breiman's Last Theorem), 7.6 `favorable-games-press-play-7` (Press Play: A Few Tosses to the Goal) | `b5414f81` |
 | 8 | 8.1 `favorable-games-boosted-trees` (On Every Horse, Bet Its Chance), 8.2 `favorable-games-log-loss` (The Market Is a Forecaster Too), 8.3 `favorable-games-electricity` (Boosted Trees Bet on Electricity), 8.4 `favorable-games-too-sure` (Right More Often Than the Market, and Broke), 8.5 `favorable-games-check-the-chances` (Do the Chances Come True?), 8.6 `favorable-games-bet-half` (Bet Half, and Average the Two Forecasts), 8.7 `favorable-games-press-play-8` (Press Play: Three Horses, and How You Split) | `785b9f35` |
-| 9 | 9.1 `favorable-games-sp500` (A Day on the Stock Market Is a Toss), 9.2 `favorable-games-best-stake` (The Best Stake Is the Edge Divided by the Variance), 9.3 `favorable-games-six-tosses` (A Year of the Stock Market Is Worth Six Tosses), 9.4 `favorable-games-wrong-belief` (What a Wrong Belief Costs, and Why You Bet Half), 9.5 `favorable-games-wild-days` (The Last Month Is a Good Teacher of the Risk), 9.6 `favorable-games-follow-the-risk` (Twice as Wild, Half the Stake), 9.7 `favorable-games-the-test` (One History Is One Game), 9.8 `favorable-games-press-play-9` (Press Play: Thirty-Four Years of Wall Street) | the commit after `785b9f35` |
-| 10 | not cut yet | |
+| 9 | 9.1 `favorable-games-sp500` (A Day on the Stock Market Is a Toss), 9.2 `favorable-games-best-stake` (The Best Stake Is the Edge Divided by the Variance), 9.3 `favorable-games-six-tosses` (A Year of the Stock Market Is Worth Six Tosses), 9.4 `favorable-games-wrong-belief` (What a Wrong Belief Costs, and Why You Bet Half), 9.5 `favorable-games-wild-days` (The Last Month Is a Good Teacher of the Risk), 9.6 `favorable-games-follow-the-risk` (Twice as Wild, Half the Stake), 9.7 `favorable-games-the-test` (One History Is One Game), 9.8 `favorable-games-press-play-9` (Press Play: Thirty-Four Years of Wall Street) | `6b74b83e` |
+| 10 | 10.1 `favorable-games-spy-leaps` (An Option Pays Many Times Its Price, or Nothing), 10.2 `favorable-games-the-ceiling` (However Large the Prize, the Stake Has a Ceiling), 10.3 `favorable-games-hidden-loan` (An Option Is Stocks With a Hidden Loan), 10.4 `favorable-games-how-wild` (The Price Tells You How Wild the Year Will Be), 10.5 `favorable-games-several-bets` (Several Bets at the Same Time), 10.6 `favorable-games-worth-its-price` (Is the Option Worth Its Price? It Depends on the Crashes), 10.7 `favorable-games-options-test` (Four Gamblers Buy Options at the Real Prices), 10.8 `favorable-games-press-play-10` (Press Play: Savings, Stocks and an Option) | the commit after `6b74b83e` |
 
 **Conventions that Part 3 added.**
 
@@ -560,9 +560,11 @@ before it. Commit one part at a time.
 **Conventions that Part 7 added.**
 
 - Check the shape of a curve against its numbers before an assert or a sentence claims it. The largest
-  difference between the best chance and Kelly's is 64.8 points with 3 tosses and 67.4 with 5, and only
-  then does it fall. `all(later < earlier)` killed the render of 7.5, and the caption had said "falls
-  from 65 points". Both now say that it climbs first.
+  difference between the best chance and Kelly's is 64.8 points with 3 tosses, 69.1 with 4 and 67.4 with
+  5, so it peaks at 4. `all(later < earlier)` killed the render of 7.5, and the caption had said "falls
+  from 65 points". The fix then said "climbs to 67 with 5 tosses", because the list of lengths skipped
+  4, and the reader's review of 2026-12-20 caught it. A sampled curve hides its top between samples:
+  compute every length up to the first one that clearly falls.
 - A checker's helper can carry an assumption of the worked example. `by_tickets` orders the tickets by
   their number of tails, which is right only for a coin that favours heads. The 40% coin of the 7.3
   exercise needs the tickets sorted by their chance.
@@ -602,3 +604,24 @@ before it. Commit one part at a time.
   1,000 trees was hidden under the dot, so the sentence now says the dot hides the gap.
 - `fix8check.py` found two old checks that never matched: a `\times` in a string that was not raw (a
   tab), and a number spelled as a word ("about six times"). Write such checks as `c.holds`.
+
+**Conventions that Part 10 added.**
+
+- Part 10 has eight pages: the option (10.1), the ceiling on the stake (10.2), the hidden loan (10.3),
+  the price as a forecast of the risk (10.4), several bets at once (10.5), when the option is worth
+  its price (10.6), the test at the real prices (10.7) and the lab (10.8). The program of 10.5
+  (`growth_rate`, `best_split`, `R_RULES`) opens 10.6 to 10.8 in one hidden cell.
+- The last part has no part after it, so the install script reads to the end of `parts.yml` instead of
+  to the next `- part:`. The landing sentence now says "All ten parts come in short pages."
+- The lab page's summary of the series links the first page of each earlier part. The checker no
+  longer lists the links. It asks that nine first pages are linked and that every linked page exists.
+- On a cover, a legend over bars goes below the axes, and a note goes in the corner that no path
+  crosses. A negative tick needs the minus formatter, or Matplotlib prints a hyphen.
+- A number the prose rounds must round from the exact value: 10.2 said "about 0.020" for 0.0207. It
+  says "about 0.02" now.
+- No dollar sign in a title, subtitle or description. YAML rejects `\$` in a double-quoted string
+  ("unknown escape sequence"), and Quarto dies before it runs a cell. The front matter says "9.01
+  dollars". No earlier page had a dollar there, so the split builder never met it before Part 10.
+  The same goes for `parts.yml`: `series-nav.lua` parses it on every page of the series, so one `\$` in a
+  description there fails every render at the filter stage, after all the cells have run ("YAML parse
+  exception … unknown escape character" under `main.lua`). Batch J lost five renders to it.
