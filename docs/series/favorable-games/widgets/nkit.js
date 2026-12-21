@@ -2772,4 +2772,623 @@ SPECS["7.5"] = {
   ],
 };
 
+// --- Part 8: horses, and forecasts against a Market -----------------------------------------
+// In Part 8.1 n counts races of three horses; from Part 8.2 on it counts bets against a Market.
+// Rounds with three outcomes (8.1's horses, 8.6's three kinds of bet) share one exact sum.
+
+const LSE8 = (a, b) => (a === -Infinity ? b : b === -Infinity ? a : Math.max(a, b) + Math.log1p(Math.exp(-Math.abs(a - b))));
+const SURE8 = (yes) => (yes ? { logp: 0, logq: -Infinity } : { logp: -Infinity, logq: 0 });
+const TOL8 = 1e-9;
+
+// Three outcomes with the chances pr, each multiplying your money by a factor whose log is lf
+// (-Infinity for a factor of 0). In n rounds outcome i comes N_i times, the counts have the
+// multinomial distribution, and the log of your multiple is N_1 lf_1 + N_2 lf_2 + N_3 lf_3.
+// The chance that it ends above 0, as { p, q, logp, logq }: N_1 = k is binomial, and in the
+// other n - k rounds outcome 2 against outcome 3 is a coin with the chance pr_2 / (pr_2 + pr_3).
+export function threeAhead(n, pr, lf) {
+  const [a, b, c] = lf;
+  const p23 = pr[1] / (pr[1] + pr[2]);
+  let lp = -Infinity;
+  let lq = -Infinity;
+  // a factor of 0 on outcome 1: every round that it wins leaves you with nothing
+  if (a === -Infinity) lq = Math.log(-Math.expm1(n * Math.log1p(-pr[0])));
+  const kMax = a === -Infinity ? 0 : n;
+  for (let k = 0; k <= kMax; k++) {
+    const w = logPmf(n, k, pr[0]);
+    if (w === -Infinity) continue;
+    const m = n - k;
+    const base = k > 0 ? k * a : 0;
+    let t;
+    if (m === 0) t = SURE8(base > TOL8);
+    else if (b === -Infinity && c === -Infinity) t = SURE8(false);
+    else if (b === -Infinity || c === -Infinity) {
+      // only the rounds that all go to the outcome with a factor above 0 keep any money
+      const l0 = b === -Infinity ? m * Math.log1p(-p23) : m * Math.log(p23);
+      t = base + m * (b === -Infinity ? c : b) > TOL8 ? { logp: l0, logq: Math.log(-Math.expm1(l0)) } : SURE8(false);
+    } else if (Math.abs(b - c) < 1e-15) t = SURE8(base + m * b > TOL8);
+    else {
+      // J rounds of outcome 2: ahead when J (b - c) > -base - m c
+      const th = (-base - m * c) / (b - c);
+      if (b > c) {
+        const h = headsAtLeast(m, Math.floor(th + TOL8) + 1, p23);
+        t = { logp: h.logp, logq: h.logq };
+      } else {
+        const h = headsAtLeast(m, Math.ceil(th - TOL8), p23);
+        t = { logp: h.logq, logq: h.logp };
+      }
+    }
+    lp = LSE8(lp, w + t.logp);
+    lq = LSE8(lq, w + t.logq);
+  }
+  return { p: Math.exp(lp), q: Math.exp(lq), logp: lp, logq: lq };
+}
+
+// The words for a chance of ending ahead, from the growth rate per round.
+const aheadWords8 = (mu, still) => (still ? "stays 0: your money never moves" : mu > 1e-12 ? "goes to 1" : mu < -1e-12 ? "goes to 0" : "stays near ½");
+const signed4 = (v) => (v === -Infinity ? "−∞" : (v < -5e-5 ? "−" : v > 5e-5 ? "+" : "") + Math.abs(v).toFixed(4));
+const round2 = (v) => Math.round(v * 100) / 100;
+
+// Part 8.1: three horses, Ada, Byte and Cobol, win with the chances 0.5, 0.3 and 0.2 at odds of
+// 2, 4 and 4. You put the share a of your money on Ada and b on Byte, and Cobol gets the rest.
+export const RACE8 = { pr: [0.5, 0.3, 0.2], o: [2, 4, 4] };
+export function split8(P) {
+  const a = round2(P.a);
+  const b = round2(Math.min(P.b, 1 - a));
+  return [a, b, round2(1 - a - b)];
+}
+const raceLogs8 = (lam) => lam.map((l, i) => (l > 0 ? Math.log(l * RACE8.o[i]) : -Infinity));
+export const raceGrowth8 = (lam) => raceLogs8(lam).reduce((s, x, i) => s + RACE8.pr[i] * x, 0);
+export const raceMean8 = (lam) => lam.reduce((s, l, i) => s + RACE8.pr[i] * l * RACE8.o[i], 0);
+export const raceAhead8 = (n, lam) => threeAhead(n, RACE8.pr, raceLogs8(lam));
+// all three factors are 1: you only bet pocket money, and nothing ever moves
+const raceStill8 = (lam) => raceLogs8(lam).every((x) => x === 0);
+SPECS["8.1"] = {
+  title: "As n grows: how you split, race after race",
+  note:
+    "Ada, Byte and Cobol win with the chances 0.5, 0.3 and 0.2, at odds of 2, 4 and 4. You choose the shares of your money on Ada and on Byte, and Cobol gets what is left; if the two add up to more than 100%, Byte gets what Ada leaves. Top: what a dollar becomes after n races, on a log scale: the mean, and the gambler in the middle, with whom every horse wins its share of the races. The dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the chance that you end ahead of the dollar that you started with. The races run on a log scale.",
+  n: { label: "Races, n", axis: "races, n", max: 10000, value: 100 },
+  params: [
+    { key: "a", label: "Share on Ada, λ₁", min: 0, max: 1, step: 0.01, value: 0.5, fmt: pct },
+    { key: "b", label: "Share on Byte, λ₂", min: 0, max: 1, step: 0.01, value: 0.3, fmt: pct },
+  ],
+  panels: [
+    {
+      kind: "log",
+      label: "a dollar becomes",
+      hline: 0,
+      world: true,
+      series: [
+        { label: "the mean", colour: "c3", f: (n, P) => n * Math.log(raceMean8(split8(P))) },
+        { label: "the gambler in the middle", colour: "c1", f: (n, P) => n * raceGrowth8(split8(P)) },
+      ],
+    },
+    { kind: "prob", label: "chance", series: [{ label: "ahead of the start", colour: "c1", f: (n, P) => raceAhead8(n, split8(P)).p }] },
+  ],
+  tiles: [
+    {
+      label: "Your split: Ada, Byte, Cobol",
+      value: (n, P) => split8(P).map(pct).join(", "),
+      hint: () => "Cobol gets what is left",
+    },
+    { label: "Growth rate per race, μ", value: (n, P) => signed4(raceGrowth8(split8(P))), hint: () => "the mean of the log of one race's factor" },
+    {
+      label: "The mean, per starting dollar",
+      value: (n, P) => fmtMoney(n * Math.log(raceMean8(split8(P)))),
+      log: (n, P) => n * Math.log(raceMean8(split8(P))),
+      limit: (P) => toward(raceMean8(split8(P)) - 1, "grows without limit", "shrinks toward 0", "stays 1"),
+    },
+    {
+      label: "The gambler in the middle",
+      value: (n, P) => fmtMoney(n * raceGrowth8(split8(P))),
+      log: (n, P) => n * raceGrowth8(split8(P)),
+      limit: (P) => {
+        const mu = raceGrowth8(split8(P));
+        return mu === -Infinity ? "is 0: a horse with none of your money wins its share" : toward(mu, "grows without limit", "shrinks toward 0", "stays 1");
+      },
+    },
+    {
+      label: "Chance of ending ahead",
+      value: (n, P) => fmtChance(raceAhead8(n, split8(P))),
+      limit: (P) => aheadWords8(raceGrowth8(split8(P)), raceStill8(split8(P))),
+    },
+  ],
+};
+
+// Part 8.2: a coin that lands heads with the chance p, a Market that always says 50%, and a model
+// that always says g. Against odds of 2 the model stakes f = 2g - 1 on heads, so a dollar becomes
+// (2g)^N_n (2(1 - g))^(n - N_n), and the log-loss over n tosses is a straight-line function of
+// N_n: the Market's log 2 minus the average step.
+export const logLoss8 = (g, p) => -p * Math.log(g) - (1 - p) * Math.log1p(-g);
+export const lossSd8 = (g, p) => Math.sqrt(p * (1 - p)) * Math.abs(Math.log(g / (1 - g)));
+// the log-loss after n tosses with h heads
+const lossAt8 = (n, h, g) => -(h * Math.log(g) + (n - h) * Math.log1p(-g)) / n;
+// the smallest h with P(N_n <= h) >= u, by bisection on the binomial tail
+export function heads8(n, p, u) {
+  let lo = 0;
+  let hi = n;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (1 - headsAtLeast(n, mid + 1, p).p >= u) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
+}
+// the middle 95% of the log-loss after n tosses: from the 2.5% and the 97.5% points of N_n
+export function lossBand8(n, g, p) {
+  const a = lossAt8(n, heads8(n, p, 0.025), g);
+  const b = lossAt8(n, heads8(n, p, 0.975), g);
+  return [Math.min(a, b), Math.max(a, b)];
+}
+export const belowMarket8 = (n, g, p) => chanceAhead(n, 2 * g - 1, p);
+const G8_SLIDER = { key: "g", label: "Your model's chance of heads, g", min: 0.5, max: 0.8, step: 0.01, value: 0.55, fmt: (v) => pct(v) };
+SPECS["8.2"] = {
+  title: "As n grows: your log-loss against the Market's",
+  note:
+    "A coin lands heads with the chance p. The Market always says 50%, so its log-loss is log 2 = 0.6931 on every toss, the dashed line. Your model always says g, so it stakes 2g − 1 on heads. Top: your log-loss after n tosses. The solid line is where it settles, and the band holds the middle 95% of the log-losses that the coin can give you. Bottom: the chance that your log-loss is below the Market's, which is the chance that you end ahead. The tosses run on a log scale.",
+  n: { label: "Tosses, n", max: 100000, value: 100 },
+  params: [P_SLIDER, G8_SLIDER],
+  panels: [
+    {
+      kind: "lin",
+      label: "log-loss",
+      hline: Math.LN2,
+      band: { colour: "c1", f: (n, P) => lossBand8(n, P.g, P.p) },
+      series: [{ label: "your log-loss, where it settles", colour: "c1", f: (n, P) => logLoss8(P.g, P.p) }],
+    },
+    { kind: "prob", label: "chance", series: [{ label: "your log-loss is below the Market's", colour: "c1", f: (n, P) => belowMarket8(n, P.g, P.p).p }] },
+  ],
+  tiles: [
+    { label: "Your stake on heads, 2g − 1", value: (n, P) => pct(2 * P.g - 1), hint: () => "the share of your money that is a real bet" },
+    {
+      label: "Your log-loss after n tosses",
+      value: (n, P) => `${logLoss8(P.g, P.p).toFixed(4)} ± ${(lossSd8(P.g, P.p) / Math.sqrt(n)).toFixed(4)}`,
+      limit: (P) => `settles at ${logLoss8(P.g, P.p).toFixed(4)}; the Market's is 0.6931`,
+    },
+    { label: "Your growth rate per toss", value: (n, P) => signed4(Math.LN2 - logLoss8(P.g, P.p)), hint: () => "the Market's log-loss minus yours" },
+    {
+      label: "Chance that your log-loss is below the Market's",
+      value: (n, P) => fmtChance(belowMarket8(n, P.g, P.p)),
+      limit: (P) => (P.g <= 0.5 ? "stays 0: you bet nothing" : toward(P.p - aheadShare(2 * P.g - 1), "goes to 1", "goes to 0", "stays near ½")),
+    },
+  ],
+};
+
+// Part 8.3: the 27,263 bets of 100 trees on electricity. A stretch is n bets in a row; the lab
+// takes every stretch of n bets and asks what it did to a dollar.
+// n, the median and the worst log of what $1 became over a stretch of n bets, and the share
+// of the stretches that shrank (scratchpad/mk83.py, from cache/elec-bets.csv.gz)
+const STRETCH8 = [
+  [1, 0.0097, -3.0663, 0.420863],
+  [2, 0.019, -3.7396, 0.426785],
+  [3, 0.029, -4.3282, 0.426764],
+  [4, 0.0424, -4.7253, 0.425348],
+  [5, 0.0565, -5.4345, 0.423493],
+  [6, 0.0749, -5.9172, 0.420317],
+  [7, 0.0949, -6.4371, 0.417104],
+  [8, 0.1179, -6.7458, 0.414001],
+  [9, 0.1435, -7.1512, 0.409906],
+  [10, 0.1719, -7.4642, 0.406252],
+  [11, 0.2027, -7.7256, 0.402451],
+  [12, 0.2333, -7.9163, 0.397952],
+  [13, 0.265, -7.9035, 0.393637],
+  [14, 0.2984, -8.2497, 0.388477],
+  [15, 0.3352, -8.9253, 0.384454],
+  [16, 0.3722, -9.0249, 0.378853],
+  [17, 0.4054, -8.9933, 0.373326],
+  [18, 0.4409, -8.9462, 0.368605],
+  [19, 0.475, -9.0123, 0.36425],
+  [20, 0.5083, -9.0077, 0.359749],
+  [21, 0.5418, -8.9919, 0.355321],
+  [22, 0.5741, -9.7118, 0.352984],
+  [23, 0.6078, -9.5872, 0.351162],
+  [24, 0.6458, -9.4111, 0.347907],
+  [25, 0.6781, -9.3059, 0.34513],
+  [26, 0.7063, -9.3398, 0.342463],
+  [27, 0.7337, -9.4984, 0.339538],
+  [28, 0.7654, -10.0183, 0.33632],
+  [30, 0.8365, -10.3212, 0.329515],
+  [31, 0.8703, -10.7386, 0.326589],
+  [33, 0.9401, -11.4492, 0.320701],
+  [34, 0.9749, -11.4114, 0.31906],
+  [36, 1.0517, -11.1566, 0.314309],
+  [38, 1.1251, -11.6881, 0.308235],
+  [40, 1.1998, -11.6908, 0.30418],
+  [42, 1.2727, -11.6829, 0.300051],
+  [44, 1.3265, -12.6494, 0.296253],
+  [46, 1.3835, -12.938, 0.291351],
+  [48, 1.4499, -13.3995, 0.285751],
+  [50, 1.5158, -13.586, 0.282575],
+  [53, 1.5967, -14.4196, 0.280401],
+  [55, 1.6482, -14.4477, 0.276636],
+  [58, 1.7187, -14.5049, 0.273579],
+  [61, 1.7986, -15.0383, 0.270485],
+  [64, 1.8839, -15.3757, 0.267059],
+  [67, 1.9777, -15.6349, 0.264588],
+  [70, 2.0496, -16.4092, 0.261896],
+  [74, 2.1662, -16.4811, 0.259875],
+  [77, 2.2513, -16.6859, 0.258543],
+  [81, 2.3801, -16.6807, 0.25836],
+  [85, 2.5129, -16.5801, 0.254903],
+  [89, 2.615, -16.5088, 0.251518],
+  [93, 2.6995, -16.3708, 0.250892],
+  [96, 2.7881, -17.0323, 0.248528],
+  [98, 2.8448, -17.1145, 0.245896],
+  [103, 2.9601, -17.7174, 0.235816],
+  [108, 3.0893, -18.6945, 0.230704],
+  [113, 3.2489, -19.4999, 0.227027],
+  [119, 3.3792, -19.8275, 0.222177],
+  [125, 3.5468, -21.2356, 0.215962],
+  [131, 3.7236, -21.4388, 0.211551],
+  [137, 3.8352, -22.3894, 0.206436],
+  [144, 3.9859, -23.4343, 0.203208],
+  [151, 4.1768, -23.544, 0.202228],
+  [158, 4.3596, -25.7928, 0.198665],
+  [166, 4.5968, -26.9606, 0.193852],
+  [168, 4.6542, -26.971, 0.193756],
+  [174, 4.8006, -26.7971, 0.1921],
+  [182, 5.0864, -26.7081, 0.191123],
+  [191, 5.389, -26.2768, 0.190596],
+  [201, 5.6012, -26.1085, 0.186454],
+  [211, 5.9076, -26.1772, 0.179426],
+  [221, 6.0972, -26.0318, 0.173206],
+  [232, 6.4176, -25.9566, 0.161697],
+  [243, 6.735, -27.0076, 0.155176],
+  [255, 7.0769, -29.3465, 0.149802],
+  [267, 7.4234, -29.1656, 0.147498],
+  [280, 7.806, -27.7902, 0.146346],
+  [294, 8.2403, -27.7307, 0.14416],
+  [309, 8.4598, -27.6508, 0.138638],
+  [324, 8.8857, -27.1776, 0.135746],
+  [336, 9.1438, -26.5202, 0.133021],
+  [340, 9.2173, -26.4623, 0.131927],
+  [356, 9.5741, -27.3602, 0.126394],
+  [374, 10.1084, -27.8569, 0.120454],
+  [392, 10.6498, -27.4154, 0.114283],
+  [411, 11.2304, -26.8666, 0.106729],
+  [431, 11.8227, -29.1382, 0.102001],
+  [452, 12.2292, -32.6711, 0.091713],
+  [474, 12.6543, -32.4869, 0.086525],
+  [498, 13.1867, -31.0634, 0.080662],
+  [522, 13.7762, -31.9893, 0.079912],
+  [547, 14.3848, -35.0616, 0.078564],
+  [574, 14.8832, -33.7127, 0.074185],
+  [602, 15.3678, -33.4662, 0.06935],
+  [632, 15.9963, -32.0798, 0.06571],
+  [663, 16.9909, -33.2829, 0.061539],
+  [672, 17.2907, -32.8461, 0.060845],
+  [695, 17.6887, -31.5723, 0.058414],
+  [729, 18.3397, -29.5751, 0.049783],
+  [765, 19.0646, -28.1045, 0.050153],
+  [802, 20.0603, -26.1228, 0.044668],
+  [841, 21.0824, -26.1906, 0.046058],
+  [883, 22.4198, -26.5181, 0.047496],
+  [926, 23.3474, -27.2622, 0.046245],
+  [971, 24.9673, -27.0982, 0.040049],
+  [1000, 25.7457, -27.9684, 0.038151],
+  [1019, 26.4529, -28.3982, 0.035588],
+  [1068, 28.0095, -27.0618, 0.031951],
+  [1121, 29.5698, -26.447, 0.033776],
+  [1176, 31.265, -24.9475, 0.03423],
+  [1233, 33.0316, -21.4596, 0.033921],
+  [1293, 34.2105, -20.1218, 0.031997],
+  [1357, 36.1581, -21.3494, 0.030648],
+  [1423, 37.2012, -20.7795, 0.026044],
+  [1440, 37.6229, -21.2973, 0.025325],
+  [1493, 38.9366, -20.1875, 0.025843],
+  [1566, 40.7943, -15.3649, 0.025372],
+  [1642, 42.75, -12.2349, 0.020568],
+  [1723, 45.7803, -8.6321, 0.011746],
+  [1807, 48.0924, -9.6172, 0.005342],
+  [1895, 50.5472, -5.9818, 0.004297],
+  [1988, 53.0532, -0.6235, 0.000356],
+  [2000, 53.3284, 0.794, 0.0],
+  [2085, 56.6329, 8.7471, 0.0],
+  [2187, 60.449, 10.6014, 0.0],
+  [2295, 63.9444, 10.1199, 0.0],
+  [2407, 67.4616, 11.4201, 0.0],
+  [2525, 69.9251, 14.3426, 0.0],
+  [2648, 72.9255, 16.5938, 0.0],
+  [2778, 74.9872, 16.7533, 0.0],
+  [2913, 78.1182, 17.1039, 0.0],
+  [3000, 80.6515, 19.1025, 0.0],
+  [3056, 82.5309, 21.4555, 0.0],
+  [3206, 86.1732, 22.4099, 0.0],
+  [3362, 90.7039, 25.2852, 0.0],
+  [3527, 95.5802, 29.8433, 0.0],
+  [3699, 100.8338, 27.1878, 0.0],
+  [3880, 105.4408, 27.0258, 0.0],
+  [4070, 112.0346, 29.218, 0.0],
+  [4269, 114.5524, 33.3054, 0.0],
+  [4478, 119.4344, 36.2197, 0.0],
+  [4697, 127.8601, 40.5426, 0.0],
+  [4927, 134.0884, 41.8534, 0.0],
+  [5000, 134.7967, 42.17, 0.0],
+  [5168, 135.326, 45.9017, 0.0],
+  [5421, 140.5751, 43.7894, 0.0],
+  [5686, 149.7462, 47.3912, 0.0],
+  [5965, 154.8238, 50.3296, 0.0],
+  [6257, 167.9798, 56.168, 0.0],
+  [6563, 175.9211, 59.9888, 0.0],
+  [6884, 184.6791, 61.6242, 0.0],
+  [7000, 186.3765, 64.9669, 0.0],
+  [7221, 189.0278, 62.1282, 0.0],
+  [7574, 196.2178, 72.1542, 0.0],
+  [7944, 200.9776, 85.306, 0.0],
+  [8333, 212.9301, 89.6917, 0.0],
+  [8741, 244.9737, 102.3315, 0.0],
+  [9168, 268.2601, 112.0083, 0.0],
+  [9617, 279.2662, 123.0571, 0.0],
+  [10000, 288.2478, 125.4143, 0.0],
+  [10088, 290.9244, 131.1775, 0.0],
+  [10581, 300.7965, 132.0061, 0.0],
+  [11099, 308.9485, 138.4907, 0.0],
+  [11642, 313.9611, 156.0757, 0.0],
+  [12211, 325.7762, 177.3632, 0.0],
+  [12809, 332.4072, 199.1455, 0.0],
+  [13436, 341.966, 205.1459, 0.0],
+  [14093, 353.1161, 230.3184, 0.0],
+  [14782, 364.2689, 249.2912, 0.0],
+  [15000, 369.9495, 252.5209, 0.0],
+  [15506, 382.5379, 268.4265, 0.0],
+  [16264, 405.3757, 298.5386, 0.0],
+  [17060, 429.3919, 321.0086, 0.0],
+  [17895, 450.2765, 371.438, 0.0],
+  [18770, 480.6134, 405.2974, 0.0],
+  [19689, 528.1319, 424.9493, 0.0],
+  [20000, 537.8151, 429.6017, 0.0],
+  [20652, 567.3448, 446.7456, 0.0],
+  [21662, 610.5287, 492.4821, 0.0],
+  [22722, 659.441, 550.5941, 0.0],
+  [23834, 715.9117, 626.1786, 0.0],
+  [25000, 757.8701, 678.5334, 0.0],
+];
+const STEP8 = { mean: 0.031013, sd: 0.353780, bets: 27263, none: 1995 };
+const stretchAt8 = new Map(STRETCH8.map((r) => [r[0], r]));
+export const stretch8 = (n) => stretchAt8.get(n);
+// if the steps were drawn from a bag, independently: the chance that n of them add up to less
+// than 0, by the bell curve
+export const bagShrinks8 = (n) => normalBelow((-STEP8.mean * Math.sqrt(n)) / STEP8.sd);
+export { STEP8 };
+// a share in percent with two digits, and in powers of ten below a thousandth
+const fmtShare8 = (v) => (v < 0.001 ? sci(Math.log10(v)) : String(Number((v * 100).toPrecision(2))) + "%");
+const STOPS83 = [1, 2, 4, 6, 12, 24, 48, 96, 168, 336, 672, 1000, 1440, 2000, 3000, 5000, 7000, 10000, 15000, 20000, 25000];
+const NAMED83 = { 2: "an hour", 48: "a day", 336: "a week", 1440: "30 days" };
+SPECS["8.3"] = {
+  title: "As n grows: stretches of n half-hours",
+  note:
+    "Your 100 trees bet 27,263 times against the Market. A stretch is n bets in a row, and the lab looks at every stretch of n bets. Top: what a dollar became in the stretch in the middle, and in the worst stretch, on a log scale. The dashed line grows by the average step, 0.0310, in every bet. The dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the share of the stretches in which your money shrank, and what the bell curve says if every step were drawn from a bag, independently of the others. The half-hours run on a log scale.",
+  n: { label: "Half-hours in a stretch, n", axis: "half-hours in a stretch, n", max: 25000, value: 336, stops: STOPS83, fmt: (n) => n.toLocaleString("en-US") + (NAMED83[n] ? `, ${NAMED83[n]}` : "") },
+  params: [],
+  panels: [
+    {
+      kind: "log",
+      label: "a dollar became",
+      hline: 0,
+      world: true,
+      series: [
+        { label: "the middle stretch", colour: "c1", f: (n) => stretch8(n)[1] },
+        { label: "the worst stretch", colour: "c3", f: (n) => stretch8(n)[2] },
+        { label: "0.0310 a bet", colour: "c2", dash: true, f: (n) => n * STEP8.mean },
+      ],
+    },
+    {
+      kind: "prob",
+      label: "share",
+      series: [
+        { label: "stretches that shrank", colour: "c1", f: (n) => stretch8(n)[3] },
+        { label: "the bell curve, for a bag", colour: "c3", dash: true, f: (n) => bagShrinks8(n) },
+      ],
+    },
+  ],
+  tiles: [
+    { label: "In the middle stretch, $1 became", value: (n) => fmtMoney(stretch8(n)[1]), log: (n) => stretch8(n)[1], hint: () => "half of the stretches did better" },
+    { label: "In the worst stretch, $1 became", value: (n) => fmtMoney(stretch8(n)[2]), log: (n) => stretch8(n)[2], hint: () => `from ${STEP8.none.toLocaleString("en-US")} half-hours on, even the worst stretch grows` },
+    { label: "Stretches in which your money shrank", value: (n) => pct(stretch8(n)[3]), hint: () => `none from ${STEP8.none.toLocaleString("en-US")} half-hours on` },
+    {
+      label: "If every step came from a bag",
+      value: (n) => fmtShare8(bagShrinks8(n)),
+      limit: () => "goes to 0, like the tail of the bell curve",
+    },
+  ],
+};
+
+// Part 8.4: a Market that says 50% every time, and you are right with the chance p. You give
+// the side that you believe in the chance g, so a bet multiplies your money by 2g when you are
+// right and by 2(1 - g) when you are not: the coin of Part 1 with the stake 2g - 1, where N_n
+// counts the bets that you get right.
+export const OTHER8 = [0.5, 0.4, 0.3, 0.2, 0.1, 0.05, 0.02, 0.01, 0.005, 0.002, 0.001, 0.0005, 0.0002, 0.0001, 0.00001];
+const sure8 = (P) => 1 - OTHER8[P.e];
+export const sureGrowth8 = (g, p) => p * Math.log(2 * g) + (1 - p) * Math.log(2 * (1 - g));
+// the smallest chance for the other side that still grows, x = 1 - g, by bisection on log x, so
+// that a brink of 10^-30 (p = 0.99) keeps its digits
+export function brink8(p) {
+  const q = 1 - p;
+  const f = (lx) => p * Math.log(2 * -Math.expm1(lx)) + q * (Math.LN2 + lx);
+  let lo = -700;
+  let hi = Math.log(q);
+  if (f(lo) >= 0) return 0;
+  for (let i = 0; i < 200; i++) {
+    const mid = (lo + hi) / 2;
+    if (f(mid) > 0) hi = mid;
+    else lo = mid;
+  }
+  return Math.exp(hi);
+}
+const fmtOther8 = (v) => (v < 1e-5 ? sci(Math.log10(v * 100)) : String(Number((v * 100).toPrecision(2)))) + "%";
+const R8_SLIDER = { key: "p", label: "How often you are right, p", min: 0.5, max: 0.99, step: 0.01, value: 0.9, fmt: two };
+const E8_SLIDER = { key: "e", label: "The chance that you give the other side, 1 − g", min: 0, max: OTHER8.length - 1, step: 1, value: 10, fmt: (i) => fmtOther8(OTHER8[i]) };
+SPECS["8.4"] = {
+  title: "As n grows: right often, and too sure",
+  note:
+    "The Market says 50% before every bet. You are right with the chance p, and you give the side that you believe in the chance g, so the other side gets 1 − g. A bet multiplies your money by 2g when you are right and by 2(1 − g) when you are wrong. Top: what a dollar becomes after n bets, for the gambler in the middle, as you bet (solid) and if you were calibrated, g = p (dashed). The dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the chance that you end ahead, in the same two ways. The bets run on a log scale.",
+  n: { label: "Bets, n", axis: "bets, n", max: 100000, value: 10 },
+  params: [R8_SLIDER, E8_SLIDER],
+  panels: [
+    {
+      kind: "log",
+      label: "a dollar becomes",
+      hline: 0,
+      world: true,
+      series: [
+        { label: "you, in the middle", colour: "c1", f: (n, P) => n * sureGrowth8(sure8(P), P.p) },
+        { label: "calibrated, g = p", colour: "c3", dash: true, f: (n, P) => n * sureGrowth8(P.p, P.p) },
+      ],
+    },
+    {
+      kind: "prob",
+      label: "chance",
+      series: [
+        { label: "you end ahead", colour: "c1", f: (n, P) => chanceAhead(n, 2 * sure8(P) - 1, P.p).p },
+        { label: "calibrated", colour: "c3", dash: true, f: (n, P) => chanceAhead(n, 2 * P.p - 1, P.p).p },
+      ],
+    },
+  ],
+  tiles: [
+    { label: "Your growth rate per bet", value: (n, P) => signed4(sureGrowth8(sure8(P), P.p)), hint: (P) => `calibrated, g = p: ${signed4(sureGrowth8(P.p, P.p))}` },
+    {
+      label: "The gambler in the middle",
+      value: (n, P) => fmtMoney(n * sureGrowth8(sure8(P), P.p)),
+      log: (n, P) => n * sureGrowth8(sure8(P), P.p),
+      limit: (P) => toward(sureGrowth8(sure8(P), P.p), "grows without limit", "shrinks toward 0", "stays 1"),
+    },
+    {
+      label: "Chance of ending ahead",
+      value: (n, P) => fmtChance(chanceAhead(n, 2 * sure8(P) - 1, P.p)),
+      limit: (P) => (sure8(P) <= 0.5 ? "stays 0: you bet nothing" : toward(P.p - aheadShare(2 * sure8(P) - 1), "goes to 1", "goes to 0", "stays near ½")),
+    },
+    {
+      label: "The surest that still grows",
+      value: (n, P) => "1 − g = " + fmtOther8(brink8(P.p)),
+      hint: () => "give the other side less, and your money shrinks",
+    },
+  ],
+};
+
+// Part 8.5: a group of n bets in which a forecaster names the chance g, while the thing really
+// comes with the chance t. Its dot sits at N/n, with N ~ Binomial(n, t).
+export const wobble8 = (n, g) => Math.sqrt((g * (1 - g)) / n);
+// the chance that the dot sits more than two give-or-takes off the diagonal
+export function caught8(n, g, t) {
+  const w = 2 * Math.sqrt(n * g * (1 - g));
+  const above = headsAtLeast(n, Math.floor(n * g + w + TOL8) + 1, t); // N > ng + w
+  const below = headsAtLeast(n, Math.ceil(n * g - w - TOL8), t); // N >= ng - w is not below
+  const p = above.p + below.q;
+  // the chance of landing inside, from whichever side loses no digits
+  const q = above.q < below.p ? above.q - below.q : below.p - above.p;
+  return { p, q, logp: Math.log(p), logq: Math.log(q) };
+}
+// the middle 95% of the dot
+export const dotBand8 = (n, t) => [heads8(n, t, 0.025) / n, heads8(n, t, 0.975) / n];
+const pts1 = (v) => (v * 100).toFixed(1) + " points";
+SPECS["8.5"] = {
+  title: "As n grows: where one dot of a calibration plot lands",
+  note:
+    "A forecaster names the chance g in a group of n bets, and the thing really comes with the chance p. Top: the dot's height, the share of the bets in which it came. The band holds the middle 95% of the heights that luck can give, and the dashed line is the diagonal, g. Bottom: the chance that the dot sits more than two give-or-takes off the diagonal, so that the test of this page says: not luck. The bets run on a log scale.",
+  n: { label: "Bets in the group, n", axis: "bets in the group, n", max: 10000, value: 100 },
+  params: [
+    { key: "g", label: "The chance that the forecaster names, g", min: 0.01, max: 0.99, step: 0.005, value: 0.145, fmt: (v) => String(Number((v * 100).toFixed(1))) + "%" },
+    { key: "p", label: "How often it really comes, p", min: 0.01, max: 0.99, step: 0.005, value: 0.275, fmt: (v) => String(Number((v * 100).toFixed(1))) + "%" },
+  ],
+  panels: [
+    {
+      kind: "lin",
+      label: "the dot's height",
+      hlineOf: (P) => P.g,
+      band: { colour: "c1", f: (n, P) => dotBand8(n, P.p) },
+      series: [{ label: "how often it really comes, p", colour: "c1", f: (n, P) => P.p }],
+    },
+    { kind: "prob", label: "chance", series: [{ label: "more than two give-or-takes off", colour: "c1", f: (n, P) => caught8(n, P.g, P.p).p }] },
+  ],
+  tiles: [
+    { label: "The give-or-take of a calibrated dot", value: (n, P) => pts1(wobble8(n, P.g)), limit: () => "shrinks like 1 ÷ √n" },
+    {
+      label: "Where the dot lands, 95% of the time",
+      value: (n, P) => dotBand8(n, P.p).map((v) => (v * 100).toFixed(1) + "%").join(" to "),
+      limit: (P) => `closes in on p, ${String(Number((P.p * 100).toFixed(1)))}%`,
+    },
+    {
+      label: "The miss, in give-or-takes",
+      value: (n, P) => {
+        const m = (P.p - P.g) / wobble8(n, P.g);
+        return Math.abs(m) < 1e-12 ? "0" : (m < 0 ? "−" : "") + Math.abs(m).toFixed(1);
+      },
+      limit: (P) => (Math.abs(P.p - P.g) < 1e-12 ? "stays 0: the forecaster is calibrated" : "grows like √n"),
+    },
+    {
+      label: "Chance that the test says: not luck",
+      value: (n, P) => fmtChance(caught8(n, P.g, P.p)),
+      limit: (P) => (Math.abs(P.p - P.g) < 1e-12 ? "closes in on 4.6%, the bell curve's chance beyond two give-or-takes" : "goes to 1"),
+    },
+  ],
+};
+
+// Part 8.6: the ten bets of Part 8.4 as a game. The Market says 80% for UP every time, and the
+// model gives 99.9% to its side. A bet is UP as the model said (chance 0.8), DOWN as it said
+// (0.1), or DOWN when it said UP (0.1). With the share theta of the full bet a factor F becomes
+// 1 + theta (F - 1).
+export const TEN8 = { pr: [0.8, 0.1, 0.1], F: [0.999 / 0.8, 0.999 / 0.2, 0.001 / 0.2] };
+const tenLogs8 = (th) => TEN8.F.map((F) => Math.log1p(th * (F - 1)));
+export const tenGrowth8 = (th) => tenLogs8(th).reduce((s, x, i) => s + TEN8.pr[i] * x, 0);
+export const tenMean8 = (th) => TEN8.F.reduce((s, F, i) => s + TEN8.pr[i] * (1 + th * (F - 1)), 0);
+export const tenAhead8 = (n, th) => (th <= 0 ? { p: 0, q: 1, logp: -Infinity, logq: 0 } : threeAhead(n, TEN8.pr, tenLogs8(th)));
+// the top of the hill, by golden-section search
+export function tenTop8() {
+  let lo = 0;
+  let hi = 1;
+  const r = (Math.sqrt(5) - 1) / 2;
+  for (let i = 0; i < 200; i++) {
+    const a = hi - r * (hi - lo);
+    const b = lo + r * (hi - lo);
+    if (tenGrowth8(a) < tenGrowth8(b)) lo = a;
+    else hi = b;
+  }
+  return (lo + hi) / 2;
+}
+const T8_SLIDER = { key: "th", label: "Your share of the full bet, θ", min: 0, max: 1, step: 0.05, value: 1, fmt: pct };
+SPECS["8.6"] = {
+  title: "As n grows: the ten bets, with a share of the full bet",
+  note:
+    "The ten bets of Part 8.4, played again and again: the Market says 80% for UP, UP comes 80% of the time, and the model gives 99.9% to its side and sees half of the DOWNs coming. You bet the share θ of what the model wants and keep the rest in your pocket. Top: what a dollar becomes after n bets, on a log scale: the mean, and the gambler in the middle, with whom each kind of bet comes its share of the time. The dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the chance that you end ahead. The bets run on a log scale.",
+  n: { label: "Bets, n", axis: "bets, n", max: 10000, value: 10 },
+  params: [T8_SLIDER],
+  panels: [
+    {
+      kind: "log",
+      label: "a dollar becomes",
+      hline: 0,
+      world: true,
+      series: [
+        { label: "the mean", colour: "c3", f: (n, P) => n * Math.log(tenMean8(P.th)) },
+        { label: "the gambler in the middle", colour: "c1", f: (n, P) => n * tenGrowth8(P.th) },
+      ],
+    },
+    { kind: "prob", label: "chance", series: [{ label: "ahead of the start", colour: "c1", f: (n, P) => tenAhead8(n, P.th).p }] },
+  ],
+  tiles: [
+    {
+      label: "When the model says UP, you bet as if UP had",
+      value: (n, P) => pct2(P.th * 0.999 + (1 - P.th) * 0.8),
+      hint: () => "θ × 99.9% + (1 − θ) × 80%, the Market's",
+    },
+    { label: "Growth rate per bet", value: (n, P) => signed4(tenGrowth8(P.th)), hint: () => `the top of the hill is at θ = ${pct(tenTop8())}` },
+    {
+      label: "The mean, per starting dollar",
+      value: (n, P) => fmtMoney(n * Math.log(tenMean8(P.th))),
+      log: (n, P) => n * Math.log(tenMean8(P.th)),
+      limit: (P) => toward(tenMean8(P.th) - 1, "grows without limit", "shrinks toward 0", "stays 1"),
+    },
+    {
+      label: "The gambler in the middle",
+      value: (n, P) => fmtMoney(n * tenGrowth8(P.th)),
+      log: (n, P) => n * tenGrowth8(P.th),
+      limit: (P) => toward(tenGrowth8(P.th), "grows without limit", "shrinks toward 0", "stays 1"),
+    },
+    {
+      label: "Chance of ending ahead",
+      value: (n, P) => fmtChance(tenAhead8(n, P.th)),
+      limit: (P) => (P.th <= 0 ? "stays 0: you bet nothing" : aheadWords8(tenGrowth8(P.th), false)),
+    },
+  ],
+};
+
 export { coinGrowth, criticalFraction, kellyFraction, growthStar, mulberry32, growthAt, kellyAtOdds, growthAtOdds, criticalAtOdds };

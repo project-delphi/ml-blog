@@ -49,10 +49,11 @@ export function nLab(id) {
   const WK = window.WK;
   const spec = SPECS[id];
   const frame = WK.frame({ title: spec.title, note: spec.note });
-  const ns = niceNs(spec.n.max);
+  // a spec may name its own stops, such as a day and a week of half-hours
+  const ns = spec.n.stops ?? niceNs(spec.n.max);
   const xs = curveNs(spec.n.max);
   const start = Math.max(0, ns.indexOf(spec.n.value));
-  const nS = WK.slider({ label: spec.n.label, min: 0, max: ns.length - 1, step: 1, value: start, fmt: (i) => ns[i].toLocaleString("en-US"), oninput: draw });
+  const nS = WK.slider({ label: spec.n.label, min: 0, max: ns.length - 1, step: 1, value: start, fmt: (i) => (spec.n.fmt ? spec.n.fmt(ns[i]) : ns[i].toLocaleString("en-US")), oninput: draw });
   const sliders = spec.params.map((s) => ({ key: s.key, s: WK.slider({ ...s, oninput: () => draw(true) }) }));
   frame.controls.append(nS.root, ...sliders.map((s) => s.s.root));
   const svgs = spec.panels.map((panel) => WK.svg(W, HEIGHT[panel.kind]));

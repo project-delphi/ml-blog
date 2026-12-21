@@ -6,6 +6,7 @@
 //    numbers in Python, so the lab, the steps and the formulas are checked three ways.
 
 import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import {
   SPECS,
   headsAtLeast,
@@ -60,6 +61,29 @@ import {
   tallestTriangle,
   supGap,
   hardStart,
+  RACE8,
+  split8,
+  raceGrowth8,
+  raceMean8,
+  raceAhead8,
+  logLoss8,
+  lossSd8,
+  heads8,
+  lossBand8,
+  belowMarket8,
+  stretch8,
+  bagShrinks8,
+  STEP8,
+  OTHER8,
+  sureGrowth8,
+  brink8,
+  caught8,
+  dotBand8,
+  TEN8,
+  tenGrowth8,
+  tenMean8,
+  tenAhead8,
+  tenTop8,
 } from "./nkit.js";
 import { raceBill } from "./favkit.js";
 
@@ -719,6 +743,226 @@ for (const [n, p] of [[10, 0.6], [100, 0.6], [12, 0.75], [100, GOLDEN]]) {
   }
 }
 
+// Part 8. With three outcomes a dollar after n rounds depends only on the three counts, so the
+// chance of ending ahead is a sum of the multinomial over every (a, b, c) with a + b + c = n.
+// nkit.js instead conditions on the first count and takes a binomial tail for the other two.
+function lgam(n) {
+  let s = 0;
+  for (let i = 2; i <= n; i++) s += Math.log(i);
+  return s;
+}
+function multiAhead(n, pr, lf) {
+  const lf0 = [];
+  for (let i = 0; i <= n; i++) lf0.push(lgam(i));
+  let p = 0;
+  for (let a = 0; a <= n; a++) {
+    for (let b = 0; a + b <= n; b++) {
+      const c = n - a - b;
+      const log = (a ? a * lf[0] : 0) + (b ? b * lf[1] : 0) + (c ? c * lf[2] : 0);
+      if (!(log > 1e-9)) continue;
+      p += Math.exp(lf0[n] - lf0[a] - lf0[b] - lf0[c] + a * Math.log(pr[0]) + b * Math.log(pr[1]) + c * Math.log(pr[2]));
+    }
+  }
+  return p;
+}
+function multiMean(n, pr, factors) {
+  const lf0 = [];
+  for (let i = 0; i <= n; i++) lf0.push(lgam(i));
+  let m = 0;
+  for (let a = 0; a <= n; a++) {
+    for (let b = 0; a + b <= n; b++) {
+      const c = n - a - b;
+      const w = Math.exp(lf0[n] - lf0[a] - lf0[b] - lf0[c] + a * Math.log(pr[0]) + b * Math.log(pr[1]) + c * Math.log(pr[2]));
+      m += w * factors[0] ** a * factors[1] ** b * factors[2] ** c;
+    }
+  }
+  return m;
+}
+const close8 = (x, y) => Math.abs(x - y) <= 1e-12 + 1e-9 * Math.abs(y);
+{
+  const splits = [
+    { a: 0.5, b: 0.3 },
+    { a: 0, b: 1 },
+    { a: 0.4, b: 0.5 },
+    { a: 1 / 3, b: 1 / 3 },
+    { a: 0.5, b: 0.25 },
+    { a: 0.2, b: 0.2 },
+    { a: 0.7, b: 0.1 },
+    { a: 0, b: 0.5 },
+  ];
+  for (const P of splits) {
+    const lam = split8(P);
+    const lf = lam.map((l, i) => (l > 0 ? Math.log(l * RACE8.o[i]) : -Infinity));
+    let ok = true;
+    for (let n = 1; n <= 30; n++) ok &&= close8(raceAhead8(n, lam).p, multiAhead(n, RACE8.pr, lf));
+    holds(`8.1: the chance of ending ahead by every count of three horses, n up to 30, ${JSON.stringify(P)}`, ok);
+    const fac = lam.map((l, i) => l * RACE8.o[i]);
+    holds(`8.1: the mean after 8 races is the mean of one race to the power 8, ${JSON.stringify(P)}`, close8(multiMean(8, RACE8.pr, fac), raceMean8(lam) ** 8));
+    const mu = RACE8.pr.reduce((s, p, i) => s + p * lf[i], 0);
+    holds(`8.1: the growth rate is the mean of the log factor, ${JSON.stringify(P)}`, mu === -Infinity ? raceGrowth8(lam) === -Infinity : Math.abs(raceGrowth8(lam) - mu) < 1e-15);
+  }
+  // the chance that the race-by-race sum stays put: 50/25/25 never moves, so it is never ahead
+  holds("8.1: with 50/25/25 the money never moves, at any n", [1, 10, 100, 1000].every((n) => raceAhead8(n, split8({ a: 0.5, b: 0.25 })).p === 0));
+  for (const th of [1, 0.95, 0.65, 0.5, 0.25, 0.05]) {
+    const lf = TEN8.F.map((F) => Math.log1p(th * (F - 1)));
+    let ok = true;
+    for (let n = 1; n <= 30; n++) ok &&= close8(tenAhead8(n, th).p, multiAhead(n, TEN8.pr, lf));
+    holds(`8.6: the chance of ending ahead by every count of the ten bets' outcomes, n up to 30, theta = ${th}`, ok);
+    holds(`8.6: the mean after 8 bets, theta = ${th}`, close8(multiMean(8, TEN8.pr, TEN8.F.map((F) => 1 + th * (F - 1))), tenMean8(th) ** 8));
+    holds(`8.6: the mean of one factor is 1 + 0.499 theta, theta = ${th}`, Math.abs(tenMean8(th) - (1 + 0.499 * th)) < 1e-12);
+  }
+  // the ten bets are the gambler in the middle: $100 end as $14.77, $385 and $243
+  const ends = [1, 0.5, 0.25].map((th) => Math.round(10000 * Math.exp(10 * tenGrowth8(th))) / 100);
+  holds(`8.6: the ten bets end as $14.77, $384.76 and $243.31 (${ends})`, ends[0] === 14.77 && Math.round(ends[1]) === 385 && Math.round(ends[2]) === 243);
+  // the top of the hill and the brink, by a plain grid
+  let best = 0;
+  for (let i = 0; i <= 100000; i++) if (tenGrowth8(i / 100000) > tenGrowth8(best / 100000)) best = i;
+  holds(`8.6: the top of the hill on a grid is within 0.01 point of tenTop8 (${best / 1000}%)`, Math.abs(best / 100000 - tenTop8()) < 1e-5);
+  holds("8.6: the brink is between 96.8% and 96.9%", tenGrowth8(0.968) > 0 && tenGrowth8(0.969) < 0);
+}
+// 8.2 and 8.4: one coin, so the sums run over the number of heads (right bets)
+function coinAhead(n, p, up, down) {
+  let s = 0;
+  for (let h = 0; h <= n; h++) if (h * Math.log(up) + (n - h) * Math.log(down) > 1e-9) s += Math.exp(logPmf8(n, h, p));
+  return s;
+}
+function logPmf8(n, h, p) {
+  return lgam(n) - lgam(h) - lgam(n - h) + (h ? h * Math.log(p) : 0) + (n - h ? (n - h) * Math.log1p(-p) : 0);
+}
+{
+  for (const p of [0.6, 0.7]) {
+    for (const g of [0.51, 0.55, 0.6, 0.7, 0.8]) {
+      let ok = true;
+      for (const n of [1, 2, 5, 10, 37, 100, 200]) ok &&= close8(belowMarket8(n, g, p).p, coinAhead(n, p, 2 * g, 2 * (1 - g)));
+      holds(`8.2: the chance of a log-loss below log 2 by every head count, p = ${p}, g = ${g}`, ok);
+      const pen = [-Math.log(g), -Math.log(1 - g)];
+      const mean = p * pen[0] + (1 - p) * pen[1];
+      const sd = Math.sqrt(p * pen[0] ** 2 + (1 - p) * pen[1] ** 2 - mean ** 2);
+      holds(`8.2: the mean and sd of one penalty, p = ${p}, g = ${g}`, Math.abs(logLoss8(g, p) - mean) < 1e-12 && Math.abs(lossSd8(g, p) - sd) < 1e-9);
+    }
+  }
+  // heads8 is the smallest count whose cumulative chance reaches u
+  let ok = true;
+  for (const n of [1, 7, 10, 100, 200]) {
+    for (const p of [0.145, 0.275, 0.5, 0.6]) {
+      for (const u of [0.025, 0.5, 0.975]) {
+        let cum = 0;
+        let k = 0;
+        for (; k <= n; k++) {
+          cum += Math.exp(logPmf8(n, k, p));
+          if (cum >= u - 1e-12) break;
+        }
+        ok &&= heads8(n, p, u) === k;
+      }
+    }
+  }
+  holds("8.2, 8.5: heads8 is the binomial quantile, by a running sum", ok);
+  holds("8.2: lossBand8 at 100 tosses is the log-loss at the 2.5% and 97.5% head counts", (() => {
+    const [lo, hi] = lossBand8(100, 0.55, 0.6);
+    const at = (h) => -(h * Math.log(0.55) + (100 - h) * Math.log(0.45)) / 100;
+    return Math.abs(lo - at(heads8(100, 0.6, 0.975))) < 1e-12 && Math.abs(hi - at(heads8(100, 0.6, 0.025))) < 1e-12;
+  })());
+  for (const p of [0.6, 0.8, 0.9, 0.95]) {
+    for (const e of [4, 8, 10, 13]) {
+      const g = 1 - OTHER8[e];
+      if (g <= 0.5) continue;
+      let ok2 = true;
+      for (const n of [1, 3, 10, 50, 200]) ok2 &&= close8(chanceAhead(n, 2 * g - 1, p).p, coinAhead(n, p, 2 * g, 2 * (1 - g)));
+      holds(`8.4: the chance of ending ahead by every count of right bets, p = ${p}, 1 - g = ${OTHER8[e]}`, ok2);
+      holds(`8.4: the growth rate, p = ${p}, 1 - g = ${OTHER8[e]}`, Math.abs(sureGrowth8(g, p) - (p * Math.log(2 * g) + (1 - p) * Math.log(2 * (1 - g)))) < 1e-15);
+    }
+    const b = brink8(p);
+    holds(`8.4: the brink for p = ${p} is ${b}: a little more for the other side grows, a little less shrinks`, sureGrowth8(1 - 1.001 * b, p) > 0 && sureGrowth8(1 - 0.999 * b, p) < 0);
+  }
+  holds("8.4: the brink at p = 0.99 is below 1e-30", brink8(0.99) < 1e-30 && brink8(0.99) > 1e-31);
+}
+// 8.5: the test for luck, by a plain sum over the counts
+{
+  let ok = true;
+  for (const [g, p] of [[0.145, 0.275], [0.5, 0.5], [0.5, 0.52], [0.3, 0.33], [0.05, 0.05]]) {
+    for (const n of [1, 5, 10, 31, 100, 300]) {
+      const w = 2 * Math.sqrt((g * (1 - g)) / n);
+      let off = 0;
+      let inside = 0;
+      for (let k = 0; k <= n; k++) {
+        const pm = Math.exp(logPmf8(n, k, p));
+        if (Math.abs(k / n - g) > w + 1e-12) off += pm;
+        else inside += pm;
+      }
+      const got = caught8(n, g, p);
+      ok &&= close8(got.p, off) && Math.abs(got.q - inside) < 1e-12;
+    }
+  }
+  holds("8.5: the chance that the test says 'not luck', by every count", ok);
+  holds("8.5: the dot's band is the 2.5% and 97.5% counts", dotBand8(10, 0.275)[0] === heads8(10, 0.275, 0.025) / 10 && dotBand8(10, 0.275)[1] === 0.6);
+  holds("8.5: the miss at 1,200 bets keeps its digits", Math.abs(Math.log10(caught8(1200, 0.145, 0.275).q) + 18.74) < 0.05);
+}
+// 8.3: the stretch table, recomputed from the bets themselves
+{
+  const csv = gunzipSync(readFileSync(new URL("../cache/elec-bets.csv.gz", import.meta.url))).toString("utf8").trim().split("\n");
+  const head = csv[0].split(",");
+  const [iu, im, it] = ["up", "market", "trees_100"].map((k) => head.indexOf(k));
+  const steps = csv.slice(1).map((line) => {
+    const r = line.split(",");
+    const up = r[iu] === "1";
+    const q = Number(r[it]);
+    const m = Number(r[im]);
+    return Math.log(up ? q : 1 - q) - Math.log(up ? m : 1 - m);
+  });
+  const N = steps.length;
+  const cs = [0];
+  for (const s of steps) cs.push(cs[cs.length - 1] + s);
+  const mean = cs[N] / N;
+  const sd = Math.sqrt(steps.reduce((t, s) => t + (s - mean) ** 2, 0) / N);
+  holds(`8.3: ${N} bets, step mean ${mean.toFixed(6)} and sd ${sd.toFixed(6)}`, N === STEP8.bets && Math.abs(mean - STEP8.mean) < 5e-7 && Math.abs(sd - STEP8.sd) < 5e-7);
+  let ok = true;
+  const bad = [];
+  for (const n of [...new Set([...SPECS["8.3"].n.stops, ...curveNs(25000)])]) {
+    const row = stretch8(n);
+    if (!row) {
+      bad.push(`${n}: no row`);
+      continue;
+    }
+    const w = [];
+    for (let i = 0; i + n <= N; i++) w.push(cs[i + n] - cs[i]);
+    const sorted = Float64Array.from(w).sort();
+    const L = sorted.length;
+    const med = L % 2 ? sorted[(L - 1) / 2] : (sorted[L / 2 - 1] + sorted[L / 2]) / 2;
+    const share = w.filter((x) => x < 0).length / L;
+    const good = Math.abs(med - row[1]) <= 5e-5 + 1e-12 && Math.abs(sorted[0] - row[2]) <= 5e-5 + 1e-12 && Math.abs(share - row[3]) <= 5e-7 + 1e-12;
+    if (!good) bad.push(`${n}: ${med} ${sorted[0]} ${share} against ${row.slice(1)}`);
+    ok &&= good;
+  }
+  holds(`8.3: every row of the stretch table from the bets${bad.length ? ": " + bad.slice(0, 3).join("; ") : ""}`, ok);
+  let lastShrank = 0;
+  for (let n = 1; n <= N; n++) {
+    let lo = Infinity;
+    for (let i = 0; i + n <= N; i++) lo = Math.min(lo, cs[i + n] - cs[i]);
+    if (lo <= 0) lastShrank = n;
+  }
+  holds(`8.3: the longest stretch that shrank is ${lastShrank} half-hours, and STEP8 says none from ${STEP8.none}`, lastShrank + 1 === STEP8.none);
+  // nkit's bell curve is the erfc of Numerical Recipes, good to about 1e-7 of the value
+  holds(
+    "8.3: the bag's chance is the bell curve's below -0.0877 sqrt(n), to 1e-6 of itself",
+    [48, 336, 1000, 1440, 2000].every((n) => {
+      const exact = normalBelow8(-(STEP8.mean / STEP8.sd) * Math.sqrt(n));
+      return Math.abs(bagShrinks8(n) - exact) < 1e-6 * exact;
+    }),
+  );
+}
+function normalBelow8(z) {
+  // the bell curve's chance below z, by Simpson's rule from z to 0 (z < 0)
+  const steps = 20000;
+  const h = -z / steps;
+  let s = 0;
+  for (let i = 0; i <= steps; i++) {
+    const x = z + i * h;
+    const w = i === 0 || i === steps ? 1 : i % 2 ? 4 : 2;
+    s += w * Math.exp(-x * x / 2);
+  }
+  return 0.5 - (s * h) / 3 / Math.sqrt(2 * Math.PI);
+}
+
 // --- 2. the steps of each page against the tiles ------------------------------------------
 
 const ROOT = new URL("../../../", import.meta.url);
@@ -755,6 +999,12 @@ const SLUG = {
   "7.3": "favorable-games-the-triangles",
   "7.4": "favorable-games-kelly-catches-up",
   "7.5": "favorable-games-last-theorem",
+  "8.1": "favorable-games-boosted-trees",
+  "8.2": "favorable-games-log-loss",
+  "8.3": "favorable-games-electricity",
+  "8.4": "favorable-games-too-sure",
+  "8.5": "favorable-games-check-the-chances",
+  "8.6": "favorable-games-bet-half",
 };
 
 // [page, n, settings, tile, what the tile reads, what the page says]
@@ -1389,6 +1639,147 @@ const STEPS = [
   ["7.5", 100000, { p: 0.6 }, 3, "0.26%", "| 0.26% | shrinks like $1/\\sqrt{n}$ |"],
   ["7.5", 100000, { p: 0.6 }, 4, "3.09%", "| 3.09% | goes to 0, like"],
   ["7.5", 100000, { p: 0.6 }, 0, "3.3%", "| 3.3% | goes to 0: Breiman's last theorem |"],
+  ["8.1", 100, { a: 0.5, b: 0.3 }, 2, "×7.24", "The mean of a dollar grows from ×7.24 to $\\times 4.0 \\times 10^{8}$ and $\\times 1.0 \\times 10^{86}$"],
+  ["8.1", 1000, { a: 0.5, b: 0.3 }, 2, "×4.0 × 10⁸", "The mean of a dollar grows from ×7.24 to $\\times 4.0 \\times 10^{8}$ and $\\times 1.0 \\times 10^{86}$"],
+  ["8.1", 10000, { a: 0.5, b: 0.3 }, 2, "×1.0 × 10⁸⁶", "The mean of a dollar grows from ×7.24 to $\\times 4.0 \\times 10^{8}$ and $\\times 1.0 \\times 10^{86}$"],
+  ["8.1", 100, { a: 0.5, b: 0.3 }, 3, "×2.74", "the gambler in the middle from ×2.74 to ×23,571 and $\\times 5.3 \\times 10^{43}$"],
+  ["8.1", 1000, { a: 0.5, b: 0.3 }, 3, "×23,571", "the gambler in the middle from ×2.74 to ×23,571 and $\\times 5.3 \\times 10^{43}$"],
+  ["8.1", 10000, { a: 0.5, b: 0.3 }, 3, "×5.3 × 10⁴³", "the gambler in the middle from ×2.74 to ×23,571 and $\\times 5.3 \\times 10^{43}$"],
+  ["8.1", 100, { a: 0.5, b: 0.3 }, 4, "0.76", "The chance of ending ahead climbs from 0.76 to 0.99, and then to $1 - 5.4 \\times 10^{-13}$."],
+  ["8.1", 1000, { a: 0.5, b: 0.3 }, 4, "0.99", "The chance of ending ahead climbs from 0.76 to 0.99, and then to $1 - 5.4 \\times 10^{-13}$."],
+  ["8.1", 10000, { a: 0.5, b: 0.3 }, 4, "1 − 5.4 × 10⁻¹³", "The chance of ending ahead climbs from 0.76 to 0.99, and then to $1 - 5.4 \\times 10^{-13}$."],
+  ["8.1", 100, { a: 0.5, b: 0.3 }, 1, "+0.0101", "If you bet the chances, that is $e^{0.0101 n}$."],
+  ["8.1", 100, { a: 0.5, b: 0.3 }, 2, "×7.24", "| $\\times 7.24$ | $\\times 2.74$ | 0.76 |"],
+  ["8.1", 100, { a: 0.5, b: 0.3 }, 3, "×2.74", "| $\\times 7.24$ | $\\times 2.74$ | 0.76 |"],
+  ["8.1", 100, { a: 0, b: 1 }, 2, "×8.3 × 10⁷", "With 100 races the mean is $\\times 8.3 \\times 10^{7}$, but the gambler in the middle holds 0, and the chance of ending ahead is $5.2 \\times 10^{-53}$."],
+  ["8.1", 100, { a: 0, b: 1 }, 3, "0", "With 100 races the mean is $\\times 8.3 \\times 10^{7}$, but the gambler in the middle holds 0, and the chance of ending ahead is $5.2 \\times 10^{-53}$."],
+  ["8.1", 100, { a: 0, b: 1 }, 4, "5.2 × 10⁻⁵³", "With 100 races the mean is $\\times 8.3 \\times 10^{7}$, but the gambler in the middle holds 0, and the chance of ending ahead is $5.2 \\times 10^{-53}$."],
+  ["8.1", 100, { a: 0, b: 1 }, 4, "5.2 × 10⁻⁵³", "| $\\times 8.3 \\times 10^7$ | 0 | $5.2 \\times 10^{-53}$ |"],
+  ["8.1", 100, { a: 0.4, b: 0.5 }, 0, "40%, 50%, 10%", "**Set the split to 40%, 50% and 10%.**"],
+  ["8.1", 100, { a: 0.4, b: 0.5 }, 1, "−0.0869", "The growth rate per race is −0.0869."],
+  ["8.1", 100, { a: 0.4, b: 0.5 }, 2, "×2,200", "With 100 races the mean is ×2,200, the gambler in the middle holds ×0.00017, and the chance of ending ahead is 0.067."],
+  ["8.1", 100, { a: 0.4, b: 0.5 }, 3, "×0.00017", "With 100 races the mean is ×2,200, the gambler in the middle holds ×0.00017, and the chance of ending ahead is 0.067."],
+  ["8.1", 100, { a: 0.4, b: 0.5 }, 4, "0.067", "With 100 races the mean is ×2,200, the gambler in the middle holds ×0.00017, and the chance of ending ahead is 0.067."],
+  ["8.1", 100, { a: 0.4, b: 0.5 }, 2, "×2,200", "| $\\times 2{,}200$ | $\\times 0.00017$ | 0.067 |"],
+  ["8.1", 1000, { a: 0.4, b: 0.5 }, 4, "8.9 × 10⁻⁷", "With 1,000 races the chance is $8.9 \\times 10^{-7}$."],
+  ["8.1", 100, { a: 0.5, b: 0.25 }, 1, "0.0000", "Every factor is now 1, so the growth rate is 0.0000."],
+  ["8.1", 100, { a: 0.5, b: 0.25 }, 2, "×1.00", "The mean and the middle stay at ×1.00, and the chance of ending ahead stays 0."],
+  ["8.1", 100, { a: 0.5, b: 0.25 }, 3, "×1.00", "The mean and the middle stay at ×1.00, and the chance of ending ahead stays 0."],
+  ["8.1", 100, { a: 0.5, b: 0.25 }, 4, "0", "The mean and the middle stay at ×1.00, and the chance of ending ahead stays 0."],
+  ["8.2", 100, { p: 0.6, g: 0.55 }, 1, "0.6781 ± 0.0098", "Your log-loss is 0.6781 ± 0.0098, then 0.6781 ± 0.0031 and 0.6781 ± 0.0010."],
+  ["8.2", 1000, { p: 0.6, g: 0.55 }, 1, "0.6781 ± 0.0031", "Your log-loss is 0.6781 ± 0.0098, then 0.6781 ± 0.0031 and 0.6781 ± 0.0010."],
+  ["8.2", 10000, { p: 0.6, g: 0.55 }, 1, "0.6781 ± 0.0010", "Your log-loss is 0.6781 ± 0.0098, then 0.6781 ± 0.0031 and 0.6781 ± 0.0010."],
+  ["8.2", 100, { p: 0.6, g: 0.55 }, 3, "0.94", "climbs from 0.94 to $1 - 9.2 \\times 10^{-7}$ and then to $1 - 2.7 \\times 10^{-52}$."],
+  ["8.2", 1000, { p: 0.6, g: 0.55 }, 3, "1 − 9.2 × 10⁻⁷", "climbs from 0.94 to $1 - 9.2 \\times 10^{-7}$ and then to $1 - 2.7 \\times 10^{-52}$."],
+  ["8.2", 10000, { p: 0.6, g: 0.55 }, 3, "1 − 2.7 × 10⁻⁵²", "climbs from 0.94 to $1 - 9.2 \\times 10^{-7}$ and then to $1 - 2.7 \\times 10^{-52}$."],
+  ["8.2", 100, { p: 0.6, g: 0.55 }, 2, "+0.0150", "| 0.0150 on average |"],
+  ["8.2", 100, { p: 0.6, g: 0.55 }, 3, "0.94", "| 0.94 after 100 tosses |"],
+  ["8.2", 100, { p: 0.6, g: 0.6 }, 1, "0.6730 ± 0.0199", "Its log-loss settles lower, at 0.6730, but it wobbles by 0.0199. So it is below the Market's in only 0.82 of the games. With 1,000 tosses it is 0.9993."],
+  ["8.2", 100, { p: 0.6, g: 0.6 }, 3, "0.82", "Its log-loss settles lower, at 0.6730, but it wobbles by 0.0199. So it is below the Market's in only 0.82 of the games. With 1,000 tosses it is 0.9993."],
+  ["8.2", 1000, { p: 0.6, g: 0.6 }, 3, "0.9993", "Its log-loss settles lower, at 0.6730, but it wobbles by 0.0199. So it is below the Market's in only 0.82 of the games. With 1,000 tosses it is 0.9993."],
+  ["8.2", 100, { p: 0.6, g: 0.7 }, 0, "40%", "Its stake is 40%, and its log-loss settles at 0.6956, above the Market's."],
+  ["8.2", 100, { p: 0.6, g: 0.7 }, 1, "0.6956 ± 0.0415", "Its log-loss settles at 0.6956, just above the Market's. After 100 tosses it wobbles by 0.0415"],
+  ["8.2", 100, { p: 0.6, g: 0.7 }, 3, "0.46", "is still 0.46. Slide on: 0.44 with 1,000 tosses, 0.28 with 10,000, and 0.031 with 100,000."],
+  ["8.2", 1000, { p: 0.6, g: 0.7 }, 3, "0.44", "is still 0.46. Slide on: 0.44 with 1,000 tosses, 0.28 with 10,000, and 0.031 with 100,000."],
+  ["8.2", 10000, { p: 0.6, g: 0.7 }, 3, "0.28", "is still 0.46. Slide on: 0.44 with 1,000 tosses, 0.28 with 10,000, and 0.031 with 100,000."],
+  ["8.2", 100000, { p: 0.6, g: 0.7 }, 3, "0.031", "is still 0.46. Slide on: 0.44 with 1,000 tosses, 0.28 with 10,000, and 0.031 with 100,000."],
+  ["8.2", 100, { p: 0.7, g: 0.6 }, 2, "+0.0607", "Their growth rates are +0.0607 and +0.0541 a toss."],
+  ["8.2", 100, { p: 0.7, g: 0.8 }, 2, "+0.0541", "Their growth rates are +0.0607 and +0.0541 a toss."],
+  ["8.2", 100, { p: 0.7, g: 0.6 }, 3, "0.9989", "is below the Market's log-loss in 0.9989 of the games, and the model that says 80% in only 0.78."],
+  ["8.2", 100, { p: 0.7, g: 0.8 }, 3, "0.78", "is below the Market's log-loss in 0.9989 of the games, and the model that says 80% in only 0.78."],
+  ["8.3", 336, {}, 0, "×9,356", "In the stretch in the middle \\$1 became ×9,356, and in the worst one $\\times 3.0 \\times 10^{-12}$."],
+  ["8.3", 336, {}, 1, "×3.0 × 10⁻¹²", "In the stretch in the middle \\$1 became ×9,356, and in the worst one $\\times 3.0 \\times 10^{-12}$."],
+  ["8.3", 336, {}, 2, "13.3%", "Your money shrank in 13.3% of the stretches, while the bell curve says 5.4%."],
+  ["8.3", 336, {}, 3, "5.4%", "Your money shrank in 13.3% of the stretches, while the bell curve says 5.4%."],
+  ["8.3", 48, {}, 2, "28.6%", "For a day the two are close, 28.6% and 27%."],
+  ["8.3", 48, {}, 3, "27%", "For a day the two are close, 28.6% and 27%."],
+  ["8.3", 1, {}, 2, "42.1%", "A single bet lost money in 42.1% of the half-hours"],
+  ["8.3", 1000, {}, 2, "3.8%", "The share of stretches that shrank falls from 3.8% to 2.5% and to 0%"],
+  ["8.3", 1440, {}, 2, "2.5%", "The share of stretches that shrank falls from 3.8% to 2.5% and to 0%"],
+  ["8.3", 2000, {}, 2, "0%", "The share of stretches that shrank falls from 3.8% to 2.5% and to 0%"],
+  ["8.3", 1000, {}, 3, "0.28%", "while the bell curve says 0.28%, then $4.4 \\times 10^{-4}$ and $4.4 \\times 10^{-5}$."],
+  ["8.3", 1440, {}, 3, "4.4 × 10⁻⁴", "while the bell curve says 0.28%, then $4.4 \\times 10^{-4}$ and $4.4 \\times 10^{-5}$."],
+  ["8.3", 2000, {}, 3, "4.4 × 10⁻⁵", "while the bell curve says 0.28%, then $4.4 \\times 10^{-4}$ and $4.4 \\times 10^{-5}$."],
+  ["8.3", 2000, {}, 1, "×2.21", "The worst stretch of 2,000 half-hours still turned \\$1 into ×2.21."],
+  ["8.3", 10000, {}, 1, "×2.9 × 10⁵⁴", "Even in the worst stretch \\$1 became $\\times 2.9 \\times 10^{54}$."],
+  ["8.3", 1440, {}, 0, "×2.2 × 10¹⁶", "30 days turn \\$1 into $\\$2.2 \\times 10^{16}$, more than the world's GDP for a year."],
+  ["8.3", 48, {}, 0, "×4.26", "| ×4.26 | ×9,356 | $\\times 1.5 \\times 10^{11}$ | $\\times 1.4 \\times 10^{23}$ |"],
+  ["8.3", 1000, {}, 0, "×1.5 × 10¹¹", "| ×4.26 | ×9,356 | $\\times 1.5 \\times 10^{11}$ | $\\times 1.4 \\times 10^{23}$ |"],
+  ["8.3", 2000, {}, 0, "×1.4 × 10²³", "| ×4.26 | ×9,356 | $\\times 1.5 \\times 10^{11}$ | $\\times 1.4 \\times 10^{23}$ |"],
+  ["8.3", 1000, {}, 1, "×7.1 × 10⁻¹³", "| $\\times 7.1 \\times 10^{-13}$ | ×2.21 |"],
+  ["8.4", 10, { p: 0.9, e: 10 }, 0, "+0.0015", "The growth rate is +0.0015 a bet, and you end ahead with the chance 0.74"],
+  ["8.4", 10, { p: 0.9, e: 10 }, 2, "0.74", "The growth rate is +0.0015 a bet, and you end ahead with the chance 0.74"],
+  ["8.4", 100, { p: 0.9, e: 10 }, 2, "0.58", "The chance is 0.58, 0.53, 0.53 and 0.59."],
+  ["8.4", 1000, { p: 0.9, e: 10 }, 2, "0.53", "The chance is 0.58, 0.53, 0.53 and 0.59."],
+  ["8.4", 10000, { p: 0.9, e: 10 }, 2, "0.53", "The chance is 0.58, 0.53, 0.53 and 0.59."],
+  ["8.4", 100000, { p: 0.9, e: 10 }, 2, "0.59", "The chance is 0.58, 0.53, 0.53 and 0.59."],
+  ["8.4", 10, { p: 0.9, e: 4 }, 0, "+0.3681", "The growth rate is +0.3681, and after ten bets the gambler in the middle holds ×39.7."],
+  ["8.4", 10, { p: 0.9, e: 4 }, 1, "×39.7", "The growth rate is +0.3681, and after ten bets the gambler in the middle holds ×39.7."],
+  ["8.4", 100, { p: 0.9, e: 4 }, 2, "1 − 1.2 × 10⁻⁶", "After 100 bets the chance of ending ahead is $1 - 1.2 \\times 10^{-6}$."],
+  ["8.4", 1000, { p: 0.9, e: 4 }, 2, "1 − 3.6 × 10⁻⁵¹", "| $1 - 3.6 \\times 10^{-51}$ |"],
+  ["8.4", 100, { p: 0.9, e: 13 }, 0, "−0.2280", "The growth rate is −0.2280. After 100 bets the gambler in the middle holds $\\times 1.3 \\times 10^{-10}$, and the chance of ending ahead is 0.21. After 1,000 bets it is 0.0038."],
+  ["8.4", 100, { p: 0.9, e: 13 }, 1, "×1.3 × 10⁻¹⁰", "The growth rate is −0.2280. After 100 bets the gambler in the middle holds $\\times 1.3 \\times 10^{-10}$, and the chance of ending ahead is 0.21. After 1,000 bets it is 0.0038."],
+  ["8.4", 100, { p: 0.9, e: 13 }, 2, "0.21", "The growth rate is −0.2280. After 100 bets the gambler in the middle holds $\\times 1.3 \\times 10^{-10}$, and the chance of ending ahead is 0.21. After 1,000 bets it is 0.0038."],
+  ["8.4", 1000, { p: 0.9, e: 13 }, 2, "0.0038", "The growth rate is −0.2280. After 100 bets the gambler in the middle holds $\\times 1.3 \\times 10^{-10}$, and the chance of ending ahead is 0.21. After 1,000 bets it is 0.0038."],
+  ["8.4", 10, { p: 0.9, e: 10 }, 3, "1 − g = 0.099%", "the surest forecast that still grows gives the other side 0.099%."],
+  ["8.4", 10, { p: 0.8, e: 10 }, 3, "1 − g = 3.6%", "If you are right 80% of the time, it gives it 3.6%, and at 60% it gives it 31%."],
+  ["8.4", 10, { p: 0.6, e: 10 }, 3, "1 − g = 31%", "If you are right 80% of the time, it gives it 3.6%, and at 60% it gives it 31%."],
+  ["8.5", 100, { g: 0.145, p: 0.275 }, 0, "3.5 points", "A calibrated dot's give-or-take is 3.5 points, the miss is 3.7 give-or-takes, and the test says \"not luck\" with the chance 0.91."],
+  ["8.5", 100, { g: 0.145, p: 0.275 }, 2, "3.7", "A calibrated dot's give-or-take is 3.5 points, the miss is 3.7 give-or-takes, and the test says \"not luck\" with the chance 0.91."],
+  ["8.5", 100, { g: 0.145, p: 0.275 }, 3, "0.91", "A calibrated dot's give-or-take is 3.5 points, the miss is 3.7 give-or-takes, and the test says \"not luck\" with the chance 0.91."],
+  ["8.5", 1200, { g: 0.145, p: 0.275 }, 0, "1.0 points", "Slide to 1,200 bets: 1.0 points, 12.8 give-or-takes, and $1 - 1.8 \\times 10^{-19}$."],
+  ["8.5", 1200, { g: 0.145, p: 0.275 }, 2, "12.8", "Slide to 1,200 bets: 1.0 points, 12.8 give-or-takes, and $1 - 1.8 \\times 10^{-19}$."],
+  ["8.5", 1200, { g: 0.145, p: 0.275 }, 3, "1 − 1.8 × 10⁻¹⁹", "Slide to 1,200 bets: 1.0 points, 12.8 give-or-takes, and $1 - 1.8 \\times 10^{-19}$."],
+  ["8.5", 10, { g: 0.145, p: 0.275 }, 1, "0.0% to 60.0%", "Now the dot lands anywhere from 0.0% to 60.0%, and the test catches the wrong chance only with the chance 0.29."],
+  ["8.5", 10, { g: 0.145, p: 0.275 }, 3, "0.29", "Now the dot lands anywhere from 0.0% to 60.0%, and the test catches the wrong chance only with the chance 0.29."],
+  ["8.5", 10, { g: 0.145, p: 0.275 }, 0, "11.1 points", "| 11.1 points | 3.5 points | 1.0 points |"],
+  ["8.5", 10, { g: 0.145, p: 0.275 }, 2, "1.2", "| 1.2 | 3.7 | 12.8 |"],
+  ["8.5", 100, { g: 0.145, p: 0.275 }, 1, "19.0% to 36.0%", "| 0.0% to 60.0% | 19.0% to 36.0% | 25.0% to 30.1% |"],
+  ["8.5", 1200, { g: 0.145, p: 0.275 }, 1, "25.0% to 30.1%", "| 0.0% to 60.0% | 19.0% to 36.0% | 25.0% to 30.1% |"],
+  ["8.5", 100, { g: 0.5, p: 0.5 }, 2, "0", "The miss is 0."],
+  ["8.5", 100, { g: 0.5, p: 0.5 }, 3, "0.035", "with the chance 0.035 in a group of 100, 0.046 in a group of 1,000, and 0.044 in a group of 10,000."],
+  ["8.5", 1000, { g: 0.5, p: 0.5 }, 3, "0.046", "with the chance 0.035 in a group of 100, 0.046 in a group of 1,000, and 0.044 in a group of 10,000."],
+  ["8.5", 10000, { g: 0.5, p: 0.5 }, 3, "0.044", "with the chance 0.035 in a group of 100, 0.046 in a group of 1,000, and 0.044 in a group of 10,000."],
+  ["8.5", 100, { g: 0.5, p: 0.52 }, 3, "0.05", "In a group of 100 the test catches it with the chance 0.05, and in a group of 600 with 0.15. It takes 10,000 bets to reach 0.98."],
+  ["8.5", 600, { g: 0.5, p: 0.52 }, 3, "0.15", "In a group of 100 the test catches it with the chance 0.05, and in a group of 600 with 0.15. It takes 10,000 bets to reach 0.98."],
+  ["8.5", 10000, { g: 0.5, p: 0.52 }, 3, "0.98", "In a group of 100 the test catches it with the chance 0.05, and in a group of 600 with 0.15. It takes 10,000 bets to reach 0.98."],
+  ["8.5", 1000, { g: 0.5, p: 0.52 }, 3, "0.23", "With 1,000 bets the chance is 0.23"],
+  ["8.6", 10, { th: 1 }, 0, "99.9%", "You bet as if UP had 99.9%."],
+  ["8.6", 10, { th: 1 }, 1, "−0.1913", "The growth rate is −0.1913, and the gambler in the middle holds ×0.148, the \\$14.77 of the ten bets."],
+  ["8.6", 10, { th: 1 }, 3, "×0.148", "The growth rate is −0.1913, and the gambler in the middle holds ×0.148, the \\$14.77 of the ten bets."],
+  ["8.6", 10, { th: 1 }, 2, "×57.3", "The mean is ×57.3, and the chance of ending ahead is 0.38."],
+  ["8.6", 10, { th: 1 }, 4, "0.38", "The mean is ×57.3, and the chance of ending ahead is 0.38."],
+  ["8.6", 100, { th: 1 }, 2, "×3.8 × 10¹⁷", "The mean soars to $\\times 3.8 \\times 10^{17}$ and $\\times 6.3 \\times 10^{175}$, while the chance of ending ahead falls to 0.14 and $1.6 \\times 10^{-4}$."],
+  ["8.6", 1000, { th: 1 }, 2, "×6.3 × 10¹⁷⁵", "The mean soars to $\\times 3.8 \\times 10^{17}$ and $\\times 6.3 \\times 10^{175}$, while the chance of ending ahead falls to 0.14 and $1.6 \\times 10^{-4}$."],
+  ["8.6", 100, { th: 1 }, 4, "0.14", "The mean soars to $\\times 3.8 \\times 10^{17}$ and $\\times 6.3 \\times 10^{175}$, while the chance of ending ahead falls to 0.14 and $1.6 \\times 10^{-4}$."],
+  ["8.6", 1000, { th: 1 }, 4, "1.6 × 10⁻⁴", "The mean soars to $\\times 3.8 \\times 10^{17}$ and $\\times 6.3 \\times 10^{175}$, while the chance of ending ahead falls to 0.14 and $1.6 \\times 10^{-4}$."],
+  ["8.6", 10, { th: 0.5 }, 0, "89.95%", "You bet as if UP had 89.95%, the average of 99.9% and the Market's 80%."],
+  ["8.6", 10, { th: 0.5 }, 3, "×3.85", "The gambler in the middle holds ×3.85, the \\$385 of @tbl-half, and the chance of ending ahead is 0.86. After 100 bets it is $1 - 3.1 \\times 10^{-4}$."],
+  ["8.6", 10, { th: 0.5 }, 4, "0.86", "The gambler in the middle holds ×3.85, the \\$385 of @tbl-half, and the chance of ending ahead is 0.86. After 100 bets it is $1 - 3.1 \\times 10^{-4}$."],
+  ["8.6", 100, { th: 0.5 }, 4, "1 − 3.1 × 10⁻⁴", "The gambler in the middle holds ×3.85, the \\$385 of @tbl-half, and the chance of ending ahead is 0.86. After 100 bets it is $1 - 3.1 \\times 10^{-4}$."],
+  ["8.6", 100, { th: 0.65 }, 1, "+0.1438", "It is largest at 65%, +0.1438."],
+  ["8.6", 100, { th: 0.6 }, 1, "+0.1427", "It is largest at 65%, +0.1438."],
+  ["8.6", 100, { th: 0.7 }, 1, "+0.1426", "It is largest at 65%, +0.1438."],
+  ["8.6", 100, { th: 0.65 }, 3, "×1.8 × 10⁶", "After 100 bets the gambler in the middle holds $\\times 1.8 \\times 10^{6}$, two and a half times as much as with half of the bet."],
+  ["8.6", 100, { th: 0.65 }, 4, "0.9974", "But the chance of ending ahead is 0.9974, a little less than with half."],
+  ["8.6", 100, { th: 0.95 }, 1, "+0.0360", "At 95% the growth rate is still +0.0360, and at 100% it is −0.1913"],
+  ["8.6", 100, { th: 0.95 }, 4, "0.64", "With 95% the chance of ending ahead is only 0.64 after 100 bets, but after 10,000 bets it is $1 - 3.9 \\times 10^{-4}$."],
+  ["8.6", 10000, { th: 0.95 }, 4, "1 − 3.9 × 10⁻⁴", "With 95% the chance of ending ahead is only 0.64 after 100 bets, but after 10,000 bets it is $1 - 3.9 \\times 10^{-4}$."],
+  ["8.6", 100, { th: 1 }, 1, "−0.1913", "| −0.1913 | +0.1438 | +0.1347 | +0.0889 |"],
+  ["8.6", 100, { th: 0.5 }, 1, "+0.1347", "| −0.1913 | +0.1438 | +0.1347 | +0.0889 |"],
+  ["8.6", 100, { th: 0.25 }, 1, "+0.0889", "| −0.1913 | +0.1438 | +0.1347 | +0.0889 |"],
+  ["8.6", 100, { th: 0.65 }, 2, "×1.6 × 10¹²", "| $\\times 3.8 \\times 10^{17}$ | $\\times 1.6 \\times 10^{12}$ | $\\times 4.7 \\times 10^{9}$ | ×127,526 |"],
+  ["8.6", 100, { th: 0.5 }, 2, "×4.7 × 10⁹", "| $\\times 3.8 \\times 10^{17}$ | $\\times 1.6 \\times 10^{12}$ | $\\times 4.7 \\times 10^{9}$ | ×127,526 |"],
+  ["8.6", 100, { th: 0.25 }, 2, "×127,526", "| $\\times 3.8 \\times 10^{17}$ | $\\times 1.6 \\times 10^{12}$ | $\\times 4.7 \\times 10^{9}$ | ×127,526 |"],
+  ["8.6", 100, { th: 1 }, 3, "×4.9 × 10⁻⁹", "| $\\times 4.9 \\times 10^{-9}$ | $\\times 1.8 \\times 10^{6}$ | ×710,963 | ×7,270 |"],
+  ["8.6", 100, { th: 0.5 }, 3, "×710,963", "| $\\times 4.9 \\times 10^{-9}$ | $\\times 1.8 \\times 10^{6}$ | ×710,963 | ×7,270 |"],
+  ["8.6", 100, { th: 0.25 }, 3, "×7,270", "| $\\times 4.9 \\times 10^{-9}$ | $\\times 1.8 \\times 10^{6}$ | ×710,963 | ×7,270 |"],
+  ["8.6", 100, { th: 0.25 }, 4, "1 − 6.7 × 10⁻⁶", "| 0.14 | 0.9974 | $1 - 3.1 \\times 10^{-4}$ | $1 - 6.7 \\times 10^{-6}$ |"],
+  ["8.6", 1000, { th: 0.65 }, 4, "1 − 2.2 × 10⁻¹⁸", "| $1.6 \\times 10^{-4}$ | $1 - 2.2 \\times 10^{-18}$ | $1 - 1.0 \\times 10^{-27}$ | $1 - 2.6 \\times 10^{-43}$ |"],
+  ["8.6", 1000, { th: 0.5 }, 4, "1 − 1.0 × 10⁻²⁷", "| $1.6 \\times 10^{-4}$ | $1 - 2.2 \\times 10^{-18}$ | $1 - 1.0 \\times 10^{-27}$ | $1 - 2.6 \\times 10^{-43}$ |"],
+  ["8.6", 1000, { th: 0.25 }, 4, "1 − 2.6 × 10⁻⁴³", "| $1.6 \\times 10^{-4}$ | $1 - 2.2 \\times 10^{-18}$ | $1 - 1.0 \\times 10^{-27}$ | $1 - 2.6 \\times 10^{-43}$ |"],
+  ["8.6", 10, { th: 0.25 }, 3, "×2.43", "the \\$243 of question 1"],
+  ["8.6", 10, { th: 0.25 }, 2, "×3.24", "$1.12475^{10} = 3.24$ per dollar, more than the 2.43 in the middle"],
 ];
 
 // [page, settings, tile, what the tile says as n grows, what the page says]
@@ -1458,6 +1849,27 @@ const LIMITS = [
   ["7.5", { p: 0.6 }, 2, "grows like log n", "| 12 | grows like $\\log n$ |"],
   ["7.5", { p: 0.6 }, 3, "shrinks like 1 ÷ √n", "| 0.26% | shrinks like $1/\\sqrt{n}$ |"],
   ["7.5", { p: 0.6 }, 4, "goes to 0", "| 3.09% | goes to 0"],
+  ["8.1", { a: 0.5, b: 0.3 }, 4, "goes to 1", "| the mean and the middle grow, and the chance goes to 1 |"],
+  ["8.1", { a: 0.4, b: 0.5 }, 3, "shrinks toward 0", "the mean grows like $1.08^n$, and the middle and the chance go to 0 |"],
+  ["8.1", { a: 0.4, b: 0.5 }, 4, "goes to 0", "the mean grows like $1.08^n$, and the middle and the chance go to 0 |"],
+  ["8.1", { a: 0.5, b: 0.25 }, 4, "stays 0: your money never moves", "Your money never moves, because all of it is pocket money."],
+  ["8.2", { p: 0.6, g: 0.55 }, 1, "settles at 0.6781; the Market's is 0.6931", "far below the Market's dashed line at 0.6931"],
+  ["8.2", { p: 0.6, g: 0.55 }, 3, "goes to 1", "| goes to 1 if $p > c$, and here $c = 52.5\\%$ |"],
+  ["8.3", {}, 1, "from 1,995 half-hours on, even the worst stretch grows", "| above 1 from 1,995 bets on |"],
+  ["8.3", {}, 2, "none from 1,995 half-hours on", "| 0% from 1,995 bets on |"],
+  ["8.4", { p: 0.9, e: 10 }, 2, "goes to 1", "| goes to 1 | goes to 1, slowly | goes to 0 |"],
+  ["8.4", { p: 0.9, e: 13 }, 2, "goes to 0", "| goes to 1 | goes to 1, slowly | goes to 0 |"],
+  ["8.4", { p: 0.9, e: 10 }, 0, "calibrated, g = p: +0.3681", "For a model that is right 90% of the time that is $\\mu = 0.3681$ a bet."],
+  ["8.5", { g: 0.145, p: 0.275 }, 0, "shrinks like 1 ÷ √n", "| shrinks like $1/\\sqrt{n}$ |"],
+  ["8.5", { g: 0.145, p: 0.275 }, 1, "closes in on p, 27.5%", "| closes in on $p$ |"],
+  ["8.5", { g: 0.145, p: 0.275 }, 2, "grows like √n", "| grows like $\\sqrt{n}$ |"],
+  ["8.5", { g: 0.145, p: 0.275 }, 3, "goes to 1", "| goes to 1 |"],
+  ["8.5", { g: 0.5, p: 0.5 }, 2, "stays 0: the forecaster is calibrated", "The miss is 0."],
+  ["8.5", { g: 0.5, p: 0.5 }, 3, "closes in on 4.6%, the bell curve's chance beyond two give-or-takes", "the bell curve's chance beyond two give-or-takes is 4.6%"],
+  ["8.6", { th: 1 }, 1, "the top of the hill is at θ = 65.1%", "Its top is at $\\theta = 65.1\\%$"],
+  ["8.6", { th: 1 }, 0, "θ × 99.9% + (1 − θ) × 80%, the Market's", "the average of 99.9% and the Market's 80%"],
+  ["8.6", { th: 1 }, 4, "goes to 0", "| the mean grows fastest, and the middle and the chance go to 0 |"],
+  ["8.6", { th: 0.5 }, 4, "goes to 1", "| the middle grows a little slower, and the chance goes to 1 faster |"],
 ];
 
 const texts = {};
@@ -1486,11 +1898,22 @@ holds("6.4: of the whole dollars, $5 has the smallest mean", [1, 2, 3, 4, 6, 7, 
 // and a ticket costs less than a cent from 17 tosses on
 holds("7.4: Kelly's middle money is below the world's GDP at 1,200 tosses and above it at 1,500", SPECS["7.4"].tiles[5].log(1200, { p: 0.6 }) < Math.log(WORLD_GDP) && SPECS["7.4"].tiles[5].log(1500, { p: 0.6 }) > Math.log(WORLD_GDP));
 holds("7.1: a ticket costs a cent or more at 16 tosses, and less at 17", 1000 / 2 ** 16 >= 0.01 && 1000 / 2 ** 17 < 0.01);
+// Part 8: the means that the pages say pass the world's GDP
+holds("8.1: all on Byte, the mean of a dollar is below the world's GDP at 177 races and above it at 178", SPECS["8.1"].tiles[2].log(177, { a: 0, b: 1 }) < Math.log(WORLD_GDP) && SPECS["8.1"].tiles[2].log(178, { a: 0, b: 1 }) > Math.log(WORLD_GDP));
+holds("8.3: the middle stretch of 30 days is more than the world's GDP", SPECS["8.3"].tiles[0].log(1440) > Math.log(WORLD_GDP));
+holds("8.6: the full bet's mean of a dollar is below the world's GDP at 80 bets and above it at 81", SPECS["8.6"].tiles[2].log(80, { th: 1 }) < Math.log(WORLD_GDP) && SPECS["8.6"].tiles[2].log(81, { th: 1 }) > Math.log(WORLD_GDP));
+holds("8.5: a miss below the diagonal reads with a minus sign, and one decimal", SPECS["8.5"].tiles[2].value(100, { g: 0.3, p: 0.27 }) === "−0.7" && SPECS["8.5"].tiles[2].value(600, { g: 0.5, p: 0.52 }) === "1.0");
+// every n that a Part 8 step names is a stop of its slider
+for (const [id, n] of STEPS) {
+  if (!id.startsWith("8.")) continue;
+  const spec = SPECS[id];
+  holds(`${id}: the slider stops at ${n}`, (spec.n.stops ?? niceNs(spec.n.max)).includes(n));
+}
 // every page mounts its own lab
 for (const [id, slug] of Object.entries(SLUG)) holds(`${slug} mounts nLab("${id}")`, page(slug).includes(`nLab("${id}")`));
 // every spec's settings start on the slider
 for (const [id, spec] of Object.entries(SPECS)) {
-  holds(`${id}: its first n is a slider stop`, niceNs(spec.n.max).includes(spec.n.value));
+  holds(`${id}: its first n is a slider stop`, (spec.n.stops ?? niceNs(spec.n.max)).includes(spec.n.value));
   for (const s of spec.params) holds(`${id}: ${s.key} starts inside its slider`, s.value >= s.min && s.value <= s.max);
 }
 
