@@ -1377,4 +1377,1117 @@ c.prose(
 )
 c.holds("less than the saver", ends["The believer", "2000"] < ends["The saver", "2000"])
 
+# --- the second pass: as the days go on (2026-12-21) -------------------------------------------------
+# Every number of the sections "As the days go on", "As the years of the past go on", "As the
+# years go on", "As the look-back grows" and "As the stretches get longer", their tables
+# {#tbl-n}, the lab steps and the new exercises. Worked out here from the days with pandas and
+# scipy, without the tables that nkit.js carries; widgets/check_nlab.mjs checks the labs' tiles
+# against the same numbers.
+import re  # noqa: E402
+
+from scipy.stats import binom, norm  # noqa: E402
+
+WORLD_GDP, US_GDP = 1.17e14, 3.1e13
+LOG10 = math.log(10)
+SCI = re.compile(r"(\d+(?:\.\d+)?) \\times 10\^\{?([−-]?\d+)\}?")
+
+
+def tables_n():
+    """Every pipe table captioned {#tbl-n}, in page order: one each on 9.1 to 9.7."""
+    lines = c.raw.splitlines()
+    out = []
+    for end, line in enumerate(lines):
+        if "{#tbl-n}" not in line:
+            continue
+        while not lines[end].startswith("|"):
+            end -= 1
+        start = end
+        while lines[start - 1].startswith("|"):
+            start -= 1
+        out.append(
+            [
+                [x.strip() for x in row.strip("|").split("|")]
+                for row in lines[start + 2 : end + 1]
+            ]
+        )
+    return out
+
+
+def sci_holds(what, log10v, printed):
+    """Printed holds one m x 10^e, and it is the number whose log10 is log10v."""
+    m = SCI.search(printed)
+    ok = False
+    if m:
+        e = math.floor(log10v)
+        ok = (
+            e == int(m[2].replace("−", "-"))
+            and abs(10 ** (log10v - e) - float(m[1])) <= 0.05 + 1e-9
+        )
+    c.holds(f"{what}: {printed}, computed 10^{log10v:.4f}", ok)
+
+
+def money_cell(what, log_value, cell):
+    r"""A cell such as ×1.14, ×11,096 or $\times 2.2 \times 10^{16}$, from the natural log."""
+    if "times 10" in cell:
+        sci_holds(what, log_value / LOG10, cell)
+    else:
+        c.cell(
+            what,
+            math.exp(log_value),
+            cell.replace("$", "").replace("×", "").strip(),
+            about=True,
+        )
+
+
+def chance_cell(what, p_ahead, p_behind, cell):
+    """A chance printed as 0.79, as 1.4 x 10^-4, or as 1 - 2.1 x 10^-5."""
+    if cell.startswith("$1 - "):
+        sci_holds(what, math.log10(p_behind), cell)
+    elif "times 10" in cell:
+        sci_holds(what, math.log10(p_ahead), cell)
+    else:
+        c.cell(what, p_ahead, cell, about=True)
+
+
+TBL = tables_n()
+c.holds("seven tables {#tbl-n}, one on each of 9.1 to 9.7", len(TBL) == 7)
+DATES = (
+    days.index
+    if isinstance(days.index, pd.DatetimeIndex)
+    else pd.to_datetime(days["date"])
+)
+N_DAYS = len(extra)
+LS = np.log1p(bill + extra)  # a day of stocks, in logs
+LB = np.log1p(bill)  # a day of the savings account
+GAP = LS - LB
+CS = np.r_[0.0, np.cumsum(LS)]
+CG = np.r_[0.0, np.cumsum(GAP)]
+
+
+def stretches(cum, n):
+    return cum[n:] - cum[:-n]
+
+
+# --- 9.1 ---
+MEAN_FACTOR = np.mean(1 + bill + extra)
+MU = LS.mean()
+c.prose("The mean factor of a slip is <>, so", MEAN_FACTOR, about=True)
+c.prose(
+    "$\\mathbb{E}[Z_n] = 1.00047^n$, which is $e^{<>}$ in a year.",
+    YEAR * math.log(MEAN_FACTOR),
+    about=True,
+)
+c.prose(
+    "The gambler in the middle has the mean log in every day, $\\mu = <>$, so they hold $e^{n\\mu}$, which is $e^{<>}$ in a year.",
+    MU,
+    YEAR * MU,
+    about=True,
+)
+c.prose(
+    "The mean grows faster than the middle, by <> a year. That is half of the variance of a year, $<>/2$",
+    YEAR * (math.log(MEAN_FACTOR) - MU),
+    YEAR * np.var(bill + extra),
+    about=True,
+)
+c.holds(
+    "9.1: the drag is half the variance of the factor of a year, to 0.0001",
+    abs(YEAR * (math.log(MEAN_FACTOR) - MU) - YEAR * np.var(bill + extra) / 2) < 1e-4,
+)
+c.prose(
+    "Over the bag this gain is <> a day on average, give or take <>.",
+    GAP.mean(),
+    GAP.std(),
+    about=True,
+)
+c.prose(
+    "$0.0003013\\,n / (0.01169\\sqrt{n}) = <>\\sqrt{n}$ give-or-takes",
+    0.0003013 / 0.01169,
+    about=True,
+)
+c.holds(
+    "9.1: 0.0258 is also the unrounded ratio",
+    round(GAP.mean() / GAP.std(), 4) == 0.0258,
+)
+BELL1 = {
+    n: norm.cdf(-GAP.mean() / GAP.std() * math.sqrt(n)) for n in (252, 1260, 2520, 5040)
+}
+c.prose(
+    "The bell curve gives the chance of that: <> for a year, <> for five years, <> for ten years and <> for 20.",
+    *BELL1.values(),
+    about=True,
+)
+SHARE1 = {
+    n: np.mean(stretches(CG, n) < 0) for n in (1, 21, 252, 1260, 2520, 3024, 3528, 5040)
+}
+c.prose(
+    "Stocks did worse than the savings account in <> of the single days, in <> of the months and in <> of the years. For five years it is <>, and for ten years <>.",
+    *(SHARE1[n] for n in (1, 21, 252, 1260, 2520)),
+    about=True,
+)
+NONE1 = 1 + max(n for n in range(1, N_DAYS) if stretches(CG, n).min() < 0)
+c.prose(
+    "From <> days on, which is about <> years, not a single stretch did worse.",
+    NONE1,
+    NONE1 / YEAR,
+    about=True,
+)
+t = TBL[0]
+for j, n in enumerate((252, 1260, 2520, 5040)):
+    s = stretches(CS, n)
+    money_cell(f"9.1 tbl-n mean, n = {n}", n * math.log(MEAN_FACTOR), t[0][2 + j])
+    money_cell(f"9.1 tbl-n middle of the bag, n = {n}", n * MU, t[1][2 + j])
+    money_cell(f"9.1 tbl-n real middle, n = {n}", np.median(s), t[2][2 + j])
+    money_cell(f"9.1 tbl-n real worst, n = {n}", s.min(), t[3][2 + j])
+    c.cell(f"9.1 tbl-n share behind, n = {n}", SHARE1[n], t[4][2 + j], about=True)
+    c.cell(f"9.1 tbl-n bell, n = {n}", BELL1[n], t[5][2 + j], about=True)
+c.holds(
+    "9.1 tbl-n: the worst beats savings from 3,569 days on, and 0% from 3,569 days on",
+    t[3][6] == f"beat savings from {NONE1:,} days on"
+    and t[4][6] == f"0% from {NONE1:,} days on",
+)
+c.prose("$\\mathbb{E}[V_k]$, is <>, and $\\mu$ is <>.", MEAN_FACTOR, MU, about=True)
+c.prose(
+    "Over a year stocks lost to savings less often than the bell curve says, <> against <>. Over five years they lost more often, <> against <>.",
+    SHARE1[252],
+    BELL1[252],
+    SHARE1[1260],
+    BELL1[1260],
+    about=True,
+)
+c.prose("where the bell curve still says <> for 20 years.", BELL1[5040], about=True)
+c.holds(
+    "9.1: six five-year stretches that don't overlap, two of 15 years, two of 14",
+    N_DAYS // 1260 == 6 and N_DAYS // 3780 == 2 and N_DAYS // 3528 == 2,
+)
+c.holds(
+    "9.1: the text says six and two",
+    "hold only six stretches of five years that don't overlap, and only two of 15 years"
+    in c.text,
+)
+W1 = stretches(CG, NONE1 - 1)
+i1 = int(W1.argmin())
+c.prose(
+    "The worst stretch of <> days, from July 31, 1997 to October 3, 2011, ended <> behind the savings account.",
+    NONE1 - 1,
+    -math.expm1(W1.min()),
+    about=True,
+)
+c.holds(
+    "9.1: that stretch runs from 1997-07-31 to 2011-10-03",
+    (DATES[i1].date(), DATES[i1 + NONE1 - 2].date())
+    == (date(1997, 7, 31), date(2011, 10, 3)),
+)
+c.prose(
+    "At <> a year, a dollar in stocks would pass the United States' GDP for a year, about \\$<> trillion, in about <> years, and the world's, about \\$<> trillion, in about <> years.",
+    YEAR * MU,
+    US_GDP / 1e12,
+    math.log(US_GDP) / (YEAR * MU),
+    WORLD_GDP / 1e12,
+    math.log(WORLD_GDP) / (YEAR * MU),
+    about=True,
+)
+c.prose(
+    "In these 34 years none longer than about <> years did", NONE1 / YEAR, about=True
+)
+c.holds(
+    "9.1: 34 years hold two 14-year stretches that don't overlap",
+    N_DAYS // (14 * YEAR) == 2
+    and "but 34 years hold only two such stretches that don't overlap" in c.text,
+)
+s252 = stretches(CS, 252)
+c.prose(
+    "In the stretch in the middle \\$1 in stocks became ×<>, and in the worst one ×<>.",
+    math.exp(np.median(s252)),
+    math.exp(s252.min()),
+    about=True,
+)
+c.prose(
+    "Now the real share goes up, to <>, while the bell curve falls to <>. The worst stretch still turned \\$1 into ×<>.",
+    SHARE1[1260],
+    BELL1[1260],
+    math.exp(stretches(CS, 1260).min()),
+    about=True,
+)
+c.prose(
+    "At 12 years <> of the stretches lost to savings. At 14 years none did, and the worst stretch turned \\$1 into ×<>.",
+    SHARE1[3024],
+    math.exp(stretches(CS, 3528).min()),
+    about=True,
+)
+c.holds("9.1: at 14 years, 3,528 days, none did", SHARE1[3528] == 0)
+c.prose("Stocks lost to savings on <> of the days, so", SHARE1[1], about=True)
+root = 2 * GAP.std() / GAP.mean()
+c.prose(
+    "So $\\sqrt{n} = 2 \\times 0.01169/0.0003013 = <>$, and $n$ is about 6,000 days, about <> years.",
+    2 * 0.01169 / 0.0003013,
+    root**2 / YEAR,
+    about=True,
+)
+c.holds(f"9.1: n is about 6,000 days ({root**2:.0f})", round(root**2, -2) == 6000)
+c.prose(
+    "The bell curve gives such a stretch a chance of <> to end behind.",
+    norm.cdf(-2),
+    about=True,
+)
+c.holds(
+    "9.1: the 34 years hold one stretch of 24 years",
+    N_DAYS // (24 * YEAR) == 1
+    and "hold only one stretch of 24 years that doesn't overlap another" in c.text,
+)
+c.holds(
+    "9.1: no real stretch of 6,000 days ended behind", stretches(CG, 6000).min() > 0
+)
+
+# --- 9.2: the coin that looks like the stock market, counted against the savings account ---
+P_COIN = 0.5 + EDGE / (2 * COIN)
+INTEREST_Y = YEAR * LB.mean()
+
+
+def level(f):
+    """c(fs): the share of heads that leaves the money where it started."""
+    a = f * COIN
+    return math.log(1 / (1 - a)) / math.log((1 + a) / (1 - a))
+
+
+def coin_mu(f):
+    a = f * COIN
+    return P_COIN * math.log1p(a) + (1 - P_COIN) * math.log1p(-a)
+
+
+def coin_ahead(n, f):
+    """P(N_n > c(fs) n) and its complement, by the binomial."""
+    k = math.floor(level(f) * n)
+    return binom.sf(k, n, P_COIN), binom.cdf(k, n, P_COIN)
+
+
+def coin_mean_log(n, f):
+    return n * math.log1p((2 * P_COIN - 1) * f * COIN)
+
+
+lo, hi = 1.0, 9.0
+for _ in range(200):
+    mid = (lo + hi) / 2
+    lo, hi = (mid, hi) if coin_mu(mid) > 0 else (lo, mid)
+BRINK2 = lo
+KELLY2 = (2 * P_COIN - 1) / COIN  # the stake fs = p - q, as on Part 1
+c.prose("where $s = <>$ is the usual move and $f$ is your stake.", COIN, about=True)
+c.prose(
+    "With $f = 270\\%$ it is a stake of $2.7 \\times 1.17\\% = <>$, the <> that Kelly risks.",
+    2.7 * 0.0117,
+    2.7 * COIN,
+    about=True,
+)
+c.prose(
+    "Every day lands heads with the chance $p = <>$, independently", P_COIN, about=True
+)
+c.prose("And $(p - q)\\,s$ is the edge, <>.", (2 * P_COIN - 1) * COIN, about=True)
+c.holds(
+    "9.2: (p - q) s is the mean extra of a day",
+    abs((2 * P_COIN - 1) * COIN - EDGE) < 1e-15,
+)
+c.prose(
+    "At 270% that is $\\mu = <>$ a day, or <> a year above the savings account. $\\mu$ is above 0 up to a stake of <>, the brink, twice Kelly's <>",
+    coin_mu(2.7),
+    YEAR * coin_mu(2.7),
+    BRINK2,
+    KELLY2,
+    about=True,
+)
+c.holds(
+    f"9.2: the brink of the coin, {BRINK2:.4f}, rounds to 540%, and so does twice Kelly's stake, {2 * KELLY2:.4f}",
+    round(BRINK2, 1) == 5.4 and round(2 * KELLY2, 1) == 5.4,
+)
+c.prose(
+    "At 270%, $c(fs)$ is <>, and the coin gives <>.", level(2.7), P_COIN, about=True
+)
+t = TBL[1]
+for j, f in enumerate((1.0, 2.7, 6.0)):
+    up, down = coin_ahead(2520, f)
+    c.cell(f"9.2 tbl-n c(fs), {f}", level(f), t[0][2 + j], about=True)
+    money_cell(f"9.2 tbl-n mean, {f}", coin_mean_log(2520, f), t[1][2 + j])
+    money_cell(f"9.2 tbl-n middle, {f}", 2520 * coin_mu(f), t[2][2 + j])
+    c.cell(f"9.2 tbl-n chance, {f}", up, t[3][2 + j], about=True)
+    up, down = coin_ahead(25200, f)
+    chance_cell(f"9.2 tbl-n chance after 100 years, {f}", up, down, t[4][2 + j])
+c.holds(
+    "9.2 tbl-n: the coin gives 51.58%",
+    t[0][5].endswith(f"the coin gives {100 * P_COIN:.2f}%"),
+)
+c.prose(
+    "$p = <>$ and $s = <>$, counted against the savings account.",
+    P_COIN,
+    COIN,
+    about=True,
+)
+c.prose(
+    "Read the last two rows across. The holder, at 100%, is ahead of the savings account sooner and more surely than Kelly: <> against <> after ten years. Kelly grows faster in the middle, ×<> against ×<>.",
+    coin_ahead(2520, 1)[0],
+    coin_ahead(2520, 2.7)[0],
+    math.exp(2520 * coin_mu(2.7)),
+    math.exp(2520 * coin_mu(1)),
+    about=True,
+)
+c.prose(
+    "At 600% the mean is ×<>, but the gambler in the middle has lost almost half, and the chance of being ahead falls as the years go on, from <> after ten years to <> after 100.",
+    math.exp(coin_mean_log(2520, 6)),
+    coin_ahead(2520, 6)[0],
+    coin_ahead(25200, 6)[0],
+    about=True,
+)
+c.holds(
+    "9.2: at 600% the middle has lost between 40% and 50%",
+    0.5 <= math.exp(2520 * coin_mu(6)) <= 0.6,
+)
+G2 = YEAR * coin_mu(2.7) + INTEREST_Y
+M2 = coin_mean_log(YEAR, 2.7) + INTEREST_Y
+c.prose(
+    "Add the interest of the savings account, <> a year, and Kelly's gambler in the middle grows at <> a year. A dollar would pass the world's GDP for a year in about <> years. Kelly's mean grows at <> a year and would pass it in about <> years.",
+    INTEREST_Y,
+    G2,
+    math.log(WORLD_GDP) / G2,
+    M2,
+    math.log(WORLD_GDP) / M2,
+    about=True,
+)
+c.prose(
+    "You need <> heads to stay level with the savings account, and the coin gives <>. The mean is ×<>, the gambler in the middle has ×<>, and the chance of being ahead is <>.",
+    level(2.7),
+    P_COIN,
+    math.exp(coin_mean_log(2520, 2.7)),
+    math.exp(2520 * coin_mu(2.7)),
+    coin_ahead(2520, 2.7)[0],
+    about=True,
+)
+c.prose(
+    "You need only <> heads. The middle grows more slowly, to ×<>, but the chance of being ahead rises to <>.",
+    level(1),
+    math.exp(2520 * coin_mu(1)),
+    coin_ahead(2520, 1)[0],
+    about=True,
+)
+c.prose(
+    "You need <> heads, more than the coin gives. The mean is ×<>, the middle ×<>, and the chance <>. Slide to 400 years, and the chance is <>.",
+    level(6),
+    math.exp(coin_mean_log(2520, 6)),
+    math.exp(2520 * coin_mu(6)),
+    coin_ahead(2520, 6)[0],
+    coin_ahead(100800, 6)[0],
+    about=True,
+)
+c.prose(
+    "After a year the chance of being ahead is <>, and after 100 years <>.",
+    coin_ahead(252, 2.7)[0],
+    coin_ahead(25200, 2.7)[0],
+    about=True,
+)
+c.prose(
+    "5. A head moves it by $2 \\times 1.17\\% = <>$. The mean after a year is $(1 + 2 \\times 0.037\\%)^{252} = <>^{252}$, which is about <>, a gain of <>.",
+    0.0234,
+    1.00074,
+    math.exp(coin_mean_log(YEAR, 2)),
+    math.expm1(coin_mean_log(YEAR, 2)),
+    about=True,
+)
+c.holds("9.2: 1.00074^252 is also about 1.20", round(1.00074**252, 2) == 1.20)
+c.prose(
+    "In the lab the gambler with 200% is ahead of the savings account after ten years with the chance <>, against Kelly's <>. But their middle grows more slowly, to ×<> against ×<>.",
+    coin_ahead(2520, 2)[0],
+    coin_ahead(2520, 2.7)[0],
+    math.exp(2520 * coin_mu(2)),
+    math.exp(2520 * coin_mu(2.7)),
+    about=True,
+)
+
+# --- 9.3: the best stake that n years of the past show ---
+RMS_Y = COIN * math.sqrt(YEAR)  # the usual move of a year, as the root-mean-square
+VAR_RMS = RMS_Y**2
+BEST3 = EDGE_Y / VAR_RMS
+TOP3 = INTEREST_Y + EDGE_Y**2 / (2 * VAR_RMS)
+HOLDER3 = INTEREST_Y + EDGE_Y - VAR_RMS / 2
+Z3 = EDGE_Y / RMS_Y
+
+
+def wrong3(n):
+    return 2 * norm.cdf(-Z3 * math.sqrt(n))
+
+
+def grow3(n):
+    return TOP3 - 1 / (2 * n)
+
+
+c.prose(
+    "Its edge is <> a year and its usual move <> a year, so by the hill as a formula of [Part 9.2](../favorable-games-best-stake/) the best stake is $0.093/0.0344 = <>$, or <>.",
+    EDGE_Y,
+    RMS_Y,
+    0.093 / 0.0344,
+    BEST3,
+    about=True,
+)
+c.prose(
+    "the edge of $n$ years is usually $<>/\\sqrt{n}$ points off. (To four digits the usual move of a year is <>.)",
+    100 * RMS_Y,
+    RMS_Y,
+    about=True,
+)
+c.prose(
+    "So the stake that the past shows is usually $1/(<>\\sqrt{n})$ off, which is about $<>\\%/\\sqrt{n}$. After the seven years before 2000 that is <>, after our 34 years <>, and after 400 years <>.",
+    RMS_Y,
+    100 / RMS_Y,
+    1 / (RMS_Y * math.sqrt(7)),
+    1 / (RMS_Y * math.sqrt(34)),
+    1 / (RMS_Y * math.sqrt(400)),
+    about=True,
+)
+c.prose(
+    "That is <> points below the truth, and the give-or-take is $18.56/\\sqrt{n}$ points, so it is $<>\\sqrt{n}$ give-or-takes.",
+    100 * EDGE_Y,
+    Z3,
+    about=True,
+)
+c.prose(
+    "when the past shows an edge of more than <>. That is <> points above the truth, again $<>\\sqrt{n}$ give-or-takes.",
+    2 * EDGE_Y,
+    100 * EDGE_Y,
+    Z3,
+    about=True,
+)
+c.holds(
+    f"9.3: twice the best stake, {2 * BEST3:.4f}, is about 540%",
+    round(2 * BEST3, 1) == 5.4,
+)
+c.prose(
+    "It is <> after one year, <> after seven, and <> after 34, and it goes to 0.",
+    wrong3(1),
+    wrong3(7),
+    wrong3(34),
+    about=True,
+)
+c.prose(
+    "The top is <>. So with seven years of the past you can expect <> a year, with ten <>, with 34 years <>, and with 400 years <>. The holder, who stakes 100% and asks nobody, grows at <>.",
+    TOP3,
+    grow3(7),
+    grow3(10),
+    grow3(34),
+    grow3(400),
+    HOLDER3,
+    about=True,
+)
+c.holds(
+    "9.3: the past beats the holder on average from ten years on, not at nine",
+    grow3(10) > HOLDER3 > grow3(9),
+)
+c.holds(
+    "9.3: the holder of the box is the holder of the days, to three digits",
+    round(HOLDER3, 3) == round(YEAR * MU, 3),
+)
+t = TBL[2]
+for j, n in enumerate((1, 7, 34, 400)):
+    c.cell(
+        f"9.3 tbl-n edge off, {n}",
+        100 * RMS_Y / math.sqrt(n),
+        t[0][2 + j].replace(" points", ""),
+        about=True,
+    )
+    c.cell(
+        f"9.3 tbl-n stake off, {n}", 1 / (RMS_Y * math.sqrt(n)), t[1][2 + j], about=True
+    )
+    if "times 10" in t[2][2 + j]:
+        sci_holds(
+            f"9.3 tbl-n chance, {n}",
+            math.log10(2) + norm.logcdf(-Z3 * math.sqrt(n)) / LOG10,
+            t[2][2 + j],
+        )
+    else:
+        c.cell(f"9.3 tbl-n chance, {n}", wrong3(n), t[2][2 + j], about=True)
+    c.cell(f"9.3 tbl-n growth, {n}", grow3(n), t[3][2 + j], about=True)
+    c.cell(f"9.3 tbl-n holder, {n}", HOLDER3, t[4][2 + j], about=True)
+c.prose(
+    "The best stake that $n$ years of the past show, if the market never changes: its edge is <> a year and its usual move <>.",
+    EDGE_Y,
+    RMS_Y,
+    about=True,
+)
+c.prose(
+    "The stake that they show is 270%, give or take <>. With the chance <> it is 0% or less",
+    1 / (RMS_Y * math.sqrt(7)),
+    wrong3(7),
+    about=True,
+)
+c.prose(
+    "On average you can expect <> a year, <> less than the holder.",
+    grow3(7),
+    HOLDER3 - grow3(7),
+    about=True,
+)
+c.prose(
+    "Give or take <>, and the chance is <>. Now you can expect <> a year, and the difference to the holder is <>.",
+    1 / (RMS_Y * math.sqrt(10)),
+    wrong3(10),
+    grow3(10),
+    grow3(10) - HOLDER3,
+    about=True,
+)
+c.prose(
+    "Give or take <>, the chance is <>, and you can expect <>, which is <> more than the holder.",
+    1 / (RMS_Y * math.sqrt(34)),
+    wrong3(34),
+    grow3(34),
+    grow3(34) - HOLDER3,
+    about=True,
+)
+c.prose(
+    "Give or take <>, and you can expect <>. The band",
+    1 / (RMS_Y * math.sqrt(400)),
+    grow3(400),
+    about=True,
+)
+c.prose(
+    "5. It is usually $1/(0.1856 \\times \\sqrt{20}) = <>$ off, which is <>. You can expect $0.151 - 1/40 = <>$ a year. For 0.14 you need $1/(2n) = 0.151 - 0.14 = <>$",
+    1 / (0.1856 * math.sqrt(20)),
+    1 / (RMS_Y * math.sqrt(20)),
+    0.151 - 1 / 40,
+    0.151 - 0.14,
+    about=True,
+)
+c.holds(
+    "9.3: with the exact top, 0.14 a year takes 45 years",
+    round(1 / (2 * (TOP3 - 0.14))) == 45 and round(1 / 0.022) == 45,
+)
+c.holds(
+    "9.3: 120% and 0.126 hold with the exact numbers too", round(grow3(20), 3) == 0.126
+)
+
+
+# --- 9.4: three gamblers when the true edge is e: the bag of days moved ---
+def lead4(stake, edge):
+    """The mean and the SD of a year of log(money / savings), from the moved days."""
+    moved = extra - EDGE + edge / YEAR
+    lead = np.log1p(bill + stake * moved) - LB
+    return YEAR * lead.mean(), math.sqrt(YEAR) * lead.std()
+
+
+def ahead4(stake, edge, n):
+    m, s = lead4(stake, edge)
+    return norm.cdf(m * math.sqrt(n) / s), norm.cdf(-m * math.sqrt(n) / s)
+
+
+B4, H4, O4 = (lead4(f, 0.03) for f in (2.65, 1.325, 1.0))
+c.prose(
+    "Over $n$ years the log of the believer's money over the savings account's adds up to $<>\\,n$ on average.",
+    B4[0],
+    about=True,
+)
+c.prose(
+    "In a year the log of their money over the savings account's moves by <>, give or take: that is about 2.65 times the <> of stocks",
+    B4[1],
+    RMS_Y,
+    about=True,
+)
+c.holds(
+    "9.4: 0.495 is within 1% of 2.65 times 18.6%",
+    abs(B4[1] / (2.65 * RMS_Y) - 1) < 0.01,
+)
+c.prose(
+    "So after $n$ years it is $<>\\,n$, give or take $<>\\sqrt{n}$.",
+    B4[0],
+    B4[1],
+    about=True,
+)
+c.prose(
+    "the chance below $-0.042\\sqrt{n}/0.495 = <>\\sqrt{n}$.",
+    -0.042 / 0.495,
+    about=True,
+)
+c.holds("9.4: -0.085 also from the unrounded rates", round(B4[0] / B4[1], 3) == -0.085)
+c.prose(
+    "The half-believer grows at $<>$ a year above the savings account, give or take <> in a year, and the holder at $<>$, give or take <>. So their chances are the bell curve's below $<>\\sqrt{n}$ and $<>\\sqrt{n}$.",
+    H4[0],
+    H4[1],
+    O4[0],
+    O4[1],
+    H4[0] / H4[1],
+    O4[0] / O4[1],
+    about=True,
+)
+t = TBL[3]
+for j, n in enumerate((1, 10, 34, 100)):
+    for row, (m, s) in ((0, B4), (2, H4), (4, O4)):
+        money_cell(f"9.4 tbl-n money row {row}, {n} years", m * n, t[row][2 + j])
+        c.cell(
+            f"9.4 tbl-n chance row {row + 1}, {n} years",
+            norm.cdf(m * math.sqrt(n) / s),
+            t[row + 1][2 + j],
+            about=True,
+        )
+c.prose(
+    "The believer's chance of beating the savings account falls from <> after a year to <> after 100 years, and it goes to 0. The half-believer's rises from <> to <>, and it goes to 1.",
+    ahead4(2.65, 0.03, 1)[0],
+    ahead4(2.65, 0.03, 100)[0],
+    ahead4(1.325, 0.03, 1)[0],
+    ahead4(1.325, 0.03, 100)[0],
+    about=True,
+)
+c.holds(
+    "9.4: after 34 years nearly one believer in three is ahead",
+    0.28 <= ahead4(2.65, 0.03, 34)[0] < 1 / 3,
+)
+c.prose(
+    "after 34 years the believer is ahead with the chance <>, and the holder with <>.",
+    ahead4(2.65, 0, 34)[0],
+    ahead4(1, 0, 34)[0],
+    about=True,
+)
+c.holds(
+    "9.4: at a true edge of 6% all three grow above the savings account",
+    all(lead4(f, 0.06)[0] > 0 for f in (2.65, 1.325, 1)),
+)
+c.holds(
+    "9.4: at a true edge of 0 all three grow below it, the larger stake faster",
+    lead4(2.65, 0)[0] < lead4(1.325, 0)[0] < lead4(1, 0)[0] < 0,
+)
+c.prose(
+    "The believer is ahead of the savings account with the chance <>, the half-believer with <>, and the holder with <>. For this edge the savings account wins from a stake of <> on",
+    *(ahead4(f, 0.03, 34)[0] for f in (2.65, 1.325, 1)),
+    2 * 0.03 / VAR_RMS,
+    about=True,
+)
+c.prose(
+    "The believer's chance falls to <> and then to <>. The half-believer's rises to <> and then to <>.",
+    ahead4(2.65, 0.03, 100)[0],
+    ahead4(2.65, 0.03, 1000)[0],
+    ahead4(1.325, 0.03, 100)[0],
+    ahead4(1.325, 0.03, 1000)[0],
+    about=True,
+)
+c.prose(
+    "After 34 years they are <>, <> and <>: the larger the stake, the sooner it loses.",
+    *(ahead4(f, 0, 34)[0] for f in (2.65, 1.325, 1)),
+    about=True,
+)
+c.prose(
+    "After 34 years they are <>, <> and <>: the believer, who grows fastest, is the least sure to be ahead.",
+    *(ahead4(f, EDGE_Y, 34)[0] for f in (2.65, 1.325, 1)),
+    about=True,
+)
+c.holds(
+    "9.4: 0.126 is 0.151 - 0.025, and the top above the interest",
+    round(0.151 - 0.025, 3) == 0.126 and round(TOP3 - INTEREST_Y, 3) == 0.126,
+)
+c.prose(
+    "so when $n < 3/(2 \\times 0.126) = <>$. With less than about <> years of the past, half wins on average.",
+    3 / (2 * 0.126),
+    3 / (2 * (TOP3 - INTEREST_Y)),
+    about=True,
+)
+
+# --- 9.5: the forecast of the risk from the last n days ---
+X5 = pd.Series(extra)
+HALF_LOG_2PI = 0.5 * math.log(2 * math.pi)
+
+
+def penalty5(n):
+    """The average penalty over the days with 21 before them, looking back n days (or all so far)."""
+    r = X5.rolling(n, min_periods=2).std().shift(1).to_numpy()
+    pen = np.log(r) + extra**2 / (2 * r**2) + HALF_LOG_2PI
+    return pen[21:].mean()
+
+
+PEN5 = {n: penalty5(n) for n in (5, 21, 63, 252, 1260)}
+PEN_ALL5 = penalty5(N_DAYS)
+SCAN5 = {n: penalty5(n) for n in range(10, 60)}
+BEST5 = min(SCAN5, key=SCAN5.get)
+c.prose(
+    "Average the penalty over the same <> days as in the box.", N_DAYS - 21, about=True
+)
+t = TBL[4]
+for j, n in enumerate((5, 21, 252, 1260)):
+    c.cell(f"9.5 tbl-n penalty, {n}", PEN5[n], t[0][2 + j], about=True)
+    c.cell(
+        f"9.5 tbl-n against the month, {n}",
+        PEN5[n] - PEN5[21],
+        t[1][2 + j] if t[1][2 + j] != "0" else "0.000",
+        about=True,
+    )
+    c.cell(
+        f"9.5 tbl-n edge off, {n}",
+        100 * RMS_Y * math.sqrt(YEAR / n),
+        t[2][2 + j].replace(" points", ""),
+        about=True,
+    )
+    c.cell(
+        f"9.5 tbl-n edge off by the printed formula, {n}",
+        18.56 * math.sqrt(YEAR / n),
+        t[2][2 + j].replace(" points", ""),
+        about=True,
+    )
+c.holds(
+    "9.5 tbl-n: settles at -3.027 and +0.180",
+    t[0][6].startswith(f"settles at −{-PEN_ALL5:.3f}")
+    and t[1][6] == f"settles at +{PEN_ALL5 - PEN5[21]:.3f}",
+)
+c.prose("scored on the <> days with 21 days before them", N_DAYS - 21, about=True)
+c.prose(
+    "The best look-back is <> days, and the month's 21 days come within <> of it.",
+    BEST5,
+    PEN5[21] - SCAN5[BEST5],
+    about=True,
+)
+c.holds(
+    f"9.5: the month is within 0.002 of the best ({PEN5[21] - SCAN5[BEST5]:.5f})",
+    0 < PEN5[21] - SCAN5[BEST5] <= 0.002,
+)
+c.prose(
+    "As the look-back grows, it turns into all the days so far, and the penalty settles at <>. That loses <> a day to the month",
+    PEN_ALL5,
+    PEN_ALL5 - PEN5[21],
+    about=True,
+)
+c.prose("A day moves <> and has an edge of only <>, so", COIN, EDGE, about=True)
+c.prose(
+    "is usually $18.56\\sqrt{252/n}$ points off: <> points for a month.",
+    100 * RMS_Y * math.sqrt(12),
+    about=True,
+)
+c.holds(
+    "9.5: to a tenth of the edge takes 400 years",
+    round((10 * RMS_Y / EDGE_Y) ** 2, -2) == 400,
+)
+c.prose(
+    "The average penalty is <>. Against all the days so far it is <>, the <> a day of the closed box. The same 21 days usually put the edge per year <> points off.",
+    PEN5[21],
+    PEN5[21] - PEN_ALL5,
+    PEN_ALL5 - PEN5[21],
+    100 * RMS_Y * math.sqrt(12),
+    about=True,
+)
+c.prose(
+    "The penalty jumps to <>. That is worse than the month by <>, and worse even than the forecast from all the days so far.",
+    PEN5[5],
+    PEN5[5] - PEN5[21],
+    about=True,
+)
+c.holds("9.5: a week is worse than all the days so far", PEN5[5] > PEN_ALL5)
+c.prose(
+    "The penalty rises to <>, <> and <>. At five years the forecast is worse than all the days so far, by <>.",
+    PEN5[63],
+    PEN5[252],
+    PEN5[1260],
+    PEN5[1260] - PEN_ALL5,
+    about=True,
+)
+c.prose(
+    "The penalty is <>, and the edge is now <> points off.",
+    PEN_ALL5,
+    100 * RMS_Y * math.sqrt(YEAR / (N_DAYS - 1)),
+    about=True,
+)
+c.holds(
+    "9.5: 3.2 points is about a third of the edge",
+    abs(100 * RMS_Y * math.sqrt(YEAR / (N_DAYS - 1)) / (100 * EDGE_Y) - 1 / 3) < 0.03,
+)
+c.prose(
+    "so $252/n = (2/18.56)^2$ and $n = 252 \\times (18.56/2)^2 = <>$ days, about <> years. That is more than all our <> days",
+    252 * (18.56 / 2) ** 2,
+    252 * (18.56 / 2) ** 2 / YEAR,
+    N_DAYS,
+    about=True,
+)
+c.prose(
+    "Its penalty is <>, and it loses <> a day to the month.",
+    PEN_ALL5,
+    PEN_ALL5 - PEN5[21],
+    about=True,
+)
+
+# --- 9.6: the follower with the steady gambler's ride, stretch by stretch ---
+DIFF6 = np.asarray(S.play(more, days)) - np.asarray(S.play(HALF, days))
+CD6 = np.r_[0.0, np.cumsum(DIFF6)]
+LEAD6, LUCK6 = YEAR * DIFF6.mean(), math.sqrt(YEAR) * DIFF6.std()
+REAL6 = {n: np.mean(stretches(CD6, n) > 0) for n in (252, 1260, 2520, 5040, 6048, 7560)}
+ALL6 = 1 + max(n for n in range(1, N_DAYS) if stretches(CD6, n).min() < 0)
+RNG6 = np.random.default_rng(2026)  # not the seed of the lab's table
+
+
+def drawn6(n, draws=200_000, chunk=20_000):
+    """The share of pasts of n days, drawn in quarters of 63 days in a row, in which the follower is ahead."""
+    whole, rest = divmod(n, 63)
+    ahead = 0
+    for _ in range(draws // chunk):
+        tot = np.zeros(chunk)
+        if whole:
+            st = RNG6.integers(0, N_DAYS - 63 + 1, (chunk, whole))
+            tot += (CD6[st + 63] - CD6[st]).sum(axis=1)
+        if rest:
+            st = RNG6.integers(0, N_DAYS - rest + 1, chunk)
+            tot += CD6[st + rest] - CD6[st]
+        ahead += int((tot > 0).sum())
+    return ahead / draws
+
+
+DRAWN6 = {n: drawn6(n) for n in (252, 1260, 2520, 5040, 6048, 7560)}
+
+
+def drawn_holds(what, n, printed):
+    """A share of drawn pasts printed as a whole percent: within one point of another 200,000 draws."""
+    c.holds(
+        f"{what}: prints {printed}, another seed gives {100 * DRAWN6[n]:.2f}%",
+        abs(100 * DRAWN6[n] - float(printed.rstrip("%"))) <= 1.0,
+    )
+
+
+c.prose(
+    "grew faster than the steady gambler: <> against <> a year.",
+    S.play(more, days).mean() * YEAR,
+    S.play(HALF, days).mean() * YEAR,
+    about=True,
+)
+c.prose(
+    "Over the 34 years this lead is <> a year on average. If the days were independent, the luck of a single year would be <>, ten times as large.",
+    LEAD6,
+    LUCK6,
+    about=True,
+)
+c.holds("9.6: the luck is ten times the lead", round(LUCK6 / LEAD6) == 10)
+c.prose(
+    "after $n$ years the lead would be $<>\\,n$, give or take $<>\\sqrt{n}$.",
+    LEAD6,
+    LUCK6,
+    about=True,
+)
+c.prose(
+    "only when $\\sqrt{n} = 2 \\times 0.137/0.0137 = <>$, after about <> years.",
+    2 * 0.137 / 0.0137,
+    (2 * 0.137 / 0.0137) ** 2,
+    about=True,
+)
+c.holds(
+    "9.6: with the unrounded lead and luck, two give-or-takes take about 400 years",
+    round((2 * LUCK6 / LEAD6) ** 2, -2) == 400,
+)
+c.prose(
+    "the follower grew faster in <> of the years, in <> of the stretches of five years, and in <> of those of ten years. From <> days on, about <> years, they grew faster in every stretch.",
+    REAL6[252],
+    REAL6[1260],
+    REAL6[2520],
+    ALL6,
+    ALL6 / YEAR,
+    about=True,
+)
+m = re.search(
+    r"climb much more slowly: about (\d+%) for a year, (\d+%) for five years, (\d+%) for ten, and (\d+%) for 30\.",
+    c.text,
+)
+c.holds("9.6: the drawn pasts' sentence is there", bool(m))
+if m:
+    for n, printed in zip((252, 1260, 2520, 7560), m.groups(), strict=True):
+        drawn_holds(f"9.6 drawn pasts in the text, n = {n}", n, printed)
+t = TBL[5]
+for j, n in enumerate((252, 1260, 2520, 5040)):
+    s = stretches(CD6, n)
+    money_cell(f"9.6 tbl-n at the lead, {n}", LEAD6 * n / YEAR, t[0][2 + j])
+    money_cell(f"9.6 tbl-n real middle, {n}", np.median(s), t[1][2 + j])
+    money_cell(f"9.6 tbl-n real worst, {n}", s.min(), t[2][2 + j])
+    c.cell(f"9.6 tbl-n real share, {n}", REAL6[n], t[3][2 + j], about=True)
+    drawn_holds(f"9.6 tbl-n drawn share, {n}", n, t[4][2 + j])
+c.holds(
+    "9.6 tbl-n: above 1 and 100% from 5,959 days on",
+    t[2][6] == f"above 1 from {ALL6:,} days on"
+    and t[3][6] == f"100% from {ALL6:,} days on",
+)
+c.prose(
+    "The follower with larger stakes, <> on average, against the steady gambler with <>: every stretch of $n$ trading days among the <>",
+    risk["average_stake"],
+    HALF,
+    N_DAYS,
+    about=True,
+)
+c.holds(
+    "9.6: three ten-year stretches that don't overlap, one of 24 years",
+    N_DAYS // 2520 == 3
+    and N_DAYS // 6048 == 1
+    and "hold only three stretches of ten years that don't overlap, and only one of 24 years"
+    in c.text,
+)
+c.holds(
+    "9.6: about three chances in four after 30 years, nearly one in four behind",
+    0.72 <= DRAWN6[7560] <= 0.78,
+)
+s252 = stretches(CD6, 252)
+c.prose(
+    "In the stretch in the middle they had ×<> of the steady gambler's money: a year shows nothing.",
+    math.exp(np.median(s252)),
+    about=True,
+)
+c.prose(
+    "The real share rises to <> and <>, and the drawn pasts to",
+    REAL6[1260],
+    REAL6[2520],
+    about=True,
+)
+for n, printed in (
+    (252, "52%"),
+    (1260, "60%"),
+    (2520, "65%"),
+    (6048, "74%"),
+    (7560, "77%"),
+):
+    drawn_holds(f"9.6 lab step, n = {n}", n, printed)
+c.holds("9.6: at 24 years, 6,048 days, every real stretch", REAL6[6048] == 1)
+c.prose(
+    "Even in the worst one they had ×<> of the steady gambler's money.",
+    math.exp(stretches(CD6, 6048).min()),
+    about=True,
+)
+c.prose(
+    "6. After 30 years the lead is $0.0137 \\times 30 = <>$, give or take $0.137 \\times \\sqrt{30} = <>$. So it is <> give-or-takes above 0, and the bell curve gives the chance <>.",
+    0.0137 * 30,
+    0.137 * math.sqrt(30),
+    0.411 / 0.750,
+    norm.cdf(0.411 / 0.750),
+    about=True,
+)
+c.holds(
+    "9.6: 0.71 with the unrounded lead and luck too",
+    round(norm.cdf(LEAD6 * 30 / (LUCK6 * math.sqrt(30))), 2) == 0.71,
+)
+
+# --- 9.7: every stake against the holder, with the days drawn from the bag ---
+HOLD7 = np.asarray(S.play(1.0, days))
+
+
+def over7(f, against=HOLD7):
+    """The mean and the usual move in a year of log(your money / theirs)."""
+    d = np.asarray(S.play(f, days)) - against
+    return YEAR * d.mean(), math.sqrt(YEAR) * d.std()
+
+
+def ahead7(f, n, against=HOLD7):
+    m, s = over7(f, against)
+    return norm.cdf(m * math.sqrt(n) / s), norm.cdf(-m * math.sqrt(n) / s)
+
+
+def sure7(f):
+    m, s = over7(f)
+    return (norm.ppf(0.95) * s / m) ** 2 if m > 0 else math.inf
+
+
+def growth7(f):
+    return S.play(f, days).mean() * YEAR
+
+
+lo, hi = 3.0, 6.0
+for _ in range(60):
+    mid = (lo + hi) / 2
+    lo, hi = (mid, hi) if growth7(mid) > growth7(1.0) else (lo, mid)
+CROSS7 = lo
+c.holds(
+    f"9.7: the stakes past 100% that beat the holder end at {CROSS7:.4f}, about 430%",
+    round(CROSS7, 1) == 4.3,
+)
+c.holds(
+    "9.7: no stake below 100% beats the holder",
+    all(growth7(f) < growth7(1.0) for f in np.arange(0.05, 1.0, 0.05)),
+)
+c.prose(
+    "The mean in a year is your growth rate minus the holder's, <>.",
+    growth7(1.0),
+    about=True,
+)
+t = TBL[6]
+for j, f in enumerate((0.6, 1.325, 2.65, 4.5)):
+    c.cell(f"9.7 tbl-n growth, {f}", growth7(f), t[0][1 + j], about=True)
+    for row, n in ((1, 10), (2, 34), (3, 106)):
+        up, down = ahead7(f, n)
+        chance_cell(f"9.7 tbl-n chance after {n} years, {f}", up, down, t[row][1 + j])
+    want = "goes to 1" if over7(f)[0] > 0 else "goes to 0"
+    c.holds(f"9.7 tbl-n limit, {f}", t[4][1 + j] == want)
+    yrs = sure7(f)
+    c.holds(
+        f"9.7 tbl-n years to 95%, {f}: {t[5][1 + j]} against {yrs:.2f}",
+        t[5][1 + j] == ("never" if yrs == math.inf else f"{round(yrs)}"),
+    )
+c.prose("Growth rate per year (the holder: <>)", growth7(1.0), about=True)
+c.prose(
+    "you are 95% sure to be ahead of the holder after <> years, where Kelly needs <>.",
+    sure7(1.325),
+    sure7(2.65),
+    about=True,
+)
+c.prose(
+    "At 265% you hold <> times your money more in stocks than the holder, and at 132.5% only <> times, so your luck against the holder is about five times smaller.",
+    2.65 - 1,
+    1.325 - 1,
+    about=True,
+)
+c.holds(
+    "9.7: the luck at 265% is between 4.5 and 5.5 times the luck at 132.5%",
+    4.5 < over7(2.65)[1] / over7(1.325)[1] < 5.5,
+)
+c.holds(
+    "9.7: the lead shrinks less than the luck",
+    over7(2.65)[0] / over7(1.325)[0] < over7(2.65)[1] / over7(1.325)[1],
+)
+G7, H7 = growth7(2.65), growth7(1.0)
+c.prose(
+    "Kelly's gambler in the middle grows at <> a year. A dollar would pass the United States' GDP for a year in about <> years, and the world's in about <>. The holder's dollar takes about <> and <> years",
+    G7,
+    math.log(US_GDP) / G7,
+    math.log(WORLD_GDP) / G7,
+    math.log(US_GDP) / H7,
+    math.log(WORLD_GDP) / H7,
+    about=True,
+)
+c.prose(
+    "The gambler in the middle turned \\$1 into ×<>. You are ahead of the holder with the chance <>, and of the savings account with <>. To be 95% sure of beating the holder you need <> years.",
+    math.exp(34 * G7),
+    ahead7(2.65, 34)[0],
+    ahead7(2.65, 34, LB)[0],
+    sure7(2.65),
+    about=True,
+)
+c.prose(
+    "The chance of being ahead of the holder rises to <>, <> and <>.",
+    *(ahead7(2.65, n)[0] for n in (80, 106, 250)),
+    about=True,
+)
+sci_holds(
+    "9.7: the middle dollar at 250 years",
+    250 * G7 / LOG10,
+    "$\\times 2.2 \\times 10^{16}$",
+)
+c.holds(
+    "9.7: at 250 years it is more than the world's GDP, at 200 less",
+    250 * G7 > math.log(WORLD_GDP) > 200 * G7,
+)
+c.prose(
+    "Now the chance is <>, and <> years are enough to be 95% sure.",
+    ahead7(1.325, 34)[0],
+    sure7(1.325),
+    about=True,
+)
+c.prose(
+    "After 34 years the chance is <> and then <>, and both go to 0",
+    ahead7(0.6, 34)[0],
+    ahead7(4.5, 34)[0],
+    about=True,
+)
+c.prose("6. Kelly's gambler in the middle grows at <> a year.", G7, about=True)
+c.prose("(The log of 117 trillion is <>.)", math.log(WORLD_GDP), about=True)
+c.prose("6. $32.39/0.1504 \\approx <>$ years.", 32.39 / 0.1504, about=True)
+
+# --- 9.8: the table of what to keep ---
+c.prose(
+    "With all your money in stocks that is ×<> and ×<> in a year",
+    math.exp(YEAR * math.log(MEAN_FACTOR)),
+    math.exp(YEAR * MU),
+    about=True,
+)
+c.holds(
+    "9.8: 1,300 heads in 2,520 days on average",
+    round(2520 * P_COIN, -2) == 1300
+    and "| 1,300 in 2,520 days, on average |" in c.text,
+)
+c.holds("9.8: about a century for Kelly's stake", round(sure7(2.65), -2) == 100)
+
+
 c.finish()

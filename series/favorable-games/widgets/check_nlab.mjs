@@ -84,7 +84,9 @@ import {
   tenMean8,
   tenAhead8,
   tenTop8,
+  stretch9, bagBehind9, DAY9, COIN9, coinGrowth9, coinMean9, coinAhead9, coinShare9, BOX9, best9, top9, holder9, pastSd9, pastWrong9, pastGrowth9, EDGES9, BELIEF9, HILL9, look9, LOOK_ALL9, edgeOff9, follow9, FOLLOWER9, hillGrowth9, aheadHolder9, aheadSaver9, sureYears9,
 } from "./nkit.js";
+import { mulberry32 } from "./favkit.js";
 import { raceBill } from "./favkit.js";
 
 let passed = 0;
@@ -950,6 +952,245 @@ function logPmf8(n, h, p) {
     }),
   );
 }
+// Part 9: every table of the labs, rebuilt from the days themselves
+{
+  const csv = gunzipSync(readFileSync(new URL("../cache/sp500-days.csv.gz", import.meta.url))).toString("utf8").trim().split("\n");
+  const head = csv[0].split(",");
+  const [ib, ix] = ["bill", "extra"].map((k) => head.indexOf(k));
+  const bill = csv.slice(1).map((l) => Number(l.split(",")[ib]));
+  const x = csv.slice(1).map((l) => Number(l.split(",")[ix]));
+  const N = x.length;
+  const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
+  const sdOf = (a) => {
+    const m = mean(a);
+    return Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / a.length);
+  };
+  const cum = (a) => {
+    const c = [0];
+    for (const v of a) c.push(c[c.length - 1] + v);
+    return c;
+  };
+  const median = (a) => {
+    const s = Float64Array.from(a).sort();
+    const L = s.length;
+    return L % 2 ? s[(L - 1) / 2] : (s[L / 2 - 1] + s[L / 2]) / 2;
+  };
+  const near9 = (a, b, tol) => Math.abs(a - b) <= tol;
+  const ls = x.map((v, i) => Math.log1p(bill[i] + v));
+  const lb = bill.map((v) => Math.log1p(v));
+  const gap = ls.map((v, i) => v - lb[i]);
+
+  // 9.1
+  holds(`9.1: ${N} days, and DAY9 from them`, N === DAY9.days && near9(mean(gap), DAY9.gap, 5e-9) && near9(sdOf(gap), DAY9.gapSd, 5e-9) && near9(mean(ls), DAY9.growth, 5e-9) && near9(mean(x.map((v, i) => 1 + bill[i] + v)), DAY9.meanFactor, 5e-9));
+  const cs = cum(ls);
+  const cg = cum(gap);
+  const bad = [];
+  for (const n of [...new Set([...SPECS["9.1"].n.stops, ...curveNs(7560)])]) {
+    const row = stretch9(n);
+    if (!row) {
+      bad.push(`${n}: no row`);
+      continue;
+    }
+    const s = [];
+    let behind = 0;
+    for (let i = 0; i + n <= N; i++) {
+      s.push(cs[i + n] - cs[i]);
+      if (cg[i + n] - cg[i] < 0) behind++;
+    }
+    const ok = near9(median(s), row[1], 5e-7 + 1e-12) && near9(Math.min(...s), row[2], 5e-7 + 1e-12) && near9(behind / s.length, row[3], 5e-7 + 1e-12);
+    if (!ok) bad.push(`${n}: ${median(s)} ${Math.min(...s)} ${behind / s.length} against ${row.slice(1)}`);
+  }
+  holds(`9.1: every row of the stretch table from the days${bad.length ? ": " + bad.slice(0, 3).join("; ") : ""}`, bad.length === 0);
+  let lastBehind = 0;
+  for (let n = 1; n <= N; n++) {
+    let lo = Infinity;
+    for (let i = 0; i + n <= N; i++) lo = Math.min(lo, cg[i + n] - cg[i]);
+    if (lo < 0) lastBehind = n;
+  }
+  holds(`9.1: the longest stretch behind savings is ${lastBehind} days, and DAY9 says none from ${DAY9.none}`, lastBehind + 1 === DAY9.none);
+  holds(
+    "9.1: the bag's chance is the bell curve's below -0.0258 sqrt(n), to 1e-6 of itself",
+    [252, 1260, 2520, 5040].every((n) => {
+      const exact = normalBelow8(-(DAY9.gap / DAY9.gapSd) * Math.sqrt(n));
+      return Math.abs(bagBehind9(n) - exact) < 1e-6 * exact;
+    }),
+  );
+
+  // 9.2: the coin from the days, and its chances by summing the binomial directly
+  const rms = Math.sqrt(mean(x.map((v) => v * v)));
+  holds("9.2: the coin's move and chance of heads come from the days", near9(COIN9.s, rms, 5e-10) && near9(COIN9.p, 0.5 + mean(x) / rms / 2, 5e-10));
+  for (const f of [0.5, 1, 2, 2.7, 5, 6, 8]) {
+    const a = f * COIN9.s;
+    const level = Math.log(1 / (1 - a)) / Math.log((1 + a) / (1 - a));
+    holds(`9.2: at ${f}, the share of heads that keeps you level makes g(h) = 1`, Math.abs(level * Math.log1p(a) + (1 - level) * Math.log1p(-a)) < 1e-15 && near9(coinShare9(f), level, 1e-15));
+    for (const n of [1, 5, 21, 252, 1260, 2520]) {
+      const ahead = sumWhere(n, COIN9.p, (h) => h * Math.log1p(a) + (n - h) * Math.log1p(-a) > 0);
+      holds(`9.2: at ${f} and n = ${n}, the chance ahead of savings by the direct sum`, close8(coinAhead9(n, f).p, ahead));
+    }
+    for (const n of [1, 10, 100]) {
+      let m = 0;
+      for (let h = 0; h <= n; h++) m += pmf(n, h, COIN9.p) * Math.exp(h * Math.log1p(a) + (n - h) * Math.log1p(-a));
+      holds(`9.2: at ${f} and n = ${n}, the mean of g(N_n) by the direct sum`, close8(Math.exp(n * coinMean9(f)), m));
+    }
+    holds(`9.2: at ${f}, the middle is g(pn)`, near9(coinGrowth9(f), COIN9.p * Math.log1p(a) + (1 - COIN9.p) * Math.log1p(-a), 1e-15));
+  }
+  {
+    let lo = 1, hi = 8;
+    for (let i = 0; i < 80; i++) {
+      const m = (lo + hi) / 2;
+      if (coinGrowth9(m) > 0) lo = m;
+      else hi = m;
+    }
+    holds(`9.2: the brink of the coin is at ${(100 * lo).toFixed(1)}%, which the page calls 540%`, Math.round(lo * 100 / 10) * 10 === 540 && near9(coinShare9(lo), COIN9.p, 1e-9));
+  }
+
+  // 9.3: the numbers of a year from the days, and the mean growth by integrating over the bell curve
+  const edgeY = 252 * mean(x);
+  const sdY = rms * Math.sqrt(252);
+  const interestY = 252 * mean(lb);
+  holds("9.3: BOX9 comes from the days", near9(BOX9.edge, edgeY, 5e-10) && near9(BOX9.sd, sdY, 5e-10) && near9(BOX9.interest, interestY, 5e-10));
+  for (const n of [1, 4, 7, 10, 34, 100, 400]) {
+    // the past's stake F ~ normal(best, 1 / (sd sqrt n)); integrate interest + F edge - F^2 var / 2
+    const m = best9;
+    const s = pastSd9(n);
+    const steps = 4000;
+    const h = (16 * s) / steps;
+    let total = 0;
+    let weight = 0;
+    for (let i = 0; i <= steps; i++) {
+      const F = m - 8 * s + i * h;
+      const w = (i === 0 || i === steps ? 1 : i % 2 ? 4 : 2) * Math.exp(-(((F - m) / s) ** 2) / 2);
+      total += w * (BOX9.interest + F * BOX9.edge - (F * F * BOX9.sd * BOX9.sd) / 2);
+      weight += w;
+    }
+    holds(`9.3: at ${n} years the mean growth with the past's stake is the top minus 1/(2n)`, near9(total / weight, pastGrowth9(n), 1e-9));
+    const exact = 2 * normalBelow8(-(BOX9.edge / BOX9.sd) * Math.sqrt(n));
+    holds(`9.3: at ${n} years the chance of 0% or less, or more than twice the best, to 1e-6 of itself`, Math.abs(pastWrong9(n) - exact) < 1e-6 * exact || (n >= 100 && Math.abs(pastWrong9(n) - exact) < 1e-12));
+  }
+  holds("9.3: the holder is beaten on average from 10 years on", pastGrowth9(10) > holder9 && pastGrowth9(9) < holder9);
+
+  // 9.4: the moved bag, from the days
+  const ybar = mean(x);
+  {
+    const bad4 = [];
+    BELIEF9.forEach((row, i) => {
+      const moved = x.map((v) => v - ybar + row[0] / 252);
+      [2.65, 1.325, 1].forEach((f, j) => {
+        const lead = moved.map((v, d) => Math.log1p(bill[d] + f * v) - lb[d]);
+        const ok = near9(mean(lead), row[1 + 2 * j], 1e-4 * Math.abs(row[1 + 2 * j]) + 1e-12) && near9(sdOf(lead), row[2 + 2 * j], 1e-5 * row[2 + 2 * j]);
+        if (!ok) bad4.push(`${row[0]} ${f}: ${mean(lead)} ${sdOf(lead)}`);
+      });
+    });
+    holds(`9.4: every row of the moved bag from the days${bad4.length ? ": " + bad4.slice(0, 3).join("; ") : ""}`, bad4.length === 0);
+    holds("9.4: the edge 9.3%, as it was, is the bag itself", near9(EDGES9[10], 252 * ybar, 5e-7));
+  }
+
+  // 9.5: the forecast from the last n days (or all the days so far), by running sums
+  {
+    const c1 = cum(x);
+    const c2 = cum(x.map((v) => v * v));
+    const HALF = 0.5 * Math.log(2 * Math.PI);
+    const bad5 = [];
+    for (const n of [...new Set([...SPECS["9.5"].n.stops, ...curveNs(8515)])]) {
+      if (n < 2) continue;
+      let total = 0;
+      for (let k = 21; k < N; k++) {
+        const m = Math.min(n, k);
+        let r2;
+        if (m <= 63) {
+          // two passes over a short window: the running sums cancel badly when two days are alike
+          let s = 0;
+          for (let i = k - m; i < k; i++) s += x[i];
+          const avg = s / m;
+          r2 = 0;
+          for (let i = k - m; i < k; i++) r2 += (x[i] - avg) ** 2;
+          r2 /= m - 1;
+        } else {
+          const s1 = c1[k] - c1[k - m];
+          r2 = (c2[k] - c2[k - m] - (s1 * s1) / m) / (m - 1);
+        }
+        total += 0.5 * Math.log(r2) + (x[k] * x[k]) / (2 * r2) + HALF;
+      }
+      const got = total / (N - 21);
+      if (!near9(got, look9(n), 5e-6)) bad5.push(`${n}: ${got} against ${look9(n)}`);
+    }
+    holds(`9.5: every average penalty from the days${bad5.length ? ": " + bad5.slice(0, 3).join("; ") : ""}`, bad5.length === 0);
+    holds("9.5: the penalty over all the days so far is the one of the closed box, -3.027", LOOK_ALL9.toFixed(3) === "-3.027" && look9(21).toFixed(3) === "-3.207");
+    holds("9.5: the edge's give-or-take is 18.6 sqrt(252/n) points", near9(edgeOff9(21), sdY * Math.sqrt(12), 1e-8));
+  }
+
+  // 9.6: the follower, from the days; the drawn pasts again, with another random source
+  {
+    const wild = x.map((_, k) => {
+      if (k < 21) return NaN;
+      const w = x.slice(k - 21, k);
+      const m = mean(w);
+      return Math.sqrt(w.reduce((s, v) => s + (v - m) ** 2, 0) / 20);
+    });
+    const inv = wild.map((w) => 1 / w);
+    const invMean = mean(inv.filter(Number.isFinite));
+    const unit = inv.map((v) => (Number.isFinite(v) ? v / invMean : 0));
+    const average = (1.325 * sdOf(x)) / sdOf(unit.map((u, k) => u * x[k]));
+    const follow = x.map((v, k) => Math.log1p(bill[k] + unit[k] * average * v));
+    const fixed = x.map((v, k) => Math.log1p(bill[k] + 1.325 * v));
+    const diff = follow.map((v, k) => v - fixed[k]);
+    const cd = cum(diff);
+    holds(`9.6: FOLLOWER9 from the days (stake ${average.toFixed(4)})`, near9(average, FOLLOWER9.stake, 5e-5) && near9(252 * mean(follow), FOLLOWER9.growth, 5e-5) && near9(252 * mean(fixed), FOLLOWER9.steady, 5e-5));
+    const bad6 = [];
+    for (const n of [...new Set([...SPECS["9.6"].n.stops, ...curveNs(7560)])]) {
+      const row = follow9(n);
+      const s = [];
+      for (let i = 0; i + n <= N; i++) s.push(cd[i + n] - cd[i]);
+      const ok = near9(s.filter((v) => v > 0).length / s.length, row[1], 5e-7 + 1e-12) && near9(Math.min(...s), row[3], 5e-7 + 1e-12) && near9(median(s), row[4], 5e-7 + 1e-12);
+      if (!ok) bad6.push(`${n}`);
+    }
+    holds(`9.6: every real column of the follower's table from the days${bad6.length ? ": " + bad6.slice(0, 3).join("; ") : ""}`, bad6.length === 0);
+    let lastBehind6 = 0;
+    for (let n = 1; n <= N; n++) {
+      let lo = Infinity;
+      for (let i = 0; i + n <= N; i++) lo = Math.min(lo, cd[i + n] - cd[i]);
+      if (lo < 0) lastBehind6 = n;
+    }
+    holds(`9.6: the longest stretch with the follower behind is ${lastBehind6} days`, lastBehind6 === FOLLOWER9.behind);
+    const rand = mulberry32(2026);
+    for (const n of [252, 1260, 2520, 5040, 7560]) {
+      const draws = 20000;
+      let ahead = 0;
+      const whole = Math.floor(n / 63);
+      const rest = n % 63;
+      for (let d = 0; d < draws; d++) {
+        let t = 0;
+        for (let b = 0; b < whole; b++) {
+          const st = Math.floor(rand() * (N - 63 + 1));
+          t += cd[st + 63] - cd[st];
+        }
+        if (rest) {
+          const st = Math.floor(rand() * (N - rest + 1));
+          t += cd[st + rest] - cd[st];
+        }
+        if (t > 0) ahead++;
+      }
+      holds(`9.6: at ${n} days, other drawn pasts give ${(ahead / draws).toFixed(4)} against ${follow9(n)[2]}`, Math.abs(ahead / draws - follow9(n)[2]) < 0.015);
+    }
+  }
+
+  // 9.7: every stake against the holder and the savings account, from the days
+  {
+    const bad7 = [];
+    for (const row of HILL9) {
+      const f = row[0];
+      const lf = x.map((v, k) => Math.log1p(bill[k] + f * v));
+      const overH = lf.map((v, k) => v - ls[k]);
+      const overS = lf.map((v, k) => v - lb[k]);
+      const rel = (a, b) => Math.abs(a - b) <= 1e-5 * Math.abs(b) + 1e-12;
+      const ok = rel(mean(lf), row[1]) && rel(mean(overH), row[2]) && rel(sdOf(overH), row[3]) && rel(mean(overS), row[4]) && rel(sdOf(overS), row[5]);
+      if (!ok) bad7.push(String(f));
+    }
+    holds(`9.7: every row of the stake table from the days${bad7.length ? ": " + bad7.slice(0, 3).join("; ") : ""}`, bad7.length === 0);
+    holds("9.7: the stakes that beat the holder in the long run end between 430% and 432.5%", hillGrowth9(4.3) > hillGrowth9(1) && hillGrowth9(4.325) < hillGrowth9(1));
+    holds("9.7: at 265% the chance after n years is the bell curve's below 0.16 sqrt(n), and 95% at 106 years", near9(sureYears9(2.65), 105.99, 0.01) && Math.abs(aheadHolder9(106, 2.65).p - 0.95) < 0.001);
+  }
+}
 function normalBelow8(z) {
   // the bell curve's chance below z, by Simpson's rule from z to 0 (z < 0)
   const steps = 20000;
@@ -1005,6 +1246,13 @@ const SLUG = {
   "8.4": "favorable-games-too-sure",
   "8.5": "favorable-games-check-the-chances",
   "8.6": "favorable-games-bet-half",
+  "9.1": "favorable-games-sp500",
+  "9.2": "favorable-games-best-stake",
+  "9.3": "favorable-games-six-tosses",
+  "9.4": "favorable-games-wrong-belief",
+  "9.5": "favorable-games-wild-days",
+  "9.6": "favorable-games-follow-the-risk",
+  "9.7": "favorable-games-the-test",
 };
 
 // [page, n, settings, tile, what the tile reads, what the page says]
@@ -1780,6 +2028,152 @@ const STEPS = [
   ["8.6", 1000, { th: 0.25 }, 4, "1 − 2.6 × 10⁻⁴³", "| $1.6 \\times 10^{-4}$ | $1 - 2.2 \\times 10^{-18}$ | $1 - 1.0 \\times 10^{-27}$ | $1 - 2.6 \\times 10^{-43}$ |"],
   ["8.6", 10, { th: 0.25 }, 3, "×2.43", "the \\$243 of question 1"],
   ["8.6", 10, { th: 0.25 }, 2, "×3.24", "$1.12475^{10} = 3.24$ per dollar, more than the 2.43 in the middle"],
+  ["9.1", 252, {}, 0, "×1.14", "In the stretch in the middle \\$1 in stocks became ×1.14, and in the worst one ×0.526."],
+  ["9.1", 252, {}, 1, "×0.526", "In the stretch in the middle \\$1 in stocks became ×1.14, and in the worst one ×0.526."],
+  ["9.1", 252, {}, 2, "20.8%", "Stocks did worse than savings in 20.8% of the stretches, while the bell curve says 34%."],
+  ["9.1", 252, {}, 3, "34%", "Stocks did worse than savings in 20.8% of the stretches, while the bell curve says 34%."],
+  ["9.1", 1260, {}, 2, "24.1%", "Now the real share goes up, to 24.1%, while the bell curve falls to 18%."],
+  ["9.1", 1260, {}, 3, "18%", "Now the real share goes up, to 24.1%, while the bell curve falls to 18%."],
+  ["9.1", 1260, {}, 1, "×0.645", "The worst stretch still turned \\$1 into ×0.645."],
+  ["9.1", 3024, {}, 2, "17.6%", "At 12 years 17.6% of the stretches lost to savings."],
+  ["9.1", 3528, {}, 2, "0%", "At 14 years none did, and the worst stretch turned \\$1 into ×1.44."],
+  ["9.1", 3528, {}, 1, "×1.44", "At 14 years none did, and the worst stretch turned \\$1 into ×1.44."],
+  ["9.1", 1, {}, 2, "46.3%", "Stocks lost to savings on 46.3% of the days"],
+  ["9.1", 252, {}, 0, "×1.14", "| $Z_n$ | ×1.14 | ×1.72 | ×2.32 | ×5.43 |"],
+  ["9.1", 1260, {}, 0, "×1.72", "| $Z_n$ | ×1.14 | ×1.72 | ×2.32 | ×5.43 |"],
+  ["9.1", 2520, {}, 0, "×2.32", "| $Z_n$ | ×1.14 | ×1.72 | ×2.32 | ×5.43 |"],
+  ["9.1", 5040, {}, 0, "×5.43", "| $Z_n$ | ×1.14 | ×1.72 | ×2.32 | ×5.43 |"],
+  ["9.1", 2520, {}, 1, "×0.652", "| $Z_n$ | ×0.526 | ×0.645 | ×0.652 | ×2.32 | beat savings from 3,569 days on |"],
+  ["9.1", 5040, {}, 1, "×2.32", "| $Z_n$ | ×0.526 | ×0.645 | ×0.652 | ×2.32 | beat savings from 3,569 days on |"],
+  ["9.1", 2520, {}, 2, "11.5%", "| 20.8% | 24.1% | 11.5% | 0% | 0% from 3,569 days on |"],
+  ["9.1", 5040, {}, 2, "0%", "| 20.8% | 24.1% | 11.5% | 0% | 0% from 3,569 days on |"],
+  ["9.1", 2520, {}, 3, "9.8%", "| 34% | 18% | 9.8% | 3.4% | goes to 0 |"],
+  ["9.1", 5040, {}, 3, "3.4%", "| 34% | 18% | 9.8% | 3.4% | goes to 0 |"],
+  ["9.2", 2520, { f: 2.7 }, 0, "50.79%", "You need 50.79% heads to stay level with the savings account, and the coin gives 51.58%."],
+  ["9.2", 2520, { f: 2.7 }, 1, "×12.4", "The mean is ×12.4, the gambler in the middle has ×3.52, and the chance of being ahead is 0.79."],
+  ["9.2", 2520, { f: 2.7 }, 2, "×3.52", "The mean is ×12.4, the gambler in the middle has ×3.52, and the chance of being ahead is 0.79."],
+  ["9.2", 2520, { f: 2.7 }, 3, "0.79", "The mean is ×12.4, the gambler in the middle has ×3.52, and the chance of being ahead is 0.79."],
+  ["9.2", 2520, { f: 1 }, 0, "50.29%", "You need only 50.29% heads."],
+  ["9.2", 2520, { f: 1 }, 2, "×2.14", "The middle grows more slowly, to ×2.14, but the chance of being ahead rises to 0.90."],
+  ["9.2", 2520, { f: 1 }, 3, "0.90", "The middle grows more slowly, to ×2.14, but the chance of being ahead rises to 0.90."],
+  ["9.2", 2520, { f: 6 }, 0, "51.76%", "You need 51.76% heads, more than the coin gives."],
+  ["9.2", 2520, { f: 6 }, 1, "×266", "The mean is ×266, the middle ×0.539, and the chance 0.43."],
+  ["9.2", 2520, { f: 6 }, 2, "×0.539", "The mean is ×266, the middle ×0.539, and the chance 0.43."],
+  ["9.2", 2520, { f: 6 }, 3, "0.43", "The mean is ×266, the middle ×0.539, and the chance 0.43."],
+  ["9.2", 100800, { f: 6 }, 3, "0.13", "Slide to 400 years, and the chance is 0.13."],
+  ["9.2", 252, { f: 2.7 }, 3, "0.62", "After a year the chance of being ahead is 0.62, and after 100 years 0.9941."],
+  ["9.2", 25200, { f: 2.7 }, 3, "0.9941", "After a year the chance of being ahead is 0.62, and after 100 years 0.9941."],
+  ["9.2", 2520, { f: 1 }, 1, "×2.54", "| $[1 + (p - q)\\,fs]^n$ | ×2.54 | ×12.4 | ×266 | grows without limit |"],
+  ["9.2", 2520, { f: 1 }, 0, "50.29%", "| $c(fs)$ | 50.29% | 50.79% | 51.76% |"],
+  ["9.2", 2520, { f: 6 }, 2, "×0.539", "| $e^{n\\mu}$ | ×2.14 | ×3.52 | ×0.539 |"],
+  ["9.2", 2520, { f: 1 }, 3, "0.90", "| $P\\bigl(N_n > c(fs)\\,n\\bigr)$ | 0.90 | 0.79 | 0.43 |"],
+  ["9.2", 25200, { f: 1 }, 3, "1 − 2.1 × 10⁻⁵", "| $1 - 2.1 \\times 10^{-5}$ | 0.9941 | 0.29 |"],
+  ["9.2", 25200, { f: 6 }, 3, "0.29", "| $1 - 2.1 \\times 10^{-5}$ | 0.9941 | 0.29 |"],
+  ["9.3", 7, {}, 0, "give or take 204%", "The stake that they show is 270%, give or take 204%."],
+  ["9.3", 7, {}, 1, "18%", "With the chance 18% it is 0% or less, or more than 540%"],
+  ["9.3", 7, {}, 2, "+0.080", "On average you can expect +0.080 a year, 0.021 less than the holder."],
+  ["9.3", 7, {}, 3, "−0.021", "On average you can expect +0.080 a year, 0.021 less than the holder."],
+  ["9.3", 10, {}, 0, "give or take 170%", "Give or take 170%, and the chance is 11%."],
+  ["9.3", 10, {}, 1, "11%", "Give or take 170%, and the chance is 11%."],
+  ["9.3", 10, {}, 2, "+0.101", "Now you can expect +0.101 a year, and the difference to the holder is 0.000."],
+  ["9.3", 10, {}, 3, "0.000", "Now you can expect +0.101 a year, and the difference to the holder is 0.000."],
+  ["9.3", 34, {}, 0, "give or take 92%", "Give or take 92%, the chance is 0.34%, and you can expect +0.136, which is 0.035 more than the holder."],
+  ["9.3", 34, {}, 1, "0.34%", "Give or take 92%, the chance is 0.34%, and you can expect +0.136, which is 0.035 more than the holder."],
+  ["9.3", 34, {}, 2, "+0.136", "Give or take 92%, the chance is 0.34%, and you can expect +0.136, which is 0.035 more than the holder."],
+  ["9.3", 34, {}, 3, "+0.035", "Give or take 92%, the chance is 0.34%, and you can expect +0.136, which is 0.035 more than the holder."],
+  ["9.3", 400, {}, 0, "give or take 27%", "Give or take 27%, and you can expect +0.150."],
+  ["9.3", 400, {}, 2, "+0.150", "Give or take 27%, and you can expect +0.150."],
+  ["9.3", 1, {}, 0, "give or take 539%", "| $1/(0.1856\\sqrt{n})$ | 539% | 204% | 92% | 27% |"],
+  ["9.3", 1, {}, 1, "62%", "| 62% | 18% | 0.34% | $1.0 \\times 10^{-23}$ | goes to 0 |"],
+  ["9.3", 400, {}, 1, "1.0 × 10⁻²³", "| 62% | 18% | 0.34% | $1.0 \\times 10^{-23}$ | goes to 0 |"],
+  ["9.3", 1, {}, 2, "−0.349", "| $0.151 - 1/(2n)$ | −0.349 | 0.080 | 0.136 | 0.150 |"],
+  ["9.4", 34, { e: 3 }, 0, "0.31", "The believer is ahead of the savings account with the chance 0.31, the half-believer with 0.59, and the holder with 0.66."],
+  ["9.4", 34, { e: 3 }, 1, "0.59", "The believer is ahead of the savings account with the chance 0.31, the half-believer with 0.59, and the holder with 0.66."],
+  ["9.4", 34, { e: 3 }, 2, "0.66", "The believer is ahead of the savings account with the chance 0.31, the half-believer with 0.59, and the holder with 0.66."],
+  ["9.4", 34, { e: 3 }, 3, "174%", "For this edge the savings account wins from a stake of 174% on"],
+  ["9.4", 100, { e: 3 }, 0, "0.20", "The believer's chance falls to 0.20 and then to 0.0035. The half-believer's rises to 0.65 and then to 0.89."],
+  ["9.4", 1000, { e: 3 }, 0, "0.0035", "The believer's chance falls to 0.20 and then to 0.0035. The half-believer's rises to 0.65 and then to 0.89."],
+  ["9.4", 100, { e: 3 }, 1, "0.65", "The believer's chance falls to 0.20 and then to 0.0035. The half-believer's rises to 0.65 and then to 0.89."],
+  ["9.4", 1000, { e: 3 }, 1, "0.89", "The believer's chance falls to 0.20 and then to 0.0035. The half-believer's rises to 0.65 and then to 0.89."],
+  ["9.4", 34, { e: 0 }, 0, "0.076", "After 34 years they are 0.076, 0.24 and 0.29"],
+  ["9.4", 34, { e: 0 }, 1, "0.24", "After 34 years they are 0.076, 0.24 and 0.29"],
+  ["9.4", 34, { e: 0 }, 2, "0.29", "After 34 years they are 0.076, 0.24 and 0.29"],
+  ["9.4", 34, { e: 10 }, 0, "0.93", "After 34 years they are 0.93, 0.99 and 0.9915"],
+  ["9.4", 34, { e: 10 }, 1, "0.99", "After 34 years they are 0.93, 0.99 and 0.9915"],
+  ["9.4", 34, { e: 10 }, 2, "0.9915", "After 34 years they are 0.93, 0.99 and 0.9915"],
+  ["9.4", 1, { e: 3 }, 0, "0.47", "| 0.47 | 0.39 | 0.31 | 0.20 | goes to 0 |"],
+  ["9.4", 10, { e: 3 }, 0, "0.39", "| 0.47 | 0.39 | 0.31 | 0.20 | goes to 0 |"],
+  ["9.4", 1, { e: 3 }, 1, "0.52", "| 0.52 | 0.55 | 0.59 | 0.65 | goes to 1 |"],
+  ["9.4", 10, { e: 3 }, 1, "0.55", "| 0.52 | 0.55 | 0.59 | 0.65 | goes to 1 |"],
+  ["9.4", 1, { e: 3 }, 2, "0.53", "| 0.53 | 0.59 | 0.66 | 0.75 | goes to 1 |"],
+  ["9.4", 10, { e: 3 }, 2, "0.59", "| 0.53 | 0.59 | 0.66 | 0.75 | goes to 1 |"],
+  ["9.4", 100, { e: 3 }, 2, "0.75", "| 0.53 | 0.59 | 0.66 | 0.75 | goes to 1 |"],
+  ["9.5", 21, {}, 0, "−3.207", "The average penalty is −3.207."],
+  ["9.5", 21, {}, 2, "−0.180", "Against all the days so far it is −0.180"],
+  ["9.5", 21, {}, 3, "64.3 points", "usually put the edge per year 64.3 points off"],
+  ["9.5", 5, {}, 0, "−2.822", "The penalty jumps to −2.822."],
+  ["9.5", 5, {}, 1, "+0.385", "That is worse than the month by 0.385, and worse even than the forecast from all the days so far."],
+  ["9.5", 5, {}, 2, "+0.205", "That is worse than the month by 0.385, and worse even than the forecast from all the days so far."],
+  ["9.5", 63, {}, 0, "−3.193", "The penalty rises to −3.193, −3.124 and −3.007."],
+  ["9.5", 252, {}, 0, "−3.124", "The penalty rises to −3.193, −3.124 and −3.007."],
+  ["9.5", 1260, {}, 0, "−3.007", "The penalty rises to −3.193, −3.124 and −3.007."],
+  ["9.5", 1260, {}, 2, "+0.020", "At five years the forecast is worse than all the days so far, by 0.020."],
+  ["9.5", 8515, {}, 0, "−3.027", "The penalty is −3.027, and the edge is now 3.2 points off."],
+  ["9.5", 8515, {}, 3, "3.2 points", "The penalty is −3.027, and the edge is now 3.2 points off."],
+  ["9.5", 5, {}, 0, "−2.822", "| −2.822 | −3.207 | −3.124 | −3.007 | settles at −3.027"],
+  ["9.5", 5, {}, 1, "+0.385", "| +0.385 | 0 | +0.083 | +0.200 | settles at +0.180 |"],
+  ["9.5", 252, {}, 1, "+0.083", "| +0.385 | 0 | +0.083 | +0.200 | settles at +0.180 |"],
+  ["9.5", 1260, {}, 1, "+0.200", "| +0.385 | 0 | +0.083 | +0.200 | settles at +0.180 |"],
+  ["9.5", 8515, {}, 1, "+0.180", "| +0.385 | 0 | +0.083 | +0.200 | settles at +0.180 |"],
+  ["9.5", 5, {}, 3, "131.8 points", "| 131.8 points | 64.3 points | 18.6 points | 8.3 points |"],
+  ["9.5", 252, {}, 3, "18.6 points", "| 131.8 points | 64.3 points | 18.6 points | 8.3 points |"],
+  ["9.5", 1260, {}, 3, "8.3 points", "| 131.8 points | 64.3 points | 18.6 points | 8.3 points |"],
+  ["9.6", 252, {}, 0, "48.3%", "The follower grew faster in 48.3% of the real stretches and in 52% of the drawn pasts."],
+  ["9.6", 252, {}, 1, "52%", "The follower grew faster in 48.3% of the real stretches and in 52% of the drawn pasts."],
+  ["9.6", 252, {}, 3, "×0.996", "In the stretch in the middle they had ×0.996 of the steady gambler's money"],
+  ["9.6", 1260, {}, 0, "62.6%", "The real share rises to 62.6% and 83.0%, and the drawn pasts to 60% and 65%."],
+  ["9.6", 2520, {}, 0, "83.0%", "The real share rises to 62.6% and 83.0%, and the drawn pasts to 60% and 65%."],
+  ["9.6", 1260, {}, 1, "60%", "The real share rises to 62.6% and 83.0%, and the drawn pasts to 60% and 65%."],
+  ["9.6", 2520, {}, 1, "65%", "The real share rises to 62.6% and 83.0%, and the drawn pasts to 60% and 65%."],
+  ["9.6", 6048, {}, 0, "100%", "Now the follower grew faster in every real stretch."],
+  ["9.6", 6048, {}, 2, "×1.06", "Even in the worst one they had ×1.06 of the steady gambler's money. The drawn pasts say 74%."],
+  ["9.6", 6048, {}, 1, "74%", "Even in the worst one they had ×1.06 of the steady gambler's money. The drawn pasts say 74%."],
+  ["9.6", 7560, {}, 1, "77%", "The drawn pasts say 77%."],
+  ["9.6", 252, {}, 3, "×0.996", "| | ×0.996 | ×1.06 | ×1.22 | ×1.53 | |"],
+  ["9.6", 1260, {}, 3, "×1.06", "| | ×0.996 | ×1.06 | ×1.22 | ×1.53 | |"],
+  ["9.6", 2520, {}, 3, "×1.22", "| | ×0.996 | ×1.06 | ×1.22 | ×1.53 | |"],
+  ["9.6", 5040, {}, 3, "×1.53", "| | ×0.996 | ×1.06 | ×1.22 | ×1.53 | |"],
+  ["9.6", 252, {}, 2, "×0.744", "| ×0.744 | ×0.653 | ×0.653 | ×0.775 | above 1 from 5,959 days on |"],
+  ["9.6", 1260, {}, 2, "×0.653", "| ×0.744 | ×0.653 | ×0.653 | ×0.775 | above 1 from 5,959 days on |"],
+  ["9.6", 2520, {}, 2, "×0.653", "| ×0.744 | ×0.653 | ×0.653 | ×0.775 | above 1 from 5,959 days on |"],
+  ["9.6", 5040, {}, 2, "×0.775", "| ×0.744 | ×0.653 | ×0.653 | ×0.775 | above 1 from 5,959 days on |"],
+  ["9.6", 5040, {}, 0, "85.3%", "| 48.3% | 62.6% | 83.0% | 85.3% | 100% from 5,959 days on |"],
+  ["9.6", 5040, {}, 1, "72%", "| 52% | 60% | 65% | 72% | goes to 1, slowly |"],
+  ["9.7", 34, { f: 2.65 }, 0, "×167", "The gambler in the middle turned \\$1 into ×167."],
+  ["9.7", 34, { f: 2.65 }, 1, "0.82", "You are ahead of the holder with the chance 0.82, and of the savings account with 0.93."],
+  ["9.7", 34, { f: 2.65 }, 2, "0.93", "You are ahead of the holder with the chance 0.82, and of the savings account with 0.93."],
+  ["9.7", 34, { f: 2.65 }, 3, "106", "To be 95% sure of beating the holder you need 106 years."],
+  ["9.7", 80, { f: 2.65 }, 1, "0.92", "The chance of being ahead of the holder rises to 0.92, 0.95 and 0.9942."],
+  ["9.7", 106, { f: 2.65 }, 1, "0.95", "The chance of being ahead of the holder rises to 0.92, 0.95 and 0.9942."],
+  ["9.7", 250, { f: 2.65 }, 1, "0.9942", "The chance of being ahead of the holder rises to 0.92, 0.95 and 0.9942."],
+  ["9.7", 250, { f: 2.65 }, 0, "×2.2 × 10¹⁶", "At 250 years the dollar is $\\times 2.2 \\times 10^{16}$, more than the world's GDP for a year."],
+  ["9.7", 34, { f: 1.325 }, 1, "0.95", "Now the chance is 0.95, and 33 years are enough to be 95% sure."],
+  ["9.7", 34, { f: 1.325 }, 3, "33", "Now the chance is 0.95, and 33 years are enough to be 95% sure."],
+  ["9.7", 34, { f: 0.6 }, 1, "0.02", "After 34 years the chance is 0.02 and then 0.46, and both go to 0: you will never be 95% sure."],
+  ["9.7", 34, { f: 4.5 }, 1, "0.46", "After 34 years the chance is 0.02 and then 0.46, and both go to 0: you will never be 95% sure."],
+  ["9.7", 34, { f: 0.6 }, 3, "never", "After 34 years the chance is 0.02 and then 0.46, and both go to 0: you will never be 95% sure."],
+  ["9.7", 34, { f: 4.5 }, 3, "never", "After 34 years the chance is 0.02 and then 0.46, and both go to 0: you will never be 95% sure."],
+  ["9.7", 10, { f: 0.6 }, 1, "0.13", "| 0.13 | 0.82 | 0.69 | 0.48 |"],
+  ["9.7", 10, { f: 1.325 }, 1, "0.82", "| 0.13 | 0.82 | 0.69 | 0.48 |"],
+  ["9.7", 10, { f: 2.65 }, 1, "0.69", "| 0.13 | 0.82 | 0.69 | 0.48 |"],
+  ["9.7", 10, { f: 4.5 }, 1, "0.48", "| 0.13 | 0.82 | 0.69 | 0.48 |"],
+  ["9.7", 34, { f: 0.6 }, 1, "0.02", "| 0.02 | 0.95 | 0.82 | 0.46 |"],
+  ["9.7", 34, { f: 2.65 }, 1, "0.82", "| 0.02 | 0.95 | 0.82 | 0.46 |"],
+  ["9.7", 106, { f: 0.6 }, 1, "1.4 × 10⁻⁴", "| $1.4 \\times 10^{-4}$ | 0.9983 | 0.95 | 0.43 |"],
+  ["9.7", 106, { f: 1.325 }, 1, "0.9983", "| $1.4 \\times 10^{-4}$ | 0.9983 | 0.95 | 0.43 |"],
+  ["9.7", 106, { f: 4.5 }, 1, "0.43", "| $1.4 \\times 10^{-4}$ | 0.9983 | 0.95 | 0.43 |"],
+  ["9.7", 106, { f: 1.325 }, 3, "33", "| never | 33 | 106 | never |"],
+  ["9.7", 106, { f: 2.65 }, 3, "106", "| never | 33 | 106 | never |"],
 ];
 
 // [page, settings, tile, what the tile says as n grows, what the page says]
@@ -1870,6 +2264,35 @@ const LIMITS = [
   ["8.6", { th: 1 }, 0, "θ × 99.9% + (1 − θ) × 80%, the Market's", "the average of 99.9% and the Market's 80%"],
   ["8.6", { th: 1 }, 4, "goes to 0", "| the mean grows fastest, and the middle and the chance go to 0 |"],
   ["8.6", { th: 0.5 }, 4, "goes to 1", "| the middle grows a little slower, and the chance goes to 1 faster |"],
+  ["9.1", {}, 1, "from 3,569 days on, even the worst stretch beat the savings account", "| beat savings from 3,569 days on |"],
+  ["9.1", {}, 2, "none from 3,569 days, about 14 years, on", "| 0% from 3,569 days on |"],
+  ["9.1", {}, 3, "goes to 0, like the tail of the bell curve", "| 34% | 18% | 9.8% | 3.4% | goes to 0 |"],
+  ["9.2", { f: 2.7 }, 0, "the coin gives 51.58%", "the same for every $n$; the coin gives 51.58% |"],
+  ["9.2", { f: 2.7 }, 1, "grows without limit, like (1 + f × edge)ⁿ", "| ×2.54 | ×12.4 | ×266 | grows without limit |"],
+  ["9.2", { f: 2.7 }, 2, "grows without limit", "| grows below 540%, shrinks past it |"],
+  ["9.2", { f: 6 }, 2, "shrinks toward 0", "| grows below 540%, shrinks past it |"],
+  ["9.2", { f: 2.7 }, 3, "goes to 1: you need fewer heads than the coin gives", "| goes to 1 below 540%, to 0 past it |"],
+  ["9.2", { f: 6 }, 3, "goes to 0: you need more heads than the coin gives", "| goes to 1 below 540%, to 0 past it |"],
+  ["9.3", {}, 0, "shrinks like 539% ÷ √n", "which is about $539\\%/\\sqrt{n}$"],
+  ["9.3", {}, 1, "it says 0% or less, or more than 540%", "| The chance that it is 0% or less, or more than 540% |"],
+  ["9.3", {}, 2, "climbs to 0.151, the top of the hill, short by 1/(2n)", "| climbs to 0.151, the top |"],
+  ["9.4", { e: 3 }, 0, "goes to 0", "| 0.47 | 0.39 | 0.31 | 0.20 | goes to 0 |"],
+  ["9.4", { e: 3 }, 1, "goes to 1", "| 0.52 | 0.55 | 0.59 | 0.65 | goes to 1 |"],
+  ["9.4", { e: 3 }, 2, "goes to 1", "| 0.53 | 0.59 | 0.66 | 0.75 | goes to 1 |"],
+  ["9.4", { e: 0 }, 2, "goes to 0", "Now all three chances go to 0."],
+  ["9.4", { e: 10 }, 0, "goes to 1", "Now all three go to 1."],
+  ["9.5", {}, 2, "the look-back becomes all the days, −3.027", "| settles at −3.027, the forecast from all the days so far |"],
+  ["9.6", {}, 0, "every one from 5,959 days, about 24 years, on", "| 100% from 5,959 days on |"],
+  ["9.6", {}, 1, "goes to 1, but slowly", "| goes to 1, slowly |"],
+  ["9.6", {}, 2, "above 1 from 5,959 days on", "| above 1 from 5,959 days on |"],
+  ["9.7", { f: 0.6 }, 0, "a growth rate of 0.075 a year", "| 0.075 | 0.118 | 0.150 | 0.089 |"],
+  ["9.7", { f: 1.325 }, 0, "a growth rate of 0.118 a year", "| 0.075 | 0.118 | 0.150 | 0.089 |"],
+  ["9.7", { f: 2.65 }, 0, "a growth rate of 0.150 a year", "| 0.075 | 0.118 | 0.150 | 0.089 |"],
+  ["9.7", { f: 4.5 }, 0, "a growth rate of 0.089 a year", "| 0.075 | 0.118 | 0.150 | 0.089 |"],
+  ["9.7", { f: 0.6 }, 1, "goes to 0", "| goes to 0 | goes to 1 | goes to 1 | goes to 0 |"],
+  ["9.7", { f: 2.65 }, 1, "goes to 1", "| goes to 0 | goes to 1 | goes to 1 | goes to 0 |"],
+  ["9.7", { f: 4.5 }, 1, "goes to 0", "| goes to 0 | goes to 1 | goes to 1 | goes to 0 |"],
+  ["9.7", { f: 2.65 }, 3, "never below 100%, and never from about 430% on, where you grow more slowly than the holder", "every stake from 100% to about 430% gets ahead of the holder"],
 ];
 
 const texts = {};
@@ -1903,9 +2326,22 @@ holds("8.1: all on Byte, the mean of a dollar is below the world's GDP at 177 ra
 holds("8.3: the middle stretch of 30 days is more than the world's GDP", SPECS["8.3"].tiles[0].log(1440) > Math.log(WORLD_GDP));
 holds("8.6: the full bet's mean of a dollar is below the world's GDP at 80 bets and above it at 81", SPECS["8.6"].tiles[2].log(80, { th: 1 }) < Math.log(WORLD_GDP) && SPECS["8.6"].tiles[2].log(81, { th: 1 }) > Math.log(WORLD_GDP));
 holds("8.5: a miss below the diagonal reads with a minus sign, and one decimal", SPECS["8.5"].tiles[2].value(100, { g: 0.3, p: 0.27 }) === "−0.7" && SPECS["8.5"].tiles[2].value(600, { g: 0.5, p: 0.52 }) === "1.0");
-// every n that a Part 8 step names is a stop of its slider
+const YEAR_DAYS9 = 252;
+// Part 9: the fortunes that the pages say pass the GDP of the United States and of the world, to the nearest year
+{
+  const US = Math.log(3.1e13);
+  const W = Math.log(WORLD_GDP);
+  const years = (g, v) => v / g;
+  const round = (g, v, want) => Math.abs(years(g, v) - want) < 0.5;
+  holds("9.1: the holder's middle dollar passes the US's GDP in about 307 years and the world's in about 320", round(YEAR_DAYS9 * DAY9.growth, US, 307) && round(YEAR_DAYS9 * DAY9.growth, W, 320));
+  holds("9.2: Kelly's middle dollar passes the world's GDP in about 214 years, the mean in about 117", round(top9, W, 214) && round(YEAR_DAYS9 * coinMean9(2.7) + BOX9.interest, W, 117));
+  holds("9.7: Kelly's middle dollar passes the US's GDP in about 206 years and the world's in about 215", round(hillGrowth9(2.65), US, 206) && round(hillGrowth9(2.65), W, 215));
+  holds("9.7: the holder's in about 307 and 320", round(hillGrowth9(1), US, 307) && round(hillGrowth9(1), W, 320));
+  holds("9.7: at 265%, the middle dollar is below the world's GDP at 200 years and above it at 250", SPECS["9.7"].tiles[0].log(200, { f: 2.65 }) < W && SPECS["9.7"].tiles[0].log(250, { f: 2.65 }) > W);
+}
+// every n that a Part 8 or Part 9 step names is a stop of its slider
 for (const [id, n] of STEPS) {
-  if (!id.startsWith("8.")) continue;
+  if (!/^[89]\./.test(id)) continue;
   const spec = SPECS[id];
   holds(`${id}: the slider stops at ${n}`, (spec.n.stops ?? niceNs(spec.n.max)).includes(n));
 }

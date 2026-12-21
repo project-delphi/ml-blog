@@ -33,7 +33,7 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
       "The split into pages" at the end of this file. All ten parts are cut (last: Part 10, `459fc196`),
       and one reader has reviewed each part's pages, with every finding worked in (Parts 9 and 10 in the
       two commits after it). **Next: the second pass below**
-- [ ] **Second pass, in progress** (see "The second pass: as n grows" at the end of this file; Ravi, 2026-12-20: "Let's put expressions and their limits as
+- [ ] **Second pass, in progress: Parts 1 to 9 done, Part 10 next** (see "The second pass: as n grows" at the end of this file; Ravi, 2026-12-20: "Let's put expressions and their limits as
       number of tosses goes large in the prose. For example the mean and median in part 1. Do this for each
       part. Add some interactivity in each decimal post. Clarity is vitally important. You can do this after
       the first pass is done."). Two jobs, page by page, once every part is cut:
@@ -45,6 +45,10 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
          small one that fits the page's one idea (my reading: a slider or a play button on that page's own
          picture, not a second copy of the part's play lab). Page 10.4 needs it most: its title's claim, that the
          price follows how wild the year will be, has no picture on the page yet (Part 10 review, finding 19).
+- [ ] **Notation pass, after Part 10's second pass** (Ravi, 2026-12-21: "make the variable symbols chosen
+      consistent", the general case with $ classes and bets that change, function notation). The scheme and the
+      steps are in "The notation pass" at the end of this file. Part 10's second pass is written in the new
+      letters, so it is converted once.
 - [ ] **Third job, after the second pass** (Ravi, 2026-12-20: "After the planned work is done, can you add in
       some examples of the wealth distribution over different values of n,p,o,f. Interactive, with button
       options and the distribution properties, such as mean, median, mode, support, iqr, sd, variance,
@@ -742,3 +746,70 @@ last tick label cut off at the right edge. Look at every lab before committing i
 | 7 | $n$ counts the tosses *left*, $N_n$ the heads among them: 7.1 from \$500 you buy half the tickets, so $\phi_n(\frac12) = P(N_n > \frac n2) + \frac12 P(N_n = \frac n2)$ (the tie term for even $n$), and an even $n$ is worth the odd $n$ below it; from any money the allowance's share → ½ and the best chance → 1 (\$1 at 1,000 tosses: 450 tails, 99.95%); 7.2 a stone costs \$1,000 × a *fair* coin's chance of its allowance and wins with your coin's, so an allowance between the shares $q$ and ½ ($\tau$, a new letter: $s$ is Part 9's SD) gets cheap and sure; 7.3 a triangle's height is \$500 binom($n-1, j, \frac12$), the tallest ≈ \$399/√n, below Kelly's \$100 from 16 tosses, and \$500 is a top for odd $n$, a foot for even; 7.4 $S_n^* = 500\,g^*(N_n)$, mean $500(1+f^{*2})^n$ (past world GDP from 668 tosses, the middle game from 1,301), Kelly's allowance $\lfloor (n\log 2p - \log 2)/\log(p/q)\rfloor$ → 45.0% of the tosses; 7.5 the hard start in letters, between ~ log n, top ≈ 0.399/√(npq), and the 51% coin (70 numbers, 17.5% at 100,000); a lab and an exercise each; 7.6 a bullet, $N_n$ and $\tau$ in the letters, and its tails row as $n - N_n$. Pitfalls: the float `dp.sup_gap` is only within $p^n$ at small $n$, so the lab counts whole tickets up to 60 tosses; "more tails than that in 26 games out of a million" was the miss of the best chance, which also wins some 463-tail games (P(tails > 462) is 31 in a million); two printed equations failed to round-trip with four-decimal logs. Open: `rv_tables.py` reports the variables page out of date; rebuild it (`write`) and render it once at the end of the second pass | done |
 | 8 | $n$ counts races or bets, and every money is a function of the counts: 8.1 $Z_n = \prod_i (\lambda_i o_i)^{N_{n,i}}$ with multinomial counts $N_{n,i}$ (a new letter), mean $(\sum_i p_i\lambda_i o_i)^n$, middle $e^{n\mu}$; betting the chances is Kelly's 60% coin in the races Ada doesn't win ($\mu = \frac12 \times 0.0201$), ahead 0.76 / 0.99 / $1 - 5.4\times10^{-13}$, and all on Byte passes world GDP at 178 races with $0.3^{178}$ left; 8.2 $Z_n = (2g)^{N_n}(2(1-g))^{n-N_n}$ is stake $2g - 1$, the log-loss $\overline{Q}_n$ (a new letter) is a straight line in $N_n/n$ with SD $\sqrt{pq}\lvert\log\frac{g}{1-g}\rvert/\sqrt n$, and the truth (0.82 at 100 tosses) is below the Market less often than the 55% model (0.94); 8.3 every stretch of $n$ real bets (table built from `cache/elec-bets.csv.gz`, slider stops at a day, a week, 30 days): shrank 13.3% of weeks against the bag's 5.4%, none from 1,995 half-hours; 8.4 the 50% Market as the coin with $N_n$ right bets, brink $1 - g = 0.099\%$ at $p = 0.9$ (bisected on the log, $7.9\times10^{-31}$ at 0.99); 8.5 one dot, $N \sim \text{Binomial}(n, p)$ with $p$ the true chance (was $t$, which is Part 7's tails), the miss in give-or-takes grows like $\sqrt n$; 8.6 the ten bets drawn on and on with share $\theta$ (a new letter): mean $(1 + 0.499\theta)^n$, the ten bets *are* the gambler in the middle ($e^{10\mu}$ gives \$14.77, \$385, \$243), top of the hill 65.1%, brink 96.8%, the full bet's mean passes world GDP at 81 bets with 97% of it on 0.02% of gamblers; 8.7 a fifth bullet and rows for $N_{n,i}$, $\overline{Q}_n$, $\theta$. Checks: `part8_prose.py` sums every multinomial count by enumeration; `check_nlab.mjs` rebuilds the stretch table from the CSV. Pitfalls: nkit's `normalBelow` is good to 1e-7 relative, not 1e-12; "27%" printed whole needs `about`; the 33.33% split of tbl-n is unreachable on a 1% slider (33/33/34 gives other numbers), so no step uses it | done |
 | 8.3 | the electricity fortune measured against the world's GDP | done |
+| 9 | $n$ counts trading days or years of real prices (`cache/sp500-days.csv.gz`): 9.1 $Z_n = V_1 \cdots V_n$; drawn from the bag the mean is $\mathbb{E}[V_k]^n$ (1.0004696 a day) and the middle $e^{n\mu}$ ($\mu = 0.000401$), 0.017 a year apart, half the variance 0.0344 of the factor; every real stretch against the bag's bell curve: behind savings in 20.8% of years against 34%, 24.1% of five years against 18%, none from 3,569 days (the worst 14-year stretch, 1997 to 2011, 0.7% behind), but 34 years hold two such stretches; GDP in about 307 (US) and 320 (world) years; 9.2 against savings the market is Part 1's coin with the stake $fs$: $g(N_n) = (1+fs)^{N_n}(1-fs)^{n-N_n}$, $c(fs)$ 50.79% at 270% against $p$ = 51.58%, brink 540%, ahead after ten years 0.90 at 100% and 0.79 at 270%; 9.3 the past's stake is off by $1/(0.1856\sqrt n) \approx 539\%/\sqrt n$, at or below 0% or past 540% with $2\Phi(-0.502\sqrt n)$, and costs $1/(2n)$ a year (a closed box), so with fewer than ten years the holder wins on average; 9.4 at a true edge of 3% the believer's chance → 0, the half-believer's and the holder's → 1, slowly (0.31 / 0.59 / 0.66 after 34 years); 9.5 the look-back from a week to all the days: best at 23 days, the month within 0.002, all the days −3.027; the edge stays $18.56\sqrt{252/n}$ points off (86 years for 2 points); 9.6 the follower's lead 0.0137 a year against a luck of 0.137, all real stretches ahead from 5,959 days but they overlap, drawn pasts 77% at 30 years; 9.7 every stake from 100% to about 430% beats the holder in the end, 95% sure after 106 years at 265% and 33 at 132.5%, Kelly's dollar past the world's GDP in about 215 years; 9.8 a bullet and an $N_n$ row. Checks: `check_nlab.mjs` rebuilds every Part 9 lab table from the CSV in JavaScript (stretches, the moved bag, the look-back penalties with two-pass variances for short windows, the follower, the stake grid) and redraws the pasts with another seed; `part9_prose.py` recomputes every new number with pandas and scipy. Pitfalls: logs at four decimals moved a three-figure money (×0.651 for ×0.652), so the tables carry six; the drawn pasts' decimals were seed noise (±0.7 points at 20,000 draws), so 200,000 draws and whole percents; $18.6\sqrt{252/n}$ didn't round-trip to 131.8 and 64.3, $18.56$ does; the drag is half the variance of $V_k$ (0.0344), not of $\log V_k$ (0.0345); the stake grid must match the slider's 2.5% steps (132.5% had read the 135% row); "after 307 years" for a crossing at 307.25 became "in about" | done |
+
+## The notation pass: one scheme, the general case first
+
+Ravi, 2026-12-21, during Part 9's second pass: "After can you go and make the variable symbols chosen
+consistent. N_n is really a function of N(\vec(H)). Also I'd like to cover the general case with K
+classes, C_1 to C_K, with probs p_1 to p_K, odds o_1 to o_K and fractions f_1 to f_K, then that these
+change over bet to bet too (a time variable). Using function notation, with what is given and fixed,
+maybe with g(f; p) type notation would be good. Take your time and make this clear and consistent
+through the posts and the random variable page."
+
+The rules of "Words the series has fixed" stay: a capital Latin letter is random, a Greek letter fixed,
+a bar an average over plays, a star the best, a hat an estimate, a small letter a known value. Two
+rules are new: **an arrow is a list**, and **a function shows its arguments, with what you choose
+before the semicolon and what is given after it.**
+
+### The scheme
+
+| What | General case: $K$ classes, bet $k$ | The coin (Part 1) |
+|---|---|---|
+| the classes | $C_1, \dots, C_K$: the ways bet $k$ can end (horses, heads or tails, up or down) | $C_1$ = heads, $C_2$ = tails |
+| the chances, given | $p_{k,i}$ = chance that bet $k$ ends in $C_i$; $\vec p_k = (p_{k,1}, \dots, p_{k,K})$, adding to 1 | $p_{k,1} = p_k$, $p_{k,2} = q_k$; one coin: $p$, $q$ |
+| the odds, given | $o_{k,i}$ = what \$1 on $C_i$ brings back if $C_i$ comes, stake included; $\vec o_k$ | $o_{k,1} = o_k$; even money $o = 2$ |
+| the stakes, chosen | $f_{k,i}$ = the share of your money on $C_i$; $\vec f_k$; the rest, $1 - \sum_i f_{k,i}$, stays in your pocket | $f_{k,1} = f_k$, $f_{k,2} = 0$ (heads only until Part 5) |
+| when nothing changes | drop the $k$: $p_i$, $o_i$, $f_i$, $\vec p$, $\vec o$, $\vec f$ | $p$, $o$, $f$ |
+| how bet $k$ ends, random | $H_{k,i}$ = 1 if bet $k$ ends in $C_i$, else 0; $\vec H_k = (H_{k,1}, \dots, H_{k,K})$ has one 1 | $H_k = H_{k,1} \sim \text{Bernoulli}(p_k)$ |
+| the record of $n$ bets | $\vec H = (\vec H_1, \dots, \vec H_n)$ | $\vec H = (H_1, \dots, H_n)$ |
+| the counts, functions of the record | $N_{n,i} = N_i(\vec H) = H_{1,i} + \cdots + H_{n,i}$, multinomial when nothing changes | $N_n = N(\vec H) = H_1 + \cdots + H_n \sim \text{Binomial}(n, p)$ |
+| the factor of bet $k$ | $V_k = v(\vec H_k; \vec f_k, \vec o_k)$, where $v(\vec h; \vec f, \vec o) = 1 - \sum_j f_j + \sum_i h_i\, o_i f_i$ | $v(h; f, o) = (1 + (o - 1)f)^h (1 - f)^{1 - h}$ |
+| the multiple | $Z_n = S_n/S_0 = V_1 \cdots V_n$; when nothing changes, a function of the counts: $Z_n = g_n(N_{n,1}, \dots, N_{n,K}; \vec f, \vec o) = \prod_i v_i^{N_{n,i}}$, with $v_i = 1 - \sum_j f_j + o_i f_i$ | $Z_n = g_n(N_n; f, o) = (1 + (o-1)f)^{N_n}(1 - f)^{n - N_n}$ |
+| its mean | $\mathbb{E}[Z_n] = \prod_k \mathbb{E}[V_k]$, $\mathbb{E}[V_k] = 1 - \sum_j f_{k,j} + \sum_i p_{k,i}\, o_{k,i} f_{k,i}$ | $[1 + (po - 1)f]^n$; even money $[1 + (p - q)f]^n$ |
+| the growth rate, a number | $\mu(\vec f; \vec p, \vec o) = \sum_i p_i \log v_i$; bet $k$: $\mu_k = \mu(\vec f_k; \vec p_k, \vec o_k)$; $\overline{\mu}_n$ the average of $\mu_1, \dots, \mu_n$ | $\mu(f; p, o) = p \log(1 + (o-1)f) + q \log(1 - f)$; even money $\mu(f; p)$ |
+| the best | $\vec f^{\,*}(\vec p, \vec o)$, $\mu^*(\vec p, \vec o) = \mu(\vec f^{\,*}; \vec p, \vec o)$ | $f^*(p, o) = (po - 1)/(o - 1)$; even money $f^* = p - q$ |
+| other functions of a stake | the share that keeps you level $c(f; o)$, the brink $f_c(p, o)$, the usual move $\sigma(f; p, o)$ | $c(f) = c(f; 2)$, $f_c(p)$ |
+
+So the bridge from the general case to the coin is a substitution ($K = 2$, $f_{k,2} = 0$, nothing changes
+with $k$), never a change of letters.
+
+### Decisions
+
+1. **$g$ stays the multiple as a function of the counts**, as Ravi introduced it ("g(H_i) = (1+f)^H_i
+   (1-f)^(n-H_i)"), and gets its subscript $n$ and its parameters: $g_n(h; f, o)$. His "g(f; p) type
+   notation" is read as the style, a function with its fixed arguments after a semicolon, and it lands
+   on every function the series has: $g_n(h; f, o)$, $v(\vec h; \vec f, \vec o)$, $\mu(f; p, o)$,
+   $c(f; o)$, $f^*(p, o)$, $\sigma(f; p, o)$. Where the odds are even and the page says so once, $o$ may
+   be left out: $\mu(f; p)$, $g_n(h; f)$.
+2. **Arrows for lists, everywhere.** Ravi wrote $\vec H$; the split of Part 8 and Part 10, bold $\boldsymbol\lambda$
+   until now, becomes $\vec\lambda$, so there is one sign for a list.
+3. **$k$ counts bets, $i$ names a class, $j$ a menu bet.** $K$ is the number of classes. Part 9's
+   $C_k$ (a toss of the coin that looks like the market) becomes $H_k$, as on Part 1, since $C_i$ now
+   names a class.
+4. **Part 8's horses and races** are the general case with $K = 3$ and nothing changing: $N_{n,i}$
+   stays, $\lambda_i$ is $f_i$ with $\sum_i f_i = 1$ (no pocket money), and $Z_n = \prod_i (\lambda_i o_i)^{N_{n,i}}$
+   is $g_n(N_{n,1}, N_{n,2}, N_{n,3}; \vec\lambda, \vec o)$.
+5. **Where the general case is first said.** Page 1.1 (`#heads`) gets the general case in one short
+   box after the coin ("Many classes, and bets that change"), with the table above, so that every
+   later part can point to it. Part 2.3 (bets that change), 5.x (tails too) and 8.1 (horses) then use
+   it in its letters.
+
+### Steps
+
+1. Page 1.1: the box, $\vec H$, $N(\vec H)$, $g_n(h; f)$, $\mu(f; p)$; its checks and lab tiles.
+2. Every other page in reading order: grep its symbols, convert, re-run its `partN_prose.py` (many
+   checked sentences carry the notation), render.
+3. `_rv-table.qmd`, `rv_tables.py write` and the variables page, rendered once.
+4. The nkit tile labels and notes that print a function ("μ(f)", "g(N_n)").
+5. A reader agent reads Parts 1 and 2 in the new letters before the rest is converted.
