@@ -889,7 +889,7 @@ SPECS["3.3"] = {
     {
       label: "Growth rate of your ratio",
       value: (n, P) => (isKelly(P.f, P.p) ? "0" : fmtRate4(ratioRate(P.f, P.p))),
-      hint: (P) => `your μ(f) minus Kelly's μ(f*) = ${coinGrowth(kellyEven(P.p), P.p).toFixed(4)}`,
+      hint: (P) => `your μ(f) minus Kelly's μ(f*), which is ${coinGrowth(kellyEven(P.p), P.p).toFixed(4)}`,
     },
     {
       label: "The gambler in the middle's ratio",
@@ -947,6 +947,313 @@ SPECS["3.4"] = {
         return best.n ? `${fmtPeak(best.p)} at n = ${best.n.toLocaleString("en-US")}` : "0";
       },
       hint: (P) => `the bound is ${fmtBound(P.r)}`,
+    },
+  ],
+};
+
+// --- Part 4: folds, freezes, climbs and settling ----------------------------------------------
+// Each of these follows the chances of a whole game, toss by toss, on a tree whose boxes merge:
+// the quitter's money depends only on their winnings so far, and a steady stake's ratio to Kelly
+// only on the number of heads so far. So n tosses need about n^2/2 boxes, not 2^n.
+
+const N4 = 10000;
+const TINY = 1e-30; // chances below this are dropped from the edges of the merged tree
+
+// Part 4.1: bet $1 on every toss of a coin with chance p, and quit as soon as you are $1 ahead.
+// For every n up to N4: the chance of having quit $1 ahead, the mean of the winnings, and the
+// average loss of those who are not ahead.
+let quitMemo = { key: "", value: null };
+export function quitterCurve(p, N = N4) {
+  const key = [p, N].join();
+  if (quitMemo.key === key) return quitMemo.value;
+  const q = 1 - p;
+  // dist[i] is the chance of winnings i - N, for i from 0 to N (winnings -N to 0)
+  const dist = new Float64Array(N + 1);
+  dist[N] = 1;
+  let lo = N;
+  let won = 0;
+  const out = { won: new Float64Array(N + 1), mean: new Float64Array(N + 1), rest: new Float64Array(N + 1) };
+  for (let n = 1; n <= N; n++) {
+    won += p * dist[N];
+    // a head moves i to i + 1 (from N it quits), a tail moves i to i - 1
+    const newLo = Math.max(0, lo - 1);
+    let prev = 0; // the old value of dist[i - 1]
+    for (let i = newLo; i <= N; i++) {
+      const here = dist[i];
+      dist[i] = p * prev + q * (i < N ? dist[i + 1] : 0);
+      prev = here;
+    }
+    lo = newLo;
+    while (lo < N && dist[lo] < TINY) dist[lo++] = 0;
+    let mass = 0;
+    let sum = 0;
+    for (let i = lo; i <= N; i++) {
+      mass += dist[i];
+      sum += dist[i] * (i - N);
+    }
+    out.won[n] = won;
+    out.mean[n] = won + sum;
+    out.rest[n] = mass > 0 ? -sum / mass : 0;
+  }
+  quitMemo = { key, value: out };
+  return out;
+}
+
+// Part 4.2: a steady stake f against Kelly. For every n up to N4, the chance that the ratio has
+// been r or more at some time in the first n tosses. The chances of every number of heads go
+// forward toss by toss, and those that reach r go into a pile that has been there.
+let everMemo = { key: "", value: null };
+export function everCurve(f, p, r, N = N4) {
+  const key = [f, p, r, N].join();
+  if (everMemo.key === key) return everMemo.value;
+  const out = new Float64Array(N + 1);
+  const lr = Math.log(r);
+  if (isKelly(f, p)) {
+    out.fill(lr <= 1e-12 ? 1 : 0);
+    everMemo = { key, value: out };
+    return out;
+  }
+  const { a, b } = ratioSteps(f, p);
+  const dist = new Float64Array(N + 2);
+  dist[0] = 1;
+  let lo = 0;
+  let hi = 0;
+  let reached = 0;
+  for (let n = 1; n <= N; n++) {
+    // a head moves h to h + 1, a tail keeps h
+    for (let h = Math.min(hi + 1, n); h >= lo; h--) dist[h] = p * (h > 0 ? dist[h - 1] : 0) + (1 - p) * dist[h];
+    hi = Math.min(hi + 1, n);
+    for (let h = lo; h <= hi; h++) {
+      const at = f >= 1 ? (h === n ? n * a : -Infinity) : h * a + (n - h) * b;
+      if (at >= lr - 1e-12 && dist[h] > 0) {
+        reached += dist[h];
+        dist[h] = 0;
+      }
+    }
+    while (lo < hi && dist[lo] < TINY) dist[lo++] = 0;
+    while (hi > lo && dist[hi] < TINY) dist[hi--] = 0;
+    out[n] = reached;
+  }
+  everMemo = { key, value: out };
+  return out;
+}
+
+// Part 4.3: the trader of a rival with a steady stake f, with the levels a and 1. For every n up
+// to N4, the chance of at least 1, 2 and 3 climbs in the first n tosses.
+// The state of a box is the number of heads, whether the trader waits or copies, and the climbs
+// so far (3 meaning 3 or more).
+const MOST = 3;
+let climbMemo = { key: "", value: null };
+export function climbCurve(f, p, low, N = N4) {
+  const key = [f, p, low, N].join();
+  if (climbMemo.key === key) return climbMemo.value;
+  const { a, b } = ratioSteps(f, p);
+  const la = Math.log(low) + 1e-12;
+  const lb = -1e-12; // the upper level is 1
+  const layers = Array.from({ length: 2 * (MOST + 1) }, () => new Float64Array(N + 2)); // 2m waiting, 2m + 1 copying
+  layers[0][0] = 1;
+  let lo = 0;
+  let hi = 0;
+  const out = { one: new Float64Array(N + 1), two: new Float64Array(N + 1), three: new Float64Array(N + 1) };
+  for (let n = 1; n <= N; n++) {
+    const top = Math.min(hi + 1, n);
+    for (const L of layers) for (let h = top; h >= lo; h--) L[h] = p * (h > 0 ? L[h - 1] : 0) + (1 - p) * L[h];
+    hi = top;
+    for (let h = lo; h <= hi; h++) {
+      const at = f >= 1 ? (h === n ? n * a : -Infinity) : h * a + (n - h) * b;
+      for (let m = MOST; m >= 0; m--) {
+        const waiting = layers[2 * m];
+        const copying = layers[2 * m + 1];
+        if (at >= lb && copying[h] > 0) {
+          layers[2 * Math.min(m + 1, MOST)][h] += copying[h];
+          copying[h] = 0;
+        }
+        if (at <= la && waiting[h] > 0) {
+          copying[h] += waiting[h];
+          waiting[h] = 0;
+        }
+      }
+    }
+    while (lo < hi && layers.every((L) => L[lo] < TINY)) {
+      for (const L of layers) L[lo] = 0;
+      lo++;
+    }
+    while (hi > lo && layers.every((L) => L[hi] < TINY)) {
+      for (const L of layers) L[hi] = 0;
+      hi--;
+    }
+    const byM = [0, 0, 0, 0];
+    for (let m = 0; m <= MOST; m++) for (let h = lo; h <= hi; h++) byM[m] += layers[2 * m][h] + layers[2 * m + 1][h];
+    const total = byM.reduce((sum, v) => sum + v, 0);
+    out.one[n] = (byM[1] + byM[2] + byM[3]) / total;
+    out.two[n] = (byM[2] + byM[3]) / total;
+    out.three[n] = byM[3] / total;
+  }
+  climbMemo = { key, value: out };
+  return out;
+}
+
+// Part 4.4: after toss n, the chance that the ratio ever again reaches eps is at most
+// E[min(1, R_n / eps)] (Ville's inequality, started again at toss n). With the coin of the mean
+// that is P(R_n >= eps) + P_s(R_n < eps) / eps, two binomial tails.
+export function settleBound(n, f, p, eps) {
+  const now = ratioAtLeast(n, f, p, eps);
+  const rest = ratioAtLeast(n, f, p, eps, meanCoin(f));
+  return Math.min(1, now.p + rest.q / eps);
+}
+
+const chanceOf = (v) => ({ p: v, q: 1 - v, logp: Math.log(v), logq: Math.log1p(-v) });
+const supK = (k) => "10⁻" + sup(k);
+
+SPECS["4.1"] = {
+  title: "As n grows: quit when you are $1 ahead",
+  note:
+    "Bet $1 on every toss of a coin at even money, and quit as soon as you are $1 ahead, or after n tosses. Top: the chance that you have quit $1 ahead. Bottom, in dollars: the mean of your winnings, and the average winnings of those who are not ahead, which is a loss. The tosses run on a log scale.",
+  n: { label: "Tosses, n", max: N4, value: 100 },
+  params: [{ key: "p", label: "Chance of heads, p", min: 0.4, max: 0.6, step: 0.01, value: 0.5, fmt: two }],
+  panels: [
+    { kind: "prob", label: "chance", series: [{ label: "quit $1 ahead", colour: "c1", f: (n, P) => quitterCurve(P.p).won[n] }] },
+    {
+      kind: "lin",
+      label: "dollars",
+      hline: 0,
+      series: [
+        { label: "the mean of the winnings", colour: "c3", f: (n, P) => quitterCurve(P.p).mean[n] },
+        { label: "the average of those not ahead", colour: "c1", dash: true, f: (n, P) => -quitterCurve(P.p).rest[n] },
+      ],
+    },
+  ],
+  tiles: [
+    {
+      label: "Chance of quitting $1 ahead",
+      value: (n, P) => fmtChance(chanceOf(quitterCurve(P.p).won[n])),
+      limit: (P) => (P.p >= 0.5 - 1e-9 ? "goes to 1" : `levels off at p/q = ${(P.p / (1 - P.p)).toFixed(2)}`),
+    },
+    {
+      label: "Mean of your winnings",
+      value: (n, P) => fmtSignedDollars(quitterCurve(P.p).mean[n]),
+      limit: (P) => toward(P.p - 0.5, "goes to $1", "falls without limit", "stays $0"),
+    },
+    {
+      label: "Average loss of those not ahead",
+      value: (n, P) => dollars(Math.log(quitterCurve(P.p).rest[n])),
+      limit: (P) => (P.p > 0.5 + 1e-9 ? "they become rarer and rarer" : "grows without limit"),
+    },
+  ],
+};
+
+const R4_SLIDER = { key: "r", label: "Lead over Kelly, r", min: 1.5, max: 10, step: 0.5, value: 2, fmt: (v) => "×" + v };
+
+SPECS["4.2"] = {
+  title: "As n grows: a lead at some time, and a lead at the end",
+  note:
+    "A steady stake f against Kelly, on a coin at even money. Solid: the chance that your ratio to Kelly is r or more right after toss n, and the chance that it has been r or more at some time in the first n tosses. Dashed: Ville's bound, 1/r, which no strategy passes, at the end or at any time. The tosses run on a log scale.",
+  n: { label: "Tosses, n", max: N4, value: 100 },
+  params: [P3_SLIDER, F_SLIDER(0.5), R4_SLIDER],
+  panels: [
+    {
+      kind: "prob",
+      label: "chance",
+      series: [
+        { label: "right after toss n", colour: "c1", f: (n, P) => ratioAtLeast(n, P.f, P.p, P.r).p },
+        { label: "at some time", colour: "c2", f: (n, P) => everCurve(P.f, P.p, P.r)[n] },
+        { label: "the bound, 1/r", colour: "c3", dash: true, f: (n, P) => 1 / P.r },
+      ],
+    },
+  ],
+  tiles: [
+    { label: "The bound, 1/r", value: (n, P) => fmtBound(P.r), hint: () => "no strategy passes it, at the end or at any time" },
+    {
+      label: "Chance of r times Kelly's money right after toss n",
+      value: (n, P) => fmtChance(ratioAtLeast(n, P.f, P.p, P.r)),
+      limit: (P) => (isKelly(P.f, P.p) ? "stays 0" : "goes to 0"),
+    },
+    {
+      label: "Chance of r times Kelly's money at some time",
+      value: (n, P) => fmtChance(chanceOf(everCurve(P.f, P.p, P.r)[n])),
+      limit: (P) => (isKelly(P.f, P.p) ? "stays 0" : `rises, and never past ${fmtBound(P.r)}`),
+    },
+    {
+      label: "At some time in 10,000 tosses",
+      value: (n, P) => fmtChance(chanceOf(everCurve(P.f, P.p, P.r)[N4])),
+      hint: () => "where the lab's last toss leaves it",
+    },
+  ],
+};
+
+SPECS["4.3"] = {
+  title: "As n grows: the trader's climbs",
+  note:
+    "A rival stakes f on every toss of a coin at even money. The trader waits until the rival's ratio to Kelly is a or less, and then copies the rival until it is 1 or more: that is one climb. Solid: the chance of at least one climb in the first n tosses, and of at least two. Dashed, in the same colours: their bounds, a and a². The tosses run on a log scale.",
+  n: { label: "Tosses, n", max: N4, value: 100 },
+  params: [P3_SLIDER, { ...F_SLIDER(0.5), label: "Rival's stake, f" }, { key: "a", label: "Lower level, a", min: 0.1, max: 0.9, step: 0.05, value: 0.5, fmt: two }],
+  panels: [
+    {
+      kind: "prob",
+      label: "chance",
+      series: [
+        { label: "1 climb or more", colour: "c1", f: (n, P) => climbCurve(P.f, P.p, P.a).one[n] },
+        { label: "its bound, a", colour: "c1", dash: true, f: (n, P) => P.a },
+        { label: "2 or more", colour: "c2", f: (n, P) => climbCurve(P.f, P.p, P.a).two[n] },
+        { label: "its bound, a²", colour: "c2", dash: true, f: (n, P) => P.a * P.a },
+      ],
+    },
+  ],
+  tiles: [
+    {
+      label: "Chance of 1 climb or more",
+      value: (n, P) => fmtChance(chanceOf(climbCurve(P.f, P.p, P.a).one[n])),
+      limit: (P) => isKelly(P.f, P.p) || P.f >= 1 ? "stays 0" : `rises, and never past a = ${two(P.a)}`,
+    },
+    {
+      label: "Chance of 2 climbs or more",
+      value: (n, P) => fmtChance(chanceOf(climbCurve(P.f, P.p, P.a).two[n])),
+      limit: (P) => isKelly(P.f, P.p) || P.f >= 1 ? "stays 0" : `rises, and never past a² = ${String(Number((P.a * P.a).toFixed(4)))}`,
+    },
+    {
+      label: "Chance of 3 climbs or more",
+      value: (n, P) => fmtChance(chanceOf(climbCurve(P.f, P.p, P.a).three[n])),
+      limit: (P) => isKelly(P.f, P.p) || P.f >= 1 ? "stays 0" : `rises, and never past a³ = ${String(Number((P.a ** 3).toFixed(4)))}`,
+    },
+  ],
+};
+
+SPECS["4.4"] = {
+  title: "As n grows: the ratio settles",
+  note:
+    "A steady stake f against Kelly, on a coin at even money, and a small level ε. Solid: the chance that your ratio to Kelly is ε or more right after toss n. Dashed: a bound on the chance that it is ever ε or more again, after toss n, from Ville's inequality started again at toss n. Once the bound is small, the ratio has settled below ε for good, all but surely. The tosses run on a log scale.",
+  n: { label: "Tosses, n", max: N4, value: 500 },
+  params: [P3_SLIDER, F_SLIDER(0.5), { key: "k", label: "Level, ε", min: 1, max: 6, step: 1, value: 3, fmt: supK }],
+  panels: [
+    {
+      kind: "prob",
+      label: "chance",
+      series: [
+        { label: "ε or more, right after toss n", colour: "c1", f: (n, P) => ratioAtLeast(n, P.f, P.p, Math.pow(10, -P.k)).p },
+        { label: "ε or more ever again, at most", colour: "c3", dash: true, f: (n, P) => settleBound(n, P.f, P.p, Math.pow(10, -P.k)) },
+      ],
+    },
+  ],
+  tiles: [
+    {
+      label: "Chance of ε or more right after toss n",
+      value: (n, P) => fmtChance(ratioAtLeast(n, P.f, P.p, Math.pow(10, -P.k))),
+      limit: (P) => (isKelly(P.f, P.p) ? "stays 1" : "goes to 0"),
+    },
+    {
+      label: "Chance of ε or more ever again, at most",
+      value: (n, P) => fmtChance(chanceOf(settleBound(n, P.f, P.p, Math.pow(10, -P.k)))),
+      limit: (P) => (isKelly(P.f, P.p) ? "stays 1" : "goes to 0"),
+    },
+    {
+      label: "Growth rate of the ratio",
+      value: (n, P) => (isKelly(P.f, P.p) ? "0" : fmtRate4(ratioRate(P.f, P.p))),
+      hint: () => "what one toss adds to the log of the ratio, on average",
+    },
+    {
+      label: "The gambler in the middle's ratio",
+      value: (n, P) => fmtMoney(middleRatio(n, P.f, P.p)),
+      limit: (P) => (isKelly(P.f, P.p) ? "stays 1" : P.f >= 1 ? "is 0 from the first n with pⁿ < ½" : "shrinks toward 0"),
     },
   ],
 };

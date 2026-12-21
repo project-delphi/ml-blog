@@ -729,4 +729,581 @@ c.holds(
     "{#climb-lab}" in c.raw and "favorable-games-press-play-4/#climb-lab" in c.raw,
 )
 
+# --- the second pass: as n grows (2026-12-21) -------------------------------------------------
+# Each of 4.1 to 4.4 gained a section on long games with a {#tbl-n} table and a lab. The lab's
+# tiles are checked by widgets/check_nlab.mjs; here every hand-written number is recomputed
+# with code that shares nothing with the lab's JavaScript.
+from math import comb  # noqa: E402
+
+from scipy.stats import binom  # noqa: E402
+
+# The lead after toss n of the lab steps, and the levels, are read off the same sentences as
+# the numbers, so a reworded step fails here as well as in check_nlab.mjs.
+
+
+def tables_n():
+    """Every pipe table captioned {#tbl-n}, in page order: one each on 4.1 to 4.4."""
+    lines = c.raw.splitlines()
+    out = []
+    for end, line in enumerate(lines):
+        if "{#tbl-n}" not in line:
+            continue
+        while not lines[end].startswith("|"):
+            end -= 1
+        start = end
+        while lines[start - 1].startswith("|"):
+            start -= 1
+        out.append(
+            [
+                [x.strip() for x in row.strip("|").split("|")]
+                for row in lines[start + 2 : end + 1]
+            ]
+        )
+    return out
+
+
+T41, T42, T43, T44 = tables_n()
+
+
+def sci_cell(what, value, printed):
+    """A cell in scientific notation, to the digits of its mantissa."""
+    body = printed.strip("$")
+    mantissa, power = body.split("\\times 10^{")
+    e = int(power.rstrip("}"))
+    c.cell(what, value / 10**e, mantissa.strip())
+
+
+def ratio_steps(f, p=0.6):
+    """What a head and a tail add to the log of the ratio to Kelly, at even money."""
+    kelly = 2 * p - 1
+    a = math.log1p(f) - math.log1p(kelly)
+    b = math.log1p(-f) - math.log1p(-kelly) if f < 1 else -math.inf
+    return a, b
+
+
+def mu_even(f, p=0.6):
+    return p * math.log1p(f) + (1 - p) * math.log1p(-f)
+
+
+# 4.1: the quitter. Winnings w <= 0 not yet ahead; a head at w = 0 ends the game $1 ahead.
+def quitter(p, n):
+    """(P(quit $1 ahead by toss n), mean winnings, P(not ahead), average loss of the rest)."""
+    dist = np.zeros(n + 2)  # dist[i]: the chance of winnings i - n, not yet ahead
+    dist[n] = 1.0
+    won = 0.0
+    for _ in range(n):
+        won += p * dist[n]
+        up = np.zeros_like(dist)
+        up[1 : n + 1] = dist[0:n]
+        down = np.zeros_like(dist)
+        down[0 : n + 1] = dist[1 : n + 2]
+        dist = p * up + (1 - p) * down
+    w = np.arange(n + 2) - n
+    rest = dist.sum()
+    return won, won + float((w * dist).sum()), rest, -float((w * dist).sum()) / rest
+
+
+# brute force over every way that ten tosses of a fair coin can land
+won10, mean10 = Fraction(0), Fraction(0)
+for way in product("HT", repeat=10):
+    x = 0
+    for toss in way:
+        x += 1 if toss == "H" else -1
+        if x == 1:
+            break
+    won10 += Fraction(1, 2**10) * (x == 1)
+    mean10 += Fraction(x, 2**10)
+c.holds(
+    "4.1: ten tosses, P(win) = 1 - C(10,5)/2^10",
+    won10 == 1 - Fraction(comb(10, 5), 2**10),
+)
+c.holds("4.1: ten tosses, the mean of the winnings is exactly 0", mean10 == 0)
+for n in (1, 2, 3, 7, 10, 25, 100):
+    dp = quitter(0.5, n)
+    c.holds(
+        f"4.1: the program agrees with the formula at n = {n}",
+        abs(dp[0] - (1 - comb(n, n // 2) / 2**n)) < 1e-12 and abs(dp[1]) < 1e-12,
+    )
+c.prose("$$ p\\,(x + 1) + q\\,(x - 1) = x + (p - q) . $$")
+c.prose(
+    "After ten tosses it is $\\binom{10}{5}/2^{10} = <>/<> = <>$. So the quitter has won with a chance of <>.",
+    comb(10, 5),
+    2**10,
+    comb(10, 5) / 2**10,
+    1 - comb(10, 5) / 2**10,
+)
+for n in (100, 1000, 10000):
+    middle = comb(n, n // 2) / 2**n
+    c.holds(
+        f"4.1: C(n, n/2)/2^n is close to 0.8/sqrt(n) at n = {n}",
+        abs(middle * math.sqrt(n) - 0.8) < 0.005,
+    )
+    c.holds(
+        f"4.1: ... and to sqrt(2/(pi n)) at n = {n}",
+        abs(middle / math.sqrt(2 / (math.pi * n)) - 1) < 0.003,
+    )
+    c.holds(
+        f"4.1: four times the tosses halves the chance of not winning, at n = {n}",
+        abs(comb(4 * n, 2 * n) / 2 ** (4 * n) / middle - 0.5) < 0.002,
+    )
+    c.holds(
+        f"4.1: the average loss is about 1.25 sqrt(n) - 1 at n = {n}",
+        abs((1 / middle - 1) / (1.25 * math.sqrt(n) - 1) - 1) < 0.01,
+    )
+c.prose("here $<>/(\\sqrt n/2)$.]", 0.399)
+c.holds("4.1: 0.399 x 2 = 0.798, about 0.8", round(0.399 * 2, 1) == 0.8)
+for row in T41[:4]:
+    n = int(num(row[0].split()[0]))
+    won, mean, rest, loss = quitter(0.5, n)
+    c.cell(f"4.1 tbl-n {n}: won", won, row[1])
+    c.cell(f"4.1 tbl-n {n}: not ahead", rest, row[2])
+    c.cell(f"4.1 tbl-n {n}: mean", mean, row[3])
+    c.cell(f"4.1 tbl-n {n}: average loss", loss, row[4])
+    c.holds(
+        f"4.1 tbl-n {n}: the loss is P(win)/P(not ahead)",
+        abs(loss - won / rest) < 1e-6 * loss,
+    )
+c.holds(
+    "4.1 tbl-n: the last row",
+    T41[4][1:]
+    == [
+        "goes to 1",
+        "shrinks like $0.8/\\sqrt n$",
+        "stays \\$0",
+        "grows like $1.25\\sqrt n$",
+    ],
+)
+won55 = quitter(0.55, 100)
+c.prose("On the 55% coin it is \\$<> after 100 tosses.", won55[1])
+c.prose(
+    "The chance of ever doing so is only $p/q$, which is $<>/<> = <>$ on the 45% coin.",
+    0.45,
+    0.55,
+    0.45 / 0.55,
+)
+roots = sorted(np.roots([0.55, -1, 0.45]))
+c.holds(
+    "4.1: chance = p + q chance^2 has the roots p/q and 1",
+    np.allclose(roots, [0.45 / 0.55, 1]),
+)
+q45 = {n: quitter(0.45, n) for n in (100, 1000, 10000)}
+c.holds(
+    "4.1: on the 45% coin the chance of a win levels off at p/q",
+    abs(q45[10000][0] - 0.45 / 0.55) < 1e-3,
+)
+c.prose("The other <>% play every toss", 100 * (1 - 0.45 / 0.55), about=True)
+c.holds(
+    "4.1: those not ahead lose about 10 cents a toss",
+    abs(q45[10000][3] / 10000 - 0.10) < 0.005,
+)
+c.prose(
+    "the mean of the winnings falls without limit: $<>$ after 100 tosses, $<>$ after 1,000 and $<>$ after 10,000.",
+    q45[100][1],
+    q45[1000][1],
+    q45[10000][1],
+    about=True,
+)
+c.prose(
+    "Those who are not ahead have lost \\$<> on average, about twice as much",
+    quitter(0.5, 400)[3],
+)
+c.holds(
+    "4.1: ... about twice: 400 against 100 tosses",
+    1.9 < quitter(0.5, 400)[3] / quitter(0.5, 100)[3] < 2.2,
+)
+first = next(n for n in range(2, 10000) if comb(n, n // 2) / 2**n <= 0.01)
+c.prose(
+    "From $0.8/\\sqrt n = 0.01$ we get $\\sqrt n = <>$, so about <> tosses. (The exact count is <>.)",
+    0.8 / 0.01,
+    (0.8 / 0.01) ** 2,
+    first,
+    about=True,
+)
+c.prose("so the other 1% lose $0.99/0.01 = \\$<>$ on average.", 0.99 / 0.01)
+c.prose(
+    "they win with a chance that goes to 1, and the few who do not lose about $1.25\\sqrt n$ dollars."
+)
+
+
+# 4.2: a lead at some time. Heads counted; the ones that reach r are absorbed, with their ratio.
+def ever(f, r, upto, p=0.6, marks=(100, 1000, 10000)):
+    """Chances of a lead of r by each mark, and the mean ratio when r is first reached.
+
+    At the last toss, Ville's inequality started again gives an upper bound on the chance of ever.
+    """
+    a, b = ratio_steps(f, p)
+    dist = np.zeros(upto + 2)
+    dist[0] = 1.0
+    reached = at_reach = 0.0
+    out = {}
+    lr_r = math.log(r) - 1e-12
+    for n in range(1, upto + 1):
+        new = np.zeros_like(dist)
+        new[1 : n + 1] += p * dist[0:n]
+        new[0:n] += (1 - p) * dist[0:n]
+        h = np.arange(n + 1)
+        with np.errstate(invalid="ignore"):
+            lr = h * a + (n - h) * b if f < 1 else np.where(h == n, n * a, -np.inf)
+        hit = (lr >= lr_r) & (new[: n + 1] > 0)
+        reached += new[: n + 1][hit].sum()
+        at_reach += (new[: n + 1][hit] * np.exp(lr[hit])).sum()
+        new[: n + 1][hit] = 0
+        dist = new
+        if n in marks:
+            out[n] = reached
+    tail = float(np.sum(dist[: upto + 1] * np.exp(np.minimum(0.0, lr - math.log(r)))))
+    return out, at_reach / reached if reached else math.nan, reached, reached + tail
+
+
+def at_least(n, f, r, p=0.6, coin=None, complement=False):
+    """P(ratio after toss n >= r), with the heads from `coin` (the real coin by default)."""
+    coin = p if coin is None else coin
+    a, b = ratio_steps(f, p)
+    if f >= 1:
+        chance = coin**n if n * a >= math.log(r) - 1e-12 else 0.0
+        return 1 - chance if complement else chance
+    if abs(a - b) < 1e-15:  # Kelly's stake: the ratio is 1
+        chance = 1.0 if r <= 1 else 0.0
+        return 1 - chance if complement else chance
+    t = (math.log(r) - n * b) / (a - b)
+    if a > b:
+        k = math.ceil(t - 1e-9)
+        return binom.cdf(k - 1, n, coin) if complement else binom.sf(k - 1, n, coin)
+    k = math.floor(t + 1e-9)
+    return binom.sf(k, n, coin) if complement else binom.cdf(k, n, coin)
+
+
+stakes = {"25%": 0.25, "30%": 0.3, "50%": 0.5, "all in": 1.0}
+runs = {name: ever(f, 2, 40000 if f < 0.3 else 10000) for name, f in stakes.items()}
+for row in T42:
+    name = row[0]
+    if name == "Kelly's 20%":
+        c.holds(
+            "4.2 tbl-n Kelly: the ratio stays 1, so the lead never comes",
+            row[1:5] == ["0", "0", "0", "0"] and at_least(1000, 0.2, 2) == 0,
+        )
+        continue
+    f = stakes[name]
+    marks, mean_at, low, high = runs[name]
+    if row[1].startswith("$"):
+        sci_cell(f"4.2 tbl-n {name}: right after 1,000", at_least(1000, f, 2), row[1])
+    else:
+        c.cell(f"4.2 tbl-n {name}: right after 1,000", at_least(1000, f, 2), row[1])
+    for k, n in ((2, 100), (3, 1000), (4, 10000)):
+        c.cell(f"4.2 tbl-n {name}: at some time in {n}", marks[n], row[k])
+    shown, chance = c.equation(row[5])
+    ratio_shown = row[5].strip("$").split("=")[0].split("/")[1].strip()
+    c.cell(
+        f"4.2 tbl-n {name}: the mean ratio when the lead is reached",
+        mean_at,
+        ratio_shown,
+    )
+    c.cell(f"4.2 tbl-n {name}: 1 over it", shown, chance)
+    c.cell(f"4.2 tbl-n {name}: the chance of ever, from below", low, chance)
+    c.cell(f"4.2 tbl-n {name}: the chance of ever, from above", high, chance)
+    c.holds(f"4.2 tbl-n {name}: chance x mean ratio = 1", abs(low * mean_at - 1) < 1e-3)
+order = [runs[k] for k in ("25%", "30%", "50%", "all in")]
+c.holds(
+    "4.2: of these stakes, the closer to Kelly's, the closer to the bound in the long run",
+    all(x[2] > y[2] for x, y in zip(order, order[1:])),
+)
+c.holds(
+    "4.2: ... and the longer it takes (the share of the long run reached by toss 100 grows)",
+    all(x[0][100] / x[2] < y[0][100] / y[2] for x, y in zip(order, order[1:])),
+)
+c.prose(
+    "A head multiplies the ratio by $2/1.2 = 5/3$, and a tail makes it 0. One head brings it to <>,",
+    5 / 3,
+)
+c.prose(
+    "Two heads bring it to $(5/3)^2 = <>$. So the lead is reached only by two heads at the start, with a chance of $0.6^2 = <>$, and $<> \\times <> = 1$.",
+    (5 / 3) ** 2,
+    0.36,
+    0.36,
+    (5 / 3) ** 2,
+)
+c.prose(
+    "On average the ratio is <> at the moment it first reaches 2, so the chance is $1/<> = <>$.",
+    runs["50%"][1],
+    runs["50%"][1],
+    1 / 2.323,
+)
+c.prose(
+    "A head multiplies the ratio by only $1.25/1.2 = <>$, so it can overshoot by <>% at most.",
+    1.25 / 1.2,
+    100 * (1.25 / 1.2 - 1),
+)
+c.prose(
+    "The mean ratio at the moment is <>, and the chance is $1/<> = <>$, close to the bound.",
+    runs["25%"][1],
+    runs["25%"][1],
+    1 / 2.038,
+)
+c.prose(
+    "Each head multiplies the all-in gambler's ratio by $5/3$. Two heads give $(5/3)^2 = <>$, which is not enough, and three give $(5/3)^3 = <>$.",
+    (5 / 3) ** 2,
+    (5 / 3) ** 3,
+)
+four = ever(1.0, 4, 50, marks=(50,))
+c.prose(
+    "with a chance of $0.6^3 = <>$. Every gambler who reaches it is at <> at that moment, and $1/<> = <>$, as the rule says. The bound is $1/4 = <>$.",
+    four[2],
+    four[1],
+    (5 / 3) ** 3,
+    1 / (5 / 3) ** 3,
+    0.25,
+)
+c.holds("4.2: all in, a lead of 4 has the chance 0.6^3", abs(four[2] - 0.216) < 1e-12)
+
+
+# 4.3: the climbs of a rival with a steady stake, levels a and 1, and the trader's ratio.
+def climbs(f, low, upto, p=0.6, most=3):
+    """P(M_n >= m) for m = 1..most at n = 100, 1000 and upto.
+
+    Also the trader's mean ratio at the end of the m-th climb, among those who make it.
+    """
+    a, b = ratio_steps(f, p)
+    layers = 2 * (most + 1)  # 2m: waiting after m climbs, 2m + 1: copying
+    prob = np.zeros((layers, upto + 2))
+    wealth = np.zeros((layers, upto + 2))  # chance times the trader's ratio
+    prob[0, 0] = wealth[0, 0] = 1.0
+    sold_p = np.zeros(most + 1)
+    sold_w = np.zeros(most + 1)
+    out = {}
+    head = math.exp(a)
+    tail = math.exp(b) if f < 1 else 0.0
+    for n in range(1, upto + 1):
+        new_p = np.zeros_like(prob)
+        new_w = np.zeros_like(wealth)
+        new_p[:, 1 : n + 1] += p * prob[:, 0:n]
+        new_p[:, 0:n] += (1 - p) * prob[:, 0:n]
+        for layer in range(layers):
+            up, down = (head, tail) if layer % 2 else (1.0, 1.0)
+            new_w[layer, 1 : n + 1] += p * up * wealth[layer, 0:n]
+            new_w[layer, 0:n] += (1 - p) * down * wealth[layer, 0:n]
+        h = np.arange(n + 1)
+        with np.errstate(invalid="ignore"):
+            lr = h * a + (n - h) * b if f < 1 else np.where(h == n, n * a, -np.inf)
+        for m in range(most + 1):
+            wait, copy = 2 * m, 2 * m + 1
+            if m < most:
+                sell = lr >= -1e-12
+                moved_p, moved_w = (
+                    new_p[copy, : n + 1] * sell,
+                    new_w[copy, : n + 1] * sell,
+                )
+                sold_p[m + 1] += moved_p.sum()
+                sold_w[m + 1] += moved_w.sum()
+                new_p[2 * m + 2, : n + 1] += moved_p
+                new_w[2 * m + 2, : n + 1] += moved_w
+                new_p[copy, : n + 1] -= moved_p
+                new_w[copy, : n + 1] -= moved_w
+            buy = lr <= math.log(low) + 1e-12
+            moved_p, moved_w = new_p[wait, : n + 1] * buy, new_w[wait, : n + 1] * buy
+            new_p[copy, : n + 1] += moved_p
+            new_w[copy, : n + 1] += moved_w
+            new_p[wait, : n + 1] -= moved_p
+            new_w[wait, : n + 1] -= moved_w
+        prob, wealth = new_p, new_w
+        if n in (100, 1000, upto):
+            out[n] = sold_p.copy()
+    return out, sold_w / np.where(sold_p > 0, sold_p, 1), float(wealth.sum())
+
+
+rivals = {"50%": climbs(0.5, 0.5, 4000), "30%": climbs(0.3, 0.5, 10000)}
+for name, (chances, at_sale, total) in rivals.items():
+    c.holds(f"4.3: the trader's mean ratio stays 1 ({name})", abs(total - 1) < 1e-9)
+for row in T43:
+    name, m = row[0], int(row[1].split()[0])
+    chances, at_sale, _ = rivals[name]
+    last = max(chances)
+    if row[2].startswith("$"):
+        sci_cell(f"4.3 tbl-n {name} {m}: after 100", chances[100][m], row[2])
+    else:
+        c.cell(f"4.3 tbl-n {name} {m}: after 100", chances[100][m], row[2])
+    c.cell(f"4.3 tbl-n {name} {m}: after 1,000", chances[1000][m], row[3])
+    shown, chance = c.equation(row[4])
+    ratio_shown = row[4].strip("$").split("=")[0].split("/")[1].strip()
+    c.cell(
+        f"4.3 tbl-n {name} {m}: the trader's mean ratio at the end of climb {m}",
+        at_sale[m],
+        ratio_shown,
+    )
+    c.cell(f"4.3 tbl-n {name} {m}: 1 over it", shown, chance)
+    c.cell(f"4.3 tbl-n {name} {m}: the whole game", chances[last][m], chance)
+    c.holds(
+        f"4.3 tbl-n {name} {m}: chance x mean ratio = 1",
+        abs(chances[last][m] * at_sale[m] - 1) < 1e-4,
+    )
+    c.cell(f"4.3 tbl-n {name} {m}: the bound", 0.5**m, row[5])
+    c.holds(
+        f"4.3 tbl-n {name} {m}: rises with n, never past the bound",
+        chances[100][m] <= chances[1000][m] <= chances[last][m] <= 0.5**m,
+    )
+c.prose(
+    "so that climb multiplied the trader's ratio by $1.164/0.391 = <>$.",
+    float(
+        path_of(lambda past: Fraction(1, 2), "TTTHHHHHHH")[-1]
+        / path_of(lambda past: Fraction(1, 2), "TT")[-1]
+    ),
+)
+c.prose(
+    "the trader's ratio at the end of the first climb is <> on average, so $P(M \\ge 1) = 1/<> = <>$.",
+    rivals["50%"][1][1],
+    rivals["50%"][1][1],
+    rivals["50%"][0][4000][1],
+)
+c.holds(
+    "4.3: the 50% rival's chances after 1,000 tosses are the whole game's, to three decimals",
+    all(
+        round(rivals["50%"][0][1000][m], 3) == round(rivals["50%"][0][4000][m], 3)
+        for m in (1, 2, 3)
+    ),
+)
+c.holds(
+    "4.3: the 30% rival is still climbing after 1,000 tosses, and ends closer to the bounds",
+    all(
+        rivals["30%"][0][10000][m] - rivals["30%"][0][1000][m] > 0.01
+        and rivals["30%"][0][10000][m] > rivals["50%"][0][4000][m]
+        for m in (1, 2, 3)
+    ),
+)
+all_in = climbs(1.0, 0.5, 200)
+c.holds("4.3: an all-in rival never climbs", all_in[0][200][1] == 0)
+c.prose(
+    "For a rival who stakes 50%, the chance of at least one climb in the whole game is <>.",
+    rivals["50%"][0][4000][1],
+)
+c.prose("(b) It is $1/0.382 = <>$.", 1 / 0.382)
+
+
+# 4.4: after toss n, Ville's inequality started again bounds the chance of ever eps or more.
+def settle(n, f, eps, p=0.6):
+    """(P(ratio >= eps right after toss n), the bound, the bound summed directly over h)."""
+    now = at_least(n, f, eps, p)
+    bound = min(
+        1.0, now + at_least(n, f, eps, p, coin=(1 + f) / 2, complement=True) / eps
+    )
+    a, b = ratio_steps(f, p)
+    h = np.arange(n + 1)
+    lr = h * a + (n - h) * b
+    direct = float(
+        np.sum(np.exp(binom.logpmf(h, n, p) + np.minimum(0.0, lr - math.log(eps))))
+    )
+    return now, bound, min(1.0, direct)
+
+
+for row in T44[:6]:
+    n = int(num(row[0].split()[0]))
+    for col, f in ((1, 0.5), (3, 0.1)):
+        now, bound, direct = settle(n, f, 1e-3)
+        c.holds(
+            f"4.4: the coin of the mean gives the direct sum (n {n}, f {f})",
+            abs(bound - direct) <= 1e-9 * max(direct, 1e-300) + 1e-300,
+        )
+        for k, value in ((col, now), (col + 1, bound)):
+            if row[k].startswith("$"):
+                sci_cell(f"4.4 tbl-n {n} f {f} column {k}", value, row[k])
+            else:
+                c.cell(f"4.4 tbl-n {n} f {f} column {k}", value, row[k])
+c.holds("4.4 tbl-n: the last row", T44[6][1:] == ["goes to 0"] * 4)
+
+
+def first_below(f, eps, start=1, stop=20000):
+    return next(n for n in range(start, stop) if settle(n, f, eps)[1] <= 0.01)
+
+
+n50 = {k: first_below(0.5, 10.0**-k) for k in (1, 3, 6)}
+n10 = first_below(0.1, 1e-3, start=3000)
+c.holds(
+    "4.4: the 10% bound is above 1% at toss 3,000", settle(3000, 0.1, 1e-3)[1] > 0.01
+)
+c.prose(
+    "The bound for the stake of 50% falls to 1% after <> tosses, and the bound for 10% after <>: about ten times as many, as the two growth rates of the ratio, $<>$ and $<>$, would suggest.",
+    n50[3],
+    n10,
+    mu_even(0.5) - mu_even(0.2),
+    mu_even(0.1) - mu_even(0.2),
+)
+c.holds(
+    "4.4: ... about ten times",
+    9 < n10 / n50[3] < 11.5
+    and 9 < (mu_even(0.5) - mu_even(0.2)) / (mu_even(0.1) - mu_even(0.2)) < 11.5,
+)
+c.prose(
+    "For the stake of 50% the bound falls to 1% after <> tosses at a level of a tenth, after <> at a thousandth, and after <> at a millionth.",
+    n50[1],
+    n50[3],
+    n50[6],
+)
+c.holds(
+    "4.4: a thousand times smaller costs fewer than 200 more tosses",
+    n50[6] - n50[3] < 200,
+)
+c.prose(
+    "A stake of 50% has a ratio whose log falls by <> a toss on average, and a stake of 10% one whose log falls by only <>.",
+    mu_even(0.2) - mu_even(0.5),
+    mu_even(0.2) - mu_even(0.1),
+)
+c.prose(
+    "and one toss adds $0.75 \\log 1.25 + 0.25 \\log 0.625 = <>$ to the log of the ratio on average.",
+    0.75 * math.log(1.25) + 0.25 * math.log(0.625),
+)
+c.prose(
+    "For a stake of 10% it lands heads with chance <>, and one toss adds <>.",
+    0.55,
+    0.55 * math.log(1.1 / 1.2) + 0.45 * math.log(0.9 / 0.8),
+)
+c.holds(
+    "4.4: on the coin of the mean the log of the ratio rises at every stake but Kelly's",
+    all(
+        (1 + f) / 2 * ratio_steps(f)[0] + (1 - f) / 2 * ratio_steps(f)[1] > 0
+        for f in np.linspace(0.001, 0.999, 999)
+        if abs(f - 0.2) > 1e-9
+    ),
+)
+c.prose(
+    "From toss 500 on, the ratio would have to be multiplied by $0.001/0.0002 = <>$. That is a lead of 5 in a new game that starts at toss 500, and by Ville's inequality the chance of ever having it is at most $1/5 = <>$.",
+    0.001 / 0.0002,
+    0.2,
+)
+
+
+# The bound is a bound: follow the 50% gambler on from toss 300 until the rest is negligible.
+def ever_again(n, f, eps, more, p=0.6):
+    a, b = ratio_steps(f, p)
+    dist = np.zeros(n + more + 2)
+    dist[: n + 1] = binom.pmf(np.arange(n + 1), n, p)
+    lr = np.arange(n + 1) * a + (n - np.arange(n + 1)) * b
+    hit = lr >= math.log(eps)
+    reached = dist[: n + 1][hit].sum()
+    dist[: n + 1][hit] = 0
+    for k in range(n + 1, n + more + 1):
+        new = np.zeros_like(dist)
+        new[1 : k + 1] += p * dist[0:k]
+        new[0:k] += (1 - p) * dist[0:k]
+        h = np.arange(k + 1)
+        hit = h * a + (k - h) * b >= math.log(eps)
+        reached += new[: k + 1][hit].sum()
+        new[: k + 1][hit] = 0
+        dist = new
+    return reached
+
+
+now300, bound300, _ = settle(300, 0.5, 1e-3)
+true300 = ever_again(300, 0.5, 1e-3, 3000)
+c.holds(
+    f"4.4: from toss 300 on, the chance of ever a thousandth again ({true300:.4f}) lies between {now300:.4f} and the bound {bound300:.4f}",
+    now300 <= true300 <= bound300,
+)
+
+# 4.5: the new bullet and the two new letters
+c.prose(
+    "at a stake of 50%, it is below a thousandth for good from toss 500 on, with a chance of at least <>%",
+    100 * (1 - settle(500, 0.5, 1e-3)[1]),
+)
+c.prose(
+    "$P(M_{1000} \\ge 1) = <>$, for a rival who stakes 50%", rivals["50%"][0][1000][1]
+)
+
 c.finish()
