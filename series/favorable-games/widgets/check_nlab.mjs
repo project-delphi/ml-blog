@@ -30,6 +30,17 @@ import {
   everCurve,
   climbCurve,
   settleBound,
+  medianHeads,
+  missesBy,
+  sitter,
+  steady,
+  powerCurve,
+  helperAt,
+  splitterAt,
+  learnerAt,
+  listLog,
+  listAt,
+  onList,
 } from "./nkit.js";
 
 let passed = 0;
@@ -234,6 +245,182 @@ for (const [p, f, eps] of [[0.6, 0.5, 0.001], [0.6, 0.1, 0.1], [0.6, 1, 0.01], [
     holds(`settleBound(${n}, ${f}, ${p}, ${eps})`, close(settleBound(n, f, p, eps), Math.min(1, want)));
   }
 
+
+// Part 5: every gambler played toss by toss, on every path of up to 14 tosses. A strategy gives
+// the stake on heads for the next toss from the tosses so far (a stake below 0 is on tails), and
+// the gap is Kelly's money divided by the gambler's.
+const playLog = (stake, heads) => {
+  let lg = 0;
+  heads.forEach((x, k) => {
+    const s = stake(heads.slice(0, k));
+    lg += x ? Math.log1p(s) : Math.log1p(-s);
+  });
+  return lg;
+};
+const kellyStake = (p) => () => 2 * p - 1;
+const splitOf = (chances) => (past) => {
+  // each candidate's Kelly gambler started with the same share; the split stakes their average,
+  // weighted by what each holds now
+  const logs = chances.map((c) => playLog(kellyStake(c), past));
+  const top = Math.max(...logs);
+  let held = 0;
+  let bet = 0;
+  chances.forEach((c, j) => {
+    const w = Math.exp(logs[j] - top);
+    held += w;
+    bet += w * (2 * c - 1);
+  });
+  return bet / held;
+};
+const laplace = (past) => (2 * (past.reduce((s, x) => s + x, 0) + 1)) / (past.length + 2) - 1;
+// the typical value (line the paths up, take the one in the middle), the log of the mean, the mean,
+// and the chance of a value below a level, of a log gap given for every path
+function pathStats(n, p, logGap) {
+  const rows = [];
+  paths(n, p, (heads, chance) => rows.push([logGap(heads), chance, heads]));
+  const logMean = Math.log(rows.reduce((s, [g, w]) => s + w * Math.exp(g), 0));
+  const meanLog = rows.reduce((s, [g, w]) => s + w * g, 0);
+  const below = (lv) => rows.reduce((s, [g, w]) => (g < lv - 1e-9 ? s + w : s), 0);
+  const notAbove = (lv) => rows.reduce((s, [g, w]) => (g <= lv + 1e-9 ? s + w : s), 0);
+  const sorted = [...rows].sort((x, y) => y[0] - x[0]);
+  let mass = 0;
+  let middle = sorted[sorted.length - 1][0];
+  for (const [g, w] of sorted) {
+    mass += w;
+    if (mass >= 0.5 - 1e-12) {
+      middle = g;
+      break;
+    }
+  }
+  const variance = rows.reduce((s, [g, w]) => s + w * (g - meanLog) ** 2, 0);
+  return { rows, logMean, meanLog, below, notAbove, middle, variance };
+}
+const near = (a, b) => Math.abs(a - b) <= 1e-9 + 1e-9 * Math.abs(b);
+const isPow2 = (k) => (k & (k - 1)) === 0;
+
+holds("missesBy(1,000,000) is 20, the powers of 2 up to a million", missesBy(1e6) === 20 && missesBy(1000) === 10 && missesBy(1023) === 10 && missesBy(1024) === 11);
+for (const p of [0.55, 0.6, 0.7])
+  for (const n of [4, 8, 12]) {
+    const kelly = (heads) => playLog(kellyStake(p), heads);
+    // 5.1: the sitter-out sits out tosses 1, 2, 4, 8 and so on
+    const sit = pathStats(n, p, (heads) => kelly(heads) - playLog((past) => (isPow2(past.length + 1) ? 0 : 2 * p - 1), heads));
+    const sv = sitter(n, p);
+    holds(`sitter(${n}, ${p}) by play`, near(sv.typical, sit.middle) && near(sv.logMean, sit.logMean) && near(sv.ahead.p, sit.below(0)));
+    for (const f of [0.05, 0.3, 0.5]) {
+      const st = pathStats(n, p, (heads) => kelly(heads) - playLog(() => f, heads));
+      const sd = steady(n, f, p);
+      holds(`steady(${n}, ${f}, ${p}) by play`, near(sd.typical, st.middle) && near(sd.logMean, st.logMean) && near(sd.ahead.p, st.notAbove(0)));
+      // 5.3: you, the helper halfway to Kelly, and the interest = (helper's ratio)^2 / your ratio
+      const fs = 2 * p - 1;
+      const hf = (f + fs) / 2;
+      const hp = helperAt(n, f, p);
+      const mid = medianHeads(n, p);
+      let ok = true;
+      let level = 0;
+      let helperLevel = 0;
+      let leastInterest = Infinity;
+      paths(n, p, (heads, chance) => {
+        const r = playLog(() => f, heads) - kelly(heads);
+        const g = playLog(() => hf, heads) - kelly(heads);
+        const interest = 2 * g - r;
+        leastInterest = Math.min(leastInterest, interest);
+        if (r >= -1e-9) level += chance;
+        if (g >= -1e-9) helperLevel += chance;
+        if (heads.reduce((s, x) => s + x, 0) === mid) ok &&= near(interest, hp.interest) && near(2 * g, hp.helper2) && near(r, hp.ratio);
+      });
+      holds(`helperAt(${n}, ${f}, ${p}) by play`, ok && near(leastInterest, hp.sure) && near(level, hp.level.p) && near(helperLevel, hp.helperLevel.p));
+    }
+    // 5.4: the splitter between the true coin and one other
+    for (const p2 of [0.4, 0.55, 0.75]) {
+      const split = splitOf([p, p2]);
+      const sp = pathStats(n, p, (heads) => kelly(heads) - playLog(split, heads));
+      const sa = splitterAt(n, p, p2);
+      const mid = medianHeads(n, p);
+      const typicalPast = Array.from({ length: n }, (_, k) => (k < mid ? 1 : 0));
+      holds(
+        `splitterAt(${n}, ${p}, ${p2}) by play`,
+        near(sa.typical, sp.middle) && near(sa.logMean, sp.logMean) && near(sa.meanLog, sp.meanLog) && near(sa.level.p, sp.notAbove(0)) && near(sa.stake, split(typicalPast)),
+      );
+    }
+    // 5.5: the learner, with Laplace's rule
+    const lr = pathStats(n, p, (heads) => kelly(heads) - playLog(laplace, heads));
+    const la = learnerAt(n, p);
+    const largest = Math.max(...lr.rows.map(([g]) => g));
+    holds(
+      `learnerAt(${n}, ${p}) by play`,
+      near(la.typical, lr.middle) && near(la.logMean, lr.logMean) && near(la.meanLog, lr.meanLog) && near(la.largest, largest) && near(la.below10, lr.below(Math.log(10))) && near(la.below1, lr.below(0)),
+    );
+    // 5.6: a list of K + 1 candidates, against the learner in the same game
+    for (const K of [2, 4, 5, 10]) {
+      const chances = Array.from({ length: K + 1 }, (_, j) => j / K);
+      const list = splitOf(chances);
+      let ok = true;
+      let better = 0;
+      const rows = [];
+      paths(n, p, (heads, chance) => {
+        const g = kelly(heads) - playLog(list, heads);
+        const h = heads.reduce((s, x) => s + x, 0);
+        ok &&= near(g, listLog(n, h, p, K));
+        if (g < kelly(heads) - playLog(laplace, heads) - 1e-9) better += chance;
+        rows.push([g, chance]);
+      });
+      const la6 = listAt(n, p, K);
+      const ls = pathStats(n, p, (heads) => kelly(heads) - playLog(list, heads));
+      holds(`listLog(${n}, h, ${p}, ${K}) by play, and listAt`, ok && near(la6.typical, ls.middle) && near(la6.better, better));
+    }
+  }
+// 5.3: the bound on the chance that your ratio is ever 1 or more again, from toss n to toss 14
+for (const [p, f] of [[0.6, 0.3], [0.6, 0.5], [0.6, 0.1], [0.7, 0.2]])
+  for (const n of [1, 2, 4, 8]) {
+    let ever = 0;
+    paths(14, p, (heads, chance) => {
+      for (let k = n; k <= 14; k++)
+        if (playLog(() => f, heads.slice(0, k)) - playLog(kellyStake(p), heads.slice(0, k)) >= -1e-12) {
+          ever += chance;
+          break;
+        }
+    });
+    holds(`helperAt(${n}, ${f}, ${p}).everAgain bounds the chance up to toss 14`, ever <= helperAt(n, f, p).everAgain + 1e-12);
+  }
+// 5.2: the stake f* + 0.4/k^a on toss k. Every path up to 16 tosses: the exact part of the lab.
+for (const [p, a] of [[0.6, 0.5], [0.6, 1], [0.6, 0.4], [0.7, 0.55]]) {
+  const curve = powerCurve(p, a);
+  for (const n of [1, 5, 12, 13, 16]) {
+    const pw = pathStats(n, p, (heads) => playLog(kellyStake(p), heads) - playLog((past) => 2 * p - 1 + 0.4 / Math.pow(past.length + 1, a), heads));
+    holds(
+      `powerCurve(${p}, ${a}) at ${n} by play`,
+      near(curve.sum[n], pw.meanLog) && near(curve.sd[n], Math.sqrt(pw.variance)) && near(curve.logMean[n], pw.logMean) && near(curve.ahead(n), pw.below(0)),
+    );
+  }
+}
+// 5.6 at many tosses: the sum outward from the top, cut at 745 below it, against the whole sum
+for (const [n, K, p] of [[1000, 100, 0.6], [20000, 100, 0.6], [1000, 4, 0.6], [5000, 1000, 0.6], [1000, 10, 0.65]]) {
+  const whole = (h, under) => {
+    const t = n - h;
+    const terms = [];
+    for (let j = 0; j <= K; j++) {
+      const c = j / K;
+      terms.push((h ? h * Math.log(c) : 0) + (t ? t * Math.log1p(-c) : 0));
+    }
+    const lseOf = (xs) => {
+      const top = Math.max(...xs);
+      return top + Math.log(xs.reduce((s, x) => s + Math.exp(x - top), 0));
+    };
+    if (under) return Math.log(K + 1) + lseOf(terms.filter((_, j) => j !== Math.round(p * K))) - lseOf(terms);
+    return Math.log(K + 1) + h * Math.log(p) + t * Math.log1p(-p) - lseOf(terms);
+  };
+  let ok = true;
+  const sd = Math.sqrt(n * p * (1 - p));
+  for (let h = Math.ceil(n * p - 6 * sd); h <= n * p + 6 * sd; h += Math.max(1, Math.floor(sd / 4))) {
+    ok &&= near(listLog(n, h, p, K), whole(h, false));
+    if (onList(p, K)) {
+      const u = whole(h, true);
+      ok &&= u === -Infinity ? listLog(n, h, p, K, true) < -700 : Math.abs(listLog(n, h, p, K, true) - u) <= 1e-6 * Math.max(1, Math.abs(u));
+    }
+  }
+  holds(`listLog(${n}, h, ${p}, ${K}) against the whole sum`, ok);
+}
+
 // --- 2. the steps of each page against the tiles ------------------------------------------
 
 const ROOT = new URL("../../../", import.meta.url);
@@ -254,6 +441,12 @@ const SLUG = {
   "4.2": "favorable-games-freeze-a-lead",
   "4.3": "favorable-games-the-trader",
   "4.4": "favorable-games-ratio-settles",
+  "5.1": "favorable-games-magnitude",
+  "5.2": "favorable-games-shortfalls-add-up",
+  "5.3": "favorable-games-the-helper",
+  "5.4": "favorable-games-the-splitter",
+  "5.5": "favorable-games-the-learner",
+  "5.6": "favorable-games-endless-list",
 };
 
 // [page, n, settings, tile, what the tile reads, what the page says]
@@ -504,6 +697,141 @@ const STEPS = [
   ["4.4", 300, { p: 0.6, f: 0.5, k: 3 }, 1, "0.081", "At $\\varepsilon = 10^{-1}$ the bound is 0.015, at $10^{-3}$ it is 0.081, and at $10^{-6}$ it is 0.41."],
   ["4.4", 300, { p: 0.6, f: 0.5, k: 6 }, 1, "0.41", "At $\\varepsilon = 10^{-1}$ the bound is 0.015, at $10^{-3}$ it is 0.081, and at $10^{-6}$ it is 0.41."],
   ["4.4", 700, { p: 0.6, f: 0.5, k: 6 }, 1, "0.0052", "Now slide $n$ to 700: at $10^{-6}$ the bound is 0.0052."],
+  // Part 5
+  ["5.1", 1000, { p: 0.6, f: 0.3 }, 0, "10", "The sitter-out has missed 10 tosses, then 20."],
+  ["5.1", 1000000, { p: 0.6, f: 0.3 }, 0, "20", "The sitter-out has missed 10 tosses, then 20."],
+  ["5.1", 1000, { p: 0.6, f: 0.3 }, 1, "1.22", "Their typical gap goes from 1.22 to 1.50"],
+  ["5.1", 1000000, { p: 0.6, f: 0.3 }, 1, "1.50", "Their typical gap goes from 1.22 to 1.50"],
+  ["5.1", 1000, { p: 0.6, f: 0.3 }, 2, "0.37", "stays near 0.4: 0.37, then 0.40."],
+  ["5.1", 1000000, { p: 0.6, f: 0.3 }, 2, "0.40", "stays near 0.4: 0.37, then 0.40."],
+  ["5.1", 1000, { p: 0.6, f: 0.3 }, 3, "219", "Your typical gap goes from 219 to $3.3 \\times 10^{2339}$."],
+  ["5.1", 1000000, { p: 0.6, f: 0.3 }, 3, "3.3 × 10²³³⁹", "Your typical gap goes from 219 to $3.3 \\times 10^{2339}$."],
+  ["5.1", 10000, { p: 0.6, f: 0.3 }, 1, "1.13", "The sitter-out's typical gap is 1.13 here"],
+  ["5.1", 10000, { p: 0.6, f: 0.3 }, 0, "14", "With 14 misses, the middle game has 8 heads among them"],
+  ["5.1", 1000, { p: 0.6, f: 0.21 }, 3, "1.05", "After 1,000 tosses your typical gap is 1.05 and the sitter-out's is 1.22"],
+  ["5.1", 1000, { p: 0.6, f: 0.21 }, 1, "1.22", "After 1,000 tosses your typical gap is 1.05 and the sitter-out's is 1.22"],
+  ["5.1", 10000, { p: 0.6, f: 0.21 }, 3, "1.69", "after 10,000 tosses it is 1.69 against 1.13"],
+  ["5.1", 10000, { p: 0.6, f: 0.21 }, 1, "1.13", "after 10,000 tosses it is 1.69 against 1.13"],
+  ["5.1", 1000000, { p: 0.6, f: 0.21 }, 3, "4.8 × 10²²", "after a million $4.8 \\times 10^{22}$ against 1.50"],
+  ["5.1", 1000000, { p: 0.6, f: 0.21 }, 1, "1.50", "after a million $4.8 \\times 10^{22}$ against 1.50"],
+  ["5.1", 1000000, { p: 0.7, f: 0.21 }, 1, "5.18", "The sitter-out's typical gap after 20 misses is 5.18, and the chance of being ahead of Kelly is 0.23."],
+  ["5.1", 1000000, { p: 0.7, f: 0.21 }, 2, "0.23", "The sitter-out's typical gap after 20 misses is 5.18, and the chance of being ahead of Kelly is 0.23."],
+
+  ["5.2", 10, { p: 0.6, a: 0.5 }, 2, "0.280", "The sum of your shortfalls climbs from 0.280 to 0.858"],
+  ["5.2", 10000, { p: 0.6, a: 0.5 }, 2, "0.858", "The sum of your shortfalls climbs from 0.280 to 0.858"],
+  ["5.2", 10, { p: 0.6, a: 0.5 }, 3, "0.772", "the standard deviation of the log of the gap from 0.772 to 1.326"],
+  ["5.2", 10000, { p: 0.6, a: 0.5 }, 3, "1.326", "the standard deviation of the log of the gap from 0.772 to 1.326"],
+  ["5.2", 10, { p: 0.6, a: 0.5 }, 5, "0.37", "Your chance of being ahead of Kelly falls from 0.37 to 0.26."],
+  ["5.2", 10000, { p: 0.6, a: 0.5 }, 5, "0.26", "Your chance of being ahead of Kelly falls from 0.37 to 0.26."],
+  ["5.2", 10000, { p: 0.6, a: 1 }, 2, "0.161", "The sum stops at 0.161, the standard deviation at 0.588 and the mean gap at 1.40, and your chance of being ahead of Kelly levels off at 0.45."],
+  ["5.2", 10000, { p: 0.6, a: 1 }, 3, "0.588", "The sum stops at 0.161, the standard deviation at 0.588 and the mean gap at 1.40, and your chance of being ahead of Kelly levels off at 0.45."],
+  ["5.2", 10000, { p: 0.6, a: 1 }, 4, "1.40", "The sum stops at 0.161, the standard deviation at 0.588 and the mean gap at 1.40, and your chance of being ahead of Kelly levels off at 0.45."],
+  ["5.2", 10000, { p: 0.6, a: 1 }, 5, "0.45", "The sum stops at 0.161, the standard deviation at 0.588 and the mean gap at 1.40, and your chance of being ahead of Kelly levels off at 0.45."],
+  ["5.2", 10000, { p: 0.6, a: 0.55 }, 2, "0.587", "after 10,000 tosses it is only at 0.587"],
+  ["5.2", 10000, { p: 0.6, a: 0.4 }, 2, "2.328", "After 10,000 tosses the sum is 2.328, the mean gap is 111, and your chance of being ahead of Kelly is down to 0.14."],
+  ["5.2", 10000, { p: 0.6, a: 0.4 }, 4, "111", "After 10,000 tosses the sum is 2.328, the mean gap is 111, and your chance of being ahead of Kelly is down to 0.14."],
+  ["5.2", 10000, { p: 0.6, a: 0.4 }, 5, "0.14", "After 10,000 tosses the sum is 2.328, the mean gap is 111, and your chance of being ahead of Kelly is down to 0.14."],
+
+  ["5.3", 1000, { p: 0.6, f: 0.3 }, 0, "×1.0016 and ×1.0045", "The interest is ×1.0016 after a head and ×1.0045 after a tail."],
+  ["5.3", 1000, { p: 0.6, f: 0.3 }, 1, "×4.959", "All the interest so far is at least ×4.959, and in the typical game it is ×15.53."],
+  ["5.3", 1000, { p: 0.6, f: 0.3 }, 2, "×15.53", "All the interest so far is at least ×4.959, and in the typical game it is ×15.53."],
+  ["5.3", 1000, { p: 0.6, f: 0.3 }, 3, "×0.00458", "Your ratio to Kelly there is ×0.00458."],
+  ["5.3", 1000, { p: 0.6, f: 0.3 }, 4, "0.049", "The chance that your ratio is 1 or more is 0.049, and the chance that it is ever 1 or more again is at most 0.45."],
+  ["5.3", 1000, { p: 0.6, f: 0.3 }, 5, "0.45", "The chance that your ratio is 1 or more is 0.049, and the chance that it is ever 1 or more again is at most 0.45."],
+  ["5.3", 10000, { p: 0.6, f: 0.3 }, 1, "×9.0 × 10⁶", "The sure interest is now $9.0 \\times 10^6$, your ratio in the typical game is $4.0 \\times 10^{-24}$, and the bound is $3.3 \\times 10^{-4}$."],
+  ["5.3", 10000, { p: 0.6, f: 0.3 }, 3, "×4.0 × 10⁻²⁴", "The sure interest is now $9.0 \\times 10^6$, your ratio in the typical game is $4.0 \\times 10^{-24}$, and the bound is $3.3 \\times 10^{-4}$."],
+  ["5.3", 10000, { p: 0.6, f: 0.3 }, 5, "3.3 × 10⁻⁴", "The sure interest is now $9.0 \\times 10^6$, your ratio in the typical game is $4.0 \\times 10^{-24}$, and the bound is $3.3 \\times 10^{-4}$."],
+  ["5.3", 1000, { p: 0.6, f: 0.1 }, 0, "×1.0019 and ×1.0035", "The interest is ×1.0019 after a head and ×1.0035 after a tail, as in the first answer below, and all of it is at least ×6.634"],
+  ["5.3", 1000, { p: 0.6, f: 0.1 }, 1, "×6.634", "The interest is ×1.0019 after a head and ×1.0035 after a tail, as in the first answer below, and all of it is at least ×6.634"],
+  ["5.3", 1000, { p: 0.6, f: 0.2 }, 0, "×1.0000 and ×1.0000", "The interest is ×1.0000 after a head and after a tail, and your ratio stays ×1 for any $n$."],
+  ["5.3", 10, { p: 0.6, f: 0.2 }, 3, "×1", "your ratio stays ×1 for any $n$."],
+  ["5.3", 10000, { p: 0.6, f: 0.2 }, 3, "×1", "your ratio stays ×1 for any $n$."],
+
+  ["5.4", 10, { p: 0.6, p2: 0.4 }, 0, "1.385", "The typical gap goes from 1.385 to 1.999, and then to $2 - 1.2 \\times 10^{-35}$: as close to 2 as you like, and never 2."],
+  ["5.4", 100, { p: 0.6, p2: 0.4 }, 0, "1.999", "The typical gap goes from 1.385 to 1.999, and then to $2 - 1.2 \\times 10^{-35}$: as close to 2 as you like, and never 2."],
+  ["5.4", 1000, { p: 0.6, p2: 0.4 }, 0, "2 − 1.2 × 10⁻³⁵", "The typical gap goes from 1.385 to 1.999, and then to $2 - 1.2 \\times 10^{-35}$: as close to 2 as you like, and never 2."],
+  ["5.4", 10, { p: 0.6, p2: 0.4 }, 4, "0.37", "The chance that you are level with Kelly or ahead falls from 0.37 to 0.027, and then to $1.0 \\times 10^{-10}$."],
+  ["5.4", 100, { p: 0.6, p2: 0.4 }, 4, "0.027", "The chance that you are level with Kelly or ahead falls from 0.37 to 0.027, and then to $1.0 \\times 10^{-10}$."],
+  ["5.4", 1000, { p: 0.6, p2: 0.4 }, 4, "1.0 × 10⁻¹⁰", "The chance that you are level with Kelly or ahead falls from 0.37 to 0.027, and then to $1.0 \\times 10^{-10}$."],
+  ["5.4", 100, { p: 0.6, p2: 0.55 }, 5, "0.0051", "The money leaves the wrong gambler at only 0.0051 a toss, against 0.0811 before, and the typical gap is 1.249."],
+  ["5.4", 100, { p: 0.6, p2: 0.4 }, 5, "0.0811", "The money leaves the wrong gambler at only 0.0051 a toss, against 0.0811 before, and the typical gap is 1.249."],
+  ["5.4", 100, { p: 0.6, p2: 0.55 }, 0, "1.249", "The money leaves the wrong gambler at only 0.0051 a toss, against 0.0811 before, and the typical gap is 1.249."],
+  ["5.4", 1000, { p: 0.6, p2: 0.55 }, 0, "1.988", "It takes 1,000 tosses to get to 1.988."],
+  ["5.4", 100, { p: 0.6, p2: 0.75 }, 5, "0.0541", "The rate is 0.0541, so after 100 tosses the typical gap is 1.991."],
+  ["5.4", 100, { p: 0.6, p2: 0.75 }, 0, "1.991", "The rate is 0.0541, so after 100 tosses the typical gap is 1.991."],
+  ["5.4", 100, { p: 0.6, p2: 0.75 }, 3, "20.13% on heads", "Your stake there is 20.13% on heads"],
+  ["5.4", 100, { p: 0.6, p2: 0.6 }, 0, "1.000", "The gap stays 1.000."],
+  ["5.4", 10000, { p: 0.6, p2: 0.6 }, 0, "1.000", "The gap stays 1.000."],
+
+  ["5.5", 100, { p: 0.6 }, 0, "6.74", "The typical gap reads 6.74, 20.9, 64.8 and 205"],
+  ["5.5", 1000, { p: 0.6 }, 0, "20.9", "The typical gap reads 6.74, 20.9, 64.8 and 205"],
+  ["5.5", 10000, { p: 0.6 }, 0, "64.8", "The typical gap reads 6.74, 20.9, 64.8 and 205"],
+  ["5.5", 100000, { p: 0.6 }, 0, "205", "The typical gap reads 6.74, 20.9, 64.8 and 205"],
+  ["5.5", 100, { p: 0.6 }, 2, "8.20", "The ceiling, the largest gap of any game, goes from 8.20 to 258."],
+  ["5.5", 100000, { p: 0.6 }, 2, "258", "The ceiling, the largest gap of any game, goes from 8.20 to 258."],
+  ["5.5", 1000, { p: 0.6 }, 1, "18.2", "The mean gap is 18.2, below the typical 20.9, and the mean of the log of the gap is 2.75."],
+  ["5.5", 1000, { p: 0.6 }, 3, "2.75", "The mean gap is 18.2, below the typical 20.9, and the mean of the log of the gap is 2.75."],
+  ["5.5", 1000, { p: 0.6 }, 4, "0.17", "The chance of a gap below 10 is 0.17 after 1,000 tosses, 0.04 after 10,000 and 0.011 after 100,000"],
+  ["5.5", 10000, { p: 0.6 }, 4, "0.04", "The chance of a gap below 10 is 0.17 after 1,000 tosses, 0.04 after 10,000 and 0.011 after 100,000"],
+  ["5.5", 100000, { p: 0.6 }, 4, "0.011", "The chance of a gap below 10 is 0.17 after 1,000 tosses, 0.04 after 10,000 and 0.011 after 100,000"],
+  ["5.5", 1000, { p: 0.6 }, 5, "0.011", "The chance that the learner is ahead of Kelly is 0.011, then 0.003, then $8.7 \\times 10^{-4}$."],
+  ["5.5", 10000, { p: 0.6 }, 5, "0.003", "The chance that the learner is ahead of Kelly is 0.011, then 0.003, then $8.7 \\times 10^{-4}$."],
+  ["5.5", 100000, { p: 0.6 }, 5, "8.7 × 10⁻⁴", "The chance that the learner is ahead of Kelly is 0.011, then 0.003, then $8.7 \\times 10^{-4}$."],
+  ["5.5", 10000, { p: 0.7 }, 0, "69.4", "The typical gap is 69.4, the number of the second answer below, and the ceiling is 87.1."],
+  ["5.5", 10000, { p: 0.7 }, 2, "87.1", "The typical gap is 69.4, the number of the second answer below, and the ceiling is 87.1."],
+
+  ["5.6", 1000, { p: 0.6, K: 5 }, 0, "21.1", "The typical gap with the list reads 21.1, 66.0, 91.0, then $101 - 0.066$ at 50,000 tosses and $101 - 7.0 \\times 10^{-6}$ at 100,000."],
+  ["5.6", 10000, { p: 0.6, K: 5 }, 0, "66.0", "The typical gap with the list reads 21.1, 66.0, 91.0, then $101 - 0.066$ at 50,000 tosses and $101 - 7.0 \\times 10^{-6}$ at 100,000."],
+  ["5.6", 20000, { p: 0.6, K: 5 }, 0, "91.0", "The typical gap with the list reads 21.1, 66.0, 91.0, then $101 - 0.066$ at 50,000 tosses and $101 - 7.0 \\times 10^{-6}$ at 100,000."],
+  ["5.6", 50000, { p: 0.6, K: 5 }, 0, "101 − 0.066", "The typical gap with the list reads 21.1, 66.0, 91.0, then $101 - 0.066$ at 50,000 tosses and $101 - 7.0 \\times 10^{-6}$ at 100,000."],
+  ["5.6", 100000, { p: 0.6, K: 5 }, 0, "101 − 7.0 × 10⁻⁶", "The typical gap with the list reads 21.1, 66.0, 91.0, then $101 - 0.066$ at 50,000 tosses and $101 - 7.0 \\times 10^{-6}$ at 100,000."],
+  ["5.6", 1000, { p: 0.6, K: 5 }, 1, "20.9", "The learner's reads 20.9, 64.8, 91.6, 145 and 205."],
+  ["5.6", 10000, { p: 0.6, K: 5 }, 1, "64.8", "The learner's reads 20.9, 64.8, 91.6, 145 and 205."],
+  ["5.6", 20000, { p: 0.6, K: 5 }, 1, "91.6", "The learner's reads 20.9, 64.8, 91.6, 145 and 205."],
+  ["5.6", 50000, { p: 0.6, K: 5 }, 1, "145", "The learner's reads 20.9, 64.8, 91.6, 145 and 205."],
+  ["5.6", 100000, { p: 0.6, K: 5 }, 1, "205", "The learner's reads 20.9, 64.8, 91.6, 145 and 205."],
+  ["5.6", 1000, { p: 0.6, K: 5 }, 2, "0", "The chance that the list does better reads 0 at 1,000 tosses, then 0.31, 0.54, 0.73 and 0.83."],
+  ["5.6", 10000, { p: 0.6, K: 5 }, 2, "0.31", "The chance that the list does better reads 0 at 1,000 tosses, then 0.31, 0.54, 0.73 and 0.83."],
+  ["5.6", 20000, { p: 0.6, K: 5 }, 2, "0.54", "The chance that the list does better reads 0 at 1,000 tosses, then 0.31, 0.54, 0.73 and 0.83."],
+  ["5.6", 50000, { p: 0.6, K: 5 }, 2, "0.73", "The chance that the list does better reads 0 at 1,000 tosses, then 0.31, 0.54, 0.73 and 0.83."],
+  ["5.6", 100000, { p: 0.6, K: 5 }, 2, "0.83", "The chance that the list does better reads 0 at 1,000 tosses, then 0.31, 0.54, 0.73 and 0.83."],
+  ["5.6", 1000, { p: 0.6, K: 5 }, 0, "21.1", "21.1 against 20.9"],
+  ["5.6", 1000, { p: 0.6, K: 5 }, 1, "20.9", "21.1 against 20.9"],
+  ["5.6", 20000, { p: 0.6, K: 5 }, 0, "91.0", "after 20,000 tosses, where the gap is 91.0"],
+  ["5.6", 10000, { p: 0.6, K: 5 }, 2, "0.31", "It is 0.31 after 10,000 tosses, 0.54 after 20,000 and 0.83 after 100,000."],
+  ["5.6", 100, { p: 0.6, K: 2 }, 0, "6 − 0.0091", "At 100 tosses the typical gap is $6 - 0.0091$, and the chance that the list does better than the learner is 0.53."],
+  ["5.6", 100, { p: 0.6, K: 2 }, 2, "0.53", "At 100 tosses the typical gap is $6 - 0.0091$, and the chance that the list does better than the learner is 0.53."],
+  ["5.6", 1000, { p: 0.6, K: 2 }, 0, "6 − 1.8 × 10⁻³⁴", "At 1,000 tosses the gap is $6 - 1.8 \\times 10^{-34}$, and the chance is 0.91."],
+  ["5.6", 1000, { p: 0.6, K: 2 }, 2, "0.91", "At 1,000 tosses the gap is $6 - 1.8 \\times 10^{-34}$, and the chance is 0.91."],
+  ["5.6", 1000, { p: 0.6, K: 2 }, 0, "6 − 1.8 × 10⁻³⁴", "| typically $6 - 1.8 \\times 10^{-34}$ | closes in on 6 |"],
+  ["5.6", 100, { p: 0.6, K: 1 }, 0, "16.8", "At 100 tosses the typical gap is 16.8, against the learner's 6.74, and the chance that the list does better is 0.14."],
+  ["5.6", 100, { p: 0.6, K: 1 }, 1, "6.74", "At 100 tosses the typical gap is 16.8, against the learner's 6.74, and the chance that the list does better is 0.14."],
+  ["5.6", 100, { p: 0.6, K: 1 }, 2, "0.14", "At 100 tosses the typical gap is 16.8, against the learner's 6.74, and the chance that the list does better is 0.14."],
+  ["5.6", 1000, { p: 0.6, K: 1 }, 0, "2.8 × 10⁹", "At 1,000 tosses the gap is $2.8 \\times 10^9$, and the chance is $2.3 \\times 10^{-6}$."],
+  ["5.6", 1000, { p: 0.6, K: 1 }, 2, "2.3 × 10⁻⁶", "At 1,000 tosses the gap is $2.8 \\times 10^9$, and the chance is $2.3 \\times 10^{-6}$."],
+  ["5.6", 1000, { p: 0.6, K: 1 }, 0, "2.8 × 10⁹", "= 5\\,e^{1{,}000 \\times 0.0201} = 2.8 \\times 10^9$."],
+  ["5.6", 1000, { p: 0.6, K: 1 }, 0, "2.8 × 10⁹", "| typically $2.8 \\times 10^9$ | grows without limit"],
+  ["5.6", 100000, { p: 0.6, K: 6 }, 0, "206", "The typical gap is 206, and the learner's 205, and the chance that the list does better is 0."],
+  ["5.6", 100000, { p: 0.6, K: 6 }, 1, "205", "The typical gap is 206, and the learner's 205, and the chance that the list does better is 0."],
+  ["5.6", 100000, { p: 0.6, K: 6 }, 2, "0", "The typical gap is 206, and the learner's 205, and the chance that the list does better is 0."],
+  ["5.6", 1000, { p: 0.7, K: 1 }, 0, "3,014", "The lab shows the same 3,014 with 5 candidates, the coin at 70% and 1,000 tosses."],
+  ["5.6", 1000, { p: 0.6, K: 6 }, 3, "1,001", "With 1,001 candidates the gap closes in on 1,001 and never gets there"],
+];
+
+// [page, settings, tile, what the tile says as n grows, what the page says]
+const LIMITS = [
+  ["5.1", { p: 0.6, f: 0.3 }, 4, "grows without limit, by ×1.0110 a toss", "so the mean gap is $1.011^n$"],
+  ["5.2", { p: 0.6, a: 0.55 }, 2, "stops at 0.919", "That is enough: the sum stops, at 0.919."],
+  ["5.2", { p: 0.6, a: 1 }, 2, "stops at 0.161", "The sum stops at 0.161"],
+  ["5.2", { p: 0.6, a: 1 }, 3, "stops at 0.588", "the standard deviation at 0.588"],
+  ["5.2", { p: 0.6, a: 1 }, 4, "stops at 1.40", "the mean gap at 1.40"],
+  ["5.3", { p: 0.6, f: 0.2 }, 3, "stays 1", "your ratio stays ×1 for any $n$"],
+  ["5.4", { p: 0.6, p2: 0.4 }, 0, "closes in on 2, from below", "as close to 2 as you like, and never 2"],
+  ["5.5", { p: 0.6 }, 2, "grows without limit, like 0.81√n", "which is $0.81\\sqrt{n}$ on our coin"],
+  ["5.6", { p: 0.6, K: 5 }, 0, "closes in on 101, the length of the list", "| typically 21.1 | closes in on 101 |"],
+  ["5.6", { p: 0.6, K: 2 }, 0, "closes in on 6, the length of the list", "| closes in on 6 |"],
+  ["5.6", { p: 0.6, K: 1 }, 0, "grows without limit: 60% is not on the list", "grows without limit, like $5\\,e^{0.0201 n}$"],
+  ["5.6", { p: 0.6, K: 5 }, 2, "goes to 1", "the chance that the list does better goes to 1"],
 ];
 
 const texts = {};
@@ -511,6 +839,13 @@ for (const [id, n, P, k, want, says] of STEPS) {
   const spec = SPECS[id];
   const got = spec.tiles[k].value(n, P).replace(/[\u00a0\u202f]/g, " ");
   holds(`${id} at n = ${n}, ${JSON.stringify(P)}: "${spec.tiles[k].label}" reads ${got}, the step says ${want}`, got === want);
+  texts[id] ??= page(SLUG[id]);
+  holds(`${id}: the page says "${says}"`, texts[id].includes(says));
+}
+for (const [id, P, k, want, says] of LIMITS) {
+  const tile = SPECS[id].tiles[k];
+  const got = (tile.limit ?? tile.hint)(P);
+  holds(`${id}, ${JSON.stringify(P)}: "${tile.label}" says ${got} as n grows, the page needs ${want}`, got === want);
   texts[id] ??= page(SLUG[id]);
   holds(`${id}: the page says "${says}"`, texts[id].includes(says));
 }

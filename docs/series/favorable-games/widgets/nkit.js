@@ -1257,5 +1257,692 @@ SPECS["4.4"] = {
     },
   ],
 };
+// --- Part 5: the gap, and what it costs not to know the coin ---------------------------------
+// The gap is Kelly's money divided by yours, S*_n / S_n. For most gamblers of Part 5 it depends
+// only on the number of heads N_n, which is binomial, so its middle, its mean and its chances are
+// sums over the binomial distribution. The gamblers of Part 5.2 stake differently on every toss,
+// so their gap depends on which tosses were heads, and it is followed on a grid instead.
+
+const N5 = 100000;
+const shortfall = (f, p) => coinGrowth(kellyEven(p), p) - coinGrowth(f, p);
+// a gap, from its natural log: 1.22, 219, 2,190, 3.4 × 10⁶
+const fmtGap = (lv) => fmtMoney(lv).replace(/^×/, "");
+const notAhead = { p: 0, q: 1, logp: -Infinity, logq: 0 };
+const flip = (t) => ({ p: t.q, q: t.p, logp: t.logq, logq: t.logp });
+// a stake as a percentage, to two decimals at most: 24%, 20.4%, 20.04%
+const pct2 = (v) => String(Number((v * 100).toFixed(2))) + "%";
+
+// The middle number of heads: the smallest h with P(N_n <= h) >= 1/2.
+export function medianHeads(n, p) {
+  const upTo = (k) => headsAtLeast(n, k + 1, p).q; // P(N_n <= k)
+  let h = Math.floor(n * p);
+  while (h > 0 && upTo(h - 1) >= 0.5) h--;
+  while (upTo(h) < 0.5) h++;
+  return h;
+}
+
+// The heads that matter: within 12 standard deviations of np. The others have chances below
+// 10^-31 together.
+function heldHeads(n, p) {
+  const sd = Math.sqrt(n * p * (1 - p));
+  return [Math.max(0, Math.floor(n * p - 12 * sd) - 2), Math.min(n, Math.ceil(n * p + 12 * sd) + 2)];
+}
+
+// A gap that is a function of the number of heads, given by its log, lg(h). Returns the typical
+// gap (line the games up by their gap and take the one in the middle), the log of the mean gap,
+// the mean of the log, and the chance that the gap is below each level.
+function gapStats(n, p, lg, levels = []) {
+  const [lo, hi] = heldHeads(n, p);
+  const rows = [];
+  for (let h = lo; h <= hi; h++) rows.push([lg(h), logPmf(n, h, p), h]);
+  const logMean = lse(rows.map(([g, w]) => g + w));
+  let meanLog = 0;
+  for (const [g, w] of rows) if (w > -745) meanLog += Math.exp(w) * g;
+  // a chance below a level that every game is below is exactly 1, not a sum that rounds past it
+  const below = levels.map((c) => {
+    if (rows.every(([g]) => g < Math.log(c) - 1e-12)) return 1;
+    return Math.min(1, rows.reduce((s, [g, w]) => (g < Math.log(c) - 1e-12 ? s + Math.exp(w) : s), 0));
+  });
+  rows.sort((x, y) => y[0] - x[0]);
+  let mass = 0;
+  let [middle, , middleH] = rows[rows.length - 1];
+  for (const [g, w, h] of rows) {
+    mass += Math.exp(w);
+    if (mass >= 0.5) {
+      middle = g;
+      middleH = h;
+      break;
+    }
+  }
+  return { middle, middleH, logMean, meanLog, below };
+}
+
+// a small cache for the sums over the heads, which several series and tiles share
+const statCache = new Map();
+function cached(key, make) {
+  if (!statCache.has(key)) {
+    if (statCache.size > 4000) statCache.clear();
+    statCache.set(key, make());
+  }
+  return statCache.get(key);
+}
+
+// Part 5.1: two gamblers against Kelly. You stake f on every toss. The sitter-out plays like
+// Kelly but sits out tosses 1, 2, 4, 8, ..., which by toss n makes floor(log2 n) + 1 tosses.
+export function missesBy(n) {
+  let m = 0;
+  while (2 ** m <= n) m++;
+  return m;
+}
+export function sitter(n, p) {
+  return cached(`sit ${n} ${p}`, () => {
+    const m = missesBy(n);
+    const q = 1 - p;
+    // the gap is Kelly's money on the missed tosses alone, (2p)^h (2q)^(m - h) after h heads
+    const lg = (h) => h * Math.log(2 * p) + (m - h) * Math.log(2 * q);
+    const typical = lg(medianHeads(m, p));
+    const logMean = m * Math.log(2 * p * p + 2 * q * q);
+    if (p <= 0.5 + 1e-12) return { m, typical, logMean, ahead: notAhead };
+    // ahead of Kelly: the gap is below 1, which takes fewer than a share s of heads
+    const t = (m * -Math.log(2 * q)) / (Math.log(2 * p) - Math.log(2 * q));
+    return { m, typical, logMean, ahead: flip(headsAtLeast(m, Math.ceil(t - 1e-9), p)) };
+  });
+}
+export function steady(n, f, p) {
+  return cached(`std ${n} ${f} ${p}`, () => {
+    const q = 1 - p;
+    const lg = (h) => h * Math.log((2 * p) / (1 + f)) + (n - h) * Math.log((2 * q) / (1 - f));
+    const typical = lg(medianHeads(n, p));
+    const logMean = n * Math.log((2 * p * p) / (1 + f) + (2 * q * q) / (1 - f));
+    const ahead = isKelly(f, p) ? notAhead : ratioAtLeast(n, f, p, 1);
+    return { typical, logMean, ahead };
+  });
+}
+
+SPECS["5.1"] = {
+  title: "As n grows: a stake that is off on every toss, and a gambler who sits out a few",
+  note:
+    "Two gamblers against Kelly, on a coin at even money. You stake f on every toss. The sitter-out plays like Kelly, but sits out tosses 1, 2, 4, 8 and so on. Top, on a log scale: the gap of each, which is Kelly's money divided by theirs. Solid is the typical gap, the gap of the game in the middle, and dashed is the mean gap. Bottom: the chance that each one is ahead of Kelly, with a gap below 1. The tosses run on a log scale, up to a million.",
+  n: { label: "Tosses, n", max: 1000000, value: 1000 },
+  params: [P3_SLIDER, F_SLIDER(0.3, 0.9)],
+  panels: [
+    {
+      kind: "log",
+      label: "the gap",
+      hline: 0,
+      series: [
+        { label: "you", colour: "c1", f: (n, P) => steady(n, P.f, P.p).typical },
+        { label: "your mean", colour: "c1", dash: true, f: (n, P) => steady(n, P.f, P.p).logMean },
+        { label: "sitter-out", colour: "c2", f: (n, P) => sitter(n, P.p).typical },
+        { label: "sitter-out's mean", colour: "c2", dash: true, f: (n, P) => sitter(n, P.p).logMean },
+      ],
+    },
+    {
+      kind: "prob",
+      label: "chance of being ahead of Kelly",
+      series: [
+        { label: "you", colour: "c1", f: (n, P) => steady(n, P.f, P.p).ahead.p },
+        { label: "sitter-out", colour: "c2", f: (n, P) => sitter(n, P.p).ahead.p },
+      ],
+    },
+  ],
+  tiles: [
+    { label: "Tosses sat out so far", value: (n) => String(missesBy(n)), limit: () => "grows without limit, by 1 each time n doubles" },
+    {
+      label: "The sitter-out's typical gap",
+      value: (n, P) => fmtGap(sitter(n, P.p).typical),
+      limit: (P) => (P.p > 0.5 + 1e-9 ? `grows without limit, about like n to the power ${(growthStar(P.p) / Math.LN2).toFixed(3)}` : "stays 1"),
+    },
+    {
+      label: "The sitter-out's chance of being ahead of Kelly",
+      value: (n, P) => fmtChance(sitter(n, P.p).ahead),
+      limit: (P) => (P.p > 0.5 + 1e-9 ? "goes to 0, very slowly" : "stays 0"),
+    },
+    {
+      label: "Your typical gap",
+      value: (n, P) => fmtGap(steady(n, P.f, P.p).typical),
+      limit: (P) => (isKelly(P.f, P.p) ? "stays 1" : `grows without limit, by about ×${Math.exp(shortfall(P.f, P.p)).toFixed(4)} a toss`),
+    },
+    {
+      label: "Your mean gap",
+      value: (n, P) => fmtGap(steady(n, P.f, P.p).logMean),
+      limit: (P) => {
+        const q = 1 - P.p;
+        const c = (2 * P.p * P.p) / (1 + P.f) + (2 * q * q) / (1 - P.f);
+        return isKelly(P.f, P.p) ? "stays 1" : `grows without limit, by ×${c.toFixed(4)} a toss`;
+      },
+    },
+    {
+      label: "Your chance of being ahead of Kelly",
+      value: (n, P) => fmtChance(steady(n, P.f, P.p).ahead),
+      limit: (P) => (isKelly(P.f, P.p) ? "stays 0" : "goes to 0"),
+    },
+  ],
+};
+
+// Part 5.2: a gambler who stakes f* + 0.4/k^a on toss k. The slow gambler of the page has a = 1/2,
+// and the fast one a = 1. The log of the gap is a sum of independent steps, one a toss, so its mean
+// and variance are sums, and the mean gap is a product of one mean a toss. The stakes differ from
+// toss to toss, so the gap depends on which tosses were heads, and the chance that its log is below
+// 0 needs its whole distribution. The first 12 tosses are taken exactly, all 4,096 ways that they
+// can land, and so are the next 8 up to toss 20. From toss 21 on, the steps after toss 12 are many
+// and small, and their sum is close to a normal distribution, with a correction for its skew
+// (Edgeworth's).
+const START5 = 0.4;
+const EXACT = 12;
+const powerStake = (k, p, a) => kellyEven(p) + START5 / Math.pow(k, a);
+// the normal distribution: its density, and its chance below z, from erfc (Numerical Recipes'
+// erfcc, with a relative error below 1.2 × 10⁻⁷)
+const normalDensity = (z) => Math.exp(-z * z / 2) / Math.sqrt(2 * Math.PI);
+function normalBelow(z) {
+  const x = Math.abs(z) / Math.SQRT2;
+  const t = 1 / (1 + 0.5 * x);
+  const r =
+    t *
+    Math.exp(
+      -x * x - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))),
+    );
+  return z < 0 ? r / 2 : 1 - r / 2;
+}
+let powerMemo = { key: "", value: null };
+export function powerCurve(p, a, N = N4) {
+  const key = [p, a, N].join();
+  if (powerMemo.key === key) return powerMemo.value;
+  const q = 1 - p;
+  const sum = new Float64Array(N + 1);
+  const sd = new Float64Array(N + 1);
+  const logMean = new Float64Array(N + 1);
+  // the mean, variance and third cumulant of the steps after toss 12
+  const rest = { m: new Float64Array(N + 1), v: new Float64Array(N + 1), k3: new Float64Array(N + 1) };
+  let atoms = [[0, 1]];
+  const early = [0];
+  const steps = [];
+  let s = 0;
+  let vr = 0;
+  let lm = 0;
+  for (let k = 1; k <= N; k++) {
+    const f = powerStake(k, p, a);
+    const A = Math.log((2 * p) / (1 + f));
+    const B = Math.log((2 * q) / (1 - f));
+    s += shortfall(f, p);
+    vr += p * q * (A - B) ** 2;
+    lm += Math.log(p * Math.exp(A) + q * Math.exp(B));
+    if (k <= 2 * EXACT) steps.push([A, B]);
+    sum[k] = s;
+    sd[k] = Math.sqrt(vr);
+    logMean[k] = lm;
+    if (k <= EXACT) {
+      atoms = atoms.flatMap(([x, w]) => [
+        [x + A, w * p],
+        [x + B, w * q],
+      ]);
+      early.push(atoms.reduce((t, [x, w]) => (x < -1e-12 ? t + w : t), 0));
+    }
+    rest.m[k] = (k > EXACT ? rest.m[k - 1] : 0) + (k > EXACT ? p * A + q * B : 0);
+    rest.v[k] = (k > EXACT ? rest.v[k - 1] : 0) + (k > EXACT ? p * q * (A - B) ** 2 : 0);
+    rest.k3[k] = (k > EXACT ? rest.k3[k - 1] : 0) + (k > EXACT ? p * q * (q - p) * (A - B) ** 3 : 0);
+  }
+  const memo = new Map();
+  const ahead = (n) => {
+    if (n <= EXACT) return early[n];
+    if (!memo.has(n) && n <= 20) {
+      // too few steps after toss 12 for the normal curve: take them exactly too
+      let later = [[0, 1]];
+      for (const [A, B] of steps.slice(EXACT, n))
+        later = later.flatMap(([x, w]) => [
+          [x + A, w * p],
+          [x + B, w * q],
+        ]);
+      let below = 0;
+      for (const [x, w] of atoms) for (const [y, u] of later) if (x + y < -1e-12) below += w * u;
+      memo.set(n, below);
+    }
+    if (!memo.has(n)) {
+      const sR = Math.sqrt(rest.v[n]);
+      const g = rest.k3[n] / sR ** 3;
+      let below = 0;
+      for (const [x, w] of atoms) {
+        const z = (-x - rest.m[n]) / sR;
+        below += w * (normalBelow(z) - (normalDensity(z) * g * (z * z - 1)) / 6);
+      }
+      memo.set(n, Math.min(1, Math.max(0, below)));
+    }
+    return memo.get(n);
+  };
+  const out = { sum, sd, logMean, ahead };
+  powerMemo = { key, value: out };
+  return out;
+}
+
+// Where the sums stop, for a > 1/2: the first million terms, and the rest from the shortfall near
+// Kelly's stake, (f - f*)^2/(8pq), summed as an integral.
+let limitMemo = { key: "", value: null };
+export function powerLimits(p, a) {
+  const key = [p, a].join();
+  if (limitMemo.key === key) return limitMemo.value;
+  const q = 1 - p;
+  const K = 1000000;
+  let sum = 0;
+  let vr = 0;
+  let lm = 0;
+  for (let k = 1; k <= K; k++) {
+    const f = powerStake(k, p, a);
+    const A = Math.log((2 * p) / (1 + f));
+    const B = Math.log((2 * q) / (1 - f));
+    sum += shortfall(f, p);
+    vr += p * q * (A - B) ** 2;
+    lm += Math.log(p * Math.exp(A) + q * Math.exp(B));
+  }
+  // sum over k > K of k^-2a, as the integral from K, less half the first term
+  const tail = Math.pow(K, 1 - 2 * a) / (2 * a - 1) - Math.pow(K, -2 * a) / 2;
+  const c = START5 * START5 * tail;
+  const out = { sum: sum + c / (8 * p * q), sd: Math.sqrt(vr + c / (4 * p * q)), logMean: lm + c / (4 * p * q) };
+  limitMemo = { key, value: out };
+  return out;
+}
+
+const fmtCost = (v) => (v <= 0 ? "0" : v >= 0.001 ? String(Number(v.toPrecision(2))) : sci(Math.log10(v)));
+const settles = (P) => P.a > 0.5 + 1e-9;
+
+SPECS["5.2"] = {
+  title: "As n grows: stakes that close in on Kelly's, slowly or fast",
+  note:
+    "On toss k you stake Kelly's stake f* = p − q, plus 40% divided by k to the power on the slider. With the power 0.5 you are the slow gambler of the page, who adds 40%/√k, and with the power 1 the fast one, who adds 40%/k. Top: the log of the gap. The line is its mean, which is the sum of your shortfalls so far, and the band reaches one standard deviation either side. Dashed: the log of the mean gap. Bottom: the chance that you are ahead of Kelly, with a gap below 1. The tosses run on a log scale.",
+  n: { label: "Tosses, n", max: N4, value: 100 },
+  params: [P3_SLIDER, { key: "a", label: "The power of k in your stake", min: 0.4, max: 1.5, step: 0.05, value: 0.5, fmt: two }],
+  panels: [
+    {
+      kind: "lin",
+      label: "the log of the gap",
+      hline: 0,
+      band: { colour: "c1", f: (n, P) => [powerCurve(P.p, P.a).sum[n] - powerCurve(P.p, P.a).sd[n], powerCurve(P.p, P.a).sum[n] + powerCurve(P.p, P.a).sd[n]] },
+      series: [
+        { label: "its mean: the sum of the shortfalls", colour: "c1", f: (n, P) => powerCurve(P.p, P.a).sum[n] },
+        { label: "the log of the mean gap", colour: "c3", dash: true, f: (n, P) => powerCurve(P.p, P.a).logMean[n] },
+      ],
+    },
+    { kind: "prob", label: "chance of being ahead of Kelly", series: [{ label: "you", colour: "c1", f: (n, P) => powerCurve(P.p, P.a).ahead(n) }] },
+  ],
+  tiles: [
+    {
+      label: "Your stake on toss n",
+      value: (n, P) => pct2(powerStake(n, P.p, P.a)),
+      limit: (P) => `closes in on Kelly's ${pct2(kellyEven(P.p))}`,
+    },
+    {
+      label: "The shortfall of toss n",
+      value: (n, P) => fmtCost(shortfall(powerStake(n, P.p, P.a), P.p)),
+      limit: (P) => `goes to 0, about like 1/n to the power ${(2 * P.a).toFixed(1)}`,
+    },
+    {
+      label: "The sum of your shortfalls: the mean of the log of the gap",
+      value: (n, P) => powerCurve(P.p, P.a).sum[n].toFixed(3),
+      limit: (P) =>
+        settles(P)
+          ? `stops at ${powerLimits(P.p, P.a).sum.toFixed(3)}`
+          : P.a > 0.5 - 1e-9
+            ? `grows without limit, by about ${((START5 * START5 * Math.LN10) / (8 * P.p * (1 - P.p))).toFixed(2)} each time n grows tenfold`
+            : "grows without limit",
+    },
+    {
+      label: "The standard deviation of the log of the gap",
+      value: (n, P) => powerCurve(P.p, P.a).sd[n].toFixed(3),
+      limit: (P) => (settles(P) ? `stops at ${powerLimits(P.p, P.a).sd.toFixed(3)}` : "grows without limit, more slowly than the mean"),
+    },
+    {
+      label: "Your mean gap",
+      value: (n, P) => fmtGap(powerCurve(P.p, P.a).logMean[n]),
+      limit: (P) => (settles(P) ? `stops at ${fmtGap(powerLimits(P.p, P.a).logMean)}` : "grows without limit"),
+    },
+    {
+      label: "Your chance of being ahead of Kelly",
+      value: (n, P) => fmtChance(chanceOf(powerCurve(P.p, P.a).ahead(n))),
+      limit: (P) => (settles(P) ? "levels off above 0" : "goes to 0, very slowly"),
+    },
+  ],
+};
+
+// a factor to four significant figures, so that an interest of ×1.0016 does not read as ×1.00
+const fmtFactor = (lv) => (Math.abs(lv / Math.LN10) < 2 ? "×" + String(Number(Math.exp(lv).toPrecision(4))) : fmtMoney(lv));
+
+// Part 5.3: you stake f on every toss, and the helper stakes h = (f + f*)/2. Toss by toss,
+// (the helper's ratio to Kelly)^2 = your ratio to Kelly × the interest, and after n tosses each
+// of the three is a power of the heads times a power of the tails.
+function helperSteps(f, p) {
+  const k = kellyEven(p);
+  const h = (f + k) / 2;
+  return {
+    h,
+    iH: 2 * Math.log1p(h) - Math.log1p(f) - Math.log1p(k),
+    iT: 2 * Math.log1p(-h) - Math.log1p(-f) - Math.log1p(-k),
+    hH: 2 * (Math.log1p(h) - Math.log1p(k)),
+    hT: 2 * (Math.log1p(-h) - Math.log1p(-k)),
+  };
+}
+// All three in the typical game. Each moves one way with the heads, so the typical game for each
+// is the game with the middle number of heads, and the line holds there too.
+export function helperAt(n, f, p) {
+  return cached(`hlp ${n} ${f} ${p}`, () => {
+    const s = helperSteps(f, p);
+    const { a, b } = ratioSteps(f, p);
+    const m = medianHeads(n, p);
+    return {
+      ...s,
+      sure: n * Math.min(s.iH, s.iT),
+      interest: m * s.iH + (n - m) * s.iT,
+      helper2: m * s.hH + (n - m) * s.hT,
+      ratio: isKelly(f, p) ? 0 : m * a + (n - m) * b,
+      level: ratioAtLeast(n, f, p, 1),
+      helperLevel: ratioAtLeast(n, s.h, p, 1),
+      // Your ratio is the helper's squared ratio divided by the interest, which is at least
+      // e^(sure) from toss n on. So a ratio of 1 or more at some toss after n needs the helper's
+      // ratio to reach e^(sure/2), and by Ville's inequality that has a chance of at most e^(-sure/2).
+      everAgain: Math.min(1, Math.exp((-n * Math.min(s.iH, s.iT)) / 2)),
+    };
+  });
+}
+
+SPECS["5.3"] = {
+  title: "As n grows: the interest, the helper and your ratio",
+  note:
+    "You stake f on every toss of a coin at even money, Kelly stakes f*, and the helper stakes halfway between. Top, on a log scale, in the typical game, the one with the middle number of heads: all the interest so far, the helper's ratio to Kelly squared, and your ratio to Kelly, which is the second divided by the first. Dashed: the interest that is sure to come in, however the coin lands. Bottom: the chance that your ratio to Kelly is 1 or more right after toss n, and the chance that the helper's is. Dashed: a bound on the chance that yours is ever 1 or more again after toss n. The tosses run on a log scale.",
+  n: { label: "Tosses, n", max: N4, value: 1000 },
+  params: [P3_SLIDER, F_SLIDER(0.3, 0.95)],
+  panels: [
+    {
+      kind: "log",
+      label: "in the typical game",
+      hline: 0,
+      series: [
+        { label: "the interest", colour: "c3", f: (n, P) => helperAt(n, P.f, P.p).interest },
+        { label: "sure interest", colour: "c3", dash: true, f: (n, P) => helperAt(n, P.f, P.p).sure },
+        { label: "helper's ratio, squared", colour: "c2", f: (n, P) => helperAt(n, P.f, P.p).helper2 },
+        { label: "your ratio", colour: "c1", f: (n, P) => helperAt(n, P.f, P.p).ratio },
+      ],
+    },
+    {
+      kind: "prob",
+      label: "chance of a ratio to Kelly of 1 or more",
+      series: [
+        { label: "yours", colour: "c1", f: (n, P) => helperAt(n, P.f, P.p).level.p },
+        { label: "yours, ever again, at most", colour: "c1", dash: true, f: (n, P) => helperAt(n, P.f, P.p).everAgain },
+        { label: "the helper's", colour: "c2", f: (n, P) => helperAt(n, P.f, P.p).helperLevel.p },
+      ],
+    },
+  ],
+  tiles: [
+    {
+      label: "The interest of a head, and of a tail",
+      value: (n, P) => {
+        const s = helperSteps(P.f, P.p);
+        return `×${Math.exp(s.iH).toFixed(4)} and ×${Math.exp(s.iT).toFixed(4)}`;
+      },
+      hint: () => "more than 1 either way, unless you stake what Kelly stakes",
+    },
+    {
+      label: "All the interest so far, at least",
+      value: (n, P) => fmtFactor(helperAt(n, P.f, P.p).sure),
+      limit: (P) => (isKelly(P.f, P.p) ? "stays 1" : "grows without limit"),
+    },
+    {
+      label: "All the interest, in the typical game",
+      value: (n, P) => fmtFactor(helperAt(n, P.f, P.p).interest),
+      limit: (P) => (isKelly(P.f, P.p) ? "stays 1" : "grows without limit"),
+    },
+    {
+      label: "Your ratio to Kelly, in the typical game",
+      value: (n, P) => fmtFactor(helperAt(n, P.f, P.p).ratio),
+      limit: (P) => (isKelly(P.f, P.p) ? "stays 1" : "sinks to 0"),
+    },
+    {
+      label: "Chance that your ratio to Kelly is 1 or more",
+      value: (n, P) => fmtChance(helperAt(n, P.f, P.p).level),
+      limit: (P) => (isKelly(P.f, P.p) ? "stays 1" : "goes to 0"),
+    },
+    {
+      label: "Chance that it is ever 1 or more again, after toss n, at most",
+      value: (n, P) => fmtChance(chanceOf(helperAt(n, P.f, P.p).everAgain)),
+      limit: (P) => (isKelly(P.f, P.p) ? "stays 1" : "goes to 0"),
+    },
+  ],
+};
+
+// Part 5.4: the splitter, with the true coin p and one other candidate p2. The other candidate's
+// Kelly gambler holds R times what Kelly holds, with log R = h log(p2/p) + t log(q2/q) after h
+// heads and t tails, and the gap is 2/(1 + R).
+const softplus = (x) => (x > 0 ? x + Math.log1p(Math.exp(-x)) : Math.log1p(Math.exp(x)));
+const otherLogRatio = (n, h, p, p2) => h * Math.log(p2 / p) + (n - h) * Math.log((1 - p2) / (1 - p));
+export function splitterAt(n, p, p2) {
+  return cached(`spl ${n} ${p} ${p2}`, () => {
+    if (Math.abs(p - p2) < 1e-9) return { same: true, typical: 0, typicalUnder2: 0, logMean: 0, meanUnder2: 0, meanLog: 0, stake: kellyEven(p), level: chanceOf(1) };
+    const lR = otherLogRatio(n, medianHeads(n, p), p, p2);
+    const share = 1 / (1 + Math.exp(-lR)); // the other gambler's share of your money
+    // the gap is 2/(1 + R), and 2 minus the gap is 2R/(1 + R)
+    const under2 = (x) => Math.LN2 + x - softplus(x);
+    const stats = gapStats(n, p, (h) => Math.LN2 - softplus(otherLogRatio(n, h, p, p2)));
+    const [lo, hi] = heldHeads(n, p);
+    const rows = [];
+    for (let h = lo; h <= hi; h++) rows.push(under2(otherLogRatio(n, h, p, p2)) + logPmf(n, h, p));
+    // level with Kelly or ahead: R >= 1
+    const slope = Math.log(p2 / p) - Math.log((1 - p2) / (1 - p));
+    const t = (-n * Math.log((1 - p2) / (1 - p))) / slope;
+    const level = slope > 0 ? headsAtLeast(n, Math.ceil(t - 1e-9), p) : flip(headsAtLeast(n, Math.floor(t + 1e-9) + 1, p));
+    return {
+      same: false,
+      typical: Math.LN2 - softplus(lR),
+      typicalUnder2: under2(lR),
+      logMean: stats.logMean,
+      meanUnder2: lse(rows),
+      meanLog: stats.meanLog,
+      stake: (2 * p - 1) * (1 - share) + (2 * p2 - 1) * share,
+      level,
+    };
+  });
+}
+// a gap just below 2, given by the log of 2 minus it: 1.385, or 2 − 1.0 × 10⁻⁶
+const fmtUnder2 = (lu) => (Math.exp(lu) < 0.0005 ? "2 − " + sci(lu / Math.LN10) : (2 - Math.exp(lu)).toFixed(3));
+const wrongRate = (p, p2) => p * Math.log(p / p2) + (1 - p) * Math.log((1 - p) / (1 - p2));
+const onSide = (v) => (Math.abs(v) < 5e-5 ? "nothing" : pct2(Math.abs(v)) + (v > 0 ? " on heads" : " on tails"));
+
+SPECS["5.4"] = {
+  title: "As n grows: the splitter's gap closes in on 2",
+  note:
+    "The coin lands heads with chance p, and you know only that p is one of two candidates. You give half of your dollar to a Kelly gambler for each. Top: your gap to Kelly, who knows the coin, in the typical game, and the mean gap. Neither ever gets to the dashed line at 2. Bottom: the chance that you are level with Kelly or ahead, which happens when the other candidate's gambler holds at least as much as the right one. The tosses run on a log scale.",
+  n: { label: "Tosses, n", max: N4, value: 100 },
+  params: [P3_SLIDER, { key: "p2", label: "The other candidate's chance of heads", min: 0.25, max: 0.75, step: 0.01, value: 0.4, fmt: two }],
+  panels: [
+    {
+      kind: "lin",
+      label: "the gap",
+      hline: 2,
+      series: [
+        { label: "typical", colour: "c1", f: (n, P) => Math.exp(splitterAt(n, P.p, P.p2).typical) },
+        { label: "mean", colour: "c3", dash: true, f: (n, P) => Math.exp(splitterAt(n, P.p, P.p2).logMean) },
+      ],
+    },
+    { kind: "prob", label: "chance of being level with Kelly or ahead", series: [{ label: "you", colour: "c1", f: (n, P) => splitterAt(n, P.p, P.p2).level.p }] },
+  ],
+  tiles: [
+    {
+      label: "Your typical gap",
+      value: (n, P) => fmtUnder2(splitterAt(n, P.p, P.p2).typicalUnder2),
+      limit: (P) => (Math.abs(P.p - P.p2) < 1e-9 ? "stays 1" : "closes in on 2, from below"),
+    },
+    {
+      label: "Your mean gap",
+      value: (n, P) => fmtUnder2(splitterAt(n, P.p, P.p2).meanUnder2),
+      limit: (P) => (Math.abs(P.p - P.p2) < 1e-9 ? "stays 1" : "closes in on 2, from below"),
+    },
+    {
+      label: "The mean of the log of the gap",
+      value: (n, P) => splitterAt(n, P.p, P.p2).meanLog.toFixed(3),
+      limit: (P) => (Math.abs(P.p - P.p2) < 1e-9 ? "stays 0" : "closes in on log 2 = 0.693"),
+    },
+    {
+      label: "Your stake, in the typical game",
+      value: (n, P) => onSide(splitterAt(n, P.p, P.p2).stake),
+      limit: (P) => `closes in on Kelly's ${onSide(2 * P.p - 1)}`,
+    },
+    {
+      label: "Chance that you are level with Kelly or ahead",
+      value: (n, P) => fmtChance(splitterAt(n, P.p, P.p2).level),
+      limit: (P) => (Math.abs(P.p - P.p2) < 1e-9 ? "stays 1" : "goes to 0"),
+    },
+    {
+      label: "The shortfall of the other candidate's Kelly stake",
+      value: (n, P) => wrongRate(P.p, P.p2).toFixed(4),
+      hint: () => "how fast, in logs a toss, the money leaves the wrong gambler",
+    },
+  ],
+};
+
+// Part 5.5: the learner, with Laplace's rule. After h heads in n tosses the gap is (n + 1) times
+// the binomial chance of h heads.
+const learnerLog = (n, h, p) => Math.log(n + 1) + logPmf(n, h, p);
+export function learnerAt(n, p) {
+  return cached(`lrn ${n} ${p}`, () => {
+    const s = gapStats(n, p, (h) => learnerLog(n, h, p), [10, 1]);
+    const mode = Math.min(n, Math.floor((n + 1) * p));
+    return { typical: s.middle, logMean: s.logMean, meanLog: s.meanLog, largest: learnerLog(n, mode, p), below10: s.below[0], below1: s.below[1] };
+  });
+}
+const rootRule = (c, p) => `${(c / Math.sqrt(p * (1 - p))).toFixed(2)}√n`;
+
+SPECS["5.5"] = {
+  title: "As n grows: the gap to the learner",
+  note:
+    "The learner guesses the chance of a head with Laplace's rule and stakes as if the guess were right. After h heads in n tosses, the gap to Kelly is n + 1 times the binomial chance of h heads, so it depends on the number of heads alone. Top, on a log scale: the typical gap, the mean gap, and the largest gap that any game can have after n tosses. Bottom: the chance that the gap is below 10, and the chance that it is below 1, with the learner ahead of Kelly. The tosses run on a log scale, up to 100,000.",
+  n: { label: "Tosses, n", max: N5, value: 1000 },
+  params: [P3_SLIDER],
+  panels: [
+    {
+      kind: "log",
+      label: "the gap",
+      hline: 0,
+      series: [
+        { label: "typical", colour: "c1", f: (n, P) => learnerAt(n, P.p).typical },
+        { label: "mean", colour: "c2", dash: true, f: (n, P) => learnerAt(n, P.p).logMean },
+        { label: "largest", colour: "c3", dash: true, f: (n, P) => learnerAt(n, P.p).largest },
+      ],
+    },
+    {
+      kind: "prob",
+      label: "chance",
+      series: [
+        { label: "gap below 10", colour: "c1", f: (n, P) => learnerAt(n, P.p).below10 },
+        { label: "below 1: ahead of Kelly", colour: "c2", f: (n, P) => learnerAt(n, P.p).below1 },
+      ],
+    },
+  ],
+  tiles: [
+    { label: "The typical gap", value: (n, P) => fmtGap(learnerAt(n, P.p).typical), limit: (P) => `grows without limit, like ${rootRule(0.318, P.p)}` },
+    { label: "The mean gap", value: (n, P) => fmtGap(learnerAt(n, P.p).logMean), limit: (P) => `grows without limit, like ${rootRule(0.282, P.p)}` },
+    { label: "The largest gap of any game", value: (n, P) => fmtGap(learnerAt(n, P.p).largest), limit: (P) => `grows without limit, like ${rootRule(0.399, P.p)}` },
+    {
+      label: "The mean of the log of the gap",
+      value: (n, P) => learnerAt(n, P.p).meanLog.toFixed(2),
+      limit: () => "grows like ½ log n: by 1.15 each time n grows tenfold",
+    },
+    { label: "Chance that the gap is below 10", value: (n, P) => fmtChance(chanceOf(learnerAt(n, P.p).below10)), limit: () => "goes to 0" },
+    { label: "Chance that the learner is ahead of Kelly", value: (n, P) => fmtChance(chanceOf(learnerAt(n, P.p).below1)), limit: () => "goes to 0, slowly" },
+  ],
+};
+
+// Part 5.6: a splitter with a list of K + 1 candidates, the coins with j/K heads for j = 0 to K.
+// After h heads in n tosses the gap is (K + 1) p^h q^t divided by the sum over the list of
+// θ^h (1 - θ)^t. The learner is the splitter whose list is every number between 0 and 1.
+export const LIST_KS = [2, 4, 5, 10, 20, 100, 1000];
+const powLog = (h, t, th) => (h === 0 ? 0 : h * Math.log(th)) + (t === 0 ? 0 : t * Math.log1p(-th));
+// The terms rise and then fall along the list, with the top near θ = h/n. They are added outward
+// from there until they are too small to count in double precision. With `under`, it returns the
+// log of the length of the list minus the gap instead, for a true coin on the list: that is the
+// share of the bottom that the other candidates hold, times the length.
+export function listLog(n, h, p, K, under = false) {
+  const t = n - h;
+  const j0 = Math.round((K * h) / n);
+  const jTrue = Math.round(p * K);
+  let top = -Infinity;
+  const terms = [];
+  const others = [];
+  for (const dir of [-1, 1])
+    for (let j = dir < 0 ? j0 : j0 + 1; j >= 0 && j <= K; j += dir) {
+      const v = powLog(h, t, j / K);
+      if (v > top) top = v;
+      terms.push(v);
+      if (j !== jTrue) others.push(v);
+      if (v < top - 745) break;
+    }
+  if (under) return Math.log(K + 1) + lse(others) - lse(terms);
+  return Math.log(K + 1) + powLog(h, t, p) - lse(terms);
+}
+// a gap just below its bound, given by the log of the bound minus it: 21.1, 101 − 0.066,
+// 101 − 7.0 × 10⁻⁶
+function fmtNear(bound, lu, lg) {
+  const d = Math.exp(lu);
+  const b = bound.toLocaleString("en-US");
+  return d < 0.001 ? `${b} − ${sci(lu / Math.LN10)}` : d < 0.5 ? `${b} − ${String(Number(d.toPrecision(2)))}` : fmtGap(lg);
+}
+export const onList = (p, K) => Math.abs(p * K - Math.round(p * K)) < 1e-9;
+export function listAt(n, p, K) {
+  return cached(`lst ${n} ${p} ${K}`, () => {
+    const s = gapStats(n, p, (h) => listLog(n, h, p, K));
+    const [lo, hi] = heldHeads(n, p);
+    let better = 0;
+    for (let h = lo; h <= hi; h++) if (listLog(n, h, p, K) < learnerLog(n, h, p) - 1e-12) better += Math.exp(logPmf(n, h, p));
+    // Gaps a hair below the length tie in double precision, so the games are lined up by how far
+    // below the length they are: the larger the gap, the smaller that distance.
+    const under = onList(p, K) ? listLog(n, gapStats(n, p, (h) => -listLog(n, h, p, K, true)).middleH, p, K, true) : NaN;
+    return { typical: s.middle, under, better };
+  });
+}
+
+SPECS["5.6"] = {
+  title: "As n grows: a list with an end, and the learner",
+  note:
+    "A splitter's list holds coins spread evenly from 0% to 100% heads (with 101 candidates, the coins with 0%, 1%, 2% and so on), and the splitter gives each candidate's Kelly gambler the same share of a dollar. The learner follows Laplace's rule. Top, on a log scale: the typical gap of each, and, dashed, the length of the list, which the splitter's gap never passes when the true coin is on the list. Bottom: the chance that the splitter's gap is smaller than the learner's, in the same game. The tosses run on a log scale, up to 100,000.",
+  n: { label: "Tosses, n", max: N5, value: 1000 },
+  params: [
+    P3_SLIDER,
+    { key: "K", label: "Candidates on the list", min: 0, max: LIST_KS.length - 1, step: 1, value: 5, fmt: (i) => (LIST_KS[i] + 1).toLocaleString("en-US") },
+  ],
+  panels: [
+    {
+      kind: "log",
+      label: "the gap",
+      hline: 0,
+      series: [
+        { label: "with the list", colour: "c3", f: (n, P) => listAt(n, P.p, LIST_KS[P.K]).typical },
+        { label: "the learner", colour: "c1", f: (n, P) => learnerAt(n, P.p).typical },
+        { label: "the length of the list", colour: "c3", dash: true, f: (n, P) => Math.log(LIST_KS[P.K] + 1) },
+      ],
+    },
+    { kind: "prob", label: "chance", series: [{ label: "the list does better than the learner", colour: "c3", f: (n, P) => listAt(n, P.p, LIST_KS[P.K]).better }] },
+  ],
+  tiles: [
+    {
+      label: "The typical gap with the list",
+      value: (n, P) => {
+        const a = listAt(n, P.p, LIST_KS[P.K]);
+        return Number.isNaN(a.under) ? fmtGap(a.typical) : fmtNear(LIST_KS[P.K] + 1, a.under, a.typical);
+      },
+      limit: (P) =>
+        onList(P.p, LIST_KS[P.K])
+          ? `closes in on ${(LIST_KS[P.K] + 1).toLocaleString("en-US")}, the length of the list`
+          : `grows without limit: ${pct2(P.p)} is not on the list`,
+    },
+    { label: "The learner's typical gap", value: (n, P) => fmtGap(learnerAt(n, P.p).typical), limit: (P) => `grows without limit, like ${rootRule(0.318, P.p)}` },
+    {
+      label: "Chance that the list does better than the learner",
+      value: (n, P) => fmtChance(chanceOf(listAt(n, P.p, LIST_KS[P.K]).better)),
+      limit: (P) => (onList(P.p, LIST_KS[P.K]) ? "goes to 1" : "goes to 0"),
+    },
+    {
+      label: "The most that the gap with the list can be",
+      value: (n, P) => (onList(P.p, LIST_KS[P.K]) ? (LIST_KS[P.K] + 1).toLocaleString("en-US") : "no limit"),
+      hint: (P) => (onList(P.p, LIST_KS[P.K]) ? "the length of the list: the true coin is on it" : "the true coin is not on the list"),
+    },
+  ],
+};
+
 
 export { coinGrowth, criticalFraction, kellyFraction, growthStar, mulberry32, growthAt, kellyAtOdds, growthAtOdds, criticalAtOdds };

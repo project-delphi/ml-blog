@@ -132,7 +132,10 @@ export function nLab(id) {
     }
     for (let k = 0; k <= xMax; k++) {
       svg.appendChild(WK.h("line", { x1: x(k), x2: x(k), y1: T, y2: H - B, stroke: "rule", "stroke-width": 1 }));
-      text(svg, x(k), H - B + 16, Math.pow(10, k).toLocaleString("en-US"));
+      // a label too wide to sit centred on the last line, such as 1,000,000, ends at the edge
+      const s = Math.pow(10, k).toLocaleString("en-US");
+      if (x(k) + s.length * 3.4 > W - 2) text(svg, W - 2, H - B + 16, s, "end");
+      else text(svg, x(k), H - B + 16, s);
     }
     text(svg, (L + W - R) / 2, H - 4, "tosses, n (log scale)");
     text(svg, 4, 12, panel.label, "start");
