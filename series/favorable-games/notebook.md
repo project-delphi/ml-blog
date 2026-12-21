@@ -67,7 +67,10 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
             alone, while $g$ sets the rest; 8.1's n table got its last column back (separator dashes)
       - [x] Part 9: the coin's toss is $H_k$ with the move $s(2H_k - 1)$; the real stretches and the
             look-backs depend on the order of the days, the coin model on $N_n$ alone
-      - [ ] Part 10, then `_rv-table.qmd`, `rv_tables.py write` and the variables page
+      - [x] Part 10: $\vec\lambda$ for the split, $o$ for the whole menu; 10.1's paragraph carries the label
+            and 10.7 gains one (the bag of 18 slips is the general case with $K = 18$); check_nlab's quotes
+            of 8.2–10.3 brought up to date; 10.6's exponent written as $\exp$ so it wraps
+      - [ ] `rv_tables.py write` with the "How to read a function" header, and the variables page
 - [ ] **A new sequence, after the notation pass** (Ravi, 2026-12-21: "Maybe an additional post sequence
       to cover the case of multi-class outcomes, multiple fractions, keeping some in cash, commission, and
       also when offered both sides of the market, both buying and selling bets on the outcomes."). Ask

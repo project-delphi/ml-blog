@@ -1802,7 +1802,7 @@ for j, n in enumerate(NS[1]):
     chance_cell(f"10.2 tbl-n no win yet, n = {n}", Q2**n, 1 - Q2**n, t[6][2 + j])
 c.holds("10.2: c is below p at 9% and above it at 50%", cut2(0.09) < P2 < cut2(0.5))
 c.prose(
-    r"With a stake of 9%, $\mu(f) = <>$ and $c = <>$; with a stake of 50%, $\mu(f) = <>$ and $c = <>$.",
+    r"With a stake of 9%, $\mu(0.09; 0.1, 100) = <>$ and $c(0.09; 100) = <>$; with a stake of 50%, $\mu(0.5; 0.1, 100) = <>$ and $c(0.5; 100) = <>$.",
     mu2(0.09),
     cut2(0.09),
     mu2(0.5),
@@ -1907,7 +1907,7 @@ for j, n in enumerate(NS[2]):
             f"10.3 tbl-n ahead f = {f}, n = {n}", *ahead3(n, f, 0.6), t[r + 2][2 + j]
         )
 c.prose(
-    r"With 20% in options, $\mu(f) = <>$ and $c = <>$; with 50%, $\mu(f) = <>$ and $c = <>$.",
+    r"With 20% in options, $\mu(0.2; 0.6) = <>$ and $c(0.2) = <>$; with 50%, $\mu(0.5; 0.6) = <>$ and $c(0.5) = <>$.",
     mu3(0.2, 0.6),
     cut3(0.2),
     mu3(0.5, 0.6),
@@ -1960,7 +1960,7 @@ c.prose(
     about=True,
 )
 c.prose(
-    r"$\mu(0.1) = 0.55 \log 1.1 + 0.45 \log 0.9 = <> - <> = <>$ a year.",
+    r"$\mu(0.1; 0.55) = 0.55 \log 1.1 + 0.45 \log 0.9 = <> - <> = <>$ a year.",
     0.55 * math.log(1.1),
     -0.45 * math.log(0.9),
     mu3(0.1, 0.55),
@@ -2149,7 +2149,7 @@ for j, n in enumerate(NS[4]):
     )
     c.cell(f"10.5 tbl-n stocks ahead, n = {n}", AHEAD5[n], t[3][2 + j], about=True)
 c.prose(
-    r"Their growth rates are $\mu(\boldsymbol\lambda) = <>$ with stocks and <> with options.",
+    r"Their growth rates are $\mu(\vec\lambda; \vec p, o) = <>$ with stocks and <> with options.",
     growth5(P5, V5["stocks"]),
     growth5(P5, V5["options"]),
     about=True,
@@ -2188,7 +2188,7 @@ c.holds(
     growth5(P50, V5["options"]) < growth5(P50, V5["stocks"]) < 0,
 )
 c.prose("and stocks are ahead with the chance <>.", ahead5(1000, P50), about=True)
-c.prose(r"Its growth rate is $\mu(\boldsymbol\lambda) = <>$.", rate, about=True)
+c.prose(r"Its growth rate is $\mu(\vec\lambda; \vec p, o) = <>$.", rate, about=True)
 c.prose(
     r"$e^{10 \times 0.0533} = e^{<>} = <>$ dollars.",
     10 * 0.0533,
@@ -2487,5 +2487,44 @@ c.prose(
     test["holder", 1][0][2018 - 2008],
     about=True,
 )
+
+# --- the notation pass (Ravi, 2026-12-21) -----------------------------------------------
+# Every page says who decides what, a letters column holds symbols only, and no old form is left.
+for snippet in (
+    "g_n(N_{n,1}, N_{n,2}, N_{n,3}; \\vec\\lambda, o)",
+    "$o$ without subscripts stands for all the $o_{ij}$ together, the menu.",
+    "**Who decides what.** Three kinds of things meet here. The classmate *decides* one thing:",
+    "**Who decides what.** In the real game the believer chose a new split every January,",
+    "These are the counts $N_{n,1}, \\ldots, N_{n,18}$ of",
+):
+    c.prose(snippet)
+for old in (
+    "\\\\mu\\(f\\)",
+    "\\\\sigma\\(f\\)",
+    "g\\(N_n\\)",
+    "(?<![a-z_\\\\])g\\(h\\)",
+    "g\\^\\*",
+    "\\\\mu\\(0\\.\\d+\\)",
+    "\\\\mu\\(f\\^\\*\\)",
+    "f\\^\\* = p - q",
+    "\\\\boldsymbol\\\\lambda",
+    "\\$c\\$ is",
+    "> c\\\\,n",
+    "f\\^\\* = \\(po",
+    "a number \\$c\\$",
+):
+    c.holds(f"no Part 10 page writes {old}", not re.search(old, c.raw))
+for slug in PAGES:
+    page = Checker(slug)
+    if "{#tbl-n}" not in page.raw:
+        continue
+    head = page.raw.split("{#tbl-n}")[0].rsplit("\n\n", 2)[-2]
+    if "In letters" not in head:
+        continue
+    for row in page.table("tbl-n"):
+        c.holds(
+            f"{slug} tbl-n letters column has no decimals: {row[1][:40]}",
+            not re.search(r"\d\.\d", row[1]),
+        )
 
 c.finish()
