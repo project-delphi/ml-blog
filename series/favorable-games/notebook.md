@@ -473,8 +473,9 @@ before it. Commit one part at a time.
 | 4 | 4.1 `favorable-games-martingales` (Fold the Tree), 4.2 `favorable-games-freeze-a-lead` (Freeze a Lead), 4.3 `favorable-games-the-trader` (A Trader Who Buys Low and Sells High), 4.4 `favorable-games-ratio-settles` (So the Ratio Settles), 4.5 `favorable-games-press-play-4` (Press Play: Leads, Freezes and Climbs) | `797b4f1f` |
 | 5 | 5.1 `favorable-games-magnitude` (What One Toss Costs), 5.2 `favorable-games-shortfalls-add-up` (Add Up the Shortfalls), 5.3 `favorable-games-the-helper` (Why Good Luck Cannot Save You), 5.4 `favorable-games-the-splitter` (The Splitter: One of Two Coins), 5.5 `favorable-games-the-learner` (Learning the Coin from Nothing), 5.6 `favorable-games-endless-list` (A List Without End), 5.7 `favorable-games-press-play-5` (Press Play: The Gap and the Guess) | `c5833a4c` |
 | 6 | 6.1 `favorable-games-race` (Time Is Distance Divided by Speed), 6.2 `favorable-games-the-bill` (The Bill of a Race), 6.3 `favorable-games-the-floor` (Nobody Beats Kelly by Ten Tosses), 6.4 `favorable-games-bet-to-the-goal` (The Bet to the Goal), 6.5 `favorable-games-nearly-right` (A Guess That Is Nearly Right), 6.6 `favorable-games-press-play-6` (Press Play: The Race to a Goal) | `3a856739` |
-| 7 | 7.1 `favorable-games-sawtooth` (Your Money Is a Number of Lottery Tickets), 7.2 `favorable-games-nearest-stone` (Bet to the Nearest Stepping Stone), 7.3 `favorable-games-the-triangles` (The Triangles, and the Missing Coin), 7.4 `favorable-games-kelly-catches-up` (With More Time, Kelly Catches Up), 7.5 `favorable-games-last-theorem` (Breiman's Last Theorem), 7.6 `favorable-games-press-play-7` (Press Play: A Few Tosses to the Goal) | the commit after `3a856739` |
-| 8 to 10 | not cut yet | |
+| 7 | 7.1 `favorable-games-sawtooth` (Your Money Is a Number of Lottery Tickets), 7.2 `favorable-games-nearest-stone` (Bet to the Nearest Stepping Stone), 7.3 `favorable-games-the-triangles` (The Triangles, and the Missing Coin), 7.4 `favorable-games-kelly-catches-up` (With More Time, Kelly Catches Up), 7.5 `favorable-games-last-theorem` (Breiman's Last Theorem), 7.6 `favorable-games-press-play-7` (Press Play: A Few Tosses to the Goal) | `b5414f81` |
+| 8 | 8.1 `favorable-games-boosted-trees` (On Every Horse, Bet Its Chance), 8.2 `favorable-games-log-loss` (The Market Is a Forecaster Too), 8.3 `favorable-games-electricity` (Boosted Trees Bet on Electricity), 8.4 `favorable-games-too-sure` (Right More Often Than the Market, and Broke), 8.5 `favorable-games-check-the-chances` (Do the Chances Come True?), 8.6 `favorable-games-bet-half` (Bet Half, and Average the Two Forecasts), 8.7 `favorable-games-press-play-8` (Press Play: Three Horses, and How You Split) | the commit after `b5414f81` |
+| 9 and 10 | not cut yet | |
 
 **Conventions that Part 3 added.**
 
@@ -571,3 +572,24 @@ before it. Commit one part at a time.
 - A label beside the first dot of a curve that rises can sit on the line. Put it under the dot.
 - The staircase lab moved with its figure to 7.3. `check_part7.mjs` reads the widget data, not the post,
   so it did not need a new path.
+
+**Conventions that Part 8 added.**
+
+- Ravi, 2026-12-20: "I feel like Brier penalties and calibration plots would be good to see how well the
+  models estimate when calculating class probabilities, and maybe similar for regressions." He then
+  pasted a guide to checking calibration (reliability diagrams with bin counts, Brier and log-loss as
+  proper scores, ECE and its blind spot, held-out data only). With all of that 8.4 would have passed
+  5,000 words, so calibration got its own page, 8.5 `favorable-games-check-the-chances`: a calibration
+  plot of the Market, 100 trees and 1,000 trees (ten groups by the chance of UP, bars of bet counts
+  under the dots), a luck test for a dot (the give-or-take of a share), the calibration error (ECE)
+  with the constant forecaster that scores 0 on it, and the Brier score next to the log-loss. The
+  point it teaches: the Brier score puts 1,000 trees level with the Market (0.1024 against 0.1022),
+  because a sure mistake costs at most 1 there, while the log-loss and the money see the 337 sure
+  mistakes. Left out on purpose: ROC-AUC (on these pages "right" already plays the ranking role) and
+  ACE, TCE and ECI (too much for the reader). The lab table has a Brier row, $B_k$. The regression version belongs
+  on 9.5 (the wild days): a calibration plot of the forecast of the usual move against the move that
+  came, and how often a day stays inside one usual move.
+- A sentence that points at a mark on a figure has to find it there. "A short line" at the lowest dot of
+  1,000 trees was hidden under the dot, so the sentence now says the dot hides the gap.
+- `fix8check.py` found two old checks that never matched: a `\times` in a string that was not raw (a
+  tab), and a number spelled as a word ("about six times"). Write such checks as `c.holds`.

@@ -31,7 +31,7 @@ POSTS = [
     ("favorable-games-press-play-5", "Part 5"),
     ("favorable-games-press-play-6", "Part 6"),
     ("favorable-games-press-play-7", "Part 7"),
-    ("favorable-games-boosted-trees", "Part 8"),
+    ("favorable-games-press-play-8", "Part 8"),
     ("favorable-games-sp500", "Part 9"),
     ("favorable-games-spy-leaps", "Part 10"),
     ("kelly-many-horses", "Real odds"),
@@ -330,6 +330,13 @@ def formulas(holds):
         holds(
             f"{tag}: Kelly's money after three tosses has the mean 500 (1 + (p-q)^2)^3",
             isclose(mean, 500 * (1 + (p - q) ** 2) ** 3),
+        )
+        # Part 8.5: the Brier penalty on a toss of the coin, if the model says heads with chance g = f.
+        mean, var = moments([(1 - f) ** 2, f**2], [p, q])
+        holds(
+            f"{tag}: the Brier penalty has the mean pq + (g - p)^2 and the variance pq (1 - 2g)^2",
+            isclose(mean, p * q + (f - p) ** 2)
+            and isclose(var, p * q * (1 - 2 * f) ** 2),
         )
         # Kelly and Markowitz: the return of one toss.
         mean, var = moments([f, -f], [p, q])

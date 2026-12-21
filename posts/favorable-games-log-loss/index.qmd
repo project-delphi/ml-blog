@@ -1,0 +1,307 @@
+---
+title: "Favorable Games, Part 8.2: The Market Is a Forecaster Too"
+subtitle: "The odds that a Market offers are a forecast. Bet your own forecast against it, and every bet multiplies your money by your chance over the Market's. So your average step is the Market's log-loss minus yours, exactly."
+description: "Read the odds as a forecast: 1 divided by the odds is the chance that the Market believes in. Bet your own chances against it, and every bet multiplies your money by your chance for what happened, divided by the Market's. Take logs, and out comes an exact rule: your average step is the Market's log-loss minus yours. Five bets by hand, a program in Python and R, and a coin where a model that is a little wrong still earns."
+author: "Ravi Kalia"
+date: "2026-12-16"
+order: 8.2
+draft: true
+categories: [Favorable Games, Machine Learning, Statistics]
+image: "./cover.png"
+tags: [kelly-criterion, log-loss, forecasting, calibration, machine-learning, probability]
+jupyter: favorable-games-blog
+series-dir: ../../series/favorable-games
+bibliography: ../../series/favorable-games/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![The Market Is a Forecaster Too](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import json
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from matplotlib.ticker import FuncFormatter
+
+from favgames import elec as E
+from favgames import plot as fp
+from favgames import rbridge
+from favgames.paths import CACHE
+
+fp.setup()
+found = json.loads((CACHE / "elec-bets.json").read_text())  # favgames.runs.elec_bets
+bets = pd.read_csv(CACHE / "elec-bets.csv.gz")
+percent = FuncFormatter(lambda v, _: f"{v:.0%}")
+```
+
+[Part 8.1](../favorable-games-boosted-trees/) found the best split when you know the chances: on every horse, bet its chance. From here on nobody knows them. You have a forecast, and the Market has one too.
+
+This page finds what a better forecast is worth. The answer is the rule of the introduction to Part 8: your average step is the Market's log-loss minus yours. You work it out by hand on five bets, and a program checks it.
+
+::: {.callout-note}
+## What you need from Parts 1, 2, 5 and 8.1
+
+This page uses six things from earlier pages.
+
+- **Bet the chances.** If exactly one of several outcomes wins and you must bet all your money, the split that grows fastest puts on every outcome the share of your money that is its chance ([Part 8.1](../favorable-games-boosted-trees/)).
+- **Pocket money.** A heap that is spread over the horses so that it comes back whole, whoever wins, is as good as money in your pocket ([Part 8.1](../favorable-games-boosted-trees/)).
+- **The break-even chance** of a bet is 1 divided by its odds ([Part 2.1](../favorable-games-fractions/)).
+- **The average step.** Your money is multiplied from bet to bet, and the log turns this product into a sum. The average step $\overline{W}_n$ is the average of the logs of the factors of $n$ bets, and in a long game it settles at the growth rate. $e^x$ undoes the log: $n$ bets with the average step $\overline{w}$ multiply your money by $e^{n \overline{w}}$ ([Part 1.2](../favorable-games-growth-rate/)).
+- **The learner's guess.** The learner of Part 5 did not know the chance of heads and bet with a guess of it, $g$ ([Part 5.5](../favorable-games-the-learner/)).
+- **The brink.** On the 60% coin a steady stake above 39% loses money in the long run, though every toss favours you ([Part 1.3](../favorable-games-stake-your-edge/)).
+
+The letters of Parts 1 to 7 are in their tables of letters, on [Part 1.5](../favorable-games-press-play/#letters), [Part 2.4](../favorable-games-press-play-2/#letters), [Part 3.5](../favorable-games-press-play-3/#letters), [Part 4.5](../favorable-games-press-play-4/#letters), [Part 5.7](../favorable-games-press-play-5/#letters), [Part 6.6](../favorable-games-press-play-6/#letters) and [Part 7.6](../favorable-games-press-play-7/#letters). The letters that Part 8 adds are in [the table of letters](../favorable-games-press-play-8/#letters) on Part 8.7.
+:::
+
+## The odds are the Market's forecast
+
+Now look at the bookmaker's odds once more. What do they tell you about the horses?
+
+Odds of 4 are fair for a horse that wins one race in four. Then a dollar brings back $\frac14 \times 4 = 1$ dollar on average. So somebody who offers odds of 4 on Byte says: "I believe that Byte wins 25% of the races." In the same way, the odds of 2 on Ada say 50%, and the odds of 4 on Cobol say 25%. In [Part 2.1](../favorable-games-fractions/) we called this number the break-even chance, and it was 1 divided by the odds. In this part we call it the **Market's chance**.
+
+The Market's three chances are 50%, 25% and 25%. They add up to 100%, so this is a complete forecast of the race, just like yours. (Real bookmakers take a cut. They pay a little less on every horse, and then the three chances add up to more than 100%. A closed box on [Part 8.6](../favorable-games-bet-half/) shows what this changes.)
+
+Look at your pocket money again. It was \$40, \$20 and \$20, and that is 50%, 25% and 25% of \$80. These are the Market's chances! It has to be like that. If you split a heap by the Market's chances, the whole heap comes back, whoever wins, because the odds are 1 divided by the share on the winner.
+
+**To bet the Market's chances is the same as not to bet at all.**
+
+Remember this sentence. We need it again on [Part 8.6](../favorable-games-bet-half/), when we repair a model.
+
+## Your money is multiplied by your chance, divided by the Market's
+
+Now bet your own chances, \$50, \$30 and \$20, and let Byte win. Then your money is multiplied by
+
+$$
+\text{your share on Byte} \times \text{the odds on Byte} \;=\; 0.30 \times 4 \;=\; \frac{0.30}{0.25} \;=\; 1.2 .
+$$
+
+The odds are 1 divided by the Market's chance. So this works for every horse:
+
+**Your money is multiplied by *your* chance for the winner, divided by the *Market's* chance for the winner.**
+
+Look at what is missing here. The *true* chances are not in this rule. That is good, because from now on nobody knows them. You bet the chances that you believe in, right or wrong, and the rule tells you what you get.
+
+## In five bets against the Market, \$100 become \$126
+
+From here on there are only two horses, and we call them UP and DOWN. So a forecast is a single number, the chance of UP. The rest is the chance of DOWN.
+
+Here are five bets. You start with \$100. Before each bet both you and the Market name a chance. You split all your money between UP and DOWN by *your* chances, and the Market pays the odds that go with *its* chances.
+
+| Bet | The Market's chance of UP | Your chance of UP | What happens | Your factor | Your money |
+|:-:|:-:|:-:|:-:|:-:|:-:|
+| 1 | 60% | 70% | UP | $0.70/0.60 = 1.167$ | \$116.67 |
+| 2 | 50% | 40% | DOWN | $0.60/0.50 = 1.200$ | \$140.00 |
+| 3 | 80% | 90% | UP | $0.90/0.80 = 1.125$ | \$157.50 |
+| 4 | 30% | 20% | UP | $0.20/0.30 = 0.667$ | \$105.00 |
+| 5 | 25% | 10% | DOWN | $0.90/0.75 = 1.200$ | \$126.00 |
+
+: Five bets against the Market. {#tbl-five}
+
+Look at bet 2. You said 40% for UP, so you said 60% for DOWN. The Market said 50% for DOWN. DOWN is what happened, so your factor is $0.60/0.50$.
+
+In bet 4 both of you called UP unlikely, and then it happened. You had called it more unlikely than the Market, so you lose a third of your money. But after all five bets you have \$126.
+
+## Your average step is the Market's log-loss minus yours
+
+Your money is multiplied from bet to bet. [Part 1.2](../favorable-games-growth-rate/) showed what to do with a long list of factors: take their logs, because logs add up. Machine learning does the same with the chances of a forecaster. Look at the chance that the forecaster gave to the thing that *happened*. Take its log. A chance is below 1, so its log is below 0. Turn the minus sign into a plus. We call the result the **penalty** of this forecast. (The log is the natural one, as always. On a calculator it is the key *ln*.)
+
+- You said 90%, and it happened: the penalty is $-\log 0.9 = 0.105$.
+- You said 50%, and it happened: the penalty is $-\log 0.5 = 0.693$.
+- You said 10%, and it happened: the penalty is $-\log 0.1 = 2.303$.
+- You said 1%, and it happened: the penalty is $-\log 0.01 = 4.605$.
+
+The less you believed in what then happened, the larger is your penalty. The average of all your penalties is your **log-loss**. @tbl-penalties has the penalties for our five bets.
+
+| Bet | The Market's chance for what happened | The Market's penalty | Your chance for what happened | Your penalty | Log of your factor |
+|:-:|:-:|:-:|:-:|:-:|:-:|
+| 1 | 0.60 | 0.511 | 0.70 | 0.357 | 0.154 |
+| 2 | 0.50 | 0.693 | 0.60 | 0.511 | 0.182 |
+| 3 | 0.80 | 0.223 | 0.90 | 0.105 | 0.118 |
+| 4 | 0.30 | 1.204 | 0.20 | 1.609 | −0.405 |
+| 5 | 0.75 | 0.288 | 0.90 | 0.105 | 0.182 |
+| average | | 0.584 | | 0.538 | 0.046 |
+
+: The same five bets, with penalties. The averages of the two penalty columns are the two log-losses. {#tbl-penalties}
+
+Compare the last column with the two penalties in the same row. In every row it is the Market's penalty minus your penalty. (In bet 5 the last digit is off by one, because the numbers are rounded.) It has to be like that, because your factor is a fraction, and the log of a fraction is a difference:
+
+$$
+\log \frac{\text{your chance}}{\text{the Market's chance}} = \log(\text{your chance}) - \log(\text{the Market's chance}) = \text{the Market's penalty} - \text{your penalty.}
+$$
+
+Now take the average of each column. The average of the last column is your average step. The averages of the other two are the two log-losses. So here is the rule that this part is about:
+
+**Your average step is the Market's log-loss minus your log-loss.**
+
+[Part 1.2](../favorable-games-growth-rate/) wrote $\overline{W}_n$ for the average step, with a capital, because there the game was still to be played. These five bets are over. Their average is a number that we know, so it gets a small letter, $\overline{w}_n$.
+
+In the five bets it is $0.584 - 0.538 = 0.046$. Check it with your money. Five bets with an average step of 0.0462 add $5 \times 0.0462 = 0.231$ to the log of your money. So your money is multiplied by $e^{0.231} = 1.26$, and \$100 become \$126. That is what @tbl-five says too.
+
+We needed no true chances for this, and nothing about the long run. It is just the log of what happened to your money, counted in another way. A program says the same thing in a few lines.
+
+::: {.panel-tabset}
+### Python
+
+```{python}
+#| code-fold: false
+import numpy as np
+
+
+def given(q, up):
+    """The chance that a forecast q of UP gave to what happened."""
+    return np.where(up == 1, q, 1 - q)
+
+
+def log_loss(q, up):
+    return np.mean(-np.log(given(q, up)))
+
+
+market = np.array([0.60, 0.50, 0.80, 0.30, 0.25])  # the Market's chances of UP
+you = np.array([0.70, 0.40, 0.90, 0.20, 0.10])  # your chances of UP
+up = np.array([1, 0, 1, 1, 0])  # what happened: 1 is UP, 0 is DOWN
+
+factors = given(you, up) / given(market, up)
+print(f"your money: {100 * np.prod(factors):.2f}")
+print(f"average step: {np.mean(np.log(factors)):.4f}")
+print(f"the Market's log-loss minus yours: {log_loss(market, up) - log_loss(you, up):.4f}")
+```
+
+### R
+
+```{python}
+#| echo: false
+#| output: asis
+r_five = rbridge.show("""
+# the chance that a forecast q of UP gave to what happened
+given <- function(q, up) ifelse(up == 1, q, 1 - q)
+log_loss <- function(q, up) mean(-log(given(q, up)))
+
+market <- c(0.60, 0.50, 0.80, 0.30, 0.25)    # the Market's chances of UP
+you    <- c(0.70, 0.40, 0.90, 0.20, 0.10)    # your chances of UP
+up     <- c(1, 0, 1, 1, 0)                   # what happened: 1 is UP, 0 is DOWN
+
+factors <- given(you, up) / given(market, up)
+cat(sprintf("your money: %.2f\\n", 100 * prod(factors)))
+cat(sprintf("average step: %.4f\\n", mean(log(factors))))
+cat(sprintf("the Market's log-loss minus yours: %.4f\\n", log_loss(market, up) - log_loss(you, up)))
+""")
+```
+:::
+
+```{python}
+#| include: false
+# Both tabs print the same three lines.
+assert r_five.strip("\n").splitlines() == [
+    f"your money: {100 * np.prod(factors):.2f}",
+    f"average step: {np.mean(np.log(factors)):.4f}",
+    f"the Market's log-loss minus yours: {log_loss(market, up) - log_loss(you, up):.4f}",
+], r_five
+```
+
+## You don't have to know the true chance
+
+The rule says that your log-loss doesn't have to be small. It only has to be smaller than the Market's. What does that mean for a model that is a little wrong?
+
+Suppose that the true chance of heads is $p$, but nobody knows it. The Market says 50%, so it pays odds of 2 on both sides. Your model says another chance of heads, the same for every toss. Call it $g$, for guess, as in [Part 5.5](../favorable-games-the-learner/).
+
+In the long run a share $p$ of the tosses are heads and a share $q$ are tails. So your log-loss settles at $p$ times the penalty for a head plus $q$ times the penalty for a tail, which is $-p \log g - q \log(1 - g)$. The Market's log-loss settles in the same way. Its penalty is $-\log \frac12 = 0.6931$ for a head and for a tail, so it settles at 0.6931. And the rule says that your average step is the Market's log-loss minus yours. So the average step settles too, at the difference of these two numbers. That is your growth rate.
+
+Our coin is the 60% coin, as always. A model that says 55% has the log-loss $0.6 \times 0.598 + 0.4 \times 0.799 = 0.678$. So its growth rate is $0.693 - 0.678 = 0.015$.
+
+And your stake? Against a Market that says 50%, it is your chance for heads minus your chance for tails, $g - (1 - g) = 2g - 1$. For the model that says 55%, the stake is $0.55 - 0.45 = 10\%$. @tbl-closer shows what happens in the long run.
+
+| Your model's chance of heads | 50% | 55% | **60%** | 65% | 70% | 75% |
+|:-----|:-:|:-:|:-:|:-:|:-:|:-:|
+| Your stake on heads | 0% | 10% | **20%** | 30% | 40% | 50% |
+| Your log-loss | 0.6931 | 0.6781 | **0.6730** | 0.6784 | 0.6956 | 0.7271 |
+| Growth rate per toss | 0 | 0.0150 | **0.0201** | 0.0147 | −0.0024 | −0.0340 |
+
+: The 60% coin, against a Market that always says 50%. The Market's log-loss is 0.6931. {#tbl-closer}
+
+The last line is our rule again: 0.6931 minus your log-loss. (With 70% the last digit is off by one, because the numbers are rounded.) Three things are worth a look.
+
+- **The truth has the smallest log-loss.** A model that says $g = p$ has the log-loss $-p \log p - q \log q$, and in the long run nobody gets below that. On this coin it is 0.6730.
+- **A model can be wrong and still make money.** A model that says 55% earns three quarters of what the truth would earn.
+- **A model can have the right direction and still lose money.** A model that says 70% is right that heads is more likely than tails. But it stakes 40%, which is twice Kelly's stake, and there you are just past the brink of [Part 1.3](../favorable-games-stake-your-edge/).
+
+The model that says 70% is wrong by ten points, and so is the Market. But this model loses to the Market. So the points don't tell you whose forecast is better. The log-loss does.
+
+**You don't have to know the true chance. You only need a smaller log-loss than the Market.**
+
+## Part 8.2 in three sentences
+
+1. The Market's odds are a forecast, because 1 divided by the odds is the chance at which a bet is fair, and to bet the Market's chances is the same as not to bet at all.
+2. If you bet your own chances, a bet multiplies your money by your chance for what happened divided by the Market's, so your average step is the Market's log-loss minus yours, exactly, for every list of bets.
+3. You don't need the true chance: a model that is a little wrong still earns, as long as its log-loss is smaller than the Market's.
+
+::: {.callout-tip}
+## Try it yourself: three bets, and a coin that lands heads 70% of the time
+
+1. The Market gives UP a chance of 40%, and your model gives it 50%. By what is your money multiplied if it comes UP, and if it comes DOWN?
+2. Three bets. The Market says 50% for UP every time. You say 60%, 60% and 40%. What happens is UP, DOWN, DOWN. Start with \$100. What do you hold after the three bets? What are your three penalties, and what is your log-loss? Check the rule.
+3. After 200 bets the Market's log-loss is 0.62, and yours is 0.60. You started with \$100. What do you hold now?
+4. A coin lands heads 70% of the time, and the Market always says 50%. Model A says 60% and model B says 80%, so both are wrong by ten points. Work out their log-losses and their growth rates. Which earns more? What share of the growth rate of the truth does model A earn?
+5. A classmate says: "My model has a log-loss of 0.30. That is very small, so it will make me rich." What do you have to ask?
+:::
+
+::: {.callout-note collapse="true"}
+## Answers
+
+1. UP: $0.50/0.40 = 1.25$. DOWN: $0.50/0.60 = 0.833$.
+2. Your factors are $0.60/0.50 = 1.2$, then $0.40/0.50 = 0.8$, because you gave DOWN 40%, and then $0.60/0.50 = 1.2$. So you hold $100 \times 1.2 \times 0.8 \times 1.2 = 115.20$ dollars. Your penalties are $-\log 0.6 = 0.511$, $-\log 0.4 = 0.916$ and $-\log 0.6 = 0.511$, so your log-loss is $(0.511 + 0.916 + 0.511)/3 = 0.646$. The Market's penalty is $-\log 0.5 = 0.693$ every time. So your average step is the difference, 0.047. Check: $\log 1.152 = 0.1415$, and $0.1415/3 = 0.047$.
+3. Your average step is $0.62 - 0.60 = 0.02$. After 200 bets the log of your factor is $200 \times 0.02 = 4$, and $e^4 = 54.6$. So you hold \$5,460.
+4. Model A has the log-loss $-0.7 \log 0.6 - 0.3 \log 0.4 = 0.632$, and model B has $-0.7 \log 0.8 - 0.3 \log 0.2 = 0.639$. The Market has 0.693. So A grows at $0.693 - 0.632 = 0.061$ a toss and B at $0.693 - 0.639 = 0.054$. A earns more, although both are ten points off. The truth has the log-loss 0.611 and grows at $0.693 - 0.611 = 0.082$, so A earns $0.061/0.082$, about three quarters of it.
+5. "What is the log-loss of the Market?" Only the difference counts. If the Market has 0.28, your classmate goes broke.
+:::
+
+Next comes [Part 8.3](../favorable-games-electricity/). So far the bets were made up. Now a model of boosted trees bets on the price of electricity, 27,263 times in a row.
+
+{{< series-nav bottom >}}
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| include: false
+# Cover: the claim of this page. A model that is a little wrong still earns, against a Market that says 50%.
+guess = np.linspace(0.5, 0.8, 301)
+growth = np.log(2) + 0.6 * np.log(guess) + 0.4 * np.log(1 - guess)
+assert round(float(growth[100]), 4) == 0.0201 and round(float(growth[50]), 4) == 0.0150
+fig, ax = plt.subplots(figsize=(1200 / 140, 630 / 140))
+ax.axhline(0, color=fp.INK, lw=1.2)
+ax.fill_between(guess, growth, 0, where=growth > 0, color=fp.TEAL, alpha=0.25, lw=0)
+ax.fill_between(guess, growth, 0, where=growth < 0, color=fp.AMBER, alpha=0.25, lw=0)
+ax.plot(guess, growth, color=fp.PURPLE, lw=2.8)
+for g, label, dx, dy, ha, va in (
+    (0.55, "a model that says 55%:\n0.0150 a toss", 10, -10, "left", "top"),
+    (0.6, "the truth, 60%: 0.0201", 0, 12, "center", "baseline"),
+    (0.7, "a model that says 70%:\n−0.0024 a toss", -8, -12, "right", "top"),
+):
+    y = float(np.log(2) + 0.6 * np.log(g) + 0.4 * np.log(1 - g))
+    ax.plot(g, y, "o", color=fp.PURPLE, ms=8)
+    ax.annotate(label, (g, y), xytext=(dx, dy), textcoords="offset points", ha=ha, va=va, color=fp.PURPLE, fontsize=12)
+ax.set_xlim(0.5, 0.8)
+ax.set_ylim(-0.045, 0.03)
+ax.xaxis.set_major_formatter(percent)
+ax.set_xlabel("the chance of heads that your model says (the coin: 60%, the Market: 50%)", fontsize=11)
+ax.set_ylabel("growth rate per toss", fontsize=11)
+fig.suptitle("You don't have to know the true chance", fontsize=15, fontweight="bold")
+fig.tight_layout()
+fp.save_cover(fig, ".")
+```

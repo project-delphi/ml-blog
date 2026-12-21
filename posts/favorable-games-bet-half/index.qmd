@@ -1,0 +1,352 @@
+---
+title: "Favorable Games, Part 8.6: Bet Half, and Average the Two Forecasts"
+subtitle: "Give only half of your money to a model that is too sure, and keep the rest in your pocket. Then you bet as if your forecast were the average of your model's and the Market's, and the spoiled model makes you rich."
+description: "A model that is too sure ruins you with the full bet. Bet half of what it wants, and even its worst bet takes only half of your money. Better still, half of the bet is the same as a bet on the average of your model's forecast and the Market's. The average keeps what the model knows and drops its false confidence. The past chooses the best share, a lab lets you try every share, and two closed boxes recalibrate the model and add a cut."
+author: "Ravi Kalia"
+date: "2026-12-16"
+order: 8.6
+draft: true
+categories: [Favorable Games, Machine Learning, Statistics]
+image: "./cover.png"
+tags: [kelly-criterion, fractional-kelly, forecast-averaging, calibration, boosted-trees, machine-learning]
+jupyter: favorable-games-blog
+series-dir: ../../series/favorable-games
+bibliography: ../../series/favorable-games/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![Bet Half, and Average the Two Forecasts](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import json
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from matplotlib.ticker import FuncFormatter
+
+from favgames import elec as E
+from favgames import plot as fp
+from favgames import rbridge
+from favgames.paths import CACHE
+
+fp.setup()
+found = json.loads((CACHE / "elec-bets.json").read_text())  # favgames.runs.elec_bets
+bets = pd.read_csv(CACHE / "elec-bets.csv.gz")
+percent = FuncFormatter(lambda v, _: f"{v:.0%}")
+```
+
+[Part 8.4](../favorable-games-too-sure/) ended with a model that is right more often than the Market and still goes broke, because it is far too sure of itself. [Part 8.5](../favorable-games-check-the-chances/) saw the same thing on a calibration plot.
+
+This page repairs it without training it again, and without changing a single one of its forecasts. You only bet less. And betting less turns out to mean something about the forecast too.
+
+::: {.callout-note}
+## What you need from Parts 1, 8.2, 8.3 and 8.4
+
+This page uses six things from earlier pages.
+
+- **Too small and too large.** A stake that is too small only slows you down, and a stake that is too large can ruin you. The growth rate of a stake is a hill ([Part 1.3](../favorable-games-stake-your-edge/)).
+- **To bet the Market's chances is the same as not to bet at all**, because such a split comes back whole whoever wins ([Part 8.2](../favorable-games-log-loss/)).
+- **Your factor.** You and the Market each name a chance of UP. You split all your money between UP and DOWN by *your* chances, and the Market pays the odds that go with *its* chances. Then a bet multiplies your money by your chance for what happened, divided by the Market's chance for it ([Part 8.2](../favorable-games-log-loss/)).
+- **The penalty and the log-loss.** The penalty of a forecast is minus the log of the chance that it gave to what happened. The average of the penalties is the log-loss, and small is good ([Part 8.2](../favorable-games-log-loss/)).
+- **The ten bets.** The Market says 80% for UP every time, and UP comes eight times. You are right in nine of the ten bets, and you give 99.9% to your side every time. Your factors are 1.24875 after an UP, 4.995 after the DOWN that you saw coming, and 0.005 after the one that you didn't. \$100 end as \$14.77 ([Part 8.4](../favorable-games-too-sure/)).
+- **The spoiled model.** With 1,000 trees the model has a log-loss of 0.3695, worse than the Market's 0.3348, so it loses 0.0347 a half-hour. With 100 trees it gains 0.0310 ([Part 8.3](../favorable-games-electricity/), [Part 8.4](../favorable-games-too-sure/)).
+
+The letters of Parts 1 to 7 are in their tables of letters, on [Part 1.5](../favorable-games-press-play/#letters), [Part 2.4](../favorable-games-press-play-2/#letters), [Part 3.5](../favorable-games-press-play-3/#letters), [Part 4.5](../favorable-games-press-play-4/#letters), [Part 5.7](../favorable-games-press-play-5/#letters), [Part 6.6](../favorable-games-press-play-6/#letters) and [Part 7.6](../favorable-games-press-play-7/#letters). The letters that Part 8 adds are in [the table of letters](../favorable-games-press-play-8/#letters) on Part 8.7.
+:::
+
+## Bet half, and even the worst bet takes only half of your money
+
+What can you do with a model that is too sure? [Part 1.3](../favorable-games-stake-your-edge/) showed that a stake that is too small only slows you down, while a stake that is too large can ruin you. So the cure for a stake that is too large is to bet less. So before every bet, give only half of your money to the model, and let the model bet it as before. The other half stays in your pocket. After the bet put everything together again, and make two new halves for the next one. This is called *half Kelly*.
+
+Play the ten bets again. In every bet, the first half of your money is multiplied by the old factor, and the second half stays what it is. For an UP the old factor is 1.24875, so the new one is $\frac12 \times 1.24875 + \frac12 = 1.124$.
+
+| What happens | How often | Your factor with the full bet | Your factor with half of the bet |
+|:------|:-:|:-:|:-:|
+| UP, as you said | 8 times | 1.24875 | 1.124 |
+| DOWN, as you said | once | 4.995 | 2.998 |
+| DOWN, and you had said UP | once | 0.005 | 0.503 |
+
+: The ten bets again, with half of the money in your pocket. {#tbl-half}
+
+Now you go from \$100 to \$255, then to \$766, and then to \$385. With the full bet you were left with \$14.77. The good bets bring you less now. But even the worst bet takes no more than half of your money, however wrong the model is.
+
+## If you bet half, you bet the average of the two forecasts
+
+There is a second way to look at it, and it is the more useful one. Go back to the two forecasts of the introduction. If it comes UP, the factor of the full bet is your chance of UP divided by the Market's. With half of the bet, half of your money gets that factor and the other half stays as it is:
+
+$$
+\frac12 \times \frac{\text{your chance}}{\text{the Market's chance}} + \frac12 \;=\; \frac{\frac12 \times \text{your chance} + \frac12 \times \text{the Market's chance}}{\text{the Market's chance}} .
+$$
+
+The top of the fraction on the right is the average of the two chances. Now take the numbers of the introduction. Your model says 70% and the Market says 60%. If it comes UP, the factor of the full bet is $0.70/0.60$. And with half of the bet it is
+
+$$
+\frac12 \times \frac{0.70}{0.60} + \frac12 \;=\; \frac{\frac12 \times 0.70 + \frac12 \times 0.60}{0.60} \;=\; \frac{0.65}{0.60} .
+$$
+
+That is the factor of somebody who says 65%! And if it comes DOWN, you get $\frac12 \times 0.30/0.40 + \frac12 = 0.35/0.40$. That is what somebody with 65% for UP gets, too. And 65% is the average of your model's 70% and the Market's 60%.
+
+**If you bet half, you bet as if your forecast were the average of your model's and the Market's.**
+
+You know the reason already. To bet the Market's chances is the same as not to bet at all. So the half of your money that stays in your pocket is a bet on the Market's forecast. (Try it with \$50. Put \$30 on UP and \$20 on DOWN. UP pays $30/0.60 = 50$ dollars, and DOWN pays $20/0.40 = 50$ dollars.) The other half is a bet on your model's forecast. Together they are a bet on the average.
+
+So if you bet half, you don't only bet less. You also bet on another forecast, one that listens to the Market too. Where the two forecasters agree, the average changes nothing. But where your model says 0.1% and the Market says 20%, the average says about 10%.
+
+This works with every other share of the bet, too. If you bet a third, you listen to your model with a third of your money, and to the Market with two thirds. Then your forecast becomes
+
+$$
+\tfrac13 \times \text{your model's chance} + \tfrac23 \times \text{the Market's chance} .
+$$
+
+With a share of 100% you listen only to your model. With a share of 0% you listen only to the Market, and your money stays what it is.
+
+## Averaged with the Market, the spoiled model makes you rich
+
+Now we let the models bet on electricity again, with half of your money.
+
+| | Your average step with the full bet | Your average step with half of the bet |
+|:----|:-:|:-:|
+| 100 trees | +0.0310 | +0.0302 |
+| 1,000 trees | −0.0347 | +0.0252 |
+| 3,000 trees | −0.1797 | +0.0180 |
+
+: Three models, and what they earn per bet with all of your money and with half of it. {#tbl-repair}
+
+The model with 1,000 trees ruined you, and now it makes you rich. We haven't trained it again, and we haven't changed a single one of its forecasts. We have only averaged them with the Market's. (The model with 100 trees wasn't sick, and the cure costs it a little.)
+
+Look at the log-losses behind the second row. The model alone has 0.3695, and the Market alone has 0.3348. Now average the two *forecasts* in every bet, and work out the penalties of these new forecasts. Their log-loss is 0.3096. That is better than *both*. How can that be? The model does know something that the Market doesn't know. It is only too sure of it. The average keeps the knowledge and takes away the false confidence.
+
+## Let the past choose how much of the bet to make
+
+Half is easy to remember, but why not a third, or 80%? @fig-shares shows your average step for every share.
+
+```{python}
+#| label: fig-shares
+#| fig-cap: "Your average step if you bet only a share of what the model wants. The dots are the tops of the hills."
+shares = np.array(found["shares"])
+fig, ax = plt.subplots(figsize=(7.4, 3.6))
+for k, colour, where in ((100, fp.PURPLE, (0.66, 0.0365)), (1000, fp.AMBER, (0.57, 0.0262)), (3000, fp.MUTED, (0.30, 0.0130))):
+    growth = np.array(found["share_growth"][str(k)])
+    ax.plot(shares, growth, color=colour, lw=2)
+    best = int(np.argmax(growth))
+    ax.plot(shares[best], growth[best], "o", color=colour, ms=7)
+    ax.text(*where, f"{k:,} trees", color=colour)
+ax.axhline(0, color=fp.INK, lw=1)
+ax.set_xlim(0, 1.01)
+ax.set_ylim(-0.04, 0.042)
+ax.xaxis.set_major_formatter(percent)
+ax.set_xlabel("the share of the full bet")
+ax.set_ylabel("average step")
+fig.tight_layout()
+plt.show()
+```
+
+These are the hills of [Part 1.3](../favorable-games-stake-your-edge/) again. If you bet nothing, nothing happens. If you bet too much, you slide down the other side. With 1,000 trees the top is at 50%, and with 3,000 trees it is at 40%. Even the good model with 100 trees does best with 80% of its bet, because the Market knows something too.
+
+But careful! We drew this picture with hindsight. Nobody could know the best share before the bets were over. So choose the share in the same way as everything else, from the past. Before every block of 2,000 bets, look at all the forecasts that the model has made so far, and take the share that would have earned the most with them.^[There is a past even for the first block. We let both models make forecasts for 8,000 half-hours before the first bet.] Then the model with 1,000 trees earns 0.0241 per bet, nearly as much as with the best share. And the model with 100 trees earns 0.0338, more than with the full bet.
+
+And what if the best share of the past is 0%? Then don't bet with this model.
+
+**If you don't know how far you can trust your model, don't bet everything that it tells you to. Average it with the Market, and let the past choose the share.**
+
+## In the lab, a smaller share turns the falling money around
+
+In the lab you choose the number of trees and the share of the bet. The upper panel shows your money, week by week. From one line to the next it is multiplied by a 1 with 200 zeros. The lower panel shows your average step for every share, as in @fig-shares.
+
+```{ojs}
+//| echo: false
+import {elecBet, elecTiles, untilItLeaves} from "../../series/favorable-games/widgets/favkit.js"
+```
+
+```{ojs}
+//| echo: false
+elec = FileAttachment("../../series/favorable-games/widgets/elec-lab.json").json()
+```
+
+```{ojs}
+//| echo: false
+treesAndShare = {
+  const WK = window.WK;
+  const W = 720, H = 486, L = 62, R = 18;
+  const UP = [30, 230], LOW = [288, 440]; // top and bottom of the two panels
+  const TEN = Math.LN10, EDGE = 400; // the upper panel runs from $10^-400 to $10^400
+  const frame = WK.frame({
+    title: "How many trees, and how much of the bet?",
+    note: `You start with $1 and bet ${elec.bets.toLocaleString("en-US")} times against the same Market. The Market is right in ${(100 * elec.market.right).toFixed(1)}% of the bets, and its log-loss is ${elec.market.log_loss.toFixed(4)}.`
+  });
+  const tS = WK.slider({label: "Number of trees", min: 0, max: elec.trees.length - 1, step: 1, value: elec.trees.indexOf(100), fmt: (i) => elec.trees[i].toLocaleString("en-US"), oninput: redraw});
+  const sS = WK.slider({label: "Your share of the full bet", min: 0, max: 100, step: 5, value: 100, fmt: (v) => `${v}%`, oninput: redraw});
+  frame.controls.append(tS.root, sS.root);
+  const svg = WK.svg(W, H);
+  frame.body.append(svg);
+  const tile = (label) => WK.stat({label, value: "–"});
+  const tiles = {
+    right: tile("You are right in"),
+    loss: tile("Your log-loss"),
+    growth: tile("Your average step"),
+    end: tile("What becomes of your $1")
+  };
+  frame.stats.append(...Object.values(tiles).map((t) => t.root));
+  const weeks = elec.weeks[0][0].length;
+  const xWeek = WK.lin([0, weeks], [L, W - R]), yMoney = WK.lin([-EDGE, EDGE], [UP[1], UP[0]]);
+  const xShare = WK.lin([0, 1], [L, W - R]), yGrowth = WK.lin([-0.05, 0.04], [LOW[1], LOW[0]]);
+  const add = (tag, attrs, ...rest) => svg.appendChild(WK.h(tag, attrs, ...rest));
+  const text = (px, py, s, anchor = "start", fill = "ink", size = 13) =>
+    add("text", {x: px, y: py, "text-anchor": anchor, "font-size": size, fill}, s);
+  const line = (points, attrs) =>
+    add("path", {d: points.map(([px, py], i) => `${i ? "L" : "M"}${px},${py}`).join(""), fill: "none", ...attrs});
+  const raised = {"-400": "10⁻⁴⁰⁰", "-200": "10⁻²⁰⁰", 200: "10²⁰⁰", 400: "10⁴⁰⁰"};
+
+  function redraw() {
+    const t = tS.get(), s = Math.round(sS.get() / 5);
+    const now = elecBet(elec, t, s);
+    WK.clear(svg);
+    // the upper panel: your money, week by week
+    for (const v of [-400, -200, 0, 200, 400]) {
+      add("line", {x1: L, x2: W - R, y1: yMoney(v), y2: yMoney(v), stroke: v ? "rule" : "muted", "stroke-width": 1});
+      text(L - 8, yMoney(v) + 4, v ? `$${raised[v]}` : "$1", "end", "muted", 12);
+    }
+    for (const w of [0, 20, 40, 60, 80]) text(xWeek(w), UP[1] + 17, w ? `week ${w}` : "start", w ? "middle" : "start", "muted", 12);
+    text(L, UP[0] - 12, "Your money");
+    const path = untilItLeaves(now.path.map((y, w) => [w, y / TEN]), -EDGE, EDGE);
+    line(path.map(([w, y]) => [xWeek(w), yMoney(y)]), {stroke: "c1", "stroke-width": 2.5});
+    if (path.length < now.path.length) {
+      const [w, y] = path[path.length - 1];
+      if (y < 0) text(xWeek(w) + 10, yMoney(y) - 8, "and further down", "start", "c1", 12);
+      else text(W - R, UP[0] - 8, "and further up", "end", "c1", 12);
+    }
+    // the lower panel: the average step for every share
+    for (const g of [-0.04, -0.02, 0, 0.02, 0.04]) {
+      add("line", {x1: L, x2: W - R, y1: yGrowth(g), y2: yGrowth(g), stroke: g ? "rule" : "muted", "stroke-width": 1});
+      text(L - 8, yGrowth(g) + 4, (g < 0 ? "−" : g > 0 ? "+" : "") + Math.abs(g).toFixed(2), "end", "muted", 12);
+    }
+    for (const v of [0, 0.25, 0.5, 0.75, 1]) text(xShare(v), LOW[1] + 17, `${100 * v}%`, v === 1 ? "end" : v ? "middle" : "start", "muted", 12);
+    text(L, LOW[0] - 12, "Your average step, for every share of the full bet");
+    text((L + W - R) / 2, H - 6, "your share of the full bet", "middle", "muted", 12);
+    const hill = untilItLeaves(elec.shares.map((v, i) => [v, elec.growth[t][i]]), -0.05, 0.04);
+    line(hill.map(([v, g]) => [xShare(v), yGrowth(g)]), {stroke: "c2", "stroke-width": 2.5});
+    if (now.growth >= -0.05) {
+      add("circle", {cx: xShare(elec.shares[s]), cy: yGrowth(now.growth), r: 6, fill: "c2", stroke: "surface", "stroke-width": 1.5});
+    } else {
+      text(W - R, LOW[0] - 12, "your dot is below this picture", "end", "c2", 12);
+    }
+    const shown = elecTiles(elec, t, s);
+    for (const key of Object.keys(tiles)) tiles[key].set(shown[key]);
+  }
+  redraw();
+  return frame.root;
+}
+```
+
+Try four things. Each step starts with what to do, in bold. Do it, guess what you will see, and only then read on.
+
+1. **Add trees.** The lab opens with 100 trees and the full bet. Move the first slider to the right, one step at a time. The first number, how often you are right, hardly moves. But from 700 trees on your money shrinks.
+2. **Go back to 1,000 trees, and pull the share down to 50%.** The falling line turns around and climbs.
+3. **Set the share to 0%.** Your money stays at \$1 for ever. You listen only to the Market now, and that is the same as not to bet at all.
+4. **Go to 10 trees, and look for the best share.** The hill is low, and its top is at 10%. This model has learned too little. It never gives a side more than 83%, even if the Market is much surer and right. So it has little to add, and it is better to listen mostly to the Market.
+
+::: {.callout-note collapse="true"}
+## Another repair: translate the chances
+
+Say that a model often gives UP a chance of 0.2%. Look at all its past bets in which it did that. (Not at the half-hours that it has learned from. There it is nearly always right.) How often did UP come? If it came in 3% of them, then from now on you read "0.2%" as "3%". This is called *recalibration*. There are two well-known ways to draw the translation curve. *Platt scaling* [@platt1999] uses a smooth curve with two numbers to fit. *Isotonic regression* [@zadrozny2002] uses a staircase that may have any shape, as long as it never goes down. (Such a staircase can end at 0% or at 100%, and then a single miss would take all your money. We stop it at 0.1% and at 99.9%.)
+
+| | As it is | Platt scaling | Isotonic regression | Averaged with the Market, share from the past |
+|:---|:-:|:-:|:-:|:-:|
+| 100 trees | +0.0310 | +0.0307 | +0.0297 | +0.0338 |
+| 1,000 trees | −0.0347 | +0.0099 | +0.0105 | +0.0241 |
+
+The table shows your average step. Both curves were fitted before every block of 2,000 bets, on past forecasts only. The good model doesn't need a translation, and with one it earns a little less. For the model with 1,000 trees the translation turns the loss into a gain. But the average with the Market earns more than twice as much. The reason is that a translation changes how sure the model is, and nothing else. The average also adds what the Market knows.
+:::
+
+::: {.callout-note collapse="true"}
+## When the Market takes a cut
+
+Our Market takes no cut. Real bookmakers live on one. Say that the Market believes in 60% for UP, and it takes a cut of 5%. Then it divides its odds by 1.05. UP pays $1/(0.60 \times 1.05) = 1.587$ and not $1.667$. DOWN pays $1/(0.40 \times 1.05) = 2.381$ and not $2.5$.
+
+This changes two things.
+
+**Money in the pocket is now better than a bet on the Market's chances.** If you split \$100 by the Market's chances, you get back only \$95.24, whatever happens. So you need the right to keep money in your pocket, and you use it.
+
+**You don't bet every time.** With two outcomes, a dollar on UP is worth it only if it brings back more than a dollar on average, by your own chances. For that your chance of UP has to be above the Market's chance of UP times 1 plus the cut. Here that is $0.60 \times 1.05 = 63\%$. A dollar on DOWN is worth it only if your chance of DOWN is above $0.40 \times 1.05 = 42\%$. That means a chance of UP below 58%. So if you say something between 58% and 63% for UP, you let the bet go by.
+
+If you do bet, the best stake is the one of [Part 2.1](../favorable-games-fractions/), the edge divided by the profit on a winning dollar. If your model says 70% for UP, the edge is $0.70 \times 1.587 - 1 = 0.111$, and the profit is 0.587. So you stake 18.9% of your money on UP. Without the cut it would be 25%.
+
+Here is what the model with 100 trees earns on electricity if the Market takes a cut.
+
+| The cut | none | 1% | 2% | 5% | 10% |
+|:---|:-:|:-:|:-:|:-:|:-:|
+| Half-hours in which you bet | 100% | 91% | 84% | 71% | 58% |
+| Your average step | 0.0310 | 0.0283 | 0.0260 | 0.0215 | 0.0172 |
+
+Every cut costs you a part of the growth. But a model that is good enough survives it.
+:::
+
+## Part 8.6 in three sentences
+
+1. If you give only half of your money to the model and keep the rest in your pocket, you bet as if your forecast were the average of your model's and the Market's.
+2. The average keeps what the model knows and takes away its false confidence, so the model with 1,000 trees, which lost 0.0347 a half-hour with the full bet, gains 0.0252 with half of it.
+3. The best share is the top of a hill, like the best stake of Part 1, and since nobody knows the top in advance, you let the past choose the share before every block of bets.
+
+::: {.callout-tip}
+## Try it yourself: a quarter, a third, and a zero
+
+1. Play the ten bets of [Part 8.4](../favorable-games-too-sure/) again, now with a quarter of the bet. As which chance of UP do you bet? What are your three factors, and what do you hold at the end?
+2. The Market says 30% for UP, and your model says 60%. You bet only a third of what your model wants. As which forecast do you bet? By what is your money multiplied if it comes UP, and if it comes DOWN?
+3. In all your data the price has never gone down on a certain holiday. So your model gives DOWN a chance of 0. You bet everything that it wants. What happens if it comes DOWN? And what happens with half of the bet?
+:::
+
+::: {.callout-note collapse="true"}
+## Answers
+
+1. You bet as if UP had the chance $0.25 \times 0.999 + 0.75 \times 0.80 = 0.84975$. After an UP your factor is $0.84975/0.80 = 1.0622$. After the DOWN that you saw coming you gave DOWN $0.25 \times 0.999 + 0.75 \times 0.20 = 0.39975$, and your factor is $0.39975/0.20 = 1.99875$. After the other DOWN it is $(0.25 \times 0.001 + 0.75 \times 0.20)/0.20 = 0.75125$. So \$100 become about \$162 after the eight UPs, about \$324 after the first DOWN, and about \$243 at the end. That is less than with half of the bet, \$385, and far more than with the full bet, \$14.77. Here the model knows something, and a quarter listens to it too little.
+2. $\frac13 \times 60\% + \frac23 \times 30\% = 40\%$. So UP gives $0.40/0.30 = 1.333$, and DOWN gives $0.60/0.70 = 0.857$.
+3. Your chance for what happened is 0, so your factor is 0 and all your money is gone. (The penalty is infinite.) With half of the bet you bet as if DOWN had half of the Market's chance for it, and that is not 0. Half of your money was in your pocket, and you still have it. Never let a model say 0% or 100%.
+:::
+
+Next comes [Part 8.7](../favorable-games-press-play-8/), the lab of Part 8. It puts the random variables of these pages in one table, and then you bet on three horses yourself.
+
+{{< series-nav bottom >}}
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| include: false
+# Cover: the claim of this page. The spoiled model goes broke with the full bet and gets rich with half of it.
+def money_steps(q, share=1.0):
+    # The log of your factor in every bet, if you bet this share of what the model wants.
+    mix = share * q + (1 - share) * bets.market
+    return E.log_loss(bets.market, bets.up) - E.log_loss(mix, bets.up)
+
+
+when = pd.Timestamp("1996-05-07") + pd.to_timedelta(30 * bets.half_hour, unit="min")
+full = money_steps(bets.trees_1000)
+half = money_steps(bets.trees_1000, 0.5)
+assert round(float(np.mean(full)), 4) == -0.0347 and round(float(np.mean(half)), 4) == 0.0252
+fig, ax = plt.subplots(figsize=(1200 / 140, 630 / 140))
+ax.plot(when, np.cumsum(half) / np.log(10), color=fp.TEAL, lw=2.8)
+ax.plot(when, np.cumsum(full) / np.log(10), color=fp.AMBER, lw=2.8)
+ax.axhline(0, color=fp.INK, lw=1.2)
+ax.text(when.iloc[400], 200, "1,000 trees, half of the bet: +0.0252 a half-hour", color=fp.TEAL, fontsize=13)
+ax.text(when.iloc[-1], -330, "the same model, the full bet: −0.0347 a half-hour", color=fp.AMBER, fontsize=13, ha="right")
+ax.set_yticks([-400, -200, 0, 200, 400], [rf"\$$10^{{{v}}}$" if v else r"\$1" for v in (-400, -200, 0, 200, 400)])
+ax.set_ylabel("your money")
+fig.suptitle("Bet half, and the spoiled model makes you rich", fontsize=15, fontweight="bold")
+fig.tight_layout()
+fp.save_cover(fig, ".")
+```

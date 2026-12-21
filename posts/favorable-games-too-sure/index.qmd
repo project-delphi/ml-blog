@@ -1,0 +1,245 @@
+---
+title: "Favorable Games, Part 8.4: Right More Often Than the Market, and Broke"
+subtitle: "Train the same model for 1,000 trees, and it is still right more often than the Market. But it goes broke. To be right you only have to be on the right side of 50%. Your money also asks how sure you were."
+description: "LightGBM stops at 100 trees unless you say otherwise. Train it to 1,000, and the model is still right more often than the Market, but its money shrinks to nothing. Ten bets by hand show how one sure mistake costs more than two careful ones. The model has learned the old half-hours by heart, and it has grown far too sure of itself: it is no longer calibrated."
+author: "Ravi Kalia"
+date: "2026-12-16"
+order: 8.4
+draft: true
+categories: [Favorable Games, Machine Learning, Statistics]
+image: "./cover.png"
+tags: [kelly-criterion, overfitting, calibration, log-loss, boosted-trees, machine-learning]
+jupyter: favorable-games-blog
+series-dir: ../../series/favorable-games
+bibliography: ../../series/favorable-games/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![Right More Often Than the Market, and Broke](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import json
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from matplotlib.ticker import FuncFormatter
+
+from favgames import elec as E
+from favgames import plot as fp
+from favgames import rbridge
+from favgames.paths import CACHE
+
+fp.setup()
+found = json.loads((CACHE / "elec-bets.json").read_text())  # favgames.runs.elec_bets
+bets = pd.read_csv(CACHE / "elec-bets.csv.gz")
+percent = FuncFormatter(lambda v, _: f"{v:.0%}")
+```
+
+[Part 8.3](../favorable-games-electricity/) let a model of 100 boosted trees bet on the price of electricity, and it beat the Market by 0.0310 a half-hour.
+
+This page trains the same model for longer. It stays right more often than the Market, and it goes broke. The page finds out why, first on ten bets by hand and then in the model itself.
+
+::: {.callout-note}
+## What you need from Parts 8.2 and 8.3
+
+This page uses five things from earlier pages.
+
+- **Your factor.** You and the Market each name a chance of UP. You split all your money between UP and DOWN by *your* chances, and the Market pays the odds that go with *its* chances. Then a bet multiplies your money by your chance for what happened, divided by the Market's chance for it ([Part 8.2](../favorable-games-log-loss/)).
+- **The penalty and the log-loss.** The penalty of a forecast is minus the log of the chance that it gave to what happened. The average of the penalties is the log-loss, and small is good ([Part 8.2](../favorable-games-log-loss/)).
+- **The rule of Part 8.** Your average step is the Market's log-loss minus yours, exactly, for every list of bets ([Part 8.2](../favorable-games-log-loss/)).
+- **Right** means that a forecaster gave more than 50% to the side that won ([Part 8.3](../favorable-games-electricity/)).
+- **The electricity bet.** Before every half-hour you and the Market name a chance that the price goes UP. The Market is a program with a log-loss of 0.3348, and it is right in 86.4% of the 27,263 bets. Your model of 100 boosted trees has a log-loss of 0.3038 and is right in 87.5%. So every half-hour adds $0.3348 - 0.3038 = 0.0310$ to the log of your money. Both models learn only from half-hours that are over ([Part 8.3](../favorable-games-electricity/)).
+
+The letters of Parts 1 to 7 are in their tables of letters, on [Part 1.5](../favorable-games-press-play/#letters), [Part 2.4](../favorable-games-press-play-2/#letters), [Part 3.5](../favorable-games-press-play-3/#letters), [Part 4.5](../favorable-games-press-play-4/#letters), [Part 5.7](../favorable-games-press-play-5/#letters), [Part 6.6](../favorable-games-press-play-6/#letters) and [Part 7.6](../favorable-games-press-play-7/#letters). The letters that Part 8 adds are in [the table of letters](../favorable-games-press-play-8/#letters) on Part 8.7.
+:::
+
+## With more trees the model is still right more often, and goes broke
+
+LightGBM stopped after 100 trees, because that is what it does if you say nothing. But every new tree repairs some of the mistakes that are still left. So why stop there? Let us go on to 1,000 trees, and to 3,000. @tbl-long shows what you get for it.
+
+| | Right | Log-loss | Your average step |
+|:-----|:-:|:-:|:-:|
+| the Market | 86.4% | 0.3348 | |
+| 100 trees | 87.5% | 0.3038 | +0.0310 |
+| 1,000 trees | 86.7% | 0.3695 | −0.0347 |
+| 3,000 trees | 86.7% | 0.5146 | −0.1797 |
+
+: The same model with more and more trees, on the same 27,263 bets. (In the last line the last digit is off by one, because the numbers are rounded.) {#tbl-long}
+
+Look at the first column. With more trees the model is right a little less often, but still more often than the Market.
+
+Now look at the log-loss. With 1,000 trees it is larger than the Market's. So your average step is below 0, and your money shrinks. At this rate, \$100 are down to one cent after 265 bets, in less than a week. ($265 \times 0.0347 = 9.2$, and $e^{9.2}$ is about 10,000.) With 3,000 trees it is much worse.
+
+So you are right more often than the Market, and you go broke! How can that be?
+
+@fig-trees shows the log-loss for different numbers of trees, from 10 to 3,000. The distance between your curve and the Market's line is your average step. Where your curve is below the line, your money grows. Where it is above the line, your money shrinks. In hindsight, the best number of trees is about 70. With more trees the curve climbs, and with more than about 500 you lose. (You also lose on the far left. With 10 trees the model hasn't learned enough. The dashed curve has to wait for a moment.)
+
+```{python}
+#| label: fig-trees
+#| fig-cap: "The log-loss of the same model with 10 to 3,000 trees, on the 27,263 bets. Your money grows where the area is green, and it shrinks where the area is orange. The dashed curve is the log-loss on the old half-hours, the ones that the model learned from."
+sizes = [int(k) for k in found["trees"]]
+loss = np.array([found["trees"][str(k)]["log_loss"] for k in sizes])
+on_past = [found["trees_on_past"][str(k)]["log_loss"] for k in sizes]
+market = found["market"]
+fig, ax = plt.subplots(figsize=(7.4, 3.9))
+fine = np.geomspace(sizes[0], sizes[-1], 600)
+curve = np.interp(np.log(fine), np.log(sizes), loss)
+ax.fill_between(fine, curve, market["log_loss"], where=curve < market["log_loss"], color=fp.TEAL, alpha=0.3, lw=0)
+ax.fill_between(fine, curve, market["log_loss"], where=curve > market["log_loss"], color=fp.AMBER, alpha=0.3, lw=0)
+ax.plot(sizes, loss, "o-", color=fp.PURPLE, ms=4)
+ax.plot(sizes, on_past, "--", color=fp.PURPLE, lw=1.3)
+ax.axhline(market["log_loss"], color=fp.INK, lw=1.4)
+ax.text(3000, market["log_loss"] - 0.032, "the Market", color=fp.INK, ha="right")
+ax.text(1250, 0.455, "your model, on the bets", color=fp.PURPLE, ha="right")
+ax.text(4900, 0.135, "your model, on the old half-hours", color=fp.PURPLE, ha="right")
+ax.set_xscale("log")
+ax.set_xticks([10, 30, 100, 300, 1000, 3000], ["10", "30", "100", "300", "1,000", "3,000"])
+ax.minorticks_off()
+ax.set_xlim(9, 5200)
+ax.set_ylim(0, 0.55)
+ax.set_ylabel("log-loss")
+ax.set_xlabel("number of trees")
+fig.tight_layout()
+plt.show()
+```
+
+## One sure mistake costs more than two careful ones
+
+How can somebody be right more often and lose everything? Take a small case. There are ten bets. Before each of them the Market says 80% for UP. UP comes eight times. So the Market is right in eight of the ten bets.
+
+You are better than that. You see one of the two DOWNs coming, and so you are right in nine of the ten bets. But you are very sure of yourself. Every time you give 99.9% to the side that you believe in, and only 0.1% to the other one.
+
+| What happens | How often | Your chance for it | The Market's chance for it | Your factor |
+|:------|:-:|:-:|:-:|:-:|
+| UP, as you said | 8 times | 0.999 | 0.80 | 1.24875 |
+| DOWN, as you said | once | 0.999 | 0.20 | 4.995 |
+| DOWN, and you had said UP | once | 0.001 | 0.20 | 0.005 |
+
+: Ten bets. You are right nine times, and the Market is right eight times. {#tbl-ten}
+
+Start with \$100. After the eight UPs you hold \$591. The DOWN that you saw coming makes it \$2,954. And then comes the DOWN that you didn't see. It leaves you with \$14.77. A single mistake has taken 99.5% of your money.
+
+The Market made two mistakes, and you made only one. But the Market had given 20% to what then happened, and you had given it 0.1%. In penalties, the Market pays 1.61 for each of its mistakes, and you pay 6.91 for yours.
+
+**To be right, you only have to be on the right side of 50%. Your money also asks how sure you were.**
+
+## The model with 1,000 trees is far too sure of itself
+
+So here is a suspicion: with 1,000 trees, the model is too sure of itself. We can check that. In every bet the model believes in one of the two sides. Compare the chance that it gives to this side with how often this side wins.
+
+| | 100 trees | 1,000 trees |
+|:--------|:-:|:-:|
+| The chance that the model gives to its side, on average | 87.4% | 92.1% |
+| Its side wins | 87.5% | 86.7% |
+
+: How sure the model is, and how often it is right. {#tbl-confidence}
+
+With 100 trees the two numbers fit together. With 1,000 trees they don't. The model is surer than before, and it is right less often.
+
+It is worst when the model is *very* sure. Take all the bets in which it gives less than 1% to one of the two sides. Call this side the *unlikely side*. If the model is right about its chances, the unlikely side should win less than once in 100 bets.
+
+| | 100 trees | 1,000 trees |
+|:--------|:-:|:-:|
+| Bets in which one side gets less than 1% | 2,689 | 11,802 |
+| The unlikely side gets, on average | 0.56% | 0.24% |
+| So it should win | 15 times | 28 times |
+| It wins | **14 times** | **337 times** |
+
+: What happens when the model is very sure. {#tbl-sure}
+
+(The third line is the product of the two lines above it: 0.56% of 2,689 bets are 15 bets.) The model with 100 trees says "15 times", and it happens 14 times. The model with 1,000 trees is very sure in four times as many bets, and then it is wrong twelve times as often as it says.
+
+Here is one of these 337 bets. It is Wednesday, June 25, 1997, at half past four in the afternoon. The model with 1,000 trees gives UP a chance of 0.6%. The Market gives it 19.7%. It comes UP. Your money is multiplied by $0.006/0.197 \approx 0.03$, and 97% of it is gone in half an hour. Such blows come again and again. In 508 of the 27,263 bets you lose more than 90% of your money.
+
+There is a word for what the model has lost. A forecaster is **calibrated** if the chances that it names are the chances that come true. Of all the things that it gives 30%, about 30% should happen. Of all the things that it gives 1%, about 1% should happen. The model with 100 trees is close to that, and the one with 1,000 trees is far away from it.
+
+## The trees learn the old half-hours by heart
+
+Now look at the dashed curve in @fig-trees. It shows the log-loss on the *old* half-hours, the ones that the model has learned from. This curve goes down and down. That is what training does: every new tree makes the log-loss on the old half-hours smaller.
+
+At first this helps with new half-hours as well. The trees find rules that also hold in the future, such as "at three o'clock at night the price is hardly ever UP". But after about 70 trees there are not many such rules left to find. From then on the new trees learn more and more things that were true in the old half-hours only by accident. The old half-hours get learned by heart.
+
+And on half-hours that the model knows by heart, it pays to be *surer*. If you say 90% and you are right, the penalty is 0.105. If you say 99.9% and you are right, it is only 0.001. So tree after tree pushes the chances of the old half-hours closer to 0% or to 100%. After 1,000 trees the model is right in 99% of the old half-hours, and nothing in them tells it that it has gone too far.
+
+On the new half-hours it is nearly as bold. But there it is right in only 87% of the bets.^[On the cover picture of this page, the money of the model with 1,000 trees falls for 14 months, and then it climbs. By then the model learns from more than twice as many half-hours as at the start, and so many are harder to learn by heart. But it is too late: there is nothing left to bet.]
+
+Now you also see why the model is still right nearly as often as before. If a forecast goes from 90% to 99.9%, it stays on the same side of 50%. The model gets surer, but it doesn't change its mind.
+
+This is called *overfitting*. You may have heard that an overfitted model is "less accurate". Here it is only a little less accurate, 86.7% instead of 87.5%. What it has lost is its sense of how sure it may be.
+
+**A model that is trained for too long can still be right nearly as often. But it is far too sure, and that is what ruins you.**
+
+The usual cure is to stop in time. Put a part of the past aside, and stop adding trees when the log-loss on this part no longer falls. But there is a second cure. It comes from betting, and it helps even if the model is already spoiled.
+
+## Part 8.4 in three sentences
+
+1. With 1,000 trees the model is still right more often than the Market, 86.7% against 86.4%, but its log-loss is larger than the Market's, so its money shrinks.
+2. To be right you only have to be on the right side of 50%, while your money also asks how sure you were, and one mistake made at 99.9% costs more than two made at 80%.
+3. Trained for too long, the model learns the old half-hours by heart and grows far too sure: in the bets where it expects the unlikely side to win 28 times, that side wins 337 times.
+
+::: {.callout-tip}
+## Try it yourself: how sure can you be?
+
+The first three questions are about ten bets. Before each of them the Market says 50% for UP. You are right in nine of the ten bets, and you start with \$100.
+
+1. You give 90% to your side every time. What do you hold after the ten bets? What is your log-loss, and the Market's?
+2. Now you give 99.9% to your side every time. What do you hold, and what is your log-loss?
+3. And with 99.99%?
+4. A model gives the unlikely side 2% in each of 1,000 bets, and that side wins 60 times. Is the model calibrated? Is it too sure, or not sure enough?
+5. Model A is right in 60% of the bets, and model B is right in 55%. Both bet against the same Market. Does A earn more than B? What would you look at?
+:::
+
+::: {.callout-note collapse="true"}
+## Answers
+
+1. A bet that you win multiplies your money by $0.9/0.5 = 1.8$, and the one that you lose by $0.1/0.5 = 0.2$. So you hold $100 \times 1.8^9 \times 0.2 = 3{,}967.19$ dollars. Your penalties are $-\log 0.9 = 0.105$ nine times and $-\log 0.1 = 2.303$ once, so your log-loss is $(9 \times 0.105 + 2.303)/10 = 0.325$. The Market's is $-\log 0.5 = 0.693$.
+2. Now the factors are 1.998 and 0.002, and you hold $100 \times 1.998^9 \times 0.002 = 101.48$ dollars. Your log-loss is $(9 \times 0.001 + 6.908)/10 = 0.6917$, just below the Market's 0.6931. You were right nine times, and you have earned \$1.48.
+3. You hold \$10.23. Nine right bets at 99.99% don't pay for the one at 0.01%.
+4. It should win about $2\% \times 1{,}000 = 20$ times. It wins three times as often. So the model is not calibrated: it is too sure.
+5. Not necessarily. "Right" only counts the side of 50%. Look at the log-loss of both models, or at how often their very sure forecasts are wrong. In the ten bets of this page, the one who was right more often was the one who lost.
+:::
+
+Next comes [Part 8.5](../favorable-games-check-the-chances/). Before the second cure, it checks every chance of the model at once, with a picture and three scores. The cure itself comes on [Part 8.6](../favorable-games-bet-half/).
+
+{{< series-nav bottom >}}
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| include: false
+# Cover: two models, both right more often than the Market; one gets rich and one goes broke.
+def money_steps(q):
+    # The log of your factor in every bet, with the full bet.
+    return E.log_loss(bets.market, bets.up) - E.log_loss(q, bets.up)
+
+
+when = pd.Timestamp("1996-05-07") + pd.to_timedelta(30 * bets.half_hour, unit="min")
+fig, ax = plt.subplots(figsize=(1200 / 140, 630 / 140))
+for k, colour in ((100, fp.TEAL), (1000, fp.AMBER)):
+    ax.plot(when, np.cumsum(money_steps(bets[f"trees_{k}"])) / np.log(10), color=colour, lw=2.6)
+ax.axhline(0, color=fp.INK, lw=1.4)
+ax.text(when.iloc[300], 215, f"100 trees: right in {found['trees']['100']['right']:.1%} of the bets", color=fp.TEAL, fontsize=13)
+ax.text(when.iloc[-1], -58, f"the Market: right in {market['right']:.1%}", color=fp.INK, fontsize=13, ha="right")
+ax.text(when.iloc[-1], -340, f"1,000 trees: right in {found['trees']['1000']['right']:.1%}", color=fp.AMBER, fontsize=13, ha="right")
+ax.set_yticks([-400, -200, 0, 200, 400], [rf"\$$10^{{{v}}}$" if v else r"\$1" for v in (-400, -200, 0, 200, 400)])
+ax.set_ylabel("your money")
+fig.suptitle("Both models are right more often than the Market", fontsize=15, fontweight="bold")
+fig.tight_layout()
+fp.save_cover(fig, ".")
+```
