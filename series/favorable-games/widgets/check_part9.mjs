@@ -78,6 +78,12 @@ holds(`4. with 135% the worst fall gets much smaller and the growth rate a littl
   n(calm.fall) < n(fixed.fall) - 15 && n(calm.growth) < n(fixed.growth) && n(calm.growth) > n(fixed.growth) - 0.02);
 holds(`4. with 180% and less when it is wild: more growth than 135% every day, and still a smaller fall (${JSON.stringify(more)})`,
   n(more.growth) > n(fixed.growth) && n(more.fall) < n(fixed.fall));
+holds(`4. the numbers that the step prints: 68% to 50%, +0.120 to +0.111, then +0.132 and 61% (${JSON.stringify([fixed, calm, more])})`,
+  fixed.fall === "68%" && calm.fall === "50%" && fixed.growth === "+0.120" && calm.growth === "+0.111"
+  && more.growth === "+0.132" && more.fall === "61%");
+holds(`2. less than a hundredth of a cent (${after.dollar})`, Number(after.dollar.slice(1)) < 0.0001);
+holds(`3. the top jumps between 0% and more than 500% (${Math.min(...tops)} to ${Math.max(...tops)})`,
+  Math.min(...tops) === 0 && Math.max(...tops) > 5);
 
 // every pair of years with a few stakes: the numbers belong together, and the lines stay in their panels
 const STAKES = [0, 0.5, 1, 1.35, 2.65, 4.5, 7];

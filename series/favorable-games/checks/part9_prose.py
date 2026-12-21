@@ -363,7 +363,7 @@ for row in c.table("tbl-belief"):
     for stake, cell in zip((BEST, BEST / 2, 1), row[2:], strict=True):
         c.cell(f"tbl-belief {row[0]}, stake {stake}", above(stake, edge), cell)
 c.prose(
-    "the full stake is the best one, with <> a year. The half stake still earns <>. That is three quarters.",
+    "the full stake is the best one: it earns <> a year more than the savings account. The half stake still earns <> more. That is three quarters of it.",
     above(BEST, EDGE_Y),
     above(BEST / 2, EDGE_Y),
 )
@@ -440,7 +440,7 @@ for g, row in enumerate(rows):
     moves.append(part.std())
 c.prose("Each group has <> days.", (group == 0).sum())
 c.prose(
-    "After a quiet month the next day moves by <>, and after a wild one by <>. That is three times as much.",
+    "After the quietest fifth of the months the next day moves by <>, and after the wildest fifth by <>. That is three times as much.",
     moves[0],
     moves[4],
     about=True,
@@ -459,10 +459,22 @@ c.holds(
 )
 quiet, wildest_group = edges[0], edges[4]
 c.prose(
-    "15% against 4%. The difference is <> points, give or take <>.",
+    "15% against 4%. The difference is <> points.",
     100 * (wildest_group[0] - quiet[0]),
-    100 * math.hypot(quiet[1], wildest_group[1]),
     about=True,
+)
+c.prose(
+    r"So the give-or-take is $\sqrt{12^2 + 4^2} = <>$ points",
+    math.hypot(12, 4),
+    about=True,
+)
+c.holds(
+    "the exact give-or-takes give 13 too",
+    round(100 * math.hypot(quiet[1], wildest_group[1])) == 13,
+)
+c.holds(
+    "the table prints 12 and 4 for the two give-or-takes",
+    round(100 * wildest_group[1]) == 12 and round(100 * quiet[1]) == 4,
 )
 c.prose(
     "After one month your guess for the edge of a year is usually about <> points off",
@@ -820,8 +832,12 @@ c.holds(
     "behind the brink even the savings account is better",
     all(rate(s) < rate(0) for s in np.arange(5.35, 8.5, 0.05)),
 )
-c.prose("The variance of a year is $0.186^2 = <>$", 0.186**2)
-c.holds("the variance is 0.035", round(VARIANCE_Y, 3) in (0.034, 0.035))
+c.prose("The variance of a year is <>, as on", VARIANCE_Y)
+c.prose(
+    r"So if your edge is <> a year, the best stake is $0.0344/0.0344 = <>$, and that is 100%.",
+    VARIANCE_Y,
+    1,
+)
 c.prose("The growth rate is <> in both places.", rate(BEST - 1))
 c.holds(
     "the same 100 points to the right",
@@ -829,7 +845,7 @@ c.holds(
 )
 c.prose(r"This makes <>. Is it far enough to the left?", HALF)
 c.prose("With an edge of 3% the best stake is <>,", S.best_stake(moved(0.03)))
-c.prose(r"With every edge above <> the holder is on the left side.", 0.035)
+c.prose(r"With every edge above <> the holder is on the left side.", VARIANCE_Y)
 calm = S.play(0.6, days)
 c.prose(
     "your worst fall in these 34 years would have been <> and not <>. Your growth rate would have been <> and not <>.",
@@ -888,9 +904,8 @@ c.prose(
     r"With 100% you have <> left. With 265% you lose $2.65 \times 20.5\% = <>$, so <> are left.",
     79.50,
     2.65 * 0.205,
-    45.70,
+    100 * (1 - 2.65 * 0.205),
 )
-c.holds("what is left of $100", abs(100 * (1 - round(2.65 * 0.205, 3)) - 45.70) < 1e-9)
 c.prose("That is a stake of $1/0.205 = <>$, or <>.", 1 / 0.205, round(1 / 0.205, 2))
 c.prose(r"You want 0.2, so $\sqrt{n} = <>$, and $n = <>$.", 0.2 / 0.02, 100)
 c.prose(
@@ -944,9 +959,24 @@ c.prose(r"and the usual move is $\sqrt{252} \times 1\% = <>$", math.sqrt(252) * 
 c.prose(r"Then the best stake is $0.0504/0.1587^2 = <>$ again.", 0.0504 / 0.1587**2)
 c.prose(r"$p - q = 0.02/1 = <>$, so the coin lands heads <> of the time.", 0.02, 0.51)
 c.prose(
-    "@fig-hill shows it at <>, where the hill comes down to the dashed line.",
-    5.30,
+    "On @fig-hill the hill is about <> high both at <> and at <>, against <> at the top and <> for the savings account.",
+    rate(BEST / 2),
+    BEST / 2,
+    1.5 * BEST,
+    rate(BEST),
+    rate(0),
     about=True,
+)
+c.holds(
+    "the hill is 0.12 high at one and a half times the best stake too",
+    round(rate(1.5 * BEST), 2) == 0.12,
+)
+c.holds(
+    "both keep about three quarters of the growth above the savings account",
+    all(
+        abs((rate(s) - rate(0)) / (rate(BEST) - rate(0)) - 0.75) < 0.02
+        for s in (BEST / 2, 1.5 * BEST)
+    ),
 )
 c.holds(
     "the hill meets the savings account near 530%", abs(rate(5.30) - rate(0)) < 0.003
@@ -1031,10 +1061,20 @@ c.holds(
     "and the month said even more",
     told.iloc[-1] / told.iloc[0] > came.iloc[-1] / came.iloc[0],
 )
-c.prose("From the fourth group on, the dots lie close to the diagonal.")
+c.prose(
+    "From the fifth group on, the dots lie close to the diagonal: none of them is two give-or-takes away from it."
+)
+redraw = np.random.default_rng(1961)
+misses = []
+for k in range(10):
+    v = days.extra[known][group == k].to_numpy()
+    spread = np.std(
+        [v[redraw.integers(0, len(v), len(v))].std(ddof=1) for _ in range(2_000)]
+    )
+    misses.append((v.std(ddof=1) - told.iloc[k]) / spread)
 c.holds(
-    "from the fourth group on the dots are within 9% of the diagonal",
-    all(abs(came.iloc[i] / told.iloc[i] - 1) < 0.09 for i in range(3, 10)),
+    f"the fourth group is more than two give-or-takes off, the later ones less: {np.round(misses, 2)}",
+    misses[3] > 2 and all(abs(m) < 2 for m in misses[4:]),
 )
 c.holds(
     "the first three groups are further off",
@@ -1117,10 +1157,9 @@ c.prose(
     r"$8{,}495 \times 0.000063 = <>$, about half a day. <> days are about <> times as many.",
     8495 * 0.000063,
     beyond[3],
-    70,
+    beyond[3] / (8495 * 0.000063),
     about=True,
 )
-c.holds("about 70 times", 60 < beyond[3] / (bell[3] * len(units)) < 75)
 # the log-loss of a forecast of the risk
 y = days.extra[known].to_numpy()
 
@@ -1191,12 +1230,16 @@ c.prose("At 265% it was <> in these 34 years", fall(BEST), about=True)
 
 # 9.7: exercises
 c.prose(
-    "The best stake would be $0.03/0.035 = <>$, or <>.",
-    0.03 / 0.035,
-    0.03 / 0.035,
+    "The best stake would be $0.03/0.0344 = <>$, or <>.",
+    0.03 / 0.0344,
+    0.03 / 0.0344,
     about=True,
 )
-c.prose(r"2. $0.05/0.035 = <>$, or <>.", 0.05 / 0.035, 0.05 / 0.035, about=True)
+c.prose(
+    "which tries stakes in steps of 5%, says <>.)",
+    S.best_stake(moved(0.03)),
+)
+c.prose(r"2. $0.05/0.0344 = <>$, or <>.", 0.05 / 0.0344, 0.05 / 0.0344, about=True)
 c.prose(
     r"The two are equal when $\sqrt{n} = 0.31/0.049 = <>$, so after about <> years.",
     0.31 / 0.049,
@@ -1273,5 +1316,65 @@ c.cell(
 )
 c.cell("the coin's best stake, 270%", EDGE / MOVE**2, "2.7")
 c.cell("the bag's best stake", BEST, "265%")
+
+
+# --- the reader's review of the split (split-part9-reader.md) -------------------------------------
+# 9.4: a fall in logs, finding 6
+full, half = typical["2.65"], typical["1.325"]
+c.prose(
+    "A fall of 86% takes <> off the log of your money, and half of that, <>, is a fall of <>.",
+    -math.log(1 - full),
+    -math.log(1 - full) / 2,
+    1 - math.sqrt(1 - full),
+    about=True,
+)
+c.holds("half the stake falls less than half the log", half < 1 - math.sqrt(1 - full))
+# 9.5: two months in three look calmer than the bag, finding 31
+rng = np.random.default_rng(1961)
+months = extra[rng.integers(0, len(extra), (200_000, 21))]
+calmer = float(np.mean(months.std(axis=1, ddof=1) < extra.std()))
+c.prose("and two months in three look calmer than the bag.")
+c.holds(f"two in three: {calmer:.3f}", 0.62 < calmer < 0.71)
+c.prose(
+    r"it is $18.6 \times \sqrt{12} = <>$ points off.", 18.6 * math.sqrt(12), about=True
+)
+# 9.6: the worst falls of the program, finding 35, and the edge by fifths, finding 36
+said = days.extra.rolling(21).std().shift(1)
+follower = 1 / said
+follower = (1.325 * follower / follower.mean()).fillna(0)
+log_follow = np.log(1 + days.bill + follower * days.extra)
+log_steady = np.log(1 + days.bill + 1.325 * days.extra)
+c.prose(
+    "The follower's worst fall in the 34 years is <>, against <> for the steady gambler and <> for the full stake of 265%.",
+    S.worst_fall(log_follow),
+    S.worst_fall(log_steady),
+    fall(BEST),
+    about=True,
+)
+gain = YEAR * (follower - 1.325) * days.extra
+fifth = pd.qcut(said, 5, labels=False)
+share = [gain[fifth == k].sum() / len(days) for k in range(5)]
+c.prose(
+    "On the days after the wildest fifth of the months the follower gets <> a year less from the edge than the steady gambler, and after the next fifth <> less.",
+    -share[4],
+    -share[3],
+)
+c.prose(
+    "After the two quietest fifths their large stakes bring <> more.",
+    share[0] + share[1],
+)
+c.holds(
+    "with the middle fifth and the first 21 days that makes the 0.022",
+    round(gain.mean(), 3) == -0.022
+    and abs(sum(share) + gain[said.isna()].sum() / len(days) - gain.mean()) < 1e-12,
+)
+# 9.7: the subtitle, finding 1
+c.prose(
+    "and the believer falls <> on the way and ends with <> dollars, less than the saver.",
+    S.worst_fall(S.play(asked["2000":], days["2000":], S.LOAN, S.TRADE)),
+    ends["The believer", "2000"],
+    about=True,
+)
+c.holds("less than the saver", ends["The believer", "2000"] < ends["The saver", "2000"])
 
 c.finish()
