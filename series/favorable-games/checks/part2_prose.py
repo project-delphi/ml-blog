@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 from favgames import kelly as K
+from prosecheck import Checker
 from scipy.stats import binom
 
 # Part 2 is four pages. A number may stand on any of them.
@@ -664,7 +665,6 @@ say(
     0.141,
     5e-4,
 )
-appears("$\\sigma(0.1) = 0.141$")
 say("the strategy of Part 2.3 grows at", (mu(0.2, 0.6) + 0) / 2, 0.0101, 5e-5)
 appears("and it grew at 0.0101 per toss")
 
@@ -962,6 +962,79 @@ say(
     5e-5,
 )
 appears("Five things are worth knowing about this table.")
+
+# --- the notation pass (Ravi, 2026-12-21) -----------------------------------------------
+# Functions are written in full, the cut is gamma, and no old form is left on a Part 2 page.
+c = Checker(*PAGES)
+sigma_40 = math.sqrt(0.24) * (ln(1.2) - ln(0.9))
+c.prose(r"$c(0.2; 2) = <>$", share_ahead(0.2, 2))
+c.prose(r"$c(0.1; 3) = <>$", share_ahead(0.1, 3))
+c.prose(r"$d(0.2; 0.6, 2) = <>$", share_mean(0.2, 0.6, 2))
+c.prose(r"$d(0.1; 0.4, 3) = <>$", share_mean(0.1, 0.4, 3))
+c.prose(r"$f^*(0.4, 3) = 0.2/2 = <>$", (0.4 * 3 - 1) / (3 - 1))
+c.prose(r"$\mu(0.1; 0.4, 3) = <>$", mu(0.1, 0.4, 3))
+c.prose(r"$\sigma(0.1; 0.4, 3) = <>$", sigma_40)
+c.prose(r"$g_{100}(40; 0.1, 3) = <>$", (1 + 2 * 0.1) ** 40 * (1 - 0.1) ** 60)
+# the factors that a page writes for g_n at a stake and odds
+for f, o, win, loss in ((0.1, 3, "1.2", "0.9"), (0.25, 3, "1.5", "0.75")):
+    c.holds(
+        f"g_n(h; {f}, {o}): a win is {win}", math.isclose(1 + (o - 1) * f, float(win))
+    )
+    c.holds(f"g_n(h; {f}, {o}): a loss is {loss}", math.isclose(1 - f, float(loss)))
+    c.prose(rf"$g_n(h; {f}, {o}) = {win}^h \times {loss}^{{n - h}}$")
+# the shares c(f; o) and d(f; p, o): c is the same for every coin, d moves with the coin
+c.holds(
+    "c(f; o) does not depend on p, d(f; p, o) does",
+    share_mean(0.1, 0.4, 3) != share_mean(0.1, 0.5, 3),
+)
+# at the brink c(f_c; o) = p: the share of wins that you need is the coin's own
+lo, hi = 0.2, 0.999
+for _ in range(80):
+    mid = (lo + hi) / 2
+    lo, hi = (mid, hi) if mu(mid, 0.6) > 0 else (lo, mid)
+c.holds("c(f_c; 2) = p = 0.6 at the brink", abs(share_ahead(lo, 2) - 0.6) < 1e-9)
+for snippet in (
+    r"$$ \mu(f; p, o) = p \log\bigl(1 + (o - 1) f\bigr) + q \log(1 - f) . $$",
+    r"$\mu(f; p, 2)$ is the $\mu(f; p)$ of Part 1.2",
+    r"f^*(p, o) = \frac{po - 1}{o - 1}",
+    r"Z_n = \frac{S_n}{S_0} = g_n(N_n; f, o)",
+    r"g_n(np; f, o) = e^{n\mu(f; p, o)}",
+    r"\mu_k = \mu(f_k; p_k, o_k) = p_k",
+    r"f_k^* = f^*(p_k, o_k) = \frac{p_k o_k - 1}{o_k - 1}",
+    r"A cut divides your odds by $1 + \gamma$.",
+    "**Who decides what.** You decide the stake $f$. The bet gives the chance $p$ and the odds $o$.",
+    "**Who decides what.** As on [Part 2.1](../favorable-games-fractions/), you decide the stake $f$",
+    r"**Who decides what.** You decide the stakes $f_1, f_2, \dots$",
+    "(../favorable-games-stake-your-edge/#stake-not-coin)",
+    "(../favorable-games-wealthy-friend/#general-case)",
+):
+    c.prose(snippet)
+# no page of Part 2 keeps an old form
+for old in (
+    r"\\mu\(f\)",
+    r"\\sigma\(f\)",
+    r"g\(N_n\)",
+    r"(?<![a-z_])g\(h\)",
+    r"(?<![a-z_])g\(np\)",
+    r"\\mu\(0\.\d+\)",
+    r"\\sigma\(0\.\d+\)",
+    r"\\mu\(x\)",
+    r"\\mu\(2f\^\*\)",
+    r"\$1 \+ c\$",
+    r"we write it \$c\$",
+    r"cut of \$c\$",
+    r"The friend's cut, c\"",
+):
+    c.holds(f"no Part 2 page writes {old}", not re.search(old, c.raw))
+# the letters column of every tbl-n with one holds symbols only
+for slug in PAGES[:2]:
+    for row in Checker(slug).table("tbl-n"):
+        c.holds(
+            f"{slug} tbl-n letters column has no decimals: {row[1][:40]}",
+            not re.search(r"\d\.\d", row[1]),
+        )
+rows.extend(c.results)
+print(f"notation pass: {sum(c.results)}/{len(c.results)}")
 
 print(f"\n{sum(rows)}/{len(rows)} checks passed")
 raise SystemExit(0 if all(rows) else 1)

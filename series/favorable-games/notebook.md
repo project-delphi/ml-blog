@@ -54,7 +54,8 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
       symbols-only letters column and the "Who decides what" paragraph (see "The notation pass").
       - [x] Part 1, with the general-case box on 1.1 and the new 1.3 section `#stake-not-coin` and its
             count lab (Ravi's "median and mean", 2026-12-21)
-      - [ ] Parts 2–10, then `_rv-table.qmd`, `rv_tables.py write` and the variables page
+      - [x] Part 2: the cut is now $\gamma$, because $c(f; o)$ is the share of wins that keeps you level
+      - [ ] Parts 3–10, then `_rv-table.qmd`, `rv_tables.py write` and the variables page
 - [ ] **A new sequence, after the notation pass** (Ravi, 2026-12-21: "Maybe an additional post sequence
       to cover the case of multi-class outcomes, multiple fractions, keeping some in cash, commission, and
       also when offered both sides of the market, both buying and selling bets on the outcomes."). Ask
@@ -860,6 +861,18 @@ $j = i$ and 0 otherwise, plus the pocket. Add it to the scheme's table as a row 
   `playlab.js` takes `spec.growthName`, default "μ(f; p)"; give the labs at other odds "μ(f; p, o)" in Part 2.
 - `part1_prose.py` now fails on any old form left on a Part 1 page (`\mu(f)`, `g(N_n)`, `\mu(0.1)`) and on a
   decimal in a `tbl-n` letters cell. Give every part's checker the same two guards.
+
+### Conventions settled on Part 2 (2026-12-21)
+
+- At any odds: $\mu(f; p, o)$, $g_n(h; f, o)$, $f^*(p, o)$, $f_c(p, o)$, $\sigma(f; p, o)$; at toss $k$ the same
+  functions with the bet's numbers put in, $\mu_k = \mu(f_k; p_k, o_k)$, $f_k^* = f^*(p_k, o_k)$. $\mu(f; p, 2)$ is
+  Part 1's $\mu(f; p)$, and 2.1 says once that the 2 is left out at even money.
+- **The cut is $\gamma$**, not $c$: Part 2.2 had both the cut $c$ and the share of wins $c$ that keeps you level,
+  on one page. The level share is $c(f; o)$ (it does not depend on the coin), and 2.1's share that reaches the mean
+  is $d(f; p, o)$ (it does). The 3D scene's slider, the play lab's control and `steps-part2.json` say "γ".
+- Kelly's money is the same function at Kelly's stake, $g_n(h; f^*)$, never a second letter $g^*$ (Part 3 on).
+- `make render-post` can fail once for no reason that a second run shows (2.3 on 2026-12-21: exit 2, then a
+  clean render). page.sh's logs are overwritten by the next page, so re-render the page alone to see why.
 
 ### What a stake changes (Ravi, 2026-12-21)
 

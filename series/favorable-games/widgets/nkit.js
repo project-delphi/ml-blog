@@ -483,7 +483,7 @@ const aheadLimit = (P) =>
 SPECS["2.1"] = {
   title: "As n grows: any chance, any odds",
   note:
-    "Top: what a dollar becomes after n bets, on a log scale: the mean, [1 + (po − 1)f]^n, the gambler in the middle at your stake, e^(nμ(f)), and, dashed, the gambler in the middle at the best stake, f* = (po − 1)/(o − 1). The money axis fits the curves up to the n that you choose, and the dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the chance that you end ahead of the dollar that you started with, and the chance that you end at or above the mean. The bets run on a log scale.",
+    "Top: what a dollar becomes after n bets, on a log scale: the mean, [1 + (po − 1)f]^n, the gambler in the middle at your stake, e^(nμ(f; p, o)), and, dashed, the gambler in the middle at the best stake, f* = (po − 1)/(o − 1). The money axis fits the curves up to the n that you choose, and the dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the chance that you end ahead of the dollar that you started with, and the chance that you end at or above the mean. The bets run on a log scale.",
   n: { label: "Bets, n", max: 10000, value: 100 },
   params: [PW_SLIDER, O_SLIDER, F_SLIDER(0.1, 0.95)],
   panels: [
@@ -576,7 +576,7 @@ SPECS["2.2"] = {
     },
     { label: "Gain, (po − 1)f", value: (n, P) => ((P.p * P.o - 1) * stakeOf(P)).toFixed(4), hint: () => "per bet" },
     {
-      label: "Drag, gain − μ(f)",
+      label: "Drag, gain − μ(f; p, o)",
       value: (n, P) => ((P.p * P.o - 1) * stakeOf(P) - growthAt(stakeOf(P), P.p, P.o)).toFixed(4),
       hint: (P) => "so the growth rate is " + fmtRate(growthAt(stakeOf(P), P.p, P.o)),
     },
