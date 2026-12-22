@@ -562,6 +562,31 @@ export function bagBest(bag) {
   return BAG_BEST.get(bag);
 }
 
+// Part 11.4: the football match of Part 11.3. Three bets: a back of the home team at 2.10, a lay
+// of the draw at 3.60 and a lay of the away team at 4.00. The share of a lay is the liability that
+// you put up. The commission is taken from what you win in a match as a whole, as in the overlap lab.
+export const MATCH = {
+  names: ["home win", "draw", "away win"],
+  chances: [0.5, 0.22, 0.28],
+  backHome: 2.1,
+  layDraw: 3.6,
+  layAway: 4.0,
+};
+// What $1 in each bet becomes in each outcome.
+const layPays = (oLay) => oLay / (oLay - 1);
+export const MATCH_BETS = {
+  home: [MATCH.backHome, 0, 0],
+  draw: [layPays(MATCH.layDraw), 0, layPays(MATCH.layDraw)],
+  away: [layPays(MATCH.layAway), layPays(MATCH.layAway), 0],
+};
+export function matchFactors(h, d, a, c) {
+  return [0, 1, 2].map((i) => {
+    const net = h * (MATCH_BETS.home[i] - 1) + d * (MATCH_BETS.draw[i] - 1) + a * (MATCH_BETS.away[i] - 1);
+    return 1 + (net > 0 ? net * (1 - c) : net);
+  });
+}
+
+
 export const PLAY = {
   // Part 1: the coin at even money. The rows are those of the part's table.
   part1: {
@@ -987,6 +1012,44 @@ export const PLAY = {
           { key: "Do", tex: "D_{\\text{option}}", words: "what $1 in options becomes this year", kind: "round", values: WORLD.option, unit: "$" },
           { key: "V", tex: "V", words: "your factor for this year", kind: "round", values: v },
           { key: "W", tex: "\\log V", words: "the log of that factor", kind: "round", values: w },
+          { key: "L", tex: "L_n", words: "your total growth: the log of your multiple", kind: "sum", values: w, deep: true },
+          { key: "S", tex: "S_n", words: "your fortune, starting from $1", kind: "product", values: v, unit: "$" },
+        ],
+      });
+    },
+  },
+
+  part11: {
+    title: "Play it: backs and lays on a football match, match by match",
+    note:
+      labNote("matches") +
+      " The home team wins with chance 0.5, the match is drawn with chance 0.22, and the away team wins with chance 0.28. You can back the home team at 2.10, lay the draw at 3.60 and lay the away team at 4.00. The share of a lay is the liability that you put up: $1 of it becomes $1.385 or $1.333 if the outcome that you laid doesn’t happen. What you put in no bet stays in your pocket. The commission is taken from what you win in a match as a whole: your winnings minus your stakes, if that is more than nothing.",
+    roundWord: "match",
+    roundWords: "matches",
+    rounds: 500,
+    newLuckWord: "New matches",
+    controls: [
+      { key: "d", label: "Lay the draw at 3.60", short: "the lay of the draw", min: 0, max: 0.5, step: 0.002, value: 0.208, fmt: "pct1" },
+      { key: "a", label: "Lay the away team at 4.00", short: "the lay of the away team", min: 0, max: 0.25, step: 0.005, value: 0, fmt: "pct1" },
+      { key: "h", label: "Back the home team at 2.10", short: "the back of the home team", min: 0, max: 0.25, step: 0.005, value: 0, fmt: "pct1" },
+      { key: "c", label: "Commission on a winning match, δ", short: "the commission, δ", min: 0, max: 0.1, step: 0.01, value: 0, fmt: pct },
+    ],
+    tiles: [
+      { label: "In your pocket", value: ({ h, d, a }) => pc(1 - h - d - a) },
+      { label: "Growth per match", value: ({ h, d, a, c }) => signed(moments(matchFactors(h, d, a, c).map(Math.log), MATCH.chances).mean) },
+    ],
+    build({ h, d, a, c }) {
+      const v = matchFactors(h, d, a, c);
+      const w = v.map(Math.log);
+      return steadyGame({
+        outcomes: MATCH.names.map((name, i) => ({ name, chance: MATCH.chances[i] })),
+        track: "L",
+        rows: [
+          { key: "N", tex: "N_{n,2}", words: "the number of draws so far", kind: "sum", values: [0, 1, 0] },
+          { key: "Dd", tex: "D_2^{\\text{lay}}", words: "what $1 that you put up in the lay of the draw becomes", kind: "round", values: MATCH_BETS.draw, unit: "$" },
+          { key: "Dh", tex: "D_1", words: "what $1 on the home team becomes", kind: "round", values: MATCH_BETS.home, unit: "$" },
+          { key: "V", tex: "V_k", words: "your factor in this match", kind: "round", values: v },
+          { key: "W", tex: "W_k = \\log V_k", words: "the log of that factor", kind: "round", values: w },
           { key: "L", tex: "L_n", words: "your total growth: the log of your multiple", kind: "sum", values: w, deep: true },
           { key: "S", tex: "S_n", words: "your fortune, starting from $1", kind: "product", values: v, unit: "$" },
         ],

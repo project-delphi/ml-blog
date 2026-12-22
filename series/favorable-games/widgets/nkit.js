@@ -5013,3 +5013,262 @@ SPECS["10.7"] = {
 };
 
 export { coinGrowth, criticalFraction, kellyFraction, growthStar, mulberry32, growthAt, kellyAtOdds, growthAtOdds, criticalAtOdds };
+
+// --- Part 11: both sides of the market --------------------------------------------------
+
+// Part 11.1: the lay of a long shot, again and again. You decide the share f of your money that
+// you put up as liability. A lay at the odds oL is a back of the other side at o = oL/(oL - 1),
+// and the other side wins with the chance 1 - p. So Z_n = z_n(N_n; f, o), where N_n counts the
+// lays that you win, and the functions of Part 2.1 apply with the chance 1 - p. No loss yet:
+// P(N_n = n) = (1 - p)^n.
+// Kelly's share to one decimal, as "7.4%", or "0%, no edge".
+const fmtShare11 = (v) => (v <= 0 ? "0%, no edge" : String(Number((v * 100).toFixed(1))) + "%");
+export const LAYS11 = [1.5, 2, 3, 4, 5, 6, 8, 10, 15, 20, 50, 100];
+const layAsBack11 = (P) => LAYS11[P.li] / (LAYS11[P.li] - 1);
+export const noLossYet11 = (n, p) => chanceFromLog(n * Math.log1p(-p));
+SPECS["11.1"] = {
+  title: "As n grows: the lay of a long shot, again and again",
+  note:
+    "The long shot wins with the chance p. You lay it at the lay odds: a dollar that you put up as liability becomes lay odds / (lay odds − 1) dollars if the long shot loses, and nothing if it wins. You put up the share f of your money every time. Top: the mean of what a dollar becomes, the gambler in the middle, and the gambler in the middle at Kelly's share, on a log scale. The dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the chance of being ahead of your starting dollar, and the chance that you have won every lay so far. The bets run on a log scale.",
+  n: { label: "Bets, n", axis: "bets, n", max: 10000, value: 10 },
+  params: [
+    { key: "p", label: "Your chance that the long shot wins, p", min: 0.01, max: 0.5, step: 0.01, value: 0.1, fmt: two },
+    { key: "li", label: "Lay odds", min: 0, max: LAYS11.length - 1, step: 1, value: 6, fmt: (i) => String(LAYS11[i]) },
+    { key: "f", label: "Your share, f", min: 0.01, max: 0.99, step: 0.01, value: 0.2, fmt: pct },
+  ],
+  panels: [
+    {
+      kind: "log",
+      label: "a dollar becomes",
+      hline: 0,
+      world: true,
+      series: [
+        { label: "the mean", colour: "c3", f: (n, P) => logMean(n, P.f, 1 - P.p, layAsBack11(P)) },
+        { label: "the gambler in the middle", colour: "c1", f: (n, P) => logMiddle(n, P.f, 1 - P.p, layAsBack11(P)) },
+        { label: "the middle, at Kelly's share", colour: "c2", dash: true, f: (n, P) => n * growthAtOdds(1 - P.p, layAsBack11(P)) },
+      ],
+    },
+    {
+      kind: "prob",
+      label: "chance",
+      series: [
+        { label: "ahead of your dollar", colour: "c1", f: (n, P) => chanceAhead(n, P.f, 1 - P.p, layAsBack11(P)).p },
+        { label: "no loss yet", colour: "c3", dash: true, f: (n, P) => noLossYet11(n, P.p).p },
+      ],
+    },
+  ],
+  tiles: [
+    {
+      label: "The mean of what $1 becomes",
+      value: (n, P) => fmtMoney(logMean(n, P.f, 1 - P.p, layAsBack11(P))),
+      log: (n, P) => logMean(n, P.f, 1 - P.p, layAsBack11(P)),
+      limit: (P) => toward((1 - P.p) * layAsBack11(P) - 1, "grows without limit", "shrinks toward 0", "stays 1"),
+    },
+    {
+      label: "The gambler in the middle",
+      value: (n, P) => fmtMoney(logMiddle(n, P.f, 1 - P.p, layAsBack11(P))),
+      log: (n, P) => logMiddle(n, P.f, 1 - P.p, layAsBack11(P)),
+      limit: (P) =>
+        `${toward(growthAt(P.f, 1 - P.p, layAsBack11(P)), "grows without limit", "shrinks toward 0", "stays 1")}. Kelly's share: ${fmtShare11(kellyAtOdds(1 - P.p, layAsBack11(P)))}`,
+    },
+    {
+      label: "Chance of being ahead of your dollar",
+      value: (n, P) => fmtChance(chanceAhead(n, P.f, 1 - P.p, layAsBack11(P))),
+      limit: (P) => aheadLimit({ f: P.f, p: 1 - P.p, o: layAsBack11(P) }),
+    },
+    { label: "Chance that you have won every lay so far", value: (n, P) => fmtChance(noLossYet11(n, P.p)), limit: () => "goes to 0, like (1 − p)ⁿ" },
+  ],
+};
+
+// Part 11.2: one side of a match on an exchange that keeps the share δ of what you win. A back of
+// Ana at 1.80 wins with the chance p and turns a dollar into 1 + (1 - δ)(1.80 - 1). A lay of Ana at
+// 2.00 is a back of Bea, which wins with the chance 1 - p and turns a dollar of liability into
+// 1 + (1 - δ)/(2.00 - 1). Either way Z_n = z_n(N_n; f, o) at the odds after the commission. The band
+// is the chances of Ana for which neither side has an edge.
+export const BACK11 = 1.8;
+export const LAY11 = 2.0;
+export const side11 = (P) => (P.side === 0 ? { p: P.p, o: 1 + (1 - P.d) * (BACK11 - 1) } : { p: 1 - P.p, o: 1 + (1 - P.d) / (LAY11 - 1) });
+export const band11 = (d) => [(1 - d) / (LAY11 - d), 1 / (1 + (1 - d) * (BACK11 - 1))];
+SPECS["11.2"] = {
+  title: "As n grows: one side of the match, with a commission",
+  note:
+    "Ana wins each match with the chance p₁. The exchange shows 1.80 to back her and 2.00 to lay her, and keeps the share δ of what you win. A lay of Ana is a back of Bea. You choose a side and stake the share f of your money on it in every match. Top: the mean of what a dollar becomes, the gambler in the middle, and the gambler in the middle at Kelly's share for that side, on a log scale. Bottom: the chance of being ahead of your starting dollar. The matches run on a log scale.",
+  n: { label: "Matches, n", axis: "matches, n", max: 10000, value: 1000 },
+  params: [
+    { key: "p", label: "Your chance that Ana wins, p₁", min: 0.3, max: 0.75, step: 0.01, value: 0.6, fmt: two },
+    { key: "d", label: "Commission, δ", min: 0, max: 0.1, step: 0.01, value: 0, fmt: pct },
+    { key: "side", label: "Your side", min: 0, max: 1, step: 1, value: 0, fmt: (i) => (i === 0 ? "back Ana at 1.80" : "lay Ana at 2.00") },
+    { key: "f", label: "Your share, f", min: 0.01, max: 0.5, step: 0.01, value: 0.1, fmt: pct },
+  ],
+  panels: [
+    {
+      kind: "log",
+      label: "a dollar becomes",
+      hline: 0,
+      world: true,
+      series: [
+        { label: "the mean", colour: "c3", f: (n, P) => logMean(n, P.f, side11(P).p, side11(P).o) },
+        { label: "the gambler in the middle", colour: "c1", f: (n, P) => logMiddle(n, P.f, side11(P).p, side11(P).o) },
+        { label: "the middle, at Kelly's share", colour: "c2", dash: true, f: (n, P) => n * growthAtOdds(side11(P).p, side11(P).o) },
+      ],
+    },
+    { kind: "prob", label: "chance", series: [{ label: "ahead of your dollar", colour: "c1", f: (n, P) => chanceAhead(n, P.f, side11(P).p, side11(P).o).p }] },
+  ],
+  tiles: [
+    {
+      label: "The gambler in the middle",
+      value: (n, P) => fmtMoney(logMiddle(n, P.f, side11(P).p, side11(P).o)),
+      log: (n, P) => logMiddle(n, P.f, side11(P).p, side11(P).o),
+      limit: (P) => toward(growthAt(P.f, side11(P).p, side11(P).o), "grows without limit", "shrinks toward 0", "stays 1"),
+    },
+    {
+      label: "Kelly's share for this side",
+      value: (n, P) => fmtShare11(kellyAtOdds(side11(P).p, side11(P).o)),
+      hint: (P) => `a dollar on this side brings back ${(side11(P).p * side11(P).o).toFixed(3)} on average`,
+    },
+    {
+      label: "The band, where neither side has an edge",
+      value: (n, P) => `${pct1(band11(P.d)[0])} to ${pct1(band11(P.d)[1])}`,
+      hint: (P) => (P.p > band11(P.d)[0] && P.p < band11(P.d)[1] ? "your chance is inside it: do nothing" : "your chance is outside it"),
+    },
+    {
+      label: "Chance of being ahead of your dollar",
+      value: (n, P) => fmtChance(chanceAhead(n, P.f, side11(P).p, side11(P).o)),
+      limit: (P) => aheadLimit({ f: P.f, p: side11(P).p, o: side11(P).o }),
+    },
+  ],
+};
+
+// Part 11.3: a football match with seven bets: keep, back home, draw or away, lay home, draw or
+// away. Each bet is a column of what $1 becomes in each outcome, and Cover's update finds the
+// best split: each share becomes the mean of the part that its bet makes up at the end. The home
+// team wins with the chance 0.5, and you choose the chance of a draw. With the split fixed, your
+// factor in outcome i is v_i, so Z_n = v_1^N1 v_2^N2 v_3^N3, a function of the three counts.
+export const BACK113 = [2.1, 3.4, 3.8];
+export const LAY113 = [2.2, 3.6, 4.0];
+export const NAMES113 = ["keep", "back home", "back draw", "back away", "lay home", "lay draw", "lay away"];
+export const MENU113 = [0, 1, 2].map((i) => [
+  1,
+  ...BACK113.map((o, j) => (i === j ? o : 0)),
+  ...LAY113.map((o, j) => (i === j ? 0 : o / (o - 1))),
+]);
+export function coverSplit(menu, chances, rounds = 20000) {
+  const J = menu[0].length;
+  let split = new Array(J).fill(1 / J);
+  for (let r = 0; r < rounds; r++) {
+    const factor = menu.map((row) => row.reduce((s, x, j) => s + x * split[j], 0));
+    split = split.map((s, j) => s * menu.reduce((t, row, i) => t + (chances[i] / factor[i]) * row[j], 0));
+  }
+  return split;
+}
+const MATCH113 = new Map();
+export function match113(d) {
+  const key = d.toFixed(2);
+  if (!MATCH113.has(key)) {
+    const chances = [0.5, d, 0.5 - d];
+    const both = coverSplit(MENU113, chances);
+    const backsMenu = MENU113.map((row) => row.slice(0, 4));
+    const backs = coverSplit(backsMenu, chances);
+    const vBoth = MENU113.map((row) => row.reduce((s, x, j) => s + x * both[j], 0));
+    const vBacks = backsMenu.map((row) => row.reduce((s, x, j) => s + x * backs[j], 0));
+    const mu = (v) => v.reduce((s, x, i) => s + chances[i] * Math.log(x), 0);
+    const mean = (v) => v.reduce((s, x, i) => s + chances[i] * x, 0);
+    MATCH113.set(key, { chances, both, backs, vBoth, vBacks, muBoth: mu(vBoth), muBacks: mu(vBacks), meanBoth: mean(vBoth), meanBacks: mean(vBacks) });
+  }
+  return MATCH113.get(key);
+}
+export const splitWords113 = (split) =>
+  split
+    .map((s, j) => [NAMES113[j], s])
+    .filter(([, s]) => s >= 0.0005)
+    .map(([name, s]) => `${name} ${pct1(s)}`)
+    .join(", ");
+// The chance that both sides are ahead of backs only after n matches: the log of the lead is
+// H r1 + D r2 + (m - H) r3 with D draws, m = n - D, and H home wins out of m, which is binomial
+// with the chance 0.5/(0.5 + away) given D. So the chance is a sum over D of P(D) times a tail of H.
+// The sum walks out from the commonest D in both directions. A term is at most P(D), so a walk
+// stops once P(D) is e^46 times smaller than the largest term of both sums: a chance of 10^-30
+// keeps its digits.
+const AHEAD113 = new Map();
+export function bothAhead113(n, d) {
+  const key = `${n}|${d.toFixed(2)}`;
+  if (AHEAD113.has(key)) return AHEAD113.get(key);
+  const M = match113(d);
+  const r = M.vBoth.map((v, i) => Math.log(v / M.vBacks[i]));
+  const [p1, p2, p3] = M.chances;
+  const q = p1 / (p1 + p3);
+  const slope = r[0] - r[2];
+  const up = [];
+  const down = [];
+  let maxUp = -Infinity;
+  let maxDown = -Infinity;
+  const add = (D) => {
+    const lD = logPmf(n, D, p2);
+    if (lD < Math.min(maxUp, maxDown) - 46) return false;
+    const m = n - D;
+    const rest = D * r[1] + m * r[2];
+    let a;
+    let b;
+    if (Math.abs(slope) < 1e-15) {
+      [a, b] = rest > 0 ? [lD, -Infinity] : [-Infinity, lD];
+    } else {
+      // slope > 0: ahead when H >= k; slope < 0: ahead when H < k
+      const t = -rest / slope;
+      const k = slope > 0 ? Math.floor(t + 1e-9) + 1 : Math.ceil(t - 1e-9);
+      const tail = headsAtLeast(m, k, q);
+      [a, b] = slope > 0 ? [lD + tail.logp, lD + tail.logq] : [lD + tail.logq, lD + tail.logp];
+    }
+    up.push(a);
+    down.push(b);
+    maxUp = Math.max(maxUp, a);
+    maxDown = Math.max(maxDown, b);
+    return true;
+  };
+  const mode = Math.min(n, Math.floor((n + 1) * p2));
+  for (let D = mode; D <= n && add(D); D++);
+  for (let D = mode - 1; D >= 0 && add(D); D--);
+  // the two sums add to 1 up to rounding, so divide by their total
+  const total = lae(lse(up), lse(down));
+  const logp = lse(up) - total;
+  const logq = lse(down) - total;
+  const out = { p: Math.exp(logp), q: Math.exp(logq), logp, logq };
+  AHEAD113.set(key, out);
+  return out;
+}
+SPECS["11.3"] = {
+  title: "As n grows: both sides of a football match, against backs only",
+  note:
+    "The home team wins with the chance 0.5, and you choose the chance of a draw; the away team wins otherwise. The exchange shows 2.10, 3.40 and 3.80 to back home, the draw and away, and 2.20, 3.60 and 4.00 to lay them. One gambler holds the best split of the seven bets, the other the best split of the money kept and the three backs, both found with Cover's update. Top: what a dollar becomes, on a log scale: the mean with both sides, and the gambler in the middle with each. Bottom: the chance that the gambler with both sides is ahead of the one with backs only. The matches run on a log scale.",
+  n: { label: "Matches, n", axis: "matches, n", max: 10000, value: 10 },
+  params: [{ key: "d", label: "Your chance of a draw", min: 0.18, max: 0.3, step: 0.01, value: 0.22, fmt: pct }],
+  panels: [
+    {
+      kind: "log",
+      label: "a dollar becomes",
+      hline: 0,
+      world: true,
+      series: [
+        { label: "both sides: the mean", colour: "c3", f: (n, P) => n * Math.log(match113(P.d).meanBoth) },
+        { label: "both sides: the middle", colour: "c1", f: (n, P) => n * match113(P.d).muBoth },
+        { label: "backs only: the middle", colour: "c2", dash: true, f: (n, P) => n * match113(P.d).muBacks },
+      ],
+    },
+    { kind: "prob", label: "chance", series: [{ label: "both sides ahead of backs only", colour: "c1", f: (n, P) => bothAhead113(n, P.d).p }] },
+  ],
+  tiles: [
+    { label: "Both sides: the best split", value: (n, P) => splitWords113(match113(P.d).both) },
+    {
+      label: "Both sides: the gambler in the middle",
+      value: (n, P) => fmtMoney(n * match113(P.d).muBoth),
+      log: (n, P) => n * match113(P.d).muBoth,
+      limit: () => "grows without limit",
+    },
+    {
+      label: "Backs only: the gambler in the middle",
+      value: (n, P) => fmtMoney(n * match113(P.d).muBacks),
+      log: (n, P) => n * match113(P.d).muBacks,
+      hint: (P) => "with " + splitWords113(match113(P.d).backs),
+    },
+    { label: "Chance that both sides are ahead of backs only", value: (n, P) => fmtChance(bothAhead113(n, P.d)), limit: () => "goes to 1" },
+  ],
+};

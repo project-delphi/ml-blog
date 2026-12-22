@@ -27,9 +27,9 @@ shared = {
 
 figures = re.findall(r"^#\| label: (fig-[\w-]+)$", source, flags=re.M)
 figures += re.findall(r"\{#(fig-[\w-]+)[ }]", source)
-# a lab is mounted from a module (coinLab, playLab, crowdLab) or written on the page (WK.frame)
+# a lab is mounted from a module (coinLab, playLab, crowdLab, nLab) or written on the page (WK.frame)
 labs = len(
-    re.findall(r"^(?:coinLab|playLab|crowdLab)\(", source, flags=re.M)
+    re.findall(r"^(?:coinLab|playLab|crowdLab|nLab)\(", source, flags=re.M)
 ) + source.count("WK.frame(")
 
 steps = [

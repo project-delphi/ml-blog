@@ -1004,3 +1004,36 @@ cases of numbers", and "Can we express Z_n, S_n as a function of H_k (k=1,..,n) 
 - **Two flukes in batch N.** 8.7's render died at once (quarto globbed `.git/objects` while a git temp
   folder vanished) and rendered alone afterwards. kelly-overlapping-bets measured 1045 px once, when a
   DNS failure kept MathJax from loading and the raw TeX set the widths; its page check passes.
+
+### Part 11: both sides of the market (2026-12-21)
+
+Ravi queued a sequence on "multi-class outcomes, multiple fractions, keeping some in cash, commission,
+and also when offered both sides of the market", then said "do a part 11". Many outcomes, money kept
+back and the cut already had companion posts; what was new is the exchange, so Part 11 is built on it.
+
+- **Pages.** 11.1 a lay is a back of the other side (Bea at 2.25 is Ana at 1.80; Kelly's lay share
+  $1 - p_i o_i^{\text{lay}}$; the long shot laid at 8). 11.2 the band $1/o_i^{\text{lay}} \le p_i \le 1/o_i$,
+  never both sides, the commission $\delta$ on winnings ($o_\delta = 1 + (1 - \delta)(o - 1)$). 11.3 the
+  football match (back 2.10/3.40/3.80, lay 2.20/3.60/4.00, chances 0.5/0.22/0.28), seven bets, Cover's
+  update $\lambda_j \leftarrow \lambda_j \sum_i p_i o_{ij}/v_i$; the best split lays the draw with 20.8% and
+  grows at 0.0087 against 0.0045 for backs only. 11.4 press play.
+- **Labs.** 11.1 to 11.3 are n-lab specs in `nkit.js`; 11.4 is `PLAY.part11` in `playkit.js`, with
+  commission charged on the net win of the match. `check_part11.mjs` runs `check_nlab.mjs` and
+  `check_play.mjs`, since Part 11 has no lab file of its own. The chance that both sides are ahead
+  at $n = 10{,}000$ is $1 - 1.6 \times 10^{-30}$: `bothAhead113` walks out from the mode of the log
+  quotient in both directions, because a one-sided sum cut at the peak lost 30 orders of magnitude.
+- **Letters.** $o$ in a lay is the odds of the other side, $o_i^{\text{lay}}/(o_i^{\text{lay}} - 1)$.
+  $H_i$ is outcome $i$ in one round (as in Part 8), $H_k$ the layer's win of lay $k$, $H_{k,i}$ outcome
+  $i$ in match $k$. $\delta$ is the commission, as fixed in the letters pass.
+- **"Part N of 10".** The series-nav shortcode counts the parts from `parts.yml` at render time, so the
+  57 pages rendered before Part 11 still say "of 10" until a project render, which reads them from
+  the freeze without executing anything. Do that render before the branch merges.
+- **After the first render.** 11.3's `tbl-n` was 820 px in a column of 799: the mean is now
+  $\bigl(\sum_i p_i v_i\bigr)^n$ in the table, tied to the long form in the bullet above it, and the
+  chance splits into two math spans. 11.1's "As $n$ grows" column was squeezed to 104 px; a longer
+  separator dash gives it 123. The 11.4 lab spelled the plural of "match" with a bare "s": `playlab.js` adds "s" or "es" only after
+  an "s", so `PLAY.part11` sets `roundWords`. The last row of the 11.4 rv table gave its values in
+  words, which `rv_tables.py` rejects; it now writes the value and points at the chance above it.
+- **`page_steps.py` counts `nLab(`.** It counted `coinLab`, `playLab`, `crowdLab` and `WK.frame`
+  only, so no "As $n$ grows" lab on any page was ever photographed by `page.sh`. The browser checks
+  of `check_nlab.mjs` covered their numbers; the pictures were missing.

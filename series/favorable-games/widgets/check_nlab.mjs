@@ -87,6 +87,7 @@ import {
   stretch9, bagBehind9, DAY9, COIN9, coinGrowth9, coinMean9, coinAhead9, coinShare9, BOX9, best9, top9, holder9, pastSd9, pastWrong9, pastGrowth9, EDGES9, BELIEF9, HILL9, look9, LOOK_ALL9, edgeOff9, follow9, FOLLOWER9, hillGrowth9, aheadHolder9, aheadSaver9, sureYears9,
   JAN10, BAG10, optionMiddle10, holdsAnything10, PRIZES10, noWinYet10, sellerYear10, sellerAhead10, world10, stocksAhead10, WILDER10, wildRow10, stocksOverOptions10, GAMES10, believerAhead10, sureYears10, deepYear10, logMean, logMiddle, growthAt, kellyAtOdds, growthAtOdds, criticalAtOdds,
   countView, countTiles, meanCoinOf, middleAt, middleTop,
+  LAYS11, noLossYet11, side11, band11, BACK11, LAY11, MENU113, coverSplit, match113, bothAhead113,
 } from "./nkit.js";
 import { mulberry32 } from "./favkit.js";
 import { raceBill } from "./favkit.js";
@@ -1377,6 +1378,57 @@ function normalBelow8(z) {
 
 // --- 2. the steps of each page against the tiles ------------------------------------------
 
+// Part 11: the lays, the band and the seven bets against brute force.
+{
+  const rel = (a, b, t) => Math.abs(a - b) <= t * Math.max(1, Math.abs(b));
+  // 11.1: a lay at oL is a back of the other side at oL/(oL - 1); no loss yet is (1 - p)^n
+  holds("11.1: the lay odds of the slider, with 8 at the start", LAYS11[6] === 8 && SPECS["11.1"].params.find((q) => q.key === "li").value === 6);
+  holds("11.1: Kelly's share of a lay is 1 - p oL", [[0.1, 8], [0.05, 8], [0.4, 2.25], [0.025, 8]].every(([p, oL]) => rel(kellyAtOdds(1 - p, oL / (oL - 1)), 1 - p * oL, 1e-12)));
+  holds("11.1: no loss yet is (1 - p)^n", [1, 10, 100].every((n) => rel(noLossYet11(n, 0.1).p, 0.9 ** n, 1e-12)));
+  holds("11.1: the chance of being ahead, against a sum of the binomial", [[10, 0.2], [10, 0.6], [100, 0.2], [100, 0.6]].every(([n, f]) => {
+    const o = 8 / 7;
+    let s = 0;
+    for (let h = 0; h <= n; h++) if (h * Math.log1p((o - 1) * f) + (n - h) * Math.log1p(-f) > 1e-12) s += pmf(n, h, 0.9);
+    return rel(SPECS["11.1"].panels[1].series[0].f(n, { p: 0.1, li: 6, f }), s, 1e-9);
+  }));
+  // 11.2: the two sides after the commission, and the band
+  holds("11.2: the back and the lay of the exchange", BACK11 === 1.8 && LAY11 === 2);
+  holds("11.2: the back pays 1 + (1 - d)(1.8 - 1), the lay 1 + (1 - d)/(2 - 1)", rel(side11({ p: 0.6, d: 0.05, side: 0 }).o, 1.76, 1e-12) && rel(side11({ p: 0.6, d: 0.05, side: 1 }).o, 1.95, 1e-12) && side11({ p: 0.6, d: 0, side: 1 }).p === 0.4);
+  holds("11.2: the band is 1/2 to 1/1.8 without the commission, and (1 - d)/(2 - d) to 1/(1 + (1 - d) 0.8) with it", rel(band11(0)[0], 0.5, 1e-12) && rel(band11(0)[1], 1 / 1.8, 1e-12) && rel(band11(0.05)[0], 0.95 / 1.95, 1e-12) && rel(band11(0.05)[1], 1 / 1.76, 1e-12));
+  holds("11.2: inside the band neither side has an edge, outside it one side has", [0.3, 0.45, 0.49, 0.5, 0.52, 0.55, 0.57, 0.6, 0.75].every((p) => {
+    const [lo, hi] = band11(0.05);
+    const back = p * 1.76 - 1, lay = (1 - p) * 1.95 - 1;
+    return p > lo + 1e-9 && p < hi - 1e-9 ? back < 0 && lay < 0 : p >= hi ? back >= -1e-12 : lay >= -1e-12;
+  }));
+  // 11.3: the menu, Cover's split, and the chance of being ahead against the multinomial
+  holds("11.3: the menu of seven bets", MENU113.length === 3 && MENU113.every((row) => row.length === 7 && row[0] === 1) && rel(MENU113[0][5], 3.6 / 2.6, 1e-12) && rel(MENU113[1][4], 2.2 / 1.2, 1e-12) && MENU113[1][5] === 0 && rel(MENU113[2][1] + MENU113[2][2], 0, 0));
+  for (const d of [0.18, 0.22, 0.25, 0.28, 0.3]) {
+    const M = match113(d);
+    // at the best split no bet brings back more than a dollar for the dollar it takes, and the
+    // bets that it holds bring back exactly one
+    const kkt = (menu, split, v) => menu[0].every((_, j) => {
+      const r = menu.reduce((s, row, i) => s + (M.chances[i] * row[j]) / v[i], 0);
+      return r <= 1 + 1e-6 && (split[j] < 1e-4 || Math.abs(r - 1) < 1e-6);
+    });
+    holds(`11.3 at a draw of ${d}: Cover's split of seven bets is the best`, kkt(MENU113, M.both, M.vBoth));
+    holds(`11.3 at a draw of ${d}: Cover's split of the backs is the best`, kkt(MENU113.map((row) => row.slice(0, 4)), M.backs, M.vBacks));
+    holds(`11.3 at a draw of ${d}: it never backs and lays one outcome`, [0, 1, 2].every((i) => Math.min(M.both[1 + i], M.both[4 + i]) < 1e-4));
+    const r = M.vBoth.map((v, i) => Math.log(v / M.vBacks[i]));
+    for (const n of [1, 2, 5, 10, 30]) {
+      let s = 0;
+      for (let a = 0; a <= n; a++) for (let b = 0; a + b <= n; b++) {
+        const c = n - a - b;
+        if (a * r[0] + b * r[1] + c * r[2] > 1e-12) s += Math.exp(lgam(n) - lgam(a) - lgam(b) - lgam(c) + a * Math.log(0.5) + b * Math.log(d) + c * Math.log(0.5 - d));
+      }
+      holds(`11.3 at a draw of ${d}, n = ${n}: the chance of being ahead against the multinomial`, rel(bothAhead113(n, d).p, s, 1e-9));
+    }
+  }
+  holds("11.3: the far tail keeps its digits: 1.56e-30 at 10,000 matches", rel(bothAhead113(10000, 0.22).q, 1.5598e-30, 1e-3));
+  holds("11.3: the best split at a draw of 22% lays the draw with 20.8%", rel(match113(0.22).both[5], 0.208, 2e-4) && rel(match113(0.22).both[0], 0.792, 2e-4));
+  holds("11.3: Cover's update keeps out a bet without an edge", coverSplit([[1, 1.8], [1, 0]], [0.5, 0.5]).every((s, j) => Math.abs(s - [1, 0][j]) < 1e-9));
+  holds("11.3: and finds Kelly's stake for a coin at even money", Math.abs(coverSplit([[1, 2], [1, 0]], [0.6, 0.4])[1] - 0.2) < 1e-6);
+}
+
 const ROOT = new URL("../../../", import.meta.url);
 const page = (slug) => readFileSync(new URL(`posts/${slug}/index.qmd`, ROOT), "utf8").replace(/\s+/g, " ");
 const SLUG = {
@@ -1431,6 +1483,9 @@ const SLUG = {
   "10.5": "favorable-games-several-bets",
   "10.6": "favorable-games-worth-its-price",
   "10.7": "favorable-games-options-test",
+  "11.1": "favorable-games-sell-a-bet",
+  "11.2": "favorable-games-the-band",
+  "11.3": "favorable-games-both-sides",
 };
 
 // [page, n, settings, tile, what the tile reads, what the page says]
@@ -2492,6 +2547,47 @@ const STEPS = [
   ["10.7", 1000, { g: 0 }, 1, "×3.6 × 10³²", "| ×3.85 | ×42.4 | ×1,800 | $\\times 3.6 \\times 10^{32}$ | grows without limit |"],
   ["10.7", 100, { g: 0 }, 2, "0.99", "| 0.84 | 0.95 | 0.99 | $1 - 9.8 \\times 10^{-14}$ | goes to 1 |"],
   ["10.7", 1000, { g: 0 }, 2, "1 − 9.8 × 10⁻¹⁴", "| 0.84 | 0.95 | 0.99 | $1 - 9.8 \\times 10^{-14}$ | goes to 1 |"],
+  ["11.1", 10, { p: 0.1, li: 6, f: 0.2 }, 1, "×1.03", "The gambler in the middle holds ×1.03. The chance of being ahead is 0.74, and the chance that you have won every lay so far is 0.35."],
+  ["11.1", 10, { p: 0.1, li: 6, f: 0.2 }, 2, "0.74", "The gambler in the middle holds ×1.03. The chance of being ahead is 0.74, and the chance that you have won every lay so far is 0.35."],
+  ["11.1", 10, { p: 0.1, li: 6, f: 0.2 }, 3, "0.35", "The gambler in the middle holds ×1.03. The chance of being ahead is 0.74, and the chance that you have won every lay so far is 0.35."],
+  ["11.1", 1000, { p: 0.1, li: 6, f: 0.2 }, 1, "×20.9", "The gambler in the middle holds ×20.9, and the chance of being ahead is 0.90."],
+  ["11.1", 1000, { p: 0.1, li: 6, f: 0.2 }, 2, "0.90", "The gambler in the middle holds ×20.9, and the chance of being ahead is 0.90."],
+  ["11.1", 1000, { p: 0.1, li: 6, f: 0.6 }, 0, "×2.4 × 10⁷", "The mean jumps to $\\times 2.4 \\times 10^{7}$, but the gambler in the middle holds $\\times 2.2 \\times 10^{-8}$, and the chance of being ahead falls to 0.03."],
+  ["11.1", 1000, { p: 0.1, li: 6, f: 0.6 }, 1, "×2.2 × 10⁻⁸", "The mean jumps to $\\times 2.4 \\times 10^{7}$, but the gambler in the middle holds $\\times 2.2 \\times 10^{-8}$, and the chance of being ahead falls to 0.03."],
+  ["11.1", 1000, { p: 0.1, li: 6, f: 0.6 }, 2, "0.03", "The mean jumps to $\\times 2.4 \\times 10^{7}$, but the gambler in the middle holds $\\times 2.2 \\times 10^{-8}$, and the chance of being ahead falls to 0.03."],
+  ["11.1", 1000, { p: 0.05, li: 6, f: 0.6 }, 1, "×1.1 × 10¹⁴", "Now 60% is Kelly's share, and the gambler in the middle holds $\\times 1.1 \\times 10^{14}$ after 1,000 bets."],
+  ["11.1", 10, { p: 0.1, li: 6, f: 0.2 }, 0, "×1.06", "| ×1.06 | ×1.77 | ×298 | $\\times 5.6 \\times 10^{24}$ | grows without limit |"],
+  ["11.1", 100, { p: 0.1, li: 6, f: 0.2 }, 0, "×1.77", "| ×1.06 | ×1.77 | ×298 | $\\times 5.6 \\times 10^{24}$ | grows without limit |"],
+  ["11.1", 1000, { p: 0.1, li: 6, f: 0.2 }, 0, "×298", "| ×1.06 | ×1.77 | ×298 | $\\times 5.6 \\times 10^{24}$ | grows without limit |"],
+  ["11.1", 10000, { p: 0.1, li: 6, f: 0.2 }, 0, "×5.6 × 10²⁴", "| ×1.06 | ×1.77 | ×298 | $\\times 5.6 \\times 10^{24}$ | grows without limit |"],
+  ["11.1", 100, { p: 0.1, li: 6, f: 0.2 }, 3, "2.7 × 10⁻⁵", "| 0.35 | $2.7 \\times 10^{-5}$ | $1.7 \\times 10^{-46}$ | $2.7 \\times 10^{-458}$ | goes to 0 |"],
+  ["11.1", 10000, { p: 0.1, li: 6, f: 0.2 }, 3, "2.7 × 10⁻⁴⁵⁸", "| 0.35 | $2.7 \\times 10^{-5}$ | $1.7 \\times 10^{-46}$ | $2.7 \\times 10^{-458}$ | goes to 0 |"],
+  ["11.1", 10000, { p: 0.1, li: 6, f: 0.6 }, 2, "7.4 × 10⁻¹⁰", "| 0.35 | 0.32 | 0.030 | $7.4 \\times 10^{-10}$ | goes to 0, because $c(f; o)$ is above $1 - p_i$ |"],
+  ["11.2", 1000, { p: 0.6, d: 0, side: 0, f: 0.1 }, 0, "×56.4", "The gambler in the middle holds ×56.4, and the band runs from 50.0% to 55.6%."],
+  ["11.2", 1000, { p: 0.6, d: 0, side: 0, f: 0.1 }, 2, "50.0% to 55.6%", "The gambler in the middle holds ×56.4, and the band runs from 50.0% to 55.6%."],
+  ["11.2", 1000, { p: 0.6, d: 0.05, side: 0, f: 0.1 }, 2, "48.7% to 56.8%", "The band grows to run from 48.7% to 56.8%, Kelly's share falls to 7.4%, and at your 10% the gambler in the middle holds ×6.09."],
+  ["11.2", 1000, { p: 0.6, d: 0.05, side: 0, f: 0.1 }, 1, "7.4%", "The band grows to run from 48.7% to 56.8%, Kelly's share falls to 7.4%, and at your 10% the gambler in the middle holds ×6.09."],
+  ["11.2", 1000, { p: 0.6, d: 0.05, side: 0, f: 0.1 }, 0, "×6.09", "The band grows to run from 48.7% to 56.8%, Kelly's share falls to 7.4%, and at your 10% the gambler in the middle holds ×6.09."],
+  ["11.2", 1000, { p: 0.53, d: 0.05, side: 0, f: 0.1 }, 0, "×0.000023", "At 10% the back leaves the gambler in the middle with ×0.000023 after 1,000 matches, and the lay with ×0.0000019."],
+  ["11.2", 1000, { p: 0.53, d: 0.05, side: 1, f: 0.1 }, 0, "×0.0000019", "At 10% the back leaves the gambler in the middle with ×0.000023 after 1,000 matches, and the lay with ×0.0000019."],
+  ["11.2", 1000, { p: 0.4, d: 0.05, side: 1, f: 0.1 }, 1, "17.9%", "Now Kelly's share is 17.9%, a lay of Ana, which is a back of Bea."],
+  ["11.2", 10, { p: 0.6, d: 0, side: 0, f: 0.1 }, 0, "×1.04", "| ×1.04 | ×1.50 | ×56.4 | $\\times 3.3 \\times 10^{17}$ | grows without limit |"],
+  ["11.2", 100, { p: 0.6, d: 0, side: 0, f: 0.1 }, 0, "×1.50", "| ×1.04 | ×1.50 | ×56.4 | $\\times 3.3 \\times 10^{17}$ | grows without limit |"],
+  ["11.2", 10000, { p: 0.6, d: 0, side: 0, f: 0.1 }, 0, "×3.3 × 10¹⁷", "| ×1.04 | ×1.50 | ×56.4 | $\\times 3.3 \\times 10^{17}$ | grows without limit |"],
+  ["11.2", 1000, { p: 0.6, d: 0.05, side: 0, f: 0.0737 }, 0, "×7.98", "| ×1.02 | ×1.23 | ×7.98 | $\\times 1.0 \\times 10^{9}$ | grows without limit, about half as fast |"],
+  ["11.2", 10000, { p: 0.6, d: 0.05, side: 0, f: 0.0737 }, 3, "0.9994", "| 0.63 | 0.62 | 0.84 | 0.9994 | goes to 1 |"],
+  ["11.3", 10, { d: 0.22 }, 0, "keep 79.2%, lay draw 20.8%", "Both sides lay the draw with 20.8%, and backs only put 9.8% on home and 5.8% on away. The chance that both sides are ahead is 0.63."],
+  ["11.3", 10, { d: 0.22 }, 3, "0.63", "Both sides lay the draw with 20.8%, and backs only put 9.8% on home and 5.8% on away. The chance that both sides are ahead is 0.63."],
+  ["11.3", 1000, { d: 0.22 }, 1, "×6,167", "The gambler in the middle holds ×6,167 with both sides and ×86.7 with backs only."],
+  ["11.3", 1000, { d: 0.22 }, 2, "×86.7", "The gambler in the middle holds ×6,167 with both sides and ×86.7 with backs only."],
+  ["11.3", 1000, { d: 0.28 }, 0, "keep 82.9%, lay draw 3.7%, lay away 13.4%", "Now the best split lays the draw with 3.7% and the away team with 13.4%, and backs only put 4.5% on home."],
+  ["11.3", 1000, { d: 0.3 }, 0, "keep 80.0%, lay away 20.0%", "One bet is left, a lay of the away team with 20.0%"],
+  ["11.3", 10, { d: 0.22 }, 1, "×1.09", "| ×1.09 | ×2.39 | ×6,167 | $\\times 8.0 \\times 10^{37}$ | grows without limit |"],
+  ["11.3", 100, { d: 0.22 }, 1, "×2.39", "| ×1.09 | ×2.39 | ×6,167 | $\\times 8.0 \\times 10^{37}$ | grows without limit |"],
+  ["11.3", 10000, { d: 0.22 }, 1, "×8.0 × 10³⁷", "| ×1.09 | ×2.39 | ×6,167 | $\\times 8.0 \\times 10^{37}$ | grows without limit |"],
+  ["11.3", 10000, { d: 0.22 }, 2, "×2.4 × 10¹⁹", "| ×1.05 | ×1.56 | ×86.7 | $\\times 2.4 \\times 10^{19}$ | grows without limit, more slowly |"],
+  ["11.3", 100, { d: 0.22 }, 3, "0.88", "| 0.63 | 0.88 | 0.99985 | $1 - 1.6 \\times 10^{-30}$ | goes to 1 |"],
+  ["11.3", 10000, { d: 0.22 }, 3, "1 − 1.6 × 10⁻³⁰", "| 0.63 | 0.88 | 0.99985 | $1 - 1.6 \\times 10^{-30}$ | goes to 1 |"],
 ];
 
 // [page, settings, tile, what the tile says as n grows, what the page says]
@@ -2639,6 +2735,11 @@ const LIMITS = [
   ["10.6", { t: 1.47 }, 3, "goes to 0", "but the chance that stocks are ahead is still 0.30"],
   ["10.7", { g: 0 }, 0, "give or take 0.322", "A year's log lead of the believer over the holder is 0.07495 on average, with a standard deviation of 0.322"],
   ["10.7", { g: 0 }, 2, "goes to 1", "| 0.84 | 0.95 | 0.99 | $1 - 9.8 \\times 10^{-14}$ | goes to 1 |"],
+  ["11.1", { p: 0.1, li: 6, f: 0.2 }, 2, "goes to 1", "goes to 1, because $c(f; o)$ is below $1 - p_i$"],
+  ["11.1", { p: 0.1, li: 6, f: 0.6 }, 2, "goes to 0", "goes to 0, because $c(f; o)$ is above $1 - p_i$"],
+  ["11.2", { p: 0.53, d: 0.05, side: 0, f: 0.1 }, 2, "your chance is inside it: do nothing", "It is inside the band, so every share on either side loses."],
+  ["11.3", { d: 0.22 }, 2, "with keep 84.4%, back home 9.8%, back away 5.8%", "backs only put 9.8% on home and 5.8% on away"],
+  ["11.3", { d: 0.28 }, 2, "with keep 95.5%, back home 4.5%", "backs only put 4.5% on home"],
 ];
 
 const texts = {};
@@ -2769,7 +2870,7 @@ const YEAR_DAYS9 = 252;
 }
 // every n that a Part 8, 9 or 10 step names is a stop of its slider
 for (const [id, n] of STEPS) {
-  if (!/^([89]|10)\./.test(id)) continue;
+  if (!/^([89]|1[01])\./.test(id)) continue;
   const spec = SPECS[id];
   holds(`${id}: the slider stops at ${n}`, (spec.n.stops ?? niceNs(spec.n.max)).includes(n));
 }

@@ -1,0 +1,346 @@
+---
+title: "Favorable Games, Part 11.3: Seven Bets on a Football Match"
+subtitle: "A match has three outcomes, and you can back or lay each of them, or keep your money. A lay of the draw is a bet on either team at one price, and here a better one than two backs. A program finds the best split: it never backs and lays one outcome, and it grows about twice as fast as backs alone"
+description: "Breiman's game in full, on an exchange: three outcomes, a back and a lay of each, and money kept back, seven bets in all. Every bet is a column of what a dollar becomes, and the growth rate adds up each row before it takes the log and the mean. A lay of the draw pays on either team, and here it costs less than two backs. Cover's update finds the best split: it never backs and lays the same outcome, it never backs the home team although that back has an edge, and it grows about twice as fast as a gambler who may only back."
+author: "Ravi Kalia"
+date: "2026-12-16"
+order: 11.3
+draft: true
+categories: [Favorable Games, Mathematics, Statistics]
+image: "./cover.png"
+tags: [kelly-criterion, breiman, betting-exchange, lay-bets, portfolio, cover-algorithm, python, r]
+jupyter: favorable-games-blog
+series-dir: ../../series/favorable-games
+bibliography: ../../series/favorable-games/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![Seven Bets on a Football Match](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.ticker import FuncFormatter
+
+from favgames import plot as fp
+from favgames import rbridge
+
+fp.setup()
+percent = FuncFormatter(lambda v, _: f"{v:.0%}")
+```
+
+A tennis match has two outcomes, so on [Part 11.1](../favorable-games-sell-a-bet/) and [Part 11.2](../favorable-games-the-band/) a lay of one player was a back of the other. A football match has three: the home team wins, the match is a draw, or the away team wins. Now a lay of the draw is a bet on two outcomes at once, and there is no single back that does the same.
+
+On an exchange you can back each of the three outcomes and lay each of them, and you can keep some of your money. That makes seven bets. This page puts them in the form of [Part 10.5](../favorable-games-several-bets/), asks what a lay of the draw is worth, and lets a program find the best split.
+
+::: {.callout-note}
+## What you need from Parts 10 and 11
+
+This page uses five things from earlier pages.
+
+- **Several bets at the same time.** For every outcome, add up what all your bets bring. Then take the log, and then the mean: $\mu(\vec\lambda; \vec p, o) = \sum_i p_i \log \sum_j \lambda_j\, o_{ij}$. Here $\lambda_j$ is your share in bet $j$, and $o_{ij}$ is what \$1 in bet $j$ becomes if outcome $i$ happens ([Part 10.5](../favorable-games-several-bets/)).
+- **The best split.** At the best split, the share of a bet is the mean of the part that this bet makes up of your money at the end ([Part 10.5](../favorable-games-several-bets/), the closed box on the ceiling).
+- **A lay is a back of the other outcomes.** A dollar that you put up in a lay of outcome $i$ becomes $o_i^{\text{lay}}/(o_i^{\text{lay}} - 1)$ dollars if $i$ doesn't happen, and nothing if it does ([Part 11.1](../favorable-games-sell-a-bet/)).
+- **Two prices.** Every outcome has back odds $o_i$ and higher lay odds $o_i^{\text{lay}}$. Never back and lay the same outcome at once: together they are a sure dollar that costs more than a dollar ([Part 11.2](../favorable-games-the-band/)).
+- **The commission.** An exchange keeps a share $\delta$ of what you win ([Part 11.2](../favorable-games-the-band/)).
+
+The letters of this part are in [the table of letters](../favorable-games-press-play-11/#letters) on Part 11.4.
+:::
+
+## Seven bets, one table
+
+The exchange shows two odds for each outcome of the match. @tbl-prices has them, with the chance that each of them implies.
+
+| The match ends in | Back | Lay | The chance that the back odds imply, $1/o_i$ | The chance that the lay odds imply, $1/o_i^{\text{lay}}$ |
+|:-:|:-:|:-:|:-:|:-:|
+| a home win, $i = 1$ | 2.10 | 2.20 | 47.6% | 45.5% |
+| a draw, $i = 2$ | 3.40 | 3.60 | 29.4% | 27.8% |
+| an away win, $i = 3$ | 3.80 | 4.00 | 26.3% | 25.0% |
+| **Added up** | | | **103.3%** | **98.2%** |
+
+: The prices of the match. Each outcome has its own band, between its two chances. {#tbl-prices}
+
+The chances of the back odds add up to more than 100%. That is the cut of [Where the Cut Hides](../kelly-where-the-cut-hides/), the book: if you backed all three outcomes so that each paid \$1, you would pay \$1.033 for a sure dollar. The chances of the lay odds add up to less than 100%, for the same reason seen from the other side.
+
+Now write each bet as a column of what \$1 becomes, one row for each outcome, as on Part 10.5. In letters:
+
+- **Keep** the dollar: it brings back 1 in every row. Breiman's paper adds this bet to every game.
+- **Back outcome $i$:** it brings back $o_i$ in row $i$, and 0 in the other rows.
+- **Lay outcome $i$:** a dollar that you put up brings back $o_i^{\text{lay}}/(o_i^{\text{lay}} - 1)$ in every row except row $i$, and 0 in row $i$.
+
+In the box on [Part 11.1](../favorable-games-sell-a-bet/) these were bets on sets of outcomes: a back is a bet on one outcome, a lay on all but one, and the dollar that you keep on all of them. @tbl-menu fills in the prices.
+
+| The match ends in | Keep | Back home | Back draw | Back away | Lay home | Lay draw | Lay away |
+|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| a home win | 1 | 2.10 | 0 | 0 | 0 | 1.385 | 1.333 |
+| a draw | 1 | 0 | 3.40 | 0 | 1.833 | 0 | 1.333 |
+| an away win | 1 | 0 | 0 | 3.80 | 1.833 | 1.385 | 0 |
+
+: What \$1 in each of the seven bets becomes. For the lays, it is \$1 that you put up as liability: $2.2/1.2 = 1.833$, $3.6/2.6 = 1.385$ and $4/3 = 1.333$. {#tbl-menu}
+
+This is the menu $o_{ij}$ of Part 10.5, with seven columns. Your split $\vec\lambda = (\lambda_1, \dots, \lambda_7)$ gives each column a share of your money, and the shares add up to 1. The growth rate is the one of Part 10.5, unchanged: for every row add up what the seven bets bring, take the log, and take the mean over the rows.
+
+## A lay of the draw is a bet on either team, at one price
+
+Look at the column "Lay draw". It pays \$1.385 for each dollar if either team wins. Could two backs do the same? Back home with \$0.476 and away with \$0.263. If home wins you get $0.476 \times 2.10 = 1$ dollar, and if away wins $0.263 \times 3.80 = 1$ dollar. So the two backs together cost
+
+$$
+\frac{1}{2.10} + \frac{1}{3.80} = 0.739
+$$
+
+dollars for \$1 if either team wins. The lay of the draw does it with a liability of $1 - 1/3.60 = 0.722$ dollars, which brings $0.722 \times 1.385 = 1$ dollar if either team wins. That is 1.7 cents cheaper.
+
+Why? The two backs pay the cut of two outcomes, and the lay pays only the gap between the two prices of the draw. In general, a lay of outcome $i$ is the cheaper way to bet on all the others when
+
+$$
+\frac{1}{o_i} - \frac{1}{o_i^{\text{lay}}} \;<\; \Bigl(\frac{1}{o_1} + \cdots + \frac{1}{o_K}\Bigr) - 1 ,
+$$
+
+that is, when the band of outcome $i$ is narrower than the cut of the backs. (Write out the cost of each way, and subtract.) For the draw the band is $0.294 - 0.278 = 0.016$, and the cut is $1.033 - 1 = 0.033$. On a busy exchange the bands are narrow, so a lay is often the cheapest way to bet against one outcome.
+
+**A lay of one outcome is a single bet on all the others. It pays the gap of one outcome, where backs of all the others pay the cut of all of them.**
+
+## A program finds the best split
+
+Seven shares are too many to try one by one. But Part 10.5 has told us what the best split looks like. In its closed box on the ceiling, at the best split, the share of every bet is the mean of the part that the bet makes up of your money at the end. Thomas Cover turned this into a program [@cover1984]. Start with any split, say a seventh in each bet. Then do the same thing again and again:
+
+1. For each outcome, work out your factor: add up what all your bets bring.
+2. For each bet, work out the part of your money that it makes up at the end, in each outcome, and take the mean over the outcomes. That is the bet's new share.
+
+The new shares add up to 1 again, because the parts of your money add up to 1 in every outcome. Cover proved that the growth rate never falls from one round to the next, and that the shares close in on the best split. A share that should be 0 shrinks toward 0, and the shares of the best split stop moving.
+
+The program below does this for seven beliefs. You always believe that the home team wins half of the time, and the beliefs differ in how you split the other half between a draw and an away win. Each line also gives the growth rate of a gambler who may only back.
+
+::: {.panel-tabset}
+### Python
+
+```{python}
+#| code-fold: false
+import numpy as np
+
+# What $1 becomes: one row for every outcome, one column for every bet.
+back = np.array([2.10, 3.40, 3.80])  # home, draw, away
+lay = np.array([2.20, 3.60, 4.00])
+keep = np.ones((3, 1))  # money that you keep brings back its dollar in every outcome
+backs = np.diag(back)  # a back of outcome i pays in row i only
+lays = (1 - np.eye(3)) * lay / (lay - 1)  # a lay of outcome i pays in every row but row i
+menu = np.hstack([keep, backs, lays])
+names = ["keep", "back home", "back draw", "back away", "lay home", "lay draw", "lay away"]
+
+
+def growth_rate(split, menu, chances):
+    factor = menu @ split  # for every outcome, add up what all your bets bring
+    return chances @ np.log(factor)  # then the log, and then the mean
+
+
+def best_split(menu, chances, rounds=20000):
+    """Cover's update: each share becomes the mean of the part that its bet makes up at the end."""
+    split = np.full(menu.shape[1], 1 / menu.shape[1])
+    for _ in range(rounds):
+        factor = menu @ split
+        split = split * ((chances / factor) @ menu)
+    return split
+
+
+for draw in [0.30, 0.28, 0.26, 0.24, 0.22, 0.20, 0.18]:
+    chances = np.array([0.50, draw, 0.50 - draw])
+    split = best_split(menu, chances)
+    only = best_split(menu[:, :4], chances)  # keep and the three backs
+    held = ", ".join(f"{name} {share:.1%}" for name, share in zip(names, split) if share >= 0.0005)
+    print(f"draw {draw:.0%}: {held} | growth {growth_rate(split, menu, chances):.4f}, backs only {growth_rate(only, menu[:, :4], chances):.4f}")
+```
+
+### R
+
+```{python}
+#| echo: false
+#| output: asis
+R_SEVEN = """
+back <- c(2.10, 3.40, 3.80)   # home, draw, away
+lay <- c(2.20, 3.60, 4.00)
+# what $1 becomes: one row for every outcome, one column for every bet
+menu <- cbind(1, diag(back), (1 - diag(3)) %*% diag(lay / (lay - 1)))
+names <- c("keep", "back home", "back draw", "back away", "lay home", "lay draw", "lay away")
+
+growth_rate <- function(split, menu, chances) {
+  factor <- menu %*% split           # for every outcome, add up what all your bets bring
+  sum(chances * log(factor))         # then the log, and then the mean
+}
+
+# Cover's update: each share becomes the mean of the part that its bet makes up at the end
+best_split <- function(menu, chances, rounds = 20000) {
+  split <- rep(1 / ncol(menu), ncol(menu))
+  for (r in 1:rounds) {
+    factor <- as.vector(menu %*% split)
+    split <- split * as.vector((chances / factor) %*% menu)
+  }
+  split
+}
+
+for (draw in c(0.30, 0.28, 0.26, 0.24, 0.22, 0.20, 0.18)) {
+  chances <- c(0.50, draw, 0.50 - draw)
+  split <- best_split(menu, chances)
+  only <- best_split(menu[, 1:4], chances)   # keep and the three backs
+  held <- paste(sprintf("%s %.1f%%", names, 100 * split)[split >= 0.0005], collapse = ", ")
+  cat(sprintf("draw %.0f%%: %s | growth %.4f, backs only %.4f\\n", 100 * draw, held,
+              growth_rate(split, menu, chances), growth_rate(only, menu[, 1:4], chances)))
+}
+"""
+r_seven = rbridge.show(R_SEVEN)
+```
+:::
+
+```{python}
+#| include: false
+# Both tabs print the same seven lines.
+python_lines = []
+for draw in [0.30, 0.28, 0.26, 0.24, 0.22, 0.20, 0.18]:
+    chances = np.array([0.50, draw, 0.50 - draw])
+    split = best_split(menu, chances)
+    only = best_split(menu[:, :4], chances)
+    held = ", ".join(f"{name} {share:.1%}" for name, share in zip(names, split) if share >= 0.0005)
+    python_lines.append(f"draw {draw:.0%}: {held} | growth {growth_rate(split, menu, chances):.4f}, backs only {growth_rate(only, menu[:, :4], chances):.4f}")
+assert r_seven.strip("\n").splitlines() == python_lines, r_seven
+```
+
+Each line is one belief. In the first one you think the draw is a little likelier than its prices say, and the away win much less likely. Read the lines from top to bottom, and four things stand out.
+
+- **The program never backs and lays the same outcome.** It does so in no line, as Part 11.2 said it would.
+- **It never backs the home team, though that back has an edge in every line.** You believe that the home team wins half of the time, and its back odds are 2.10, so a dollar on it brings back \$1.05 on average. The gambler who may only back puts 4.5% to 17% into it. But a lay of the draw pays on a home win too, and so does a lay of the away team. The program gets its home win through lays, which also pay on a second outcome.
+- **A lay can earn its place without an edge of its own.** In the line for 28%, a dollar in the lay of the draw brings back 99.7 cents on average, and the lay still gets 3.7%. It pays when the away team wins, which is the one outcome where the lay of the away team loses. ([Many Horses, One Wallet](../kelly-many-horses/) met such bets on the racecourse.)
+- **Both sides grow faster than backs alone, often about twice as fast.** At a draw of 22% the best split lays the draw with 20.8% of your money and keeps the rest. It grows at 0.0087 per match, and the gambler who may only back grows at 0.0045.
+
+The ceiling of [Part 10.2](../favorable-games-the-ceiling/) holds for each bet as well, because nothing here is borrowed. The lay of the draw pays when the match is not drawn, which you think happens 78% of the time, and its share is 20.8%.
+
+**With both sides and the money that you keep, the best split is a short list of bets. It never backs and lays the same outcome, it may skip a back that has an edge, and it may hold a lay that has none.**
+
+What about the commission? Say that the exchange keeps 5% of your net win on the match. At a draw of 22% you hold one bet, the lay of the draw, and the commission makes a dollar that you put up bring back $1 + 0.95/2.6 = 1.365$ dollars, not 1.385. The best share falls from 20.8% to 17.8%, and the growth rate from 0.0087 to 0.0060. (With one bet in the match, a commission on each winning bet and a commission on your net win are the same. With several bets they are not, and [Bets That Overlap](../kelly-overlapping-bets/) shows the difference.)
+
+## As the matches go on, both sides pull ahead of backs alone
+
+Now play a match like this one week after week, at the same prices, with your belief of 22% for a draw. Compare the gambler who lays the draw with 20.8% with the gambler who may only back, and who backs home with 9.8% and away with 5.8%. Both keep the rest.
+
+**Who decides what.** You decide the split $\vec\lambda$. The exchange gives the odds, and your belief gives the chances $p_1 = 0.5$, $p_2 = 0.22$ and $p_3 = 0.28$. All of them are the same in every match. Chance decides how each match ends. Write $H_{k,i} = 1$ if match $k$ ends in outcome $i$, and 0 if not, so that exactly one of $H_{k,1}$, $H_{k,2}$ and $H_{k,3}$ is 1, as in the general case of [Part 1.1](../favorable-games-wealthy-friend/#general-case). In outcome $i$ your factor is the fixed number $v_i = \sum_j \lambda_j\, o_{ij}$, so your factor in match $k$ is a function of the $H_{k,i}$:
+
+$$
+V_k = H_{k,1}\, v_1 + H_{k,2}\, v_2 + H_{k,3}\, v_3 = v_1^{H_{k,1}}\, v_2^{H_{k,2}}\, v_3^{H_{k,3}} .
+$$
+
+Let $N_{n,i} = H_{1,i} + \cdots + H_{n,i}$ count the matches among the first $n$ that ended in outcome $i$. The three counts follow the multinomial distribution of [Part 10.5](../favorable-games-several-bets/), and your multiple is a function of them:
+
+$$
+Z_n = \frac{S_n}{S_0} = V_1 V_2 \cdots V_n = v_1^{N_{n,1}}\, v_2^{N_{n,2}}\, v_3^{N_{n,3}} .
+$$
+
+- **The mean** is $\mathbb{E}[Z_n] = (p_1 v_1 + p_2 v_2 + p_3 v_3)^n = \bigl(\sum_i p_i v_i\bigr)^n$.
+- **The gambler in the middle** sees each outcome in its share $p_i$ of the matches, so they hold $e^{n\mu(\vec\lambda; \vec p, o)}$.
+- **Both sides are ahead of backs alone** when the log of the quotient of their multiples is above 0. That log is $\sum_i N_{n,i} \log(v_i^{\text{both}}/v_i^{\text{backs}})$, a function of the three counts.
+
+The gambler who lays the draw has $v = (1.08, 0.792, 1.08)$: they win 8% whenever a team wins, and lose the 20.8% when the match is drawn. The gambler who backs has $v = (1.050, 0.844, 1.064)$.
+
+| The two gamblers after $n$ matches | In letters | 10 matches | 100 matches | 1,000 matches | 10,000 matches | As $n$ grows |
+|---|:-:|:-:|:-:|:-:|:-:|---|
+| **Both sides:** the mean | $\bigl(\sum_i p_i v_i\bigr)^n$ | ×1.18 | ×5.21 | $\times 1.5 \times 10^{7}$ | $\times 4.7 \times 10^{71}$ | grows without limit |
+| the gambler in the middle | $e^{n\mu(\vec\lambda; \vec p, o)}$ | ×1.09 | ×2.39 | ×6,167 | $\times 8.0 \times 10^{37}$ | grows without limit |
+| **Backs only:** the mean | $\bigl(\sum_i p_i v_i\bigr)^n$ | ×1.09 | ×2.36 | ×5,280 | $\times 1.7 \times 10^{37}$ | grows without limit, more slowly |
+| the gambler in the middle | $e^{n\mu(\vec\lambda; \vec p, o)}$ | ×1.05 | ×1.56 | ×86.7 | $\times 2.4 \times 10^{19}$ | grows without limit, more slowly |
+| The chance that both sides are ahead of backs only | $P\bigl(\sum_i N_{n,i} \log \tfrac{v_i^{\text{both}}}{v_i^{\text{backs}}}$ $> 0\bigr)$ | 0.63 | 0.88 | 0.99985 | $1 - 1.6 \times 10^{-30}$ | goes to 1 |
+
+: The two gamblers with the chances 0.5, 0.22 and 0.28 for a home win, a draw and an away win, from \$1. Both sides: $\mu(\vec\lambda; \vec p, o) = 0.0087$. Backs only: $\mu(\vec\lambda; \vec p, o) = 0.0045$. The chances in the last row are worked out exactly, from the multinomial counts. {#tbl-n}
+
+The gambler who lays the draw grows about twice as fast in the middle, and after 1,000 matches they are ahead of the one who backs for all but 15 gamblers in 100,000. Their mean passes what the whole world produces in a year after about 1,960 matches. No exchange could pay such sums, so a real gambler stops long before that, but the order of the two stays the same at every $n$.
+
+The lay loses only in a draw, and then it loses 20.8% of the money. So the gambler who lays is behind after a run of draws. Their log quotient falls by 0.064 in a draw and rises by 0.028 or 0.015 in the other matches. On average it rises by 0.0043 a match, give or take 0.036, so after 10 matches it is often still below 0, and the chance of being ahead is only 0.63.
+
+**With three outcomes your multiple is a function of the three counts. The gambler who lays the draw grows about twice as fast as the one who may only back, and after a thousand matches the chance that they are ahead is 0.99985.**
+
+In the lab you choose your chance of a draw. The home team always wins with the chance 0.5, and the program finds the best split for both gamblers.
+
+```{ojs}
+//| echo: false
+import {nLab} from "../../series/favorable-games/widgets/nlab.js"
+```
+
+```{ojs}
+//| echo: false
+nLab("11.3")
+```
+
+Try four things. Each step starts with what to do, in bold.
+
+1. **Start at 10 matches, with a chance of 22% for a draw.** Both sides lay the draw with 20.8%, and backs only put 9.8% on home and 5.8% on away. The chance that both sides are ahead is 0.63.
+2. **Slide to 1,000 matches.** The gambler in the middle holds ×6,167 with both sides and ×86.7 with backs only.
+3. **Set the chance of a draw to 28%.** Now the best split lays the draw with 3.7% and the away team with 13.4%, and backs only put 4.5% on home.
+4. **Set the chance of a draw to 30%.** One bet is left, a lay of the away team with 20.0%, and you can check it with Part 11.1's formula: $1 - 0.2 \times 4.00 = 0.2$.
+
+## Part 11.3 in three sentences
+
+1. On an exchange with $K$ outcomes there are $2K + 1$ bets, a back and a lay of each outcome and the money that you keep, and each is a column of the menu $o_{ij}$ of Part 10.5, so the growth rate is still $\mu(\vec\lambda; \vec p, o) = \sum_i p_i \log \sum_j \lambda_j\, o_{ij}$.
+2. A lay of one outcome is a single bet on all the others, and it is cheaper than backs of all the others when the band of that outcome, $1/o_i - 1/o_i^{\text{lay}}$, is narrower than the cut of the backs.
+3. Cover's update, which makes each share the mean of the part that its bet makes up at the end, finds the best split: it never backs and lays the same outcome, it may skip a back with an edge and hold a lay without one, and here it grows about twice as fast as backs alone.
+
+::: {.callout-tip}
+## Try it yourself: seven bets
+
+1. Using @tbl-menu, what does a gambler have at the end if they keep \$70, lay the draw with a liability of \$20 and back the away team with \$10, in each of the three outcomes?
+2. You believe the chances 0.5, 0.22 and 0.28. What is the growth rate of the gambler in problem 1? Is it better or worse than the best split, which lays the draw with 20.8%?
+3. Is a lay of the away team at 4.00 cheaper than backs of home and the draw, as a way to get \$1 if the away team doesn't win?
+4. A classmate says: "Backing the home team has an edge of 5%, so the best split must back it." What do you answer?
+5. Take the best split at a draw of 22%. What part of your money is in the lay of the draw at the end, in each outcome? What is the mean of that part?
+:::
+
+::: {.callout-note collapse="true"}
+## Answers
+
+1. If the home team wins: $70 + 20 \times 1.385 = 97.7$ dollars. If the match is drawn: \$70. If the away team wins: $70 + 20 \times 1.385 + 10 \times 3.80 = 135.7$ dollars.
+2. The factors are 0.977, 0.70 and 1.357, so the growth rate is $0.5 \log 0.977 + 0.22 \log 0.70 + 0.28 \log 1.357 = -0.0117 - 0.0785 + 0.0855 = -0.0047$. It is below 0, so this split shrinks the gambler in the middle, while the best split grows at 0.0087.
+3. A lay of the away team costs $1 - 1/4.00 = 0.75$ dollars for \$1 if the away team doesn't win. Backs of home and the draw cost $1/2.10 + 1/3.40 = 0.770$ dollars. So the lay is cheaper, by 2 cents. The band of the away team is $0.263 - 0.25 = 0.013$, narrower than the cut of 0.033.
+4. "An edge is not enough. The lay of the draw pays on a home win too, and it pays on an away win as well. The program puts its money where it buys the most growth, and with these prices that is the lay. The edge of a single bet doesn't tell you whether it belongs in the best split. The whole split does."
+5. If a team wins, the lay brings $0.208 \times 1.385 = 0.288$ of the 1.08 that you hold, which is a part of 0.267. If the match is drawn, the lay brings nothing, so its part is 0. The mean is $0.78 \times 0.267 = 0.208$: the share that you put in, as at every best split.
+:::
+
+Next comes [Part 11.4](../favorable-games-press-play-11/). It puts every random variable of Part 11 in one table, with a lab that plays the match week after week.
+
+{{< series-nav bottom >}}
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| include: false
+# Cover: the best split for each belief, with both sides, as stacked bars.
+beliefs = [0.30, 0.28, 0.26, 0.24, 0.22, 0.20, 0.18]
+splits = np.array([best_split(menu, np.array([0.5, d, 0.5 - d])) for d in beliefs])
+fig, ax = plt.subplots(figsize=(1200 / 140, 630 / 140))
+left = np.zeros(len(beliefs))
+for k, colour in ((0, fp.MUTED), (3, fp.PURPLE), (5, fp.AMBER), (6, fp.TEAL)):
+    share = splits[:, k]
+    ax.barh(range(len(beliefs)), share, left=left, color=colour, height=0.62, label=names[k])
+    for y, (a, s) in enumerate(zip(left, share)):
+        if s >= 0.08:
+            ax.text(a + s / 2, y, f"{s:.0%}", ha="center", va="center", color="white", fontsize=11, fontweight="bold")
+    left += share
+ax.set_yticks(range(len(beliefs)), [f"draw {d:.0%}" for d in beliefs], fontsize=11)
+ax.invert_yaxis()
+ax.set_xlim(0, 1)
+ax.xaxis.set_major_formatter(percent)
+ax.set_xlabel("the best split of your money, with both sides of the exchange", fontsize=11)
+ax.legend(frameon=False, ncol=4, loc="lower center", bbox_to_anchor=(0.5, -0.36), fontsize=11)
+fig.suptitle("Seven bets, and the program never backs the home team", fontsize=15, fontweight="bold")
+fig.tight_layout()
+fp.save_cover(fig, ".")
+```

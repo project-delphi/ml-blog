@@ -4,14 +4,14 @@
     .venv-favorable-games/bin/python series/favorable-games/checks/rv_tables.py write    rebuild the page
 
 Every post of the series closes with a table of its random variables, `@tbl-rv`. This script
-reads the fourteen tables from the frozen records, where the inline code is already worked out,
+reads the fifteen tables from the frozen records, where the inline code is already worked out,
 so render a post before you run it. It checks that
 
 - every row names a symbol and says in words what it is,
 - every row writes the random variable as a function of what chance decides, such as the tosses,
 - every row gives its values and their chances as an equation,
 - no cell holds the numbers of an example: the tables are in letters only, and
-- `series/favorable-games/variables/index.qmd`, the page with all fourteen tables, is what this
+- `series/favorable-games/variables/index.qmd`, the page with all fifteen tables, is what this
   script would write today.
 """
 
@@ -39,6 +39,7 @@ POSTS = [
     ("favorable-games-press-play-8", "Part 8"),
     ("favorable-games-press-play-9", "Part 9"),
     ("favorable-games-press-play-10", "Part 10"),
+    ("favorable-games-press-play-11", "Part 11"),
     ("kelly-many-horses", "Real odds"),
     ("kelly-where-the-cut-hides", "Real odds"),
     ("kelly-overlapping-bets", "Real odds"),
@@ -59,7 +60,7 @@ REPEATED = (
 
 HEAD = """---
 title: "Every Random Variable of Favorable Games"
-subtitle: "The fourteen tables of the series on one page: what each random variable is, how it follows from the tosses or the outcomes, the equation for its values and their chances, its mean, its variance and its standard deviation"
+subtitle: "The fifteen tables of the series on one page: what each random variable is, how it follows from the tosses or the outcomes, the equation for its values and their chances, its mean, its variance and its standard deviation"
 description: "Every random variable of the Favorable Games series in one place. Each row names the variable, writes it as a function of the tosses or the outcomes, gives an equation for its values and their chances, and lists its mean, variance and standard deviation."
 author: "Ravi Kalia"
 title-block-banner: true
@@ -79,7 +80,7 @@ toc: true
 ```
 
 Every post of [Favorable Games](../) closes with a table of the random variables that it
-introduced. This page gathers the fourteen tables, so that you can look up a letter without
+introduced. This page gathers the fifteen tables, so that you can look up a letter without
 remembering which part it came from. Under each table in its own post there is a lab, where the
 same rows move when you press *Play*.
 
@@ -433,7 +434,7 @@ def build():
             seen_companion = True
             out.append("\n# The four posts with real odds\n")
         elif index == 1:
-            out.append("\n# The ten parts\n")
+            out.append("\n# The eleven parts\n")
         # A part's own title already begins "Favorable Games, Part N: ".
         label = table["title"].removeprefix("Favorable Games, ")
         out.append(f"\n## {label}\n")

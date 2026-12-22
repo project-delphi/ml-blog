@@ -367,6 +367,27 @@ const summary = (p, o, f) => P.betSummary(p, o, f);
   ok(near(0.55 * 2.5 - 1, 0.375, 1e-12) && near(0.375 / 1.5, 0.25, 1e-12), "part 10: edge 0.375 over profit 1.5 is 25%");
 }
 
+// ---- Part 11 ----
+{
+  const L = lab("part11", {});
+  ok(tile("part11", 0, {}) === "79.2%" && tile("part11", 1, {}) === "+0.0087", "part 11: 79.2% in your pocket, +0.0087 a match");
+  ok(tile("part11", 1, { h: 0.05 }) === "+0.0059" && tile("part11", 1, { h: 0, d: 0, a: 0 }) === "+0.0000", "part 11: a back of home next to the lay falls to +0.0059");
+  ok(tile("part11", 1, { c: 0.05 }) === "+0.0058", "part 11: a commission of 5% at 20.8%: +0.0058");
+  ok(prints(P.matchFactors(0, 0.208, 0, 0)[0], "1.08") && prints(P.matchFactors(0, 0.208, 0, 0)[1], "0.792"), "part 11: the factors 1.08 and 0.792");
+  ok([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].every((k) => [0, 3.6 / 2.6].some((x) => near(L.you("Dd", k), x, 1e-12))), "part 11: the lay of the draw pays 1.385 or nothing");
+  ok(prints(L.theory("L", 100).mean, "0.87"), "part 11: total growth after 100 matches, 100 times 0.0087");
+  const d = sweep("part11", "d", "L", 100);
+  ok(near(top(d, "formula"), 0.208, 1e-9) && d.every((r) => r.formula < 0 === r.v >= 0.394 - 1e-9), "part 11, lay sweep: top at 20.8%, below 0 from about 39% on");
+  const c = sweep("part11", "d", "L", 100, { c: 0.05 });
+  ok(near(top(c, "formula"), 0.178, 1e-9) && prints(at(c, 0.178).formula / 100, "0.0060"), "part 11, lay sweep with a commission of 5%: top at 17.8%, +0.0060");
+  let alone = { g: -Infinity };
+  for (let h = 0; h <= 250; h++) {
+    const g = P.moments(P.matchFactors(h / 1000, 0, 0, 0).map(Math.log), P.MATCH.chances).mean;
+    if (g > alone.g) alone = { g, h: h / 1000 };
+  }
+  ok(near(alone.h, 0.045, 1e-9) && near(0.5 * 2.1, 1.05, 1e-12), "part 11: alone, the back of home is worth 4.5%");
+}
+
 // ---- Many Horses ----
 {
   const L = lab("horses", {});
