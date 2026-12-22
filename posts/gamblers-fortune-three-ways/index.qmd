@@ -1,6 +1,6 @@
 ---
 title: "The Distribution of a Gambler's Fortune, Three Ways"
-subtitle: "Count the heads, simulate the gamblers, or use the normal approximation: what each costs and when to use it"
+subtitle: "Count the heads, simulate the gamblers, or use the normal approximation: how accurate each is, what it costs, and when to use it"
 description: "A gambler stakes a fraction of their fortune on every toss of a biased coin, at any odds. The Kelly fraction makes the fortune grow fastest. The fortune's distribution can be found by an exact count, by simulation, or by a normal approximation whose error Stein's method and the Berry–Esseen theorem bound, and each has its place: count when you can, simulate when you must, and approximate to plan."
 author: "Ravi Kalia"
 date: "2026-12-17"
@@ -29,7 +29,7 @@ A gambler's expected fortune is easy to compute and can be far from anything a g
 2. **Simulation.** Playing the game for many simulated gamblers estimates it for any game a computer can play.
 3. **Normal approximation.** The normal curve approximates the log of the fortune, and Stein's method and the Berry–Esseen theorem bound its error.
 
-Simulation and the normal approximation are accurate where most gamblers end. Both fail at the expected fortune, which rests on runs too rare to sample or to approximate. @sec-practice says which way to use when.
+The exact count is the most accurate, since its only error is the computer's rounding, and with one bet it is as fast as the normal approximation. Simulation and the normal approximation are accurate where most gamblers end, and neither is always the closer of the two: more gamblers shrink a simulation's error, while the normal approximation's is fixed by the game. Both fail at the expected fortune, which rests on runs too rare to sample or to approximate. @sec-practice says which way to use when accuracy, speed or memory comes first.
 
 ```{python}
 #| label: setup
@@ -380,7 +380,7 @@ The largest gap between the normal approximation and the exact chances is `{pyth
 
 The simulation's largest error is `{python} R.f(gap_sim, 4)`, inside the 0.0043 that the Dvoretzky–Kiefer–Wolfowitz inequality allows.
 
-### What the bounds do not cover
+### What the bounds do not cover {#sec-not-covered}
 
 - **Small chances.** The bounds are absolute errors. A bound of 0.023 is larger than the 1.3% chance of ending behind, so it cannot vouch for that chance: the normal approximation's 0.0117 is 10% short of the exact 0.0130.
 - **The expected fortune.** Half of it comes from runs of 346 heads or more, whose chance is less than a thousandth of the bound. The lognormal's own mean, $S_0 e^{n\mu(f) + n\sigma(f)^2/2} = 4.5 \times 10^8\,S_0$, is 38% above the true $3.3 \times 10^8\,S_0$.
@@ -420,6 +420,7 @@ for rounding in (np.ceil, np.floor):
         dist, lowest = new, lowest + down
     bracket.append(dist[lowest + np.arange(len(dist)) < 0].sum())
 grid_low, grid_high = bracket
+band = chance_pair[np.abs(log_pair) < 2 * m * 1e-4].sum()  # the bracket's width is at most this
 
 # Monte Carlo: the same loop as before, with each toss's own chance and log factors
 mix_rng = np.random.default_rng(1961)
@@ -444,7 +445,7 @@ mix_gap = max(np.abs(F_mix - Phi_mix).max(), np.abs(F_mix - atoms - Phi_mix).max
 ```
 
 - **Exact count.** Count the heads on each bet. The two counts are independent binomials and the pair fixes the fortune, so the $251 \times 251$ pairs give the exact chance of ending behind, `{python} R.f(mix_behind, 4)`. With 500 different bets the fortune could take $2^{500}$ values, too many to list.
-- **Grid.** Round every log factor to a grid of spacing 0.0001, first up and then down, and count on the grid one toss at a time. Rounding up can only raise a fortune and rounding down can only lower it, so the two counts bracket the exact chance, here from `{python} R.f(grid_low, 4)` to `{python} R.f(grid_high, 4)`. By the last toss the grid holds about `{python} R.f(len(dist) / 1e6, 1)` million points, and a finer grid narrows the bracket at a higher cost.
+- **Grid.** Round every log factor to a grid of spacing $\eta$, here 0.0001, first up and then down, and count on the grid one toss at a time. Rounding up can only raise a fortune and rounding down can only lower it, so the two counts bracket the exact chance, here from `{python} R.f(grid_low, 4)` to `{python} R.f(grid_high, 4)`. By the last toss the grid holds about `{python} R.f(len(dist) / 1e6, 1)` million points, and a finer grid narrows the bracket at a higher cost (@sec-cost).
 - **Simulation.** Draw toss $k$ with chance $p_k$ and apply its own factors. Nothing else changes: 100,000 gamblers put the chance at `{python} R.f(mix_sim, 4)` ± `{python} R.f(mix_se, 4)`.
 - **Normal approximation.** $\log(S_n/S_0)$ has mean $\mu_1 + \cdots + \mu_n$ and variance $\sigma_1^2 + \cdots + \sigma_n^2$, which put the chance at `{python} R.f(mix_normal, 4)`. For terms that are not identically distributed, the Berry–Esseen bound becomes
   $$
@@ -456,58 +457,250 @@ After 500 tosses the bound is `{python} R.f(mix_be, 3)`, against 0.023 for one b
 
 Stakes fixed in advance keep the log factors independent, which the normal approximation needs. A stake that reacts to the tosses so far makes them depend on one another, and simulation is then the easiest of the three ways.
 
-## In practice {#sec-practice}
+## Accuracy {#sec-accuracy}
 
-Which way to use depends on how the bets vary, and on how small the chance in question is. @tbl-practice puts all three ways to the running example's chance of ending behind, for games of three lengths.
+The ways differ in how far they miss the exact chance, and in what is known about the miss.
+
+1. **Exact count.** No error beyond the computer's rounding, which is far below any digit quoted here.
+2. **Grid.** The exact chance lies inside the bracket, so the bracket's width bounds the error for certain. Rounding $n$ log factors moves the log of the fortune by less than $n\eta$, so the width is at most the chance that the log of the fortune ends within $n\eta$ of the level: `{python} R.f(band, 4)` in @sec-changing, where $n\eta = 0.05$. The bracket there is `{python} R.f(grid_high - grid_low, 4)` wide, `{python} R.pct((grid_high - grid_low) / mix_behind, 0)` of the chance of ending behind. With many different bets, halving $\eta$ halves the bracket. With only a few kinds of bet, few fortunes are possible near the level, and the bracket narrows in uneven steps.
+3. **Simulation.** The error is random. Its standard error is $\sqrt{\mathbb{P}(E)\bigl(1 - \mathbb{P}(E)\bigr)/g}$, and about 95% of simulations land within two standard errors of the exact chance. Four times the gamblers halve it.
+4. **Normal approximation.** The error is set by the bets and $n$, and computing more does not shrink it. Only the Berry–Esseen bound vouches for it, and the bound can be larger than a small chance (@sec-not-covered).
+
+The exact count is the most accurate wherever it applies. The other three have no fixed order. The grid's error is bounded for certain, and more work shrinks the bound, but a simulation given the same time can land as close (@sec-cost). Between the simulation and the normal approximation it depends on the game and on the number of gamblers, as @tbl-accuracy shows for the chance of ending behind.
 
 ```{python}
-#| label: tbl-practice
-#| tbl-cap: "The chance of ending behind with the 60% coin at even money, staking the Kelly fraction 0.2, after $n$ tosses, found three ways. The simulation plays 100,000 gamblers with the seed of the code in @sec-simulation, and ± marks its standard error."
+#| label: tbl-accuracy
+#| tbl-cap: "The chance of ending behind, staking the Kelly fraction: the 60% coin at even money after $n$ tosses, and the two bets in turn of @sec-changing. The simulation's and the normal approximation's errors are shares of the exact chance. A simulation's error is random, so its column gives the standard error of 100,000 gamblers; the normal approximation's error is fixed. The last two columns give the number of gamblers at which the two errors are equal, and which of the two is smaller at 100,000."
 #| output: asis
 win, lose = np.log(1 + (o - 1) * f), np.log(1 - f)
-practice = {}
+practice = {}  # the 60% coin at three lengths
 for length in (100, 500, 1000):
     heads_n = np.arange(length + 1)
     exact_n = binom.pmf(heads_n, length, p)[heads_n * win + (length - heads_n) * lose < 0].sum()
-    sim_rng = np.random.default_rng(1961)
-    log_n = np.zeros(g)
-    for k in range(length):
-        log_n += np.where(sim_rng.random(g) < p, win, lose)
-    sim_n = np.mean(log_n < 0)
     practice[length] = {
         "exact": exact_n,
-        "sim": sim_n,
-        "se": np.sqrt(sim_n * (1 - sim_n) / g),
         "normal": norm.cdf(-np.sqrt(length) * mu / sigma),
         "bound": 0.4748 * (p**2 + (1 - p) ** 2) / np.sqrt(p * (1 - p) * length),
         "gamblers": (1 - exact_n) / (0.1**2 * exact_n),  # for a standard error of 10% of the chance
     }
+cases = {f"{length:,}": (r["exact"], r["normal"]) for length, r in practice.items()}
+cases["500, two bets in turn"] = (mix_behind, mix_normal)
 
 
-def three_figures(x, like):
-    """x to the decimal places that give `like` three significant figures."""
-    return f"{x:.{2 - int(np.floor(np.log10(like)))}f}"
+def three_figures(x):
+    """x to three significant figures, with commas in large numbers."""
+    return f"{float(f'{x:.3g}'):,.{max(2 - int(np.floor(np.log10(x))), 0)}f}"
 
 
-rows = practice.values()
+def two_figures(x):
+    """x to two significant figures, written out in full."""
+    return np.format_float_positional(float(f"{x:.2g}"), trim="-")
+
+
+def share(x):
+    """A share of the exact chance, as a percentage to two significant figures."""
+    return f"{two_figures(100 * x)}%"
+
+
+rows, match = [], {}
+for label, (exact_c, normal_c) in cases.items():
+    sim_error = np.sqrt(exact_c * (1 - exact_c) / g)  # the standard error of g simulated gamblers
+    miss = normal_c - exact_c
+    match[label] = exact_c * (1 - exact_c) / miss**2  # the gamblers whose standard error equals the miss
+    rows.append(
+        {
+            "tosses, $n$": label,
+            "exact count": three_figures(exact_c),
+            "simulation, standard error": share(sim_error / exact_c),
+            "normal approximation, error": f"{share(abs(miss) / exact_c)} {'low' if miss < 0 else 'high'}",
+            "gamblers at which the errors match": three_figures(match[label]),
+            "smaller error at 100,000 gamblers": "simulation" if sim_error < abs(miss) else "normal approximation",
+        }
+    )
+# How often one simulation of g gamblers lands closer than the normal approximation after 1,000 tosses
+exact_c, normal_c = cases["1,000"]
+low, high = sorted((normal_c, 2 * exact_c - normal_c))  # it is the closer strictly between these
+nearer = binom.cdf(np.ceil(g * high) - 1, g, exact_c) - binom.cdf(np.floor(g * low), g, exact_c)
+lows = [1 - r["normal"] / r["exact"] for r in practice.values()]
+dkw_gamblers = np.log(40) / (2 * gap_normal**2)  # DKW: largest error below gap_normal with 95% confidence
+lognormal_mean = np.exp(n * mu + n * sigma**2 / 2)
+print(R.md_table_text(pd.DataFrame(rows)))
+```
+
+- **One bet.** The normal approximation runs `{python} share(min(lows))` to `{python} share(max(lows))` low at all three lengths. At 100 tosses almost all of that comes from the jumps between the possible fortunes, which a smooth curve cannot follow. At 1,000 the jumps explain only about a third, and the rest is the curve falling off too fast so far from the middle. The chance of ending behind shrinks as the game lengthens, and a smaller chance needs more gamblers for the same error as a share of it. So the gamblers a simulation needs to match the normal approximation grow from `{python} three_figures(match["100"])` at 100 tosses to `{python} three_figures(match["1,000"])` at 1,000. There the standard error of 100,000 gamblers is larger than the normal approximation's error, but a single simulation is still the closer of the two in `{python} R.pct(nearer, 0)` of runs.
+- **Two bets in turn.** The possible fortunes lie close together, so the normal curve has no large jumps to miss. It is `{python} share(1 - mix_normal / mix_behind)` low, and a simulation needs about `{python} three_figures(match["500, two bets in turn"])` gamblers to match it.
+- **The whole distribution.** After 500 tosses of the coin, the simulation's largest error at any level is `{python} R.f(gap_sim, 4)` and the normal approximation's is `{python} R.f(gap_normal, 3)` (@fig-three-ways). From `{python} three_figures(dkw_gamblers)` gamblers up, the Dvoretzky–Kiefer–Wolfowitz inequality holds the simulation's largest error below `{python} R.f(gap_normal, 3)` with 95% confidence.
+- **The expected fortune.** The formula is exact. The average of 100,000 simulated gamblers is `{python} R.pct(1 - mc_mean / exact_mean, 0)` low, and the lognormal's mean is `{python} R.pct(lognormal_mean / exact_mean - 1, 0)` high.
+
+## Time and memory {#sec-cost}
+
+**Big-O notation** says how a cost grows with the size of a problem: a time of $O(n^2)$ is at most a fixed multiple of $n^2$ once $n$ is large. Here the costs depend on the number of tosses $n$, the number of simulated gamblers $g$ and the grid spacing $\eta$.
+
+- **Exact count, one bet.** It computes $n + 1$ binomial chances, each with a fixed amount of arithmetic: $O(n)$ time and memory. One chance alone needs one call to the binomial distribution function, such as SciPy's `binom.cdf`, which takes about the same time for any $n$: $O(1)$ time and memory.
+- **Exact count, two kinds of bet.** It computes $(n/2 + 1)^2$ pairs: $O(n^2)$ time and memory. For one chance, the binomial distribution function can sum over the second count, which leaves one loop over the first: $O(n)$. Each further kind of bet adds a power of $n$, and with every bet different the fortune can take $2^n$ values.
+- **Grid, spacing $\eta$.** After $k$ tosses the grid spans $\delta_1 + \cdots + \delta_k$ in the log of the fortune, so it holds about $(\delta_1 + \cdots + \delta_k)/\eta$ points, and each toss updates every point. With gaps $\delta_k$ of a typical size, the last grid holds a multiple of $n/\eta$ points and the $n$ updates take a multiple of $n^2/\eta$ steps: $O(n^2/\eta)$ time and $O(n/\eta)$ memory.
+- **Simulation, $g$ gamblers.** It draws $n$ tosses for each gambler: $O(ng)$ time. Holding every gambler's log fortune at once, as the code in @sec-simulation does, takes $O(g)$ memory, and playing the gamblers in batches of a fixed size takes $O(1)$. A question about the path, such as the lowest point the fortune reaches, needs one more running number per gambler.
+- **Normal approximation.** With one bet it needs $\mu(f)$, $\sigma(f)$ and one value of $\Phi$: $O(1)$ time and memory. With bets that change it adds up $n$ means and $n$ variances: $O(n)$ time, and $O(1)$ memory for the running sums.
+
+```{python}
+#| label: tbl-cost
+#| tbl-cap: "How each way's time and memory grow, what happens to its error, and the time and peak memory each took on the machine that rendered this post, all at $n = 500$. The one-bet rows and the simulation use the running example, with $g = 100{,}000$ gamblers. The rows for two kinds of bet, the grid and bets that change use the two bets in turn of @sec-changing, with $\\eta = 0.0001$."
+#| output: asis
+import time
+import tracemalloc
+
+
+def measure(way, repeats=5):
+    """The shortest of `repeats` wall-clock times of way(), in seconds, and the peak memory of one more run, in bytes."""
+    seconds = []
+    for _ in range(repeats):
+        start = time.perf_counter()
+        way()
+        seconds.append(time.perf_counter() - start)
+    tracemalloc.start()
+    way()
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    return min(seconds), peak
+
+
+def took(seconds):
+    if seconds < 1e-4:
+        return "under 0.1 ms"
+    return f"{two_figures(seconds * 1e3)} ms" if seconds < 0.1 else f"{two_figures(seconds)} s"
+
+
+def held(peak):
+    return "under 0.1 MB" if peak < 1e5 else f"{two_figures(peak / 1e6)} MB"
+
+
+def exact_all():  # every possible number of heads, as in @sec-simulation
+    heads = np.arange(n + 1)
+    return binom.pmf(heads, n, p)[heads * win + (n - heads) * lose < 0].sum()
+
+
+def exact_one():  # the binomial distribution function at the most heads that still end behind
+    return binom.cdf(np.ceil(-n * lose / (win - lose)) - 1, n, p)
+
+
+def exact_pairs():  # the two bets in turn: every pair of head counts, as in @sec-changing
+    c = np.arange(m + 1)
+    log_fortune = (c * h1 + (m - c) * t1)[:, None] + (c * h2 + (m - c) * t2)[None, :]
+    return np.outer(binom.pmf(c, m, p1), binom.pmf(c, m, p2))[log_fortune < 0].sum()
+
+
+def grid_bracket(spacing=1e-4):  # the grid of @sec-changing, rounding up and then down
+    ends = []
+    for rounding in (np.ceil, np.floor):
+        grid, lowest = np.array([1.0]), 0
+        for p_k, h, t in toss_kinds:
+            up, down = int(rounding(h / spacing)), int(rounding(t / spacing))
+            new = np.zeros(len(grid) + up - down)
+            new[: len(grid)] += (1 - p_k) * grid
+            new[up - down :] += p_k * grid
+            grid, lowest = new, lowest + down
+        ends.append(grid[lowest + np.arange(len(grid)) < 0].sum())
+    return ends
+
+
+def simulate():  # the simulation of @sec-simulation
+    rng = np.random.default_rng(1961)
+    log_growth = np.zeros(g)
+    for k in range(n):
+        log_growth += np.where(rng.random(g) < p, win, lose)
+    return np.mean(log_growth < 0)
+
+
+def normal_one():
+    return norm.cdf(-np.sqrt(n) * mu / sigma)
+
+
+def normal_changing():  # running sums of the means and the variances
+    centre_k, variance_k = 0.0, 0.0
+    for p_k, h, t in toss_kinds:
+        centre_k += p_k * h + (1 - p_k) * t
+        variance_k += p_k * (1 - p_k) * (h - t) ** 2
+    return norm.cdf(-centre_k / np.sqrt(variance_k))
+
+
+ways = [  # name, time, memory, error, the code, how many timed runs
+    ("exact count, one bet, every chance", "$O(n)$", "$O(n)$", "none", exact_all, 5),
+    ("exact count, one bet, one chance", "$O(1)$", "$O(1)$", "none", exact_one, 5),
+    ("exact count, two kinds of bet", "$O(n^2)$", "$O(n^2)$", "none", exact_pairs, 5),
+    ("grid, spacing $\\eta$", "$O(n^2/\\eta)$", "$O(n/\\eta)$", "bounded for certain, roughly $\\propto \\eta$", grid_bracket, 3),
+    ("simulation, $g$ gamblers", "$O(ng)$", "$O(g)$, or $O(1)$ in batches", "random, $\\propto 1/\\sqrt{g}$", simulate, 3),
+    ("normal approximation, one bet", "$O(1)$", "$O(1)$", "fixed", normal_one, 5),
+    ("normal approximation, bets that change", "$O(n)$", "$O(1)$", "fixed", normal_changing, 5),
+]
+measured = {name: measure(code, repeats) for name, *_, code, repeats in ways}
+exact_time = measured["exact count, one bet, every chance"][0]
+sim_time = measured["simulation, $g$ gamblers"][0]
+grid_time, grid_peak = measured["grid, spacing $\\eta$"]
+sim_in_grid_time = g * grid_time / sim_time  # the gamblers a simulation plays in the time the grid takes
+sim_margin = 2 * np.sqrt(mix_behind * (1 - mix_behind) / sim_in_grid_time)  # two standard errors
+grid_error = (grid_high - grid_low) / 2  # the most the bracket's middle can miss by
+
+
+def half_mean_chance(length):
+    """The chance of the runs of heads that carry half of the expected fortune after `length` tosses."""
+    heads = np.arange(length + 1)
+    share = binom.pmf(heads, length, p) * np.exp(heads * win + (length - heads) * lose)
+    from_here = np.cumsum(share[::-1])[::-1] / share.sum()  # the share of the mean from each count up
+    first = np.nonzero(from_here >= 0.5)[0][-1]
+    return binom.sf(first - 1, length, p)
+
+
+def one_in(chance):
+    x = 1 / chance
+    return f"{x / 1e9:#.2g} billion" if x >= 1e9 else f"{x / 1e6:#.2g} million" if x >= 1e6 else f"{float(f'{x:.2g}'):,.0f}"
+
+
+rare = {length: half_mean_chance(length) for length in (100, 500, 1000)}
 table = pd.DataFrame(
     {
-        "tosses, $n$": [f"{length:,}" for length in practice],
-        "exact count": [three_figures(r["exact"], r["exact"]) for r in rows],
-        "simulation": [f"{three_figures(r['sim'], r['exact'])} ± {three_figures(r['se'], r['exact'])}" for r in rows],
-        "normal approximation": [three_figures(r["normal"], r["exact"]) for r in rows],
-        "Berry–Esseen bound": [f"{r['bound']:.3f}" for r in rows],
+        "way": [w[0] for w in ways],
+        "time": [w[1] for w in ways],
+        "memory": [w[2] for w in ways],
+        "error": [w[3] for w in ways],
+        "measured": [f"{took(measured[w[0]][0])}, {held(measured[w[0]][1])}" for w in ways],
     }
 )
 print(R.md_table_text(table))
 ```
 
-- **Count whenever the fortune depends on a few counts.** One bet needs $n + 1$ binomial chances, and two kinds of bet need $(n/2 + 1)^2$ pairs. At a thousand tosses either count is exact and takes a fraction of a second, so nothing approximate beats it.
-- **Use the grid for many different bets fixed in advance.** It brackets the exact chance, at a cost that grows with the number of tosses and with the fineness of the grid (@sec-changing).
-- **Simulate when the stakes react to the tosses, or when the question is about the path,** such as the lowest point the fortune reaches. The smaller the chance, the more gamblers it takes. For a standard error of 10% of the chance, a simulation needs about `{python} f"{practice[100]['gamblers']:,.0f}"` gamblers at 100 tosses, `{python} f"{practice[500]['gamblers']:,.0f}"` at 500 and `{python} f"{practice[1000]['gamblers']:,.0f}"` at 1,000.
-- **Use the normal approximation to plan.** It ran between 9% and 13% low at all three lengths, and it shows how the answer moves with $n$, $\mu(f)$ and $\sigma(f)$. For a 95% chance of ending ahead it asks for $\sqrt{n}\,\mu(f)/\sigma(f) \ge 1.645$, or $n \ge 264$ tosses. The exact chance of ending behind first drops to 5% at 254 tosses, but it climbs back above 5% at some lengths up to 280, because the number of heads needed to stay ahead can only rise in whole steps.
+On the machine that rendered this post, the exact count took `{python} took(exact_time)` and the simulation `{python} took(sim_time)`, for a less accurate answer. The grid's bracket took `{python} took(grid_time)` and `{python} held(grid_peak)`.
+
+Accuracy has its own price:
+
+- **Grid.** With many different bets, halving the bracket means halving $\eta$, which doubles the steps and the memory.
+- **Simulation.** Halving the standard error takes four times the gamblers and four times the time. A chance ten times smaller takes about ten times the gamblers for its standard error to be the same share of it.
+- **Grid or simulation.** Take the middle of the bracket as the grid's answer, and its error is at most half the bracket's width: `{python} R.f(grid_error, 5)` in @tbl-cost, for `{python} took(grid_time)`. In that time a simulation could play about `{python} f"{float(f'{sim_in_grid_time:.2g}'):,.0f}"` gamblers, and about 95% of such simulations land within `{python} R.f(sim_margin, 5)`. With many different bets, asking for more accuracy then favours the grid and asking for less favours the simulation, because halving the grid's bound takes twice the steps and halving the simulation's margin takes four times as many.
+- **Simulating the expected fortune.** The runs of heads that carry half of it grow rarer exponentially with $n$: about one gambler in `{python} one_in(rare[100])` has such a run after 100 tosses, one in `{python} one_in(rare[500])` after 500 and one in `{python} one_in(rare[1000])` after 1,000. The gamblers needed, and the time, grow exponentially too.
+- **Exact count and normal approximation.** Neither has a setting to turn: one has no error, and the other's is fixed.
+
+## In practice {#sec-practice}
+
+Which way to use depends first on the game, then on which of accuracy, speed and memory comes first.
+
+- **One bet: count, whatever comes first.** The exact count has no error, and it costs about as little as the normal approximation (@tbl-cost).
+- **A few kinds of bet: count while the terms are few enough to add up.** For one chance the binomial distribution function sums over the last count (@sec-cost). After 500 tosses that leaves 251 terms with two kinds of bet, about 2 million with four and about 100 million with five. When the terms are too many, treat the bets as all different.
+- **The expected fortune: use the formula.** $\mathbb{E}S_n = S_0\,\mathbb{E}V_1 \cdots \mathbb{E}V_n$ (@sec-setup) is exact and takes $O(n)$ time at most. A simulated average misses it, and the gamblers it needs grow exponentially with $n$.
+- **Stakes that react to the tosses, or questions about the path: simulate.** The grid's bracket and the normal approximation need stakes fixed in advance. Accuracy sets the number of gamblers, speed caps it, and memory decides whether to play them in batches. For a standard error of 10% of the chance of ending behind, a simulation needs about `{python} f"{practice[100]['gamblers']:,.0f}"` gamblers at 100 tosses, `{python} f"{practice[500]['gamblers']:,.0f}"` at 500 and `{python} f"{practice[1000]['gamblers']:,.0f}"` at 1,000.
+- **Many different bets fixed in advance: it depends on the order.** The grid, the simulation and the normal approximation all apply. Accuracy alone would pick the grid or a simulation, speed alone the normal approximation, and memory alone the normal approximation or a simulation in batches. The second concern breaks the tie (@tbl-priorities).
+
+| first | then | use | because |
+|-----|-----|-----|-----|
+| accuracy | speed | grid | its error is bounded for certain, and halving the bound takes twice the steps, where halving a simulation's margin takes four times as many; for a rough answer a simulation is quicker |
+| accuracy | memory | simulation in batches | its memory stays fixed while its error keeps falling |
+| speed | accuracy | normal approximation | it is the fastest; its Berry–Esseen bound is often too loose to vouch for it, and a short simulation catches only a large error |
+| speed | memory | normal approximation | $O(n)$ time and $O(1)$ memory |
+| memory | accuracy | simulation in batches | $O(1)$ memory, and its error falls as it runs |
+| memory | speed | normal approximation | $O(1)$ memory and $O(n)$ time |
+
+: Which way to use for many different bets fixed in advance, by the two concerns that come first. {#tbl-priorities}
+
+- **Use the normal approximation to plan.** It shows how the answer moves with $n$, $\mu(f)$ and $\sigma(f)$. For a 95% chance of ending ahead it asks for $\sqrt{n}\,\mu(f)/\sigma(f) \ge 1.645$, or $n \ge 264$ tosses. The exact chance of ending behind first drops to 5% at 254 tosses, but it climbs back above 5% at some lengths up to 280, because the number of heads needed to stay ahead can only rise in whole steps.
 - **Do not use the bound as an error bar.** The Berry–Esseen bound guarantees that the normal approximation's error shrinks like $1/\sqrt{n}$, but it has to hold for every distribution with the same moments, so it is loose for any one of them. It is `{python} R.f(practice[100]["bound"] / practice[100]["exact"], 2)` of the chance at 100 tosses, `{python} R.f(practice[500]["bound"] / practice[500]["exact"], 1)` times it at 500 and `{python} R.f(practice[1000]["bound"] / practice[1000]["exact"], 0)` times it at 1,000.
-- **Take the mean from the formula.** $\mathbb{E}S_n = S_0\,\mathbb{E}V_1 \cdots \mathbb{E}V_n$ (@sec-setup) is exact, and a simulated average misses it.
 
 Count. When. You. Can. Simulate. When. You. Must. Approximate. To. Plan.
 
