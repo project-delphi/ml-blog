@@ -1037,3 +1037,23 @@ back and the cut already had companion posts; what was new is the exchange, so P
 - **`page_steps.py` counts `nLab(`.** It counted `coinLab`, `playLab`, `crowdLab` and `WK.frame`
   only, so no "As $n$ grows" lab on any page was ever photographed by `page.sh`. The browser checks
   of `check_nlab.mjs` covered their numbers; the pictures were missing.
+
+### Review of PR #350, the merge (2026-12-21)
+
+`/code-review high` over the site-wide code (series-nav, `widget-kit/stage.js`, Makefile,
+`_quarto.yml`, `.gitignore`). None of its findings breaks a page today. Left for later:
+
+- **`series-link` and paged parts.** `find_part` matches `tonumber(part) == n`, so
+  `{{< series-link 2 >}}` finds no entry in a paged series, and 2.10 would land on 2.1. No
+  Favorable Games page uses `series-link`. Fix it before one does: match the whole part and
+  link its first page.
+- **Decimal labels are pages.** A label like 2.5 meant to be an interlude would now read
+  "page 5". No other series uses decimal labels.
+- **Ten pages.** YAML reads 9.10 as 9.1, as the note at the top of `parts.yml` says.
+- **`.gitignore`.** `!series/favorable-games/data/**` and `cache/**` also re-include
+  `.DS_Store`, `__pycache__/`, `.ipynb_checkpoints` and `.env` there. None is tracked.
+- **Price data, for Ravi.** `cache/sp500-days.csv.gz` and the served `widgets/sp500-lab.json`
+  carry 8,516 daily SPY returns derived from Yahoo prices, and `cache/leaps-bets.csv` rows
+  derived from the option data. The raw files stay ignored, but the daily returns rebuild the
+  price series up to scale. Is that redistribution under Yahoo's terms? It was public from the
+  push of Part 9.

@@ -179,6 +179,7 @@ help:
 	@echo "wordcount PATHS=<posts> [ARGS=--limit N] - prose words per post, excluding code and references"
 	@echo "docs-query ARGS=\"post <slug>\" - a bounded question about rendered output, without reading it"
 	@echo "freeze-realign SLUG=<slug> [ARGS=--check|--legacy] - accept a prose-only edit to a freeze-backed post without re-executing it"
+	@echo "edition-downloads - rebuild the 1961 edition's .qmd and PDF downloads (needs LaTeX)"
 	@echo "lint / fmt - ruff check + format (read-only / apply)"
 	@echo "spell - codespell over prose"
 	@echo "test - pytest over scripts/"
