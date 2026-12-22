@@ -1057,3 +1057,21 @@ back and the cut already had companion posts; what was new is the exchange, so P
   derived from the option data. The raw files stay ignored, but the daily returns rebuild the
   price series up to scale. Is that redistribution under Yahoo's terms? It was public from the
   push of Part 9.
+
+### Published (2026-12-22)
+
+Ravi, 2026-12-22: "The un-drafting is good. SP500 data is fine. Those are fine tables as is."
+
+- **Un-drafted.** `draft: true` is gone from the 65 pages, the four companions and the
+  edition; every entry of `parts.yml` reads `status: published`. The three-ways post links to
+  Part 1 again, after "about 24,000 times the start".
+- **The splice took 55 of the 70 records.** The 11 lab pages and the 4 companions refused it:
+  each has prose right after a cell's output, and Quarto drops the blank line there, so
+  `freeze_realign.py` cannot place the segment. Any edit to those 15 needs `make render-post`,
+  which runs their code. The rehearsal of 2026-12-19 spliced the ten parts as they were before
+  the split, not these pages or the companions.
+- **Price data.** The daily SPY returns and the LEAPS rows stay as they are (Ravi: "SP500 data
+  is fine").
+- **Tables with numbers.** The "as $n$ grows" tables and the worked examples keep their numbers;
+  only the defining tables (rv tables, letters columns) are letters-only (Ravi: "fine tables as
+  is").
