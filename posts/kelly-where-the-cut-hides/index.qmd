@@ -1,0 +1,418 @@
+---
+title: "Where the Cut Hides"
+subtitle: "A racecourse, a bookmaker, a betting exchange and an options market all take a share of every bet. Each takes it in another place, and none of them takes it evenly."
+description: "How the cut, or vig, is taken in practice: off the top of a pool, inside a bookmaker's prices, as a commission on winnings, and between the two prices of an option. Real odds from Hong Kong racing, men's tennis, golf and SPY options show how large it is, which bets pay most of it, how to take it out of the odds again, and what it does to the best stake. A companion to the Favorable Games series."
+author: "Ravi Kalia"
+date: "2026-12-19"
+order: 2
+draft: true
+categories: [Favorable Games, Mathematics, Statistics, Finance]
+image: "./cover.png"
+tags: [kelly-criterion, overround, vig, bookmaker, pari-mutuel, bid-ask-spread, favourite-longshot-bias, gambling]
+jupyter: favorable-games-blog
+bibliography: ../../series/favorable-games/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![Where the Cut Hides](./cover.png)
+
+```{python}
+#| label: setup
+#| include: false
+import json
+import math
+
+import matplotlib.pyplot as plt
+import numpy as np
+from IPython.display import Markdown
+
+from favgames import plot as fp
+from favgames.paths import CACHE
+
+fp.setup()
+
+hk, tn, gf = (json.loads((CACHE / f"betting-{name}.json").read_text()) for name in ("hk", "tennis", "golf"))
+op = json.loads((CACHE / "options-spread.json").read_text())
+
+
+def cents(x):
+    return f"{x * 100:.0f}"
+
+
+def gap(years, runs_for, low):
+    """The gap between the two prices of a call, as a share of the price in the middle."""
+    return next(
+        r for r in op["rows"] if r["years"] == years and r["runs_for"] == runs_for and r["delta_from"] == low
+    )
+```
+
+*This post belongs to the series [Favorable Games](../../series/favorable-games/). It follows [Many Horses, One Wallet](../kelly-many-horses/), which showed how to bet when the bookmaker takes a cut. Here we look at the cut itself. The post uses the odds of [Part 2](../favorable-games-fractions/) and the penalty of [Part 8](../favorable-games-boosted-trees/).*
+
+You and a friend each put \$10 on the table and toss a fair coin. The winner takes the \$20. That game is fair.
+
+Now a third person offers to hold the money and to toss the coin. For this service they keep \$1, and the winner gets \$19. Nobody would call that a large fee. But look at what it did to the game. You put down \$10, and you get \$19 back if you win. So your odds are 1.9, and not 2. (As always in this series, the odds count your own dollar.) On average your \$10 comes back as $0.5 \times 19 = 9.50$ dollars. You lose 5 cents of every dollar, however the coin lands in the long run.
+
+That \$1 is the **cut**. Bookmakers call it the *vig* or the *overround*, a racecourse calls it the *takeout*, and a stockbroker calls it the *spread*. This post is about three questions.
+
+1. Where is the cut taken? There are four places, and real markets use all of them.
+2. Who pays it? Not every bet pays the same share. A dollar on an unlikely outcome pays far more than a dollar on a likely one.
+3. What does it do to the best stake? A cut of 5% can take away much more than 5% of your growth.
+
+The numbers come from real odds: `{python} f"{hk['races']:,}"` horse races in Hong Kong, `{python} f"{tn['matches']:,}"` tennis matches, `{python} gf['events']` golf tournaments, and the prices of options on the S&P 500 fund of Parts 9 and 10.^[The sources are the same as in [Many Horses, One Wallet](../kelly-many-horses/): [eprochasson/horserace_data](https://github.com/eprochasson/horserace_data) for Hong Kong, [tennis-data.co.uk](http://www.tennis-data.co.uk/alldata.php) for tennis, the [odds archive at covers.com](https://www.covers.com/sportsoddshistory/golf-odds/) for golf, and the option prices of Part 10. The downloads are not in this blog's repository. The programs that count them are `favgames/runs/betting_tables.py` and `favgames/runs/options_spread.py`, and the post reads the small tables that they write.]
+
+## Two ways to measure a cut
+
+Part 8 read odds as a forecast. Odds of 2 are fair for something that happens one time in two, so 1 divided by the odds is the **Market's chance**. For the coin with the fee, the Market's chance of heads is $1/1.9 = 0.526$, and so is the Market's chance of tails. Together they are 1.053.
+
+A real coin has chances that add up to 1. The extra 0.053 is one way to measure the cut. We call the sum itself the **book**, and write it $\beta$ (beta). A book is a fixed number, and in this series fixed numbers get Greek letters:
+
+$$
+\beta = \frac{1}{o_1} + \frac{1}{o_2} + \cdots ,
+$$
+
+where $o_1, o_2, \dots$ are the odds on all the outcomes. A fair game has a book of 1.
+
+The book tells you what a sure dollar costs. Put $1/o_i$ dollars on outcome $i$, and do that for every outcome. Then you get \$1 back whatever happens, and you have paid $\beta$ dollars for it. For the coin with the fee that is 52.6 cents on heads and 52.6 cents on tails, which makes \$1.053. Turn that around: every dollar that you spread over all the outcomes in this way comes back as $1/\beta$ dollars. Here that is $1/1.053$, or 95 cents. So the second way to measure the cut is what it takes from such a dollar:
+
+$$
+\text{the cut} = 1 - \frac{1}{\beta} .
+$$
+
+For our coin that is 5%, the dollar that the third person kept out of twenty. The two measures are close when the cut is small, and far apart when it is large. A book of 1.40 is a cut of 29%, and not of 40%. Parts 2 and 8 and *Many Horses, One Wallet* measured the cut in the first way, as the book minus 1: [Part 2.2](../favorable-games-the-brink/)'s cut $\gamma$ divides the odds by $1 + \gamma$, so its book is $\beta = 1 + \gamma$. From here on this post uses the second way, and calls it *the cut* in words.
+
+## Four places where the cut is taken
+
+### Off the top of a pool
+
+At the racecourse of Hong Kong there is no bookmaker. All the money that is bet on the winner of a race goes into one pool. The Jockey Club takes 17.5% of the pool, and the people who bet on the winner share the rest in proportion to their bets.
+
+So the cut is fixed before anybody knows the odds, and the odds follow from the bets. The odds on a horse are what the club leaves of a dollar, divided by the horse's share of the pool. If a fifth of the pool is on a horse, each dollar on it brings back $0.825/0.2 = 4.125$ dollars when it wins. The shares of all the horses add up to 1. So whatever the shares are, the book comes out as 1 divided by what the club leaves, and that is $1/0.825 = 1.212$. The cut is $1 - 1/\beta$, which is the club's 17.5% again.
+
+In the `{python} f"{hk['races']:,}"` races that we have, from 2008 to 2018, the book of the race in the middle is `{python} f"{hk['book_median']:.3f}"`. That is a little more than 1.212, because the club also rounds every payout down. In nine races out of ten the book lies between `{python} f"{hk['book_low']:.2f}"` and `{python} f"{hk['book_high']:.2f}"`. A pool has a cut that you can rely on.
+
+### Inside the prices
+
+A bookmaker sets the odds, and takes the other side of every bet. The cut is in the prices: each of the odds is a little shorter than the fair one.
+
+A tennis match has two outcomes, so its book is easy to see. In `{python} f"{tn['matches']:,}"` matches of the men's tour from 2019 to 2025, the book of the match in the middle is `{python} f"{tn['book_median']['pinnacle']:.3f}"` at the bookmaker Pinnacle and `{python} f"{tn['book_median']['bet365']:.3f}"` at Bet365. That is a cut of `{python} f"{(1 - 1 / tn['book_median']['pinnacle']) * 100:.1f}"`% and of `{python} f"{(1 - 1 / tn['book_median']['bet365']) * 100:.1f}"`%.
+
+Now take a contest with many outcomes. Before the four big golf tournaments of the year a bookmaker gives odds on every player in the field, `{python} f"{gf['players_per_event']:.0f}"` of them on average. In `{python} gf['events']` tournaments from 2015 to 2025 the book of the tournament in the middle is `{python} f"{gf['book_median']:.2f}"`, and the books run from `{python} f"{gf['book_low']:.2f}"` to `{python} f"{gf['book_high']:.2f}"`. A book of `{python} f"{gf['book_median']:.2f}"` is a cut of `{python} f"{(1 - 1 / gf['book_median']) * 100:.0f}"`%.
+
+Unlike the pool, a bookmaker does not have to end up with the cut. If too much money comes in on the player who wins, the bookmaker loses. The cut is the bookmaker's margin for being wrong.
+
+### On your winnings
+
+On a betting exchange nobody sets the odds. People bet against each other, at any odds that two of them agree on, and the exchange takes a commission of a few percent. But it does not take it from every bet. It takes it from what you have *won* in a market, and a loser pays nothing.
+
+Take a commission of 5%, and a bet at odds of 2. Put down \$1. If you lose, the dollar is gone. If you win, you have won \$1, the exchange keeps 5 cents of it, and you get \$1.95 back. So for you the odds are 1.95. In letters: with a commission $\delta$ (delta, the Greek d, for the share that is deducted), odds of $o$ become
+
+$$
+1 + (1 - \delta)(o - 1) .
+$$
+
+Your own dollar comes back whole, and only the profit on a winning dollar, $o - 1$, is cut.
+
+This cut depends on the odds. At odds of 1.1 you win 10 cents on a dollar and pay half a cent. At odds of 20 you win \$19 and pay 95 cents. [The next post](../kelly-overlapping-bets/) shows what such a commission does when you hold several bets in one market, because then it is charged on what they win *together*.
+
+### Between two prices
+
+An options market has no odds at all. It has two prices. In Part 10 an option was the right to buy a piece of the stock fund in a year at a price that is fixed today. A market maker is a trader who stands ready all day to sell you such an option at one price, the *ask*, and to buy it back at a lower one, the *bid*. The gap between the two is the market maker's cut.
+
+If the right price is in the middle, a buyer pays half of the gap too much, and a seller gets half of the gap too little. In the years 2023 to 2025, an option on the fund that runs for about a month and is about as likely as not to pay had a gap of `{python} f"{gap('2023 to 2025', 'a month', 0.3)['gap_dollars'] * 100:.0f}"` cents at a price of \$`{python} f"{gap('2023 to 2025', 'a month', 0.3)['price']:.2f}"`. That is `{python} f"{gap('2023 to 2025', 'a month', 0.3)['gap_share_of_price'] * 100:.1f}"`% of the price, so a buyer who sells again has paid about that much to the market maker.^[These are the calls whose delta is between 0.3 and 0.7. An option's delta is roughly the chance that it will pay anything at the end. The numbers are the middle values over all such options on all days, from closing prices.]
+
+**A pool takes its cut off the top. A bookmaker hides it in the odds. An exchange takes it from the winners. A market maker takes it between two prices.**
+
+## An unlikely outcome pays more of the cut
+
+If a book is 1.23, is every horse 23% too expensive? No. @fig-who shows two markets. On the left is the Hong Kong pool: the runners are sorted by the Market's chance for them, scaled so that the chances of each race add up to 1, and each bar shows what a dollar on such a horse brought back on average. On the right are the options: the gap between the two prices as a share of the price, for options that are unlikely to pay and for options that are likely to.
+
+```{python}
+#| label: fig-who
+#| fig-cap: "Who pays the cut. Left: what a dollar on a horse brought back in Hong Kong, 2008 to 2018, by the Market's chance for the horse. Right: the gap between the two prices of a one-month option on the S&P 500 fund, as a share of its price, by the option's rough chance to pay."
+bands = hk["by_chance"]
+fig, (left, right) = plt.subplots(1, 2, figsize=(7.6, 3.7), width_ratios=[1.5, 1])
+labels = [f"{b['from']:.0%}–{b['to']:.0%}" for b in bands]
+labels[0], labels[-1] = "under 1%", "over 45%"
+left.bar(range(len(bands)), [b["back_per_dollar"] for b in bands], color=fp.PURPLE, width=0.7)
+left.axhline(1, color=fp.INK, lw=1)
+for i, b in enumerate(bands):
+    left.text(i, b["back_per_dollar"] + 0.02, f"{b['back_per_dollar'] * 100:.0f}¢", ha="center", fontsize=8)
+left.set_xticks(range(len(bands)), labels, rotation=40, ha="right", fontsize=8)
+left.set_ylim(0, 1.1)
+left.set_xlabel("the Market's chance for the horse")
+left.set_ylabel("a dollar brings back")
+names = ["2–10%", "10–30%", "30–70%", "70–90%", "90–98%"]
+for years, color in (("2010 to 2012", fp.AMBER), ("2023 to 2025", fp.PURPLE)):
+    rows = [r for r in op["rows"] if r["years"] == years and r["runs_for"] == "a month"]
+    right.plot(range(5), [r["gap_share_of_price"] * 100 for r in rows], "o-", color=color, label=years)
+right.set_xticks(range(5), names, rotation=40, ha="right", fontsize=8)
+right.set_xlabel("the option's rough chance to pay")
+right.set_ylabel("gap, % of the price")
+right.legend(frameon=False, fontsize=9)
+fig.tight_layout()
+plt.show()
+```
+
+A dollar on the favourite of a race brought back `{python} cents(hk['favourite_back_per_dollar'])` cents. A dollar on a horse with a Market's chance below 1% brought back `{python} cents(hk['by_chance'][0]['back_per_dollar'])` cents. Such horses were given `{python} f"{hk['by_chance'][0]['said'] * 100:.1f}"`% on average, and they won `{python} f"{hk['by_chance'][0]['won'] * 100:.1f}"`% of their races. This is the **favourite–longshot bias** [@thaler1988]. In a pool nobody decides it. The crowd does it to itself, by putting too much money on horses with a small chance of a large win.
+
+The options show the same shape, and there a market maker does decide it. For an option with a chance of 2% to 10% to pay, the gap was `{python} f"{gap('2010 to 2012', 'a month', 0.02)['gap_share_of_price'] * 100:.0f}"`% of the price in the years 2010 to 2012, and `{python} f"{gap('2023 to 2025', 'a month', 0.02)['gap_share_of_price'] * 100:.0f}"`% in 2023 to 2025. For an option that is as likely as not to pay it was `{python} f"{gap('2010 to 2012', 'a month', 0.3)['gap_share_of_price'] * 100:.1f}"`% and `{python} f"{gap('2023 to 2025', 'a month', 0.3)['gap_share_of_price'] * 100:.1f}"`%. The gap in cents is small for a cheap option, but the option is cheaper still.
+
+Golf is the plainest case. @tbl-golf sorts every player of the `{python} gf['events']` tournaments by the odds.
+
+```{python}
+#| label: tbl-golf
+#| tbl-cap: "Golf, the four big tournaments, 2015 to 2025. The third column adds up the Market's chances of the players in the row, each scaled so that the chances of a tournament add up to 1. It is the number of winners that the odds promise."
+rows = [
+    "| Odds | Players | Winners that the odds promise | Winners | A dollar brings back |",
+    "|---|:-:|:-:|:-:|:-:|",
+]
+names = ["less than 11", "11 to 26", "26 to 51", "51 to 101", "101 to 251", "251 or more"]
+for name, r in zip(names, gf["by_odds"], strict=True):
+    rows.append(
+        f"| {name} | {r['players']:,} | {r['proportional_said']:.1f} | {r['wins']} | {r['back_per_dollar'] * 100:.0f}¢ |"
+    )
+Markdown("\n".join(rows))
+```
+
+More than half of all the players started at odds of 251 or more. The odds promised `{python} f"{gf['by_odds'][-1]['proportional_said']:.1f}"` winners among them, and there was `{python} gf['by_odds'][-1]['wins']`. A dollar on each of them brought back `{python} cents(gf['by_odds'][-1]['back_per_dollar'])` cents.
+
+**The cut is a number for the whole market. A single bet can pay much less than that, or much more. The bets at the longest odds pay by far the most.**
+
+The commission of an exchange leans the same way, but it has a limit. Take a fair bet at odds of $o$. It wins with chance $1/o$, and then it pays $\delta\,(o - 1)$ in commission. So on average a dollar pays $\delta\,(1 - 1/o)$. With a commission of 5% that is 0.45 cents at odds of 1.1, and 4.75 cents at odds of 20. A longshot pays ten times as much as a strong favourite, but no bet pays more than $\delta$.
+
+## Taking the cut out again
+
+Often you want the Market's opinion without the cut: chances that add up to 1. There are several ways to get them, and they do not agree. Here are three, for the race of the last post, where the odds were 1.95 on Ada, 3.80 on Byte and 3.60 on Cobol and the book was 1.054.
+
+- **In proportion.** Divide each of the Market's chances by the book. This says that every outcome carries the same share of the cut.
+- **By a power.** Raise each of the Market's chances to the same power, and choose the power so that the results add up to 1. A power above 1 shrinks a small chance by a larger share than a big one, so this says that longshots carry more of the cut.
+- **Shin's method.** Hyun Song Shin asked why a bookmaker would shade the longshots most, and gave an answer: a few customers know the winner, and they do the most damage at long odds [@shin1993]. His formula has one number, the share of the money that comes from such people, and it is chosen so that the chances add up to 1.
+
+```{python}
+#| label: devig
+#| code-summary: "The three ways as a program"
+def bisect(fun, lo, hi, steps=200):
+    """A root of a function that changes sign between lo and hi."""
+    f_lo = fun(lo)
+    for _ in range(steps):
+        mid = (lo + hi) / 2
+        if (fun(mid) > 0) == (f_lo > 0):
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2
+
+
+def proportional(odds):
+    raw = 1 / np.asarray(odds, float)
+    return raw / raw.sum()
+
+
+def power(odds):
+    raw = 1 / np.asarray(odds, float)
+    k = bisect(lambda k: (raw**k).sum() - 1, 0.2, 5.0)
+    return raw**k
+
+
+def shin(odds):
+    raw = 1 / np.asarray(odds, float)
+    book = raw.sum()
+
+    def chances(z):  # z: the share of the money that comes from people who know the winner
+        return (np.sqrt(z * z + 4 * (1 - z) * raw * raw / book) - z) / (2 * (1 - z))
+
+    z = bisect(lambda z: chances(z).sum() - 1, 0.0, 0.5)
+    return chances(z)
+
+
+toy = [1.95, 3.80, 3.60]
+ways = {"in proportion": proportional(toy), "by a power": power(toy), "Shin's method": shin(toy)}
+```
+
+```{python}
+#| label: tbl-ways
+#| tbl-cap: "Three ways to take the cut out of the odds 1.95, 3.80 and 3.60, where the book is 1.054."
+rows = ["| | Ada | Byte | Cobol | Sum |", "|---|:-:|:-:|:-:|:-:|"]
+raw = 1 / np.array(toy)
+rows.append(f"| The Market's chance, 1 ÷ odds | {raw[0]:.3f} | {raw[1]:.3f} | {raw[2]:.3f} | {raw.sum():.3f} |")
+for name, q in ways.items():
+    rows.append(f"| {name} | {q[0]:.3f} | {q[1]:.3f} | {q[2]:.3f} | {q.sum():.3f} |")
+Markdown("\n".join(rows))
+```
+
+In this race the three ways differ by less than 0.01. That is because the cut is small and no horse is a longshot. Which way is right when it matters? We can ask the results. Part 8 had a fair way to mark a forecast: the penalty is minus the log of the chance that you gave to what happened, and the forecaster with the smallest average penalty, the *log-loss*, is the best. @tbl-score does this for four real markets.
+
+```{python}
+#| label: tbl-score
+#| tbl-cap: "The average penalty of three ways to take the cut out, in four markets. Smaller is better, and the smallest of each row is bold."
+d = tn["devig_mean_log_chance"]
+score = {
+    "Tennis, Pinnacle": [d["pinnacle_proportional"], d["pinnacle_power"], d["pinnacle_shin"]],
+    "Tennis, Bet365": [d["bet365_proportional"], d["bet365_power"], d["bet365_shin"]],
+    "Hong Kong, the pool": [hk["devig"][k]["mean_log_chance"] for k in ("proportional", "power", "shin")],
+    "Golf, a bookmaker": [gf["mean_log_chance"][k] for k in ("proportional", "power", "shin")],
+}
+books = [tn["book_median"]["pinnacle"], tn["book_median"]["bet365"], hk["book_median"], gf["book_median"]]
+rows = ["| Market | Book | In proportion | By a power | Shin's method |", "|---|:-:|:-:|:-:|:-:|"]
+for (name, logs), book in zip(score.items(), books, strict=True):
+    pen = [-v for v in logs]
+    cells = [f"**{p:.4f}**" if p == min(pen) else f"{p:.4f}" for p in pen]
+    rows.append(f"| {name} | {book:.2f} | " + " | ".join(cells) + " |")
+Markdown("\n".join(rows))
+```
+
+```{python}
+#| include: false
+pen = {name: [-v for v in logs] for name, logs in score.items()}
+golf_gain = pen["Golf, a bookmaker"][0] - pen["Golf, a bookmaker"][2]
+tennis_gain = pen["Tennis, Pinnacle"][0] - min(pen["Tennis, Pinnacle"])
+```
+
+Read the table from the top. At tennis the three ways are nearly the same: the best one beats "in proportion" by `{python} f"{tennis_gain:.4f}"`. With a small cut there is little to share out. At golf the cut is large, and the way matters: Shin's method beats "in proportion" by `{python} f"{golf_gain:.3f}"`. Part 8 said what such a difference means. Let two gamblers bet all their money on every tournament at the same odds, one by Shin's chances and one by the chances "in proportion". Then the first gains `{python} f"{(math.exp(golf_gain) - 1) * 100:.0f}"`% on the second per tournament, on average. (Forty-three tournaments are few, so take the size of that number loosely.)
+
+The pool is the odd one. There the power wins by a hair, and Shin's method comes last. That fits its story. Shin's formula describes a bookmaker who fears customers that know more, and a pool has no bookmaker.
+
+**With a small cut the three ways hardly differ, so divide by the book. With a large cut and many longshots, as in golf, move chance from the longshots to the favourites first.**
+
+## A small cut takes a large share of your growth
+
+What does a cut cost a gambler who has an edge? Take a coin that you believe lands heads 55% of the time, and two bookmakers. The first pays the fair odds of 2. The second pays 1.91 on either side, which is the usual price on an even bet at an American sportsbook. Two sides at odds of $o$ make a book of $2/o$ and a cut of $1 - o/2$. Here the book is $2/1.91 = 1.047$, and the cut is 4.5%.
+
+Part 2 has the best stake, the edge divided by the profit on a winning dollar, and the growth rate that it earns. Write $p$ for your chance of heads, $q = 1 - p$ for your chance of tails, and $o$ for the odds. Then
+
+$$
+f^*(p, o) = \frac{po - 1}{o - 1} , \qquad \mu(f^*; p, o) = p \log(po) + q \log \frac{qo}{o - 1} .
+$$
+
+(With the best stake, your factor is $1 + (o - 1)f^* = po$ if the coin lands heads, and $1 - f^* = qo/(o - 1)$ if it lands tails. The growth rate is the mean of the two logs.) @tbl-growth puts in $p = 0.55$, and the two odds.
+
+| | Odds | A dollar brings back, on average | The best stake | The growth rate |
+|---|:-:|:-:|:-:|:-:|
+| No cut | 2.00 | \$1.10 | $\dfrac{0.10}{1.00} = 10.0\%$ | 0.0050 |
+| A cut of 4.5% | 1.91 | \$1.05 | $\dfrac{0.0505}{0.91} = 5.5\%$ | 0.0014 |
+
+: The same coin and the same opinion, with and without a cut. {#tbl-growth}
+
+The cut is 4.5 cents in the dollar. It takes away 72% of the growth.
+
+Why so much? Because the cut has to be measured against your edge, and not against your dollar. Your edge was 10 cents in the dollar, and now it is 5. For a small edge the growth rate is close to half the best stake times the edge, $\tfrac12 f^* (po - 1)$. Half the edge means about half the stake, and a bet of half the size on half the edge earns about a quarter of the growth.
+
+There is a second cost, and it is easier to miss. You bet only when $po$ is more than 1, and that means: only when your chance $p$ is above the Market's chance $1/o$. With fair odds you bet whenever you believe more than 50%. With the cut you need more than $1/1.91 = 52.4\%$ before you bet at all. Every opinion between 50% and 52.4% was worth a little, and is now worth nothing.
+
+**The cut comes out of your edge. So ask how large it is next to your edge, and not next to your stake.**
+
+That also says where an edge has room to live. At a book of `{python} f"{tn['book_median']['pinnacle']:.2f}"` a good opinion may be worth something. At `{python} f"{hk['book_median']:.2f}"` or `{python} f"{gf['book_median']:.2f}"` you need to be right by a wide margin, or to find the few prices that the cut has spared.
+
+::: {.callout-tip}
+## Try it yourself
+
+1. A bookmaker pays 1.80 on one tennis player and 2.10 on the other. What is the book, and what is the cut?
+2. In a pool with a takeout of 20%, a quarter of the money is on your horse. What are its odds?
+3. On an exchange with a commission of 5% you take odds of 5. What are your odds after the commission?
+4. You believe that a coin lands heads 54% of the time. At odds of 1.91, what is your best stake? And what is it at odds of 2?
+:::
+
+::: {.callout-note collapse="true"}
+## Answers
+
+1. $1/1.80 + 1/2.10 = 0.556 + 0.476 = 1.032$. The cut is $1 - 1/1.032 = 3.1\%$.
+2. After the takeout, 80 cents of each dollar in the pool are shared out. Your horse holds a quarter of the pool, so each dollar on it gets $0.80/0.25 = 3.20$. The odds are 3.2.
+3. $1 + 0.95 \times 4 = 4.80$.
+4. At 1.91: $(0.54 \times 1.91 - 1)/0.91 = 0.0314/0.91 = 3.5\%$. At 2: $(0.54 \times 2 - 1)/1 = 8\%$. The cut more than halves the stake.
+:::
+
+{{< include ../../series/favorable-games/_rv-table.qmd >}}
+
+::: {.callout-note}
+## The random variables of this post, and how each one is distributed
+
+As in Part 1, a distribution lists the values of a random variable with their chances, $\mathbb{E}$ is its mean, $\operatorname{Var}$ is its variance, and $\operatorname{SD}$ is its standard deviation, the square root of the variance. @tbl-rv does that for a bet on a coin that lands heads with chance $p$ and tails with chance $q = 1 - p$, at odds of $o$. $H_k$ is 1 if toss $k$ is a head and 0 if it is a tail, and a single toss leaves out the $k$.
+
+The first column also writes every random variable as a function of the toss. The second column writes every distribution as equations. As in Part 1, $P(X = x)$ is the chance that the random variable $X$ takes the value $x$. So the first row says: the chance that a dollar on heads brings back $o$ dollars is $p$.
+
+| Random variable, as a function of the toss | Its values, and their chances | Mean, $\mathbb{E}$ | Variance, $\operatorname{Var}$ | Standard deviation, $\operatorname{SD}$ |
+| ------------------- | ---------------------------------- | :---------: | :--------: | :--------: |
+| $D$, what a dollar on heads brings back at odds of $o$, on a coin that lands heads with chance $p$ <br> ${D = o\,H}$ | ${P(D = o) = p}$ <br> ${P(D = 0) = q}$ | $po$ | $o^2 pq$ | $o\sqrt{pq}$ |
+| $W_k$, the log factor of toss $k$ at odds of $o$, with the best stake $f^*(p, o) = (po - 1)/(o - 1)$ <br> ${W_k = H_k \log(po)}$ <br> ${{} + (1 - H_k) \log\tfrac{qo}{o - 1}}$ | ${P\bigl(W_k = \log(po)\bigr) = p}$ <br> ${P\bigl(W_k = \log\tfrac{qo}{o - 1}\bigr) = q}$ <br> The best stake makes your two factors ${po}$ and ${qo/(o - 1)}$ | ${\mu(f^*; p, o)}$ <br> ${{} = p\log(po)}$ <br> ${{} + q\log\tfrac{qo}{o - 1}}$ | ${pq\,\bigl[\log\tfrac{p(o - 1)}{q}\bigr]^2}$ | ${\sqrt{pq}\,\log\tfrac{p(o - 1)}{q}}$ |
+
+: The random variables of this post. A variance is in squared units: the variance of $D$ is in dollars squared. {#tbl-rv}
+
+Two things are worth knowing about this table. Where a bullet needs numbers, they are for the coin that you believe lands heads 55% of the time, first at odds of 2.00 and then at odds of 1.91.
+
+- **Each of them is a coin with two values**, so its mean is the two values weighted by $p$ and $q$, and its standard deviation is the distance between the two values times $\sqrt{pq}$. That is the Bernoulli rule of Part 1. For the log factor the distance is $\log(po) - \log\tfrac{qo}{o - 1}$, which is $\log\tfrac{p(o - 1)}{q}$. On the 55% coin, $\sqrt{pq}$ is $\sqrt{0.55 \times 0.45} = 0.497$.
+- **The cut shrinks the growth more than the luck.** The mean of the log factor falls by 72%, and its standard deviation by 47%. Compare the two as Part 1 did: growth and luck are level after about $(\operatorname{SD}[W_k]/\mu(f^*; p, o))^2$ tosses. That is $(0.100/0.0050)^2 = 400$ tosses without the cut, and about $(0.053/0.0014)^2 = 1{,}400$ tosses with it. The cut makes you wait three and a half times as long to see that you have an edge.
+:::
+
+[]{#play-lab}
+
+::: {.callout-tip}
+## Press play: the same coin at two prices
+
+[Part 1 of the series](../favorable-games-wealthy-friend/#play-lab) has a lab that plays the rows of its table, toss by toss. This is the same lab, set up for the game of this post. It follows 100 gamblers, and you are gambler number 1.
+
+The table under the picture has a row for each random variable that the lab plays, and some of them are rows of @tbl-rv. A row shows the value in your game, then what the formulas give, and then what the hundred gamblers have. The tiles over the table show a few numbers of your game. A click on a row chooses the random variable that the picture draws. Under *Play moves* you choose what the Play button changes: the tosses, one after the other, or one of the sliders.
+
+```{ojs}
+//| echo: false
+import {playLab} from "../../series/favorable-games/widgets/playlab.js"
+```
+
+```{ojs}
+//| echo: false
+playLab("cut")
+```
+
+Try four things. The lab starts with the coin that you believe lands heads 55% of the time, at the fair odds of 2, with the best stake for those odds, 10%.
+
+1. **Press *Play* and let the game run to toss 500.** The total growth $L_n$ has the mean 2.50, give or take 2.23, and 10 of the hundred gamblers are below where they started.
+2. **Set the odds to 1.91.** This is the same coin at the bookmaker's price. Read the tiles: the growth per toss has fallen from 0.0050 to 0.0005, the best stake is now 5.5%, and the brink is 11.1%. Your stake of 10% is close to the brink. After 500 tosses, 48 of the hundred gamblers are below where they started.
+3. **Set the stake to 5.5%.** The growth per toss is 0.0014, as in @tbl-rv, and 28 gamblers are below where they started.
+4. **Set the stake back to 10%, and let Play move the odds.** Set *Play moves* to *the odds, o* and press *Play*. The amber line is the mean of the total growth after 500 tosses. It is below 0 for all odds under 1.90. A stake of 10% needs nearly the full fair odds to grow at all.
+:::
+
+
+::: {.callout-note collapse="true"}
+## The letters of this post, in one table
+
+| Letter | What it stands for |
+|:-:|---|
+| $o$, $o_1, o_2, \dots$ | odds: what a winning dollar brings back, your own dollar included |
+| $1/o$ | the Market's chance |
+| $\beta$ | the book: the Market's chances of all the outcomes, added up |
+| $1 - 1/\beta$ | the cut: what a dollar loses if it is spread over all the outcomes |
+| $\delta$ | the commission of an exchange, as a share of your winnings (delta, the Greek d, for the share deducted) |
+| $D$ | what a dollar on a bet brings back |
+| $W_k$ | the log factor of toss $k$, as in Part 1 |
+:::
+
+Pool. Prices. Winnings. Spread. The. Cut. Comes. Out. Of. Your. Edge.
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| include: false
+# Cover: what a dollar brings back in Hong Kong, by the Market's chance for the horse.
+fig, ax = plt.subplots(figsize=(1200 / 140, 630 / 140))
+ax.bar(range(len(bands)), [b["back_per_dollar"] for b in bands], color=fp.PURPLE, width=0.72)
+ax.axhline(1, color=fp.INK, lw=1, ls="--")
+for i, b in enumerate(bands):
+    ax.text(i, b["back_per_dollar"] + 0.02, f"{b['back_per_dollar'] * 100:.0f}¢", ha="center", fontsize=12)
+ax.set_xticks(range(len(bands)), labels, fontsize=10, rotation=25, ha="right")
+ax.set_ylim(0, 1.15)
+ax.set_ylabel("what a dollar brings back")
+ax.set_xlabel("the Market's chance for the horse (Hong Kong, 2008 to 2018)")
+fig.suptitle("The longer the odds, the more of the cut you pay", fontsize=15, fontweight="bold")
+fig.tight_layout()
+fp.save_cover(fig, ".")
+```

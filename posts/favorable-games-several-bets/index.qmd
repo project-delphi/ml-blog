@@ -1,0 +1,344 @@
+---
+title: "Favorable Games, Part 10.5: Several Bets at the Same Time"
+subtitle: "Savings, stocks and an option at once: the game of Breiman's paper. For every outcome, add up what all your bets bring, then take the log and the mean. In a small world, the option comes in only when you want more stocks than you can pay for"
+description: "The game that Breiman's paper is about: several bets at the same time, and several outcomes. In a small world with three outcomes you split your money between the savings account, stocks and an option. The growth rate adds up what all your bets bring for each outcome before it takes the log and the mean. A program finds the best split, and in this small world the option comes in only when you want more stocks than you can pay for."
+author: "Ravi Kalia"
+date: "2026-12-16"
+order: 10.5
+draft: true
+categories: [Favorable Games, Finance, Statistics]
+image: "./cover.png"
+tags: [kelly-criterion, breiman, portfolio, options, growth-optimal, python, r]
+jupyter: favorable-games-blog
+series-dir: ../../series/favorable-games
+bibliography: ../../series/favorable-games/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![Several Bets at the Same Time](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import json
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from matplotlib.ticker import FuncFormatter
+
+from favgames import plot as fp
+from favgames import rbridge
+from favgames.paths import CACHE
+
+fp.setup()
+percent = FuncFormatter(lambda v, _: f"{v:.0%}")
+```
+
+[Part 10.3](../favorable-games-hidden-loan/) and [Part 10.4](../favorable-games-how-wild/) opened the option and found stocks inside it, with a hidden loan and an insurance. So the option and the fund are bets on the same thing, and you can hold both at once.
+
+Up to now you made one bet at a time, and the rest of your money stayed in your pocket. (Only in the horse race of [Part 8.1](../favorable-games-boosted-trees/) there were several bets, and there only one horse could win.) But stocks are a bet too. So now there are three places for your money at once: the savings account, stocks, and options. And if the fund rises, two of them win together. How do you split your money?
+
+This is the game of Breiman's paper. He allows any number of outcomes, and any number of bets at the same time.^[In the paper, every bet pays a fixed amount or nothing [@breiman1961, p. 65]. Our stocks pay another amount for every outcome. This changes nothing in the proofs.] The theorems of Parts 3 to 6 are true for all such games. Our coins were only the smallest case, with two outcomes and one bet. And the good news is that you need just one new idea.
+
+::: {.callout-note}
+## What you need from Parts 1, 8, 10.2 and 10.4
+
+This page uses six things from earlier pages.
+
+- **The growth rate** of a stake is the mean of the log of your factor. To find it, take the log of the factor in each case, multiply it by the chance of the case, and add up ([Part 1.2](../favorable-games-growth-rate/)).
+- **The log punishes a deep loss.** A factor of 0.5 costs $\log 0.5 = -0.69$, and a factor of 1.5 brings only $\log 1.5 = 0.41$. So a bet that brings the same on average can still grow more slowly ([Part 1.2](../favorable-games-growth-rate/)).
+- **Moving a dollar.** At the best split of a horse race, one more dollar is worth the same on every horse. If it weren't, you would move a dollar to the horse where it is worth more ([Part 8.1](../favorable-games-boosted-trees/)).
+- **The ceiling.** However large the prize is, the best stake is never larger than your chance of winning ([Part 10.2](../favorable-games-the-ceiling/)).
+- **The right price** of an option is the price at which it pays back on average what it costs, as long as stocks have no edge ([Part 10.3](../favorable-games-hidden-loan/)).
+- **The insurance.** A real option is the built one with an insurance on top. It helps you in a wild year, and you pay for it in every quiet year ([Part 10.4](../favorable-games-how-wild/)).
+
+The letters of Parts 1 to 9 are in their tables of letters, on [Part 1.5](../favorable-games-press-play/#letters), [Part 2.4](../favorable-games-press-play-2/#letters), [Part 3.5](../favorable-games-press-play-3/#letters), [Part 4.5](../favorable-games-press-play-4/#letters), [Part 5.7](../favorable-games-press-play-5/#letters), [Part 6.6](../favorable-games-press-play-6/#letters), [Part 7.6](../favorable-games-press-play-7/#letters), [Part 8.7](../favorable-games-press-play-8/#letters) and [Part 9.8](../favorable-games-press-play-9/#letters). The letters that Part 10 adds are in [the table of letters](../favorable-games-press-play-10/#letters) on Part 10.8.
+:::
+
+## For every outcome, add up what all your bets bring
+
+We take a small world again, this time with three outcomes. The fund costs \$100 today. At the end of the year it costs \$75, \$100 or \$125. The savings account pays no interest. The option with the strike \$100 costs \$10. (This price comes from the Market. You can't work it out as before, because an option that you build yourself doesn't do the same at every end. [The table of the insurance on Part 10.4](../favorable-games-how-wild/#tbl-insurance) has shown that.) So \$1 in options becomes \$2.50 if the fund ends at \$125, and nothing in the other two cases.
+
+You believe that the three outcomes have the chances 25%, 20% and 55%. You own \$100, and you try a split: \$20 stay in the savings account, \$70 go into stocks, and \$10 into options. What do you have at the end of the year?
+
+| The fund ends at | Your chance | Savings | Stocks | Options | You have |
+|:-:|:-:|:-:|:-:|:-:|:-:|
+| \$75 | 25% | \$20 | \$52.50 | \$0 | \$72.50 |
+| \$100 | 20% | \$20 | \$70 | \$0 | \$90 |
+| \$125 | 55% | \$20 | \$87.50 | \$25 | \$132.50 |
+
+: What becomes of \$100, if you put \$20 into savings, \$70 into stocks and \$10 into options. {#tbl-split}
+
+In every row we have added up what the three bets bring. So your factor is 0.725, 0.90 or 1.325. And from here on you know the way. Take the log of every factor, and then the mean. This means: multiply every log by its chance, and add up.
+
+$$
+0.25 \log 0.725 + 0.20 \log 0.90 + 0.55 \log 1.325 \;=\; 0.053 .
+$$
+
+This is the growth rate of your split.
+
+**For every outcome, add up what all your bets bring. Then take the log, and then the mean.**
+
+::: {.callout-note collapse="true"}
+## The same rule as a formula
+
+We number the outcomes with $i$ and the bets with $j$. Then $p_i$ is the chance of outcome $i$. The share of your money in bet $j$ is $\lambda_j$. (That is the Greek letter lambda.) And $o_{ij}$ is what \$1 in bet $j$ becomes if outcome $i$ happens. (In our example, $o_{32} = 1.25$: if the third outcome happens, \$1 in the second bet, stocks, becomes \$1.25.) All the shares together are your split, and we write the list with an arrow, $\vec\lambda = (\lambda_1, \lambda_2, \lambda_3)$, as [Part 1.1](../favorable-games-wealthy-friend/#heads) wrote the record $\vec H$. The growth rate of this split is
+
+$$
+\mu(\vec\lambda; \vec p, o) \;=\; \sum_i p_i \log \Bigl( \sum_j \lambda_j\, o_{ij} \Bigr) .
+$$
+
+The argument of $\mu$ is now the whole split $\vec\lambda$, where Part 1 had one stake $f$. The chances $\vec p = (p_1, p_2, p_3)$ and the payouts stand after the semicolon, as $p$ and $o$ did in [Part 2.1](../favorable-games-fractions/), because the bets fix them; $o$ without subscripts stands for all the $o_{ij}$ together, the menu. The inner sum adds up one row of @tbl-split. The outer sum takes the mean over all rows. This is the growth rate in Breiman's paper. If there are only two outcomes, and only your pocket and one bet, you get back the formula of Part 1. And if every bet pays on one outcome only, $o_{ij} = o_i$ when $j = i$ and 0 otherwise, with your pocket as a bet that brings back \$1 in every outcome, you get the general case of [Part 1.1](../favorable-games-wealthy-friend/#general-case).
+:::
+
+## A program tries every split, and takes options last
+
+How do you find the best split? A program tries them all. Our rule takes two lines in it. One line adds up what all your bets bring, and the other one takes the logs and their mean. Both lines use the sign `@`. Between a table and a list it goes through the table row by row, and adds up each row with the weights from the list. Between two lists it multiplies entry by entry, and adds up.
+
+::: {.panel-tabset}
+### Python
+
+```{python}
+#| code-fold: false
+import numpy as np
+
+# What $1 becomes: one row for every outcome, one column for every bet.
+#                    savings stocks options
+outcomes = np.array([[1,     0.75,  0.0],   # the fund ends at $75
+                     [1,     1.00,  0.0],   # at $100
+                     [1,     1.25,  2.5]])  # at $125
+
+
+def growth_rate(split, outcomes, chances):
+    factor = outcomes @ split  # for every outcome, add up what all your bets bring
+    return chances @ np.log(factor)  # then the log, and then the mean
+
+
+def best_split(outcomes, chances):
+    """Try every split in steps of 5%, and keep the best one."""
+    # of 20 equal parts, s go into stocks, o go into options, and the rest into the savings account
+    splits = [np.array([20 - s - o, s, o]) / 20 for s in range(21) for o in range(21 - s)]
+    return max(splits, key=lambda split: growth_rate(split, outcomes, chances))
+
+
+beliefs = [(0.40, 0.20, 0.40), (0.35, 0.20, 0.45), (0.30, 0.20, 0.50), (0.25, 0.20, 0.55), (0.20, 0.20, 0.60)]
+for chances in np.array(beliefs):
+    edge = chances @ outcomes[:, 1] - 1  # what stocks bring on average, minus your dollar
+    savings, stocks, options = best_split(outcomes, chances)
+    print(f"edge {edge:.1%}: savings {savings:.0%}, stocks {stocks:.0%}, options {options:.0%}")
+```
+
+### R
+
+```{python}
+#| echo: false
+#| output: asis
+R_RULES = """
+# What $1 becomes: one row for every outcome, one column for every bet.
+#                    savings stocks options
+outcomes <- rbind(c(1,       0.75,  0.0),    # the fund ends at $75
+                  c(1,       1.00,  0.0),    # at $100
+                  c(1,       1.25,  2.5))    # at $125
+
+growth_rate <- function(split, outcomes, chances) {
+  factor <- outcomes %*% split    # for every outcome, add up what all your bets bring
+  sum(chances * log(factor))      # then the log, and then the mean
+}
+
+# try every split in steps of 5%, and keep the best one:
+# of 20 equal parts, s go into stocks, o go into options, and the rest into the savings account
+best_split <- function(outcomes, chances) {
+  best <- NULL
+  top <- -Inf
+  for (s in 0:20) for (o in 0:(20 - s)) {
+    split <- c(20 - s - o, s, o) / 20
+    rate <- growth_rate(split, outcomes, chances)
+    if (rate > top) { best <- split; top <- rate }
+  }
+  best
+}
+"""
+R_BELIEFS = """
+beliefs <- rbind(c(0.40, 0.20, 0.40), c(0.35, 0.20, 0.45), c(0.30, 0.20, 0.50),
+                 c(0.25, 0.20, 0.55), c(0.20, 0.20, 0.60))
+for (k in 1:5) {
+  chances <- beliefs[k, ]
+  edge <- sum(chances * outcomes[, 2]) - 1    # what stocks bring on average, minus your dollar
+  split <- best_split(outcomes, chances)
+  cat(sprintf("edge %.1f%%: savings %.0f%%, stocks %.0f%%, options %.0f%%\\n",
+              100 * edge, 100 * split[1], 100 * split[2], 100 * split[3]))
+}
+"""
+r_split = rbridge.show(R_RULES + R_BELIEFS)
+```
+:::
+
+```{python}
+#| include: false
+# Both tabs print the same five lines.
+small = []
+for chances in np.array(beliefs):
+    savings, stocks, options = best_split(outcomes, chances)
+    small.append(f"edge {chances @ outcomes[:, 1] - 1:.1%}: savings {savings:.0%}, stocks {stocks:.0%}, options {options:.0%}")
+assert r_split.strip("\n").splitlines() == small, r_split
+```
+
+Each line of the output belongs to another belief about the three outcomes. Read them from top to bottom. (Python may also warn you about a log of 0. That is the hole in the hill of [Part 10.2](../favorable-games-the-ceiling/) again: the split with everything in options.)
+
+- **Without an edge,** everything stays in the savings account. (Here the price of the option is just right: with a chance of 40% it pays \$25, and that is \$10 on average.)
+- **With an edge of 2.5%,** half of your money goes into stocks. For that you don't need a loan. So you don't need an option either.
+- **With an edge of 5%,** all your money is in stocks.
+- **With an edge of 7.5% or 10%,** you would like to have more stocks than you can pay for. (With stocks and a loan alone, the best stake would be 50%, 100%, 150% and 200% for the four edges.) Now the options come in, because there is a loan in them.
+
+## In this small world, the option is the worse deal next to stocks that you can pay for
+
+Why doesn't the program take options from the beginning? Look at the second belief, with its edge of 2.5%. You own \$100 again. @tbl-same puts \$50 of it into stocks, or \$10 into options. The rest stays in the savings account. We have chosen the \$10 so that both bets bring the same on average. (The stocks bring 2.5% of \$50, and that is \$1.25. A dollar in options becomes $0.45 \times 2.50 = 1.125$ dollars on average, so \$10 in options bring \$1.25 too.)
+
+| The fund ends at | Your chance | With \$50 in stocks you have | With \$10 in options you have |
+|:-:|:-:|:-:|:-:|
+| \$75 | 35% | \$87.50 | \$90 |
+| \$100 | 20% | \$100 | \$90 |
+| \$125 | 45% | \$112.50 | \$115 |
+| **On average** | | **\$101.25** | **\$101.25** |
+| **Growth rate** | | **0.0063** | **0.0049** |
+
+: Two bets that bring the same on average. {#tbl-same}
+
+With the option you do a little better if the fund moves, and much worse if it ends where it began. That is the insurance again: you pay for it in the quiet case. In logs this is the worse deal. So in this small world you leave the option alone, as long as you can pay for the stocks yourself.
+
+## As the years go on, your money is a function of three counts, and stocks pull ahead of options slowly
+
+Now play the small world of @tbl-split year after year, with the same split every January.
+
+**Who decides what.** You decide the split $\vec\lambda$: the shares $\lambda_1$, $\lambda_2$ and $\lambda_3$ in savings, stocks and options. Your belief gives the chances $p_1$, $p_2$ and $p_3$ of the three ends, and the Market gives what each bet pays, the $o_{ij}$. Chance decides which end comes in each year. So in outcome $i$ your factor is the fixed number $v_i = \sum_j \lambda_j\,o_{ij}$, and only which outcome comes is random.
+
+Let $N_{n,i} = N_i(\vec H)$ count the years among the first $n$ that ended in outcome $i$, a function of the record $\vec H$ of [Part 1.1](../favorable-games-wealthy-friend/#general-case). The three counts add up to $n$. Together they follow the *multinomial* distribution, the binomial of [Part 1.1](../favorable-games-wealthy-friend/#heads) with three outcomes in place of two: the chance that the counts are $h_1$, $h_2$ and $h_3$ is $\frac{n!}{h_1!\,h_2!\,h_3!}\,p_1^{h_1} p_2^{h_2} p_3^{h_3}$. A year in outcome $i$ multiplies your money by $v_i$, and the order makes no difference. So your multiple is a function of the three counts:
+
+$$
+Z_n = \frac{S_n}{S_0} = z_n(N_{n,1}, N_{n,2}, N_{n,3}; \vec\lambda, o) = v_1^{N_{n,1}}\, v_2^{N_{n,2}}\, v_3^{N_{n,3}} .
+$$
+
+- **The mean** is $\mathbb{E}[Z_n] = (p_1 v_1 + p_2 v_2 + p_3 v_3)^n$, by the multinomial theorem, just as the binomial theorem gave the mean on Part 1.1.
+- **The gambler in the middle** sees each outcome in its share $p_i$ of the years. So they hold $v_1^{p_1 n}\, v_2^{p_2 n}\, v_3^{p_3 n} = e^{n\mu(\vec\lambda; \vec p, o)}$, with the growth rate $\mu(\vec\lambda; \vec p, o)$ of the box above.
+
+Now take the two gamblers of @tbl-same. One holds 50% in stocks, so $v = (0.875, 1, 1.125)$. The other holds 10% in options, so $v = (0.90, 0.90, 1.15)$. With the chances $(0.35, 0.20, 0.45)$ both have the mean factor 1.0125, so both means are $1.0125^n$. But their gamblers in the middle grow at 0.0063 and at 0.0049 a year.
+
+Which of the two is ahead? Divide one multiple by the other. The quotient is a function of the counts too:
+
+$$
+\frac{\text{stocks}}{\text{options}} = \Bigl(\frac{0.875}{0.90}\Bigr)^{N_{n,1}} \Bigl(\frac{1}{0.90}\Bigr)^{N_{n,2}} \Bigl(\frac{1.125}{1.15}\Bigr)^{N_{n,3}} .
+$$
+
+Only the middle factor is above 1: stocks win a year on options only when the fund ends where it began. Stocks are ahead when the log of the quotient is above 0. In logs the quotient gains 0.0013 a year on average, give or take 0.052. The first grows like $n$ and the second like $\sqrt{n}$, so the chance that stocks are ahead goes to 1. But slowly: the give-or-take is about 40 times the gain.
+
+| The two gamblers of @tbl-same after $n$ years | In letters | 10 years | 100 years | 1,000 years | 10,000 years | As $n$ grows |
+|---|:-:|:-:|:-:|:-:|:-:|---|
+| The mean, for both | $(p_1 v_1 + p_2 v_2 + p_3 v_3)^n$ | ×1.13 | ×3.46 | ×248,332 | $\times 8.9 \times 10^{53}$ | grows without limit |
+| The gambler in the middle, with 50% in stocks | $e^{n\mu(\vec\lambda; \vec p, o)}$ | ×1.06 | ×1.87 | ×527 | $\times 1.6 \times 10^{27}$ | grows without limit |
+| The gambler in the middle, with 10% in options | $e^{n\mu(\vec\lambda; \vec p, o)}$ | ×1.05 | ×1.64 | ×140 | $\times 3.0 \times 10^{21}$ | grows without limit, more slowly |
+| The chance that stocks are ahead of options | $P\bigl(\sum_i N_{n,i} \log \tfrac{v_i^{\text{stocks}}}{v_i^{\text{options}}} > 0\bigr)$ | 0.60 | 0.59 | 0.79 | 0.9946 | goes to 1, slowly |
+
+: The two gamblers of @tbl-same, with the chances 0.35, 0.20 and 0.45 for the ends \$75, \$100 and \$125. Their growth rates are $\mu(\vec\lambda; \vec p, o) = 0.0063$ with stocks and 0.0049 with options. The chances in the last row are worked out exactly, from the multinomial counts. {#tbl-n}
+
+At first the chance doesn't even climb: it is 0.60 after 10 years and 0.59 after 100. Only after about 4,200 years are stocks ahead for 95 gamblers in 100. Before that, after 2,608 years, the mean of both passes the world's GDP for a year. So the option's insurance costs only 0.0013 a year in logs, but it is a cost that never goes away.
+
+**With three outcomes your multiple is a function of three counts, and the gambler in the middle grows at $\mu(\vec\lambda; \vec p, o)$. Two splits with the same mean part slowly: stocks pull ahead of options, but it takes thousands of years before 95 gamblers in 100 can see it.**
+
+In the lab you choose your belief, as the edge of stocks, and the stake in stocks. The other gambler always puts a fifth of that stake into options, so both have the same mean.
+
+```{ojs}
+//| echo: false
+import {nLab} from "../../series/favorable-games/widgets/nlab.js"
+```
+
+```{ojs}
+//| echo: false
+nLab("10.5")
+```
+
+Try four things. Each step starts with what to do, in bold.
+
+1. **Start at 10 years, with an edge of 2.5% and a stake of 50% in stocks.** These are the gamblers of @tbl-same. The mean is ×1.13 for both, and the chance that stocks are ahead is 0.60.
+2. **Slide to 1,000 years.** The gambler in the middle with stocks holds ×527, the one with options ×140, and the chance that stocks are ahead is 0.79.
+3. **Slide to 10,000 years.** The chance is now 0.9946.
+4. **Go back to 1,000 years, and set the edge to 0.** The mean stays ×1.00. Both gamblers in the middle shrink, the one with options faster, and stocks are ahead with the chance 0.73.
+
+::: {.callout-note collapse="true"}
+## Why the ceiling holds for several bets at the same time
+
+[Part 10.2](../favorable-games-the-ceiling/) found a ceiling for one bet: its stake is never larger than its chance of winning. If you make several bets at the same time, the ceiling holds for each of them, as long as you don't borrow. To see why, take the best split for the chances of @tbl-split: \$90 in stocks and \$10 in options. If the fund ends at \$125, you have \$112.50 from the stocks and \$25 from the options. So the options make up $\frac{25}{137.50}$ of your money. In the other two cases they make up nothing. On average that is $0.55 \times \frac{25}{137.50} = 0.10$, and this is just the share that you have put into options.
+
+It is like this at every best split: the share of a bet is the mean of the part that this bet makes up of your money at the end. (The reason is that one more dollar has to be worth the same on every bet that you hold. If it weren't, you would move a dollar, as in [Part 8.1](../favorable-games-boosted-trees/).) What one more dollar on a bet is worth, in logs, is the mean over the outcomes of what that dollar brings divided by your factor. A dollar spread like all your money brings your factor in every outcome, so it is worth exactly 1. So at the best split one more dollar is worth 1 on every bet that you hold. Multiply this by the share of a bet, and the share is the mean of what the bet brings divided by your factor: the part that the bet makes up of your money at the end. This part is never more than 1, and it is 0 if the bet pays nothing. So its mean is at most the chance that the bet pays something.
+:::
+
+## Part 10.5 in three sentences
+
+1. With several bets at the same time, add up for every outcome what all your bets bring, and then take the log and the mean: $\mu(\vec\lambda; \vec p, o) = \sum_i p_i \log \sum_j \lambda_j\, o_{ij}$.
+2. In this small world, a program that tries every split puts nothing into the option until you want more stocks than you can pay for. Then it buys the option for the loan inside it.
+3. In this small world, next to stocks that you can pay for, an option that brings the same on average is the worse deal in logs: you pay for its insurance in the quiet case, and year after year stocks pull ahead, though it takes about 4,200 years before 95 gamblers in 100 are ahead with stocks.
+
+::: {.callout-tip}
+## Try it yourself: several bets in the small world, for one year and for many
+
+1. Take the chances of @tbl-split, but put 90% of your money into stocks and 10% into options. Work out the three factors and the growth rate. Is this better than the split in the table?
+2. With the same chances, put all your money into stocks. What is the growth rate now? Put the three splits in order.
+3. In the best split of exercise 1, what part of your money is in stocks at the end of the year, in each of the three outcomes? What is the mean of that part? Compare it with the closed box on the ceiling.
+4. A classmate looks at @tbl-same: "Both bets bring \$101.25 on average, so it doesn't matter which one I take." What do you answer?
+5. Keep the split of @tbl-split, with its chances, for $n$ years. Its growth rate is $\mu(\vec\lambda; \vec p, o) = 0.0533$. Starting from \$1, what does the gambler in the middle hold after 10 years? After how many years do they pass a million dollars?
+:::
+
+::: {.callout-note collapse="true"}
+## Answers
+
+1. The factors are $0.9 \times 0.75 = 0.675$, then 0.90, and $0.9 \times 1.25 + 0.1 \times 2.5 = 1.375$. The growth rate is $0.25 \log 0.675 + 0.20 \log 0.90 + 0.55 \log 1.375 = 0.056$. That is better than 0.053. It is the best split that the program has found for these chances.
+2. The factors are 0.75, 1 and 1.25, and the growth rate is $0.25 \log 0.75 + 0.20 \log 1 + 0.55 \log 1.25 = -0.072 + 0 + 0.123 = 0.051$. So all in stocks gives 0.051, the split of @tbl-split gives 0.053, and 90% in stocks with 10% in options gives 0.056.
+3. If the fund ends at \$75 or \$100, everything that you have is in stocks, so the part is 1. If it ends at \$125, each of your dollars has become \$1.375, and \$1.125 of it is in stocks: a part of $1.125/1.375 = 0.818$. The mean is $0.25 \times 1 + 0.20 \times 1 + 0.55 \times 0.818 = 0.90$, just the share that you put into stocks. It is the same rule as for the options in the box.
+4. "On average, yes. But the growth rate of the stocks is 0.0063, and the one of the option is 0.0049. The option loses \$10 if the fund ends where it began, and the stocks lose nothing there. You pay for the option's insurance in the quiet case, and the log punishes that."
+5. After 10 years the gambler in the middle holds $e^{10 \times 0.0533} = e^{0.533} = 1.70$ dollars. A million needs $n \times 0.0533 = \log 10^6 = 13.82$, so $n = 13.82/0.0533 = 259$ and a bit. They pass a million dollars after 260 years.
+:::
+
+Next comes [Part 10.6](../favorable-games-worth-its-price/). In the small world the option lost to the stocks. Is it worth its price in real years?
+
+{{< series-nav bottom >}}
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| include: false
+# Cover: the best split for each of the five beliefs of the program. Options come in only above a stake of 100%.
+rows = [best_split(outcomes, chances) for chances in np.array(beliefs)]
+edges = [round(chances @ outcomes[:, 1] - 1, 6) for chances in np.array(beliefs)]
+names = ["no edge" if e == 0 else f"an edge of {e:.1%}".replace(".0%", "%") for e in edges]
+fig, ax = plt.subplots(figsize=(1200 / 140, 630 / 140))
+left = np.zeros(len(rows))
+for k, (name, colour) in enumerate(((r"savings", fp.MUTED), ("stocks", fp.AMBER), ("options", fp.PURPLE))):
+    share = np.array([row[k] for row in rows])
+    ax.barh(range(len(rows)), share, left=left, color=colour, height=0.62, label=name)
+    for y, (a, s) in enumerate(zip(left, share)):
+        if s >= 0.1:
+            ax.text(a + s / 2, y, f"{s:.0%}", ha="center", va="center", color="white", fontsize=12, fontweight="bold")
+    left += share
+ax.set_yticks(range(len(rows)), names, fontsize=12)
+ax.invert_yaxis()
+ax.set_xlim(0, 1)
+ax.xaxis.set_major_formatter(percent)
+ax.set_xlabel("the best split of your money", fontsize=11)
+ax.legend(frameon=False, ncol=3, loc="lower center", bbox_to_anchor=(0.5, -0.32), fontsize=12)
+fig.suptitle("In the small world, options come in above a stake of 100%", fontsize=15, fontweight="bold")
+fig.tight_layout()
+fp.save_cover(fig, ".")
+```

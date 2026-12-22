@@ -10,7 +10,9 @@ Usage, in a post whose front matter sets `series-dir` (relative to the post):
     {{< series-nav bottom >}}
 
 The series folder holds `parts.yml` (a list of {part, slug, title, status}) and
-`index.qmd`, the landing page, whose `title` names the series. A part links to a
+`index.qmd`, the landing page, whose `title` names the series. A part that is cut into
+pages lists each page as its own entry, numbered 1.1, 1.2 and so on. Such a page reads
+"Part 1 of M in <series>, page 2 of 5", and M counts whole parts, not entries. A part links to a
 sibling as `../<slug>/`, a directory link, which stays live from a draft page
 (AGENTS.md, "Drafts"). A part with `status: planned` is named but not linked.
 
@@ -52,6 +54,18 @@ local function part_inlines(part, label)
     return { pandoc.Str(text) }
   end
   return { pandoc.Link(text, "../" .. pandoc.utils.stringify(part.slug) .. "/") }
+end
+
+-- An entry's whole part, and its page when the part is cut into pages: "1.2" is
+-- part "1", page 2, and "3" is part "3" with no page. An entry with no `part:` takes
+-- its place in the list.
+local function whole_and_page(p, i)
+  local label = pandoc.utils.stringify(p.part or i)
+  local whole, page = label:match("^(%d+)%.(%d+)$")
+  if whole then
+    return whole, tonumber(page)
+  end
+  return label, nil
 end
 
 -- The series named by this document's `series-dir`: its parts, title, folder
@@ -114,15 +128,26 @@ return {
     end
 
     if where == "top" then
-      return pandoc.Div(
-        pandoc.Para({
-          pandoc.Emph({
-            pandoc.Str("Part " .. pandoc.utils.stringify(parts[here].part or here) .. " of " .. #parts .. " in "),
-            pandoc.Link(series_title, home),
-          }),
-        }),
-        { class = "series-nav series-nav-top" }
-      )
+      local whole, page = whole_and_page(parts[here], here)
+      local seen, wholes, pages = {}, 0, 0
+      for i, p in ipairs(parts) do
+        local w = whole_and_page(p, i)
+        if not seen[w] then
+          seen[w] = true
+          wholes = wholes + 1
+        end
+        if w == whole then
+          pages = pages + 1
+        end
+      end
+      local line = {
+        pandoc.Str("Part " .. whole .. " of " .. wholes .. " in "),
+        pandoc.Link(series_title, home),
+      }
+      if page then
+        table.insert(line, pandoc.Str(", page " .. page .. " of " .. pages))
+      end
+      return pandoc.Div(pandoc.Para({ pandoc.Emph(line) }), { class = "series-nav series-nav-top" })
     end
 
     local lines = {}

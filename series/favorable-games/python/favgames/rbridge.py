@@ -40,13 +40,16 @@ def run(code: str, timeout: int = 600) -> str:
     return result.stdout.rstrip()
 
 
-def show(code: str) -> str:
+def show(code: str, earlier: str = "") -> str:
     """Print ``code`` as an R block and its output as a plain block (``output: asis``).
+
+    ``earlier`` is code that the page has shown already and that this block goes on from,
+    such as the functions of the program above. It runs first, and is not shown again.
 
     Returns what R printed, so a post can quote a number from it. Assign the result, or
     Jupyter will display the string a second time.
     """
-    out = run(code)
+    out = run(earlier + "\n" + code if earlier else code)
     print("```r\n" + code.strip() + "\n```\n")
     print("```\n" + out + "\n```\n")
     return out

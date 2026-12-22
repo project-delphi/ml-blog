@@ -85,6 +85,11 @@ docs-query:
 freeze-realign:
 	@test -n "$(SLUG)" || { echo "usage: make freeze-realign SLUG=<slug> [ARGS='--check' | ARGS='--legacy']"; exit 2; }
 	python3 scripts/freeze_realign.py $(SLUG) $(ARGS)
+# The 1961 edition's two downloads, a standalone .qmd and its PDF. Both are
+# committed and served as resources, so CI never needs LaTeX. Run after any
+# edit to series/favorable-games/edition/index.qmd. Stdlib only, hence python3.
+edition-downloads: check-quarto
+	python3 series/favorable-games/edition/build_downloads.py "$(QUARTO)"
 # ruff: lint + import order + formatting, read-only. `make fmt` applies fixes.
 lint:
 	.venv/bin/ruff check .
@@ -174,6 +179,7 @@ help:
 	@echo "wordcount PATHS=<posts> [ARGS=--limit N] - prose words per post, excluding code and references"
 	@echo "docs-query ARGS=\"post <slug>\" - a bounded question about rendered output, without reading it"
 	@echo "freeze-realign SLUG=<slug> [ARGS=--check|--legacy] - accept a prose-only edit to a freeze-backed post without re-executing it"
+	@echo "edition-downloads - rebuild the 1961 edition's .qmd and PDF downloads (needs LaTeX)"
 	@echo "lint / fmt - ruff check + format (read-only / apply)"
 	@echo "spell - codespell over prose"
 	@echo "test - pytest over scripts/"
@@ -186,4 +192,4 @@ help:
 	@echo "docs-deleted - list tracked docs/ files a render removed"
 	@echo "serve - static server for docs/ on :8000"
 
-.PHONY: venv install lock kernel kernels-stub check-posts wordcount docs-query freeze-realign lint fmt spell test check quarto check-quarto which-quarto render render-post preview docs-deleted serve help
+.PHONY: venv install lock kernel kernels-stub check-posts wordcount docs-query freeze-realign lint fmt spell test check quarto check-quarto which-quarto render render-post preview docs-deleted serve edition-downloads help
