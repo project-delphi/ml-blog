@@ -113,6 +113,14 @@ if labs:
         },
         {"wait": 9000},
         {
+            "label": "the labs are back",
+            "eval": "(async () => { const count = () => document.querySelectorAll('.widget-container').length; "
+            "for (let t = 0; t < 30000 && count() < LABS; t += 250) await new Promise(done => setTimeout(done, 250)); "
+            "return JSON.stringify({labs: count(), problems: count() < LABS ? ['LABS labs expected'] : []}); })()".replace(
+                "LABS", str(labs)
+            ),
+        },
+        {
             "label": "every control does something",
             "eval": (HERE / "controls.js").read_text(),
         },
