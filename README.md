@@ -77,9 +77,9 @@ carry no ML dependencies; they exist to satisfy the lookup.
 runtime. It installs 1.6.40 under `~/.local/share/quarto/`, leaves the system copy alone,
 and every render target then uses it; without it they refuse any other version.
 
-CI renders every pull request the same way, from the committed `_freeze/` with stub
-kernels, and runs the checks below. It does not publish: `docs/` is rendered locally
-and committed, and CI reports how far the committed copy is from a fresh render.
+Nothing on GitHub renders or checks a pull request: the workflow in
+`.github/workflows/ci.yml` is switched off. `docs/` is rendered locally and committed, and
+the checks below run locally too.
 
 ### Rendering
 

@@ -31,10 +31,11 @@ change the `Makefile`, CI, `.gitignore` or the site config, or a render misbehav
 ## The pinned Quarto
 
 A newer Quarto rewrites the shared `docs/site_libs/` runtime, which broke older posts'
-JavaScript once already (`452f1fe` restored it by hand), and CI fails a PR that changes
-`site_libs/`. The version is pinned in three places: `QUARTO_VERSION` in the `Makefile`,
-the `check-quarto` guard on `make render` and `make render-post`, and `QUARTO_VERSION` in
-CI. This machine's system Quarto has been upgraded (1.10.20 as of 2026-11-11), so
+JavaScript once already (`452f1fe` restored it by hand). No check stops a PR that changes
+`site_libs/`, so look for it in `git diff --stat`. The version is pinned in three places:
+`QUARTO_VERSION` in the `Makefile`, the `check-quarto` guard on `make render` and
+`make render-post`, and `QUARTO_VERSION` in `.github/workflows/ci.yml`, which is switched
+off. This machine's system Quarto has been upgraded (1.10.20 as of 2026-11-11), so
 `make quarto` installs 1.6.40 under `~/.local/share/quarto/1.6.40/`, beside it, and
 every Makefile target then runs that copy; without it they refuse. For the rare command
 that must call Quarto directly, `"$(make -s which-quarto)"` names the pinned binary.
@@ -51,11 +52,12 @@ that must call Quarto directly, `"$(make -s which-quarto)"` names the pinned bin
   The rule is now `/dist/`. `.gitignore` also ignores the copy every render writes to
   `_freeze/site_libs/revealjs/`, since nothing frozen depends on it.
 - **A stale Sass cache changes generated file names.** Quarto caches Sass compiles per
-  user (`~/Library/Caches/quarto/sass` on macOS), and CI compiles from scratch. A cached
-  compile once left the deck's syntax-highlighting variables out, so this machine named
-  the stylesheet differently from CI, and CI reported the committed copy as deleted. If
-  CI's `docs-deleted` flags a `site_libs` file your own render keeps producing, move that
-  cache aside, re-render, and commit what comes out.
+  user (`~/Library/Caches/quarto/sass` on macOS), and a clean machine compiles from
+  scratch. A cached compile once left the deck's syntax-highlighting variables out, so
+  this machine named the stylesheet differently from CI, which still ran then, and CI
+  reported the committed copy as deleted. If `docs-deleted` on another machine flags a
+  `site_libs` file your own render keeps producing, move that cache aside, re-render, and
+  commit what comes out.
 
 ## Three things `.gitignore` swallows
 
