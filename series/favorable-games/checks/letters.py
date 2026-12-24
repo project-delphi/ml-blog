@@ -216,6 +216,7 @@ def check():
             print("FAIL", what)
 
     seen = {}
+    placed = True
     lab_pages = [slug for _, slug in parts() if slug.startswith(FIRST)]
     holds(f"eleven boxes of letters ({len(lab_pages)})", len(lab_pages) == 11)
     for slug in lab_pages:
@@ -230,6 +231,7 @@ def check():
                     group, letter = place(symbol)
                     holds(f"{slug}: {symbol} has a place", group in GROUPS)
                 except (KeyError, AttributeError):
+                    placed = False
                     holds(f"{slug}: {symbol} has a place", False)
             holds(f"{slug}: {cell}: not the row of {seen.get(row)}", row not in seen)
             seen[row] = slug
@@ -239,9 +241,10 @@ def check():
         holds(
             f"{part} {slug}: {want} link(s) to the page, found {links}", links == want
         )
+    # a symbol without a place has been named already, and the page cannot be built with it
     holds(
         "the page with every letter is up to date (run this script with `write`)",
-        PAGE.exists() and PAGE.read_text() == build(),
+        placed and PAGE.exists() and PAGE.read_text() == build(),
     )
     print(f"{good}/{good + bad} checks passed, {len(seen)} rows in the eleven boxes")
     return bad

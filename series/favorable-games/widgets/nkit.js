@@ -407,8 +407,9 @@ export function fallCurve(f, p, x, N = 10000) {
   return fallMemo.value;
 }
 
-export function chanceFall(n, f, p, x) {
-  const { gone, left } = fallCurve(f, p, x);
+// N says how far the curve is worked out. A lab that needs one short game passes its own length.
+export function chanceFall(n, f, p, x, N = 10000) {
+  const { gone, left } = fallCurve(f, p, x, N);
   // past this a double has lost its digits
   if (left[n] < 1e-290) return { p: 1, q: 0, logp: 0, logq: -Infinity };
   return { p: gone[n], q: left[n], logp: Math.log(gone[n]), logq: Math.log(left[n]) };
@@ -1812,11 +1813,13 @@ SPECS["5.5"] = {
       label: "The same in tosses",
       value: (n, P) => fmtBehind(tossesBehind(powerCurve(P.p, P.a).sum[n], P.p)),
       limit: (P) =>
-        settles(P)
-          ? `stops at ${fmtBehind(tossesBehind(powerLimits(P.p, P.a).sum, P.p))}`
-          : P.a > 0.5 - 1e-9
-            ? `grows without limit, by about ${fmtBehind(tossesBehind(tenfoldCost(P.p), P.p))} each time n grows tenfold`
-            : "grows without limit",
+        P.p <= 0.5 + 1e-9
+          ? "Kelly does not play this coin"
+          : settles(P)
+            ? `stops at ${fmtBehind(tossesBehind(powerLimits(P.p, P.a).sum, P.p))}`
+            : P.a > 0.5 - 1e-9
+              ? `grows without limit, by about ${fmtBehind(tossesBehind(tenfoldCost(P.p), P.p))} each time n grows tenfold`
+              : "grows without limit",
     },
     {
       label: "Your chance of being ahead of Kelly",

@@ -127,7 +127,7 @@ export function tiles(draws, p, f) {
   const growth = coinGrowth(f, p) / growthStar(p);
   return {
     fall: { value: deepest.at === 0 ? "none" : `to ${fmtShare(deepest.share)}`, hint: deepest.at === 0 ? " " : `of the most held, from toss ${deepest.from} to toss ${deepest.at}` },
-    most: { value: near(chanceFall(TOSSES, f, p, 0.5)), hint: `within ${TOSSES} tosses` },
+    most: { value: near(chanceFall(TOSSES, f, p, 0.5, TOSSES)), hint: `within ${TOSSES} tosses` },
     start: { value: near(everDown(f, p, 0.5)), hint: "in a game without end" },
     growth: { value: growth < 0 ? "it shrinks" : `${Math.round(100 * growth)}%`, hint: growth < 0 ? "past the brink" : "of the best growth rate" },
   };

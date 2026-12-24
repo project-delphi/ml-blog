@@ -6,7 +6,7 @@
 // a bet are the sequences on which you win if you make this bet now and play Breiman's bets
 // afterwards, which is as well as anybody can play.
 
-import { mulberry32, bestChance, mostToBet, stoneBet, binomialEndpoints, fmtDollars } from "./favkit.js";
+import { mulberry32, bestChance, mostToBet, stoneBet, cents, binomialEndpoints, fmtDollars } from "./favkit.js";
 
 export const RULES = { goal: 1000, tosses: 3, chance: 0.6, start: 500, least: 150, most: 950, startStep: 50, betStep: 10 };
 
@@ -26,7 +26,6 @@ export const isThere = (game) => moneyNow(game) >= game.rules.goal;
 // ticket costs the goal itself.)
 export const isOver = (game) => isThere(game) || moneyNow(game) < ticketPrice(game);
 
-const cents = (x) => Math.round(100 * x) / 100;
 export const mostNow = (game) => (isOver(game) ? 0 : mostToBet(moneyNow(game), game.rules.goal));
 export const breimansBet = (game) => (isOver(game) ? 0 : cents(stoneBet(tossesLeft(game), moneyNow(game), game.rules.goal)));
 export const bestNow = (game) => bestChance(game.rules.chance, tossesLeft(game), moneyNow(game), game.rules.goal);

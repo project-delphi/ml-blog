@@ -56,7 +56,7 @@ def falls_from_most(
     highest. A new high starts the count again.
     """
     wanted = set(tosses)
-    up, down, line = log1p(f), log1p(-f), log(x) + TOLERANCE
+    up, down, line = log1p(f), log1p(-f) if f < 1 else -inf, log(x) + TOLERANCE
     states = {(0, 0): 1.0}
     fell, out = 0.0, {}
     for n in range(1, max(wanted) + 1):
@@ -66,7 +66,7 @@ def falls_from_most(
                 (heads + 1, tails, p * chance),
                 (heads, tails + 1, (1 - p) * chance),
             ):
-                below = h * up + t * down
+                below = h * up + (t * down if t else 0.0)
                 if below <= line:
                     fell += c
                     continue

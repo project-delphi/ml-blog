@@ -809,6 +809,10 @@ export function stoneBet(n, money, goal = DEADLINE.goal) {
   return goal * tent(n - 1, money / goal);
 }
 
+// Money that is paid is in whole cents. A lab that plays Breiman's bet has to round it: a bet that
+// is off by a hair leaves $499.99999999999994, and that buys no ticket.
+export const cents = (x) => Math.round(100 * x) / 100;
+
 // All the best bets, in steps of 50 cents, as ranges [from, to].
 export function bestBets(p, n, money, goal = DEADLINE.goal) {
   const top = bestChance(p, n, money, goal);

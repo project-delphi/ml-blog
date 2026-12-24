@@ -57,6 +57,7 @@ tests of the package, without a render.
 | 8 | `runs.elec_bets` | 27,263 bets on the price of electricity (OpenML 151, licence "Public") |
 | 9 | `runs.fetch_sp500`, then `runs.sp500_days` | the daily series of the S&P 500, and what the post says about it |
 | 9 | `runs.sp500_starts` | the gamblers of page 9.7, started in every January since 1994; it reads only the daily series, so it downloads nothing |
+| 9 | `runs.sp500_short_pasts` | how fast the stake grows that a program picks after only a few years, for page 9.3; it reads only the daily series as well |
 | 10 | `runs.fetch_options`, then `runs.leaps_years` | 216 one-year options, and what became of them |
 
 The run of Part 6 takes about 15 minutes and the one of Part 8 about 5. Part 10 downloads

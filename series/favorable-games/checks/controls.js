@@ -1,13 +1,16 @@
 // Press every button, choose every option, move every slider and tick every box of every lab on
-// the page, and name the ones that change nothing. page_steps.py runs this in the browser as its
-// last step.
+// the page. Name the ones that change nothing, and the ones that never came on. page_steps.py runs
+// this in the browser. It has to start from the state in which the page opens: a button can be
+// dead there and work after another click, and a slider at its far end can rightly switch another
+// slider off.
 //
 // Why it exists: "One step" of the play lab did nothing for as long as Play moved the tosses,
 // which is how the lab opens. The checks in node call the lab's own functions, so they never
 // pressed the button (2026-12-24).
 //
-// A button with aria-disabled="true" is skipped, because the games switch their buttons off until
-// you have chosen a bet. So the buttons are pressed once at first, and again after the sliders.
+// A game switches its buttons off until you have chosen a bet, and again while its tosses run. So
+// the buttons are pressed once at first, and again after the sliders, and after every press the
+// script waits until the lab is at rest.
 (async () => {
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   // these change something only while Play runs
@@ -37,8 +40,19 @@
     }
     return false;
   };
+  const rest = async (lab) => {
+    let before = view(lab);
+    for (let t = 0; t < 10000; t += 150) {
+      await sleep(150);
+      const now = view(lab);
+      if (now === before) return;
+      before = now;
+    }
+  };
   const drawn = (e) => e.getClientRects().length > 0;
+  const off = (e) => e.disabled || e.getAttribute("aria-disabled") === "true";
   const words = (e) => e.textContent.trim().replace(/\s+/g, " ");
+  const name = (e) => (e.type === "range" ? `the slider "${e.getAttribute("aria-label")}"` : words(e));
   const problems = [];
   const labs = [...document.querySelectorAll(".widget-container")];
   let pressed = 0;
@@ -47,48 +61,64 @@
     lab.scrollIntoView();
     await sleep(400);
     const title = words(lab.querySelector(".widget-title") || lab).slice(0, 60);
+    const used = new Set(); // the buttons and sliders that were on at some time, and their names
     const press = async (what, act, ms) => {
       pressed += 1;
       if (!(await changes(lab, act, ms))) problems.push(`${title}: ${what}`);
     };
-    // the buttons that are not a choice of a toggle, in the state that the lab is in now
-    const buttons = async (state) => {
-      const all = () => lab.querySelectorAll("button:not(.widget-toggle-btn)");
-      for (let i = 0; i < all().length; i++) {
-        const b = all()[i];
-        if (b.disabled || b.getAttribute("aria-disabled") === "true" || !drawn(b)) continue;
-        await press(`${words(b)} (${state})`, () => b.click(), 900);
-        const running = [...all()].find((e) => /pause/i.test(e.textContent));
+    // the buttons that are not a choice of a toggle
+    const buttons = () => lab.querySelectorAll("button:not(.widget-toggle-btn)");
+    const sliders = () =>
+      [...lab.querySelectorAll("input[type=range]")].filter((s) => !QUIET.includes(s.getAttribute("aria-label")));
+    // press each of them in the state that the lab is in now
+    const pressAll = async (state) => {
+      for (let i = 0; i < buttons().length; i++) {
+        const b = buttons()[i];
+        if (off(b) || !drawn(b)) continue;
+        used.add(b).add(name(b));
+        await press(`${name(b)} (${state})`, () => b.click(), 900);
+        const running = [...buttons()].find((e) => /pause/i.test(e.textContent));
         if (running) running.click();
+        await rest(lab);
       }
     };
-    await buttons("at first");
-    for (const s of lab.querySelectorAll("input[type=range]")) {
-      if (!drawn(s) || s.disabled || QUIET.includes(s.getAttribute("aria-label"))) continue;
-      const was = s.value;
-      const move = (v) => {
-        s.value = v;
-        s.dispatchEvent(new Event("input", { bubbles: true }));
-      };
-      await press(`the slider "${s.getAttribute("aria-label")}"`, () => move(Number(was) < Number(s.max) ? s.max : s.min), 700);
-      move(was);
-      await sleep(60);
-    }
-    await buttons("after the sliders");
+    // move each slider that has not been moved yet, and put it back
+    const moveAll = async () => {
+      for (const s of sliders()) {
+        if (used.has(s) || off(s) || !drawn(s)) continue;
+        used.add(s).add(name(s));
+        const was = s.value;
+        const move = (v) => {
+          s.value = v;
+          s.dispatchEvent(new Event("input", { bubbles: true }));
+        };
+        await press(name(s), () => move(Number(was) < Number(s.max) ? s.max : s.min), 700);
+        move(was);
+        await rest(lab);
+      }
+    };
+    await pressAll("at first");
+    await moveAll();
+    await pressAll("after the sliders");
     const groups = lab.querySelectorAll(".widget-toggle").length;
     for (let g = 0; g < groups; g++) {
       const options = () => lab.querySelectorAll(".widget-toggle")[g].querySelectorAll("button");
+      const first = [...options()].findIndex((b) => b.getAttribute("aria-pressed") === "true");
       for (let i = 0; i < options().length; i++) {
         const b = options()[i];
         if (!drawn(b) || b.getAttribute("aria-pressed") === "true") continue;
         await press(`the choice "${words(b)}"`, () => b.click(), 900);
-        await buttons(words(b));
+        await rest(lab);
+        await moveAll(); // some sliders come on with this choice only
+        await pressAll(words(b));
       }
-      if (options().length && drawn(options()[0])) options()[0].click();
-      await sleep(100);
+      if (first >= 0 && drawn(options()[first])) options()[first].click();
+      await rest(lab);
     }
     for (const box of lab.querySelectorAll("input[type=checkbox]"))
       if (drawn(box)) await press(`the box "${words(box.closest("label") || lab)}"`, () => box.click(), 700);
+    for (const e of [...buttons(), ...sliders()])
+      if (!used.has(e) && !used.has(name(e))) problems.push(`${title}: ${name(e)} never came on`);
   }
   return JSON.stringify({ labs: labs.length, pressed, problems });
 })()

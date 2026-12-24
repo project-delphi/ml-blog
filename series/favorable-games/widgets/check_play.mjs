@@ -8,6 +8,7 @@
 //      (100 gamblers, seed 1961), in the order in which each post makes them.
 import { readFileSync } from "node:fs";
 import * as P from "./playkit.js";
+import { bestChance } from "./favkit.js";
 
 // Part 9's lab draws from the bag of days, which the page loads from sp500-lab.json.
 const bag = JSON.parse(readFileSync(new URL("./sp500-lab.json", import.meta.url), "utf8"));
@@ -326,6 +327,30 @@ const summary = (p, o, f) => P.betSummary(p, o, f);
   });
   ok(means.every((m) => m.clean), "part 7, deadline sweep: everybody ends with $1,000 or nothing");
   ok(prints(means[0].mean, "600") && prints(means[1].mean, "600") && prints(means[2].mean, "648") && prints(means[3].mean, "648") && prints(means[4].mean, "683"), "part 7, deadline sweep: 600, 600, 648, 648, 683");
+  // The plan that the lab plays has the chance that the tile promises, from every start and for
+  // every deadline. (A bet that was not in whole cents once left $499.99999999999994. That buys no
+  // ticket, so the plan stopped betting: found in the review of PR 352.)
+  const spec = P.PLAY.part7;
+  const range = (key) => {
+    const c = spec.controls.find((x) => x.key === key);
+    return Array.from({ length: Math.round((c.max - c.min) / c.step) + 1 }, (_, i) => c.min + i * c.step);
+  };
+  const reach = (game, state, left) => {
+    if (left === 0) return Number(game.read(state)[game.rows.findIndex((r) => r.key === "B")] >= 1000);
+    return game.outcomes.reduce((sum, o, i) => {
+      const next = structuredClone(state);
+      game.step(next, i);
+      return sum + o.chance * reach(game, next, left - 1);
+    }, 0);
+  };
+  for (const p of [0.5, 0.6, 0.75, 0.9])
+    for (const t of range("t")) {
+      const short = range("m").filter((m) => {
+        const game = spec.build({ p, m, t });
+        return Math.abs(reach(game, game.start(), t) - bestChance(p, t, m)) > 1e-12;
+      });
+      ok(short.length === 0, `part 7, p = ${p}, ${t} tosses: the plan has the best chance from every start, but not from: ${short.join(", ")}`);
+    }
 }
 
 // ---- Part 8 ----

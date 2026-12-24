@@ -51,14 +51,15 @@ def short_pasts(days, years=YEARS, more=MORE_YEARS, pasts=PASTS, seed=SEED):
         play = markets if n in years else {"smaller": markets["smaller"]}
         got = {name: np.empty(pasts) for name in play}
         for start in range(0, pasts, BATCH):
+            size = min(BATCH, pasts - start)  # the last batch can be a smaller one
             # which slips a past holds is all that matters, not their order
-            draws = rng.integers(0, slips, (BATCH, S.PER_YEAR * n), dtype=np.int32)
-            count = np.empty((BATCH, slips), dtype=np.float32)
+            draws = rng.integers(0, slips, (size, S.PER_YEAR * n), dtype=np.int32)
+            count = np.empty((size, slips), dtype=np.float32)
             for row, drawn in enumerate(draws):
                 count[row] = np.bincount(drawn, minlength=slips)
             for name, (logs, growth) in play.items():
                 best = np.argmax(count @ logs.T, axis=1)
-                got[name][start : start + BATCH] = growth[best]
+                got[name][start : start + size] = growth[best]
         for name, grown in got.items():
             holder = markets[name][1][STAKES == 1][0]
             out[name][str(n)] = {

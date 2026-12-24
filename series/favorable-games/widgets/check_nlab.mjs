@@ -2813,6 +2813,13 @@ for (const [id, P, k, want, says] of LIMITS) {
   texts[id] ??= page(SLUG[id]);
   holds(`${id}: the page says "${says}"`, texts[id].includes(says));
 }
+// On a fair coin Kelly stakes nothing and has no growth, so no gap is worth a number of tosses
+for (const [id, spec] of Object.entries(SPECS)) {
+  const P = { ...Object.fromEntries((spec.params ?? []).map((c) => [c.key, c.value])), p: 0.5 };
+  for (const tile of spec.tiles)
+    if (String(tile.value).includes("tossesBehind"))
+      holds(`${id} on a fair coin: "${tile.label}" says ${tile.limit(P)}`, tile.limit(P) === "Kelly does not play this coin");
+}
 // Part 6: the money tiles that the steps say pass the world's GDP, and the first bets that
 // cannot be at the goal after one play
 holds("6.3: the goal of a race whose floor is 10,000 tosses is more than the world's GDP", SPECS["6.3"].tiles[3].log(10000, { p: 0.6, f: 0.25 }) > Math.log(WORLD_GDP));

@@ -116,9 +116,8 @@ def test_the_lab_file(days):
     )
 
 
-def test_the_stake_of_a_short_past(days, monkeypatch):
+def test_the_stake_of_a_short_past(days):
     """Counting the slips of a past gives the stake that the program of the post finds in it."""
-    monkeypatch.setattr(short, "BATCH", 40)
     run = short.short_pasts(days, years=(2,), more=(), pasts=40, seed=3)
     found = run["years"]["2"]
     draws = np.random.default_rng(3).integers(

@@ -31,7 +31,7 @@ def test_ever_down_matches_every_path(p, f, x):
 
 
 @pytest.mark.parametrize("p", [0.51, 0.6, 0.75])
-@pytest.mark.parametrize("f", [0.1, 0.2, 0.5])
+@pytest.mark.parametrize("f", [0.1, 0.2, 0.5, 1.0])
 @pytest.mark.parametrize("x", [0.8, 0.5])
 def test_falls_from_most_matches_every_path(p, f, x):
     def deepest(path):
@@ -59,7 +59,7 @@ def test_run_of_tails_matches_every_path(length):
 
 @pytest.mark.parametrize("p", [0.505, 0.52, 0.6, 0.7, 0.8, 0.95])
 def test_the_two_rules(p):
-    """At Kelly's stake at most x, and at half of it at most x^3 (pages 1.4 and 4.2)."""
+    """At Kelly's stake at most x, and at half of it at most x^3 (pages 1.5 and 4.2)."""
     kelly = 2 * p - 1
     for x in (0.9, 0.5, 0.25, 0.1):
         assert ride.ever_down(kelly, p, x, [3000])[3000] <= x
@@ -72,7 +72,7 @@ def test_the_two_rules(p):
     assert cube < 1
 
 
-def test_page_14_in_numbers():
+def test_page_15_in_numbers():
     down = {f: ride.ever_down(f, 0.6, 0.5, [100, 5000]) for f in (0.1, 0.2, 0.3)}
     assert [round(down[f][5000], 4) for f in (0.1, 0.2, 0.3)] == [
         0.1047,

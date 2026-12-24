@@ -8,7 +8,7 @@
 // mean and the variance that the formulas give, and the average and the variance of the
 // hundred gamblers' own values.
 
-import { mulberry32, kellyAtOdds, criticalAtOdds, growthAt, oddsAfterCut, stoneBet, bestChance, DEADLINE } from "./favkit.js";
+import { mulberry32, kellyAtOdds, criticalAtOdds, growthAt, oddsAfterCut, stoneBet, cents, bestChance, DEADLINE } from "./favkit.js";
 
 // --- small tools ----------------------------------------------------------------------------
 
@@ -878,7 +878,7 @@ export const PLAY = {
       const kelly = 2 * p - 1;
       // Breiman's bet with `left` tosses to go, and nothing if the money buys no ticket any more
       const betOf = (left, money) =>
-        money >= DEADLINE.goal || money < DEADLINE.goal / 2 ** left ? 0 : stoneBet(left, money);
+        money >= DEADLINE.goal || money < DEADLINE.goal / 2 ** left ? 0 : cents(stoneBet(left, money));
       return smallGame({
         outcomes: two(p),
         track: "B",

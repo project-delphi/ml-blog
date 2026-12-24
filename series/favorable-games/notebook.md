@@ -6,11 +6,11 @@ up. Decisions and their reasons go in `progress.md`. The plan of record is `next
 
 ## Now
 
-**The lighter pass is done** (approved by Ravi on 2026-12-24), on the branch
-`feat/favorable-games-lighter`, one commit per part, with five fresh readers over Parts 2 to 11 and their findings
+**The lighter pass is done** (approved by Ravi on 2026-12-24) and is PR #352, from the branch
+`feat/favorable-games-lighter`: one commit per part, with five fresh readers over Parts 2 to 11 and their findings
 worked in. Read "The lighter pass" at the end of this file before you edit a page: it has the page shape, the fixed
-words, and the claims that are not true. **Next:** push and merge at Ravi's word, and then the third job below, the
-distribution explorer. The series was published on 2026-12-22; the list that follows is how it got there.
+words, and the claims that are not true. **Next:** the third job below, the distribution explorer, when Ravi asks for
+it. The series was published on 2026-12-22; the list that follows is how it got there.
 
 The clarity pass (decision 18): rewrite Parts 1–6 and the landing page for a second-year
 computer science student at a middle-ranked university. Ravi: "The concepts should be
@@ -157,14 +157,13 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
 The main claim, the same sentence on the landing page, in Part 1 and in Part 7: *no way of betting has
 more than a small chance of ending up far ahead of the Kelly gambler* (a small lead is for sale).
 
-**Waiting on Ravi:** the read of the ten parts (Checkpoints B and C), and the word to push. The edition goes
-out with the series (Ravi, 2026-12-19); it is public from the push on, because the draft flag hides nothing.
+**Waiting on Ravi:** the read of the eleven parts (Checkpoints B and C).
 Defaults in use until Ravi says otherwise: the horse race opens Part 8; proofs sit in closed boxes.
 
 ## Rules that are easy to break
 
-- Nothing is pushed or merged until Ravi says so. Branch `post/favorable-games`, local only.
-- Another session shares this checkout. Not mine, never stage or revert:
+- Nothing is pushed or merged until Ravi says so.
+- Another session shares the main checkout, so work in a worktree. Not mine there, never stage or revert:
   `posts/gamblers-fortune-three-ways/` with its `_freeze/` and `docs/` output,
   `checks/steps-three-ways.json`, `checks/three_ways_prose.py`, its notes in `next-steps.md`,
   the root `docs/index.html`, `index.xml`, `search.json`, `sitemap.xml`, and `/cover.png`.
@@ -1465,7 +1464,22 @@ to press it first. The line was `midSweep = playVar !== "n" && !advance(1)`: whe
 It was wrong from the first version of the lab, and it was live from 2026-12-22. No check saw it, because the checks in node and
 `steps-play.json` called `fgPlay.advance` and never the button.
 
-`checks/controls.js` is now the last step of `page_steps.py`. It opens every box, presses every button, takes every choice and moves
-every slider of every lab, and names the ones that change nothing. It fails on the old file and passes on the new one. A new
-kind of control needs nothing special, as long as it sits in a `.widget-container`. A control that may rightly change nothing goes
-into its list `QUIET`.
+`checks/controls.js` is now a step of `page_steps.py`, before the step that puts every slider at its far end. It opens every box,
+presses every button, takes every choice and moves every slider of every lab. It names the ones that change nothing, and the ones
+that were switched off all the time. It fails on the old file and passes on the new one. A new kind of control needs nothing
+special, as long as it sits in a `.widget-container`. A control that may rightly change nothing goes into its list `QUIET`.
+
+### What the review of PR #352 found in the labs (2026-12-24)
+
+Nine findings, all on the code, and two of them important. Both were in labs. Both came with the branch of this PR, so no reader
+ever saw them.
+
+- **Part 7: the best plan stopped betting.** After a tail it could hold \$499.99999999999994. That buys no ticket for \$1,000 with
+  one toss to go, so the plan bet nothing. From \$550 with two tosses it won 36 of 100 games, next to a tile that promised 60. It
+  happened from 17 of the 165 starts and deadlines. `cents()` in `favkit.js` now rounds each bet of the plan, as the ticket game
+  always did. `check_play.mjs` plays the plan from every start, with every deadline, on four coins, and compares its chance with
+  `bestChance`.
+- **5.5 on a fair coin.** The tile *The same in tosses* said "grows without limit, by about 0". Now it says "Kelly does not play
+  this coin", as on 5.1, 5.2 and 5.3. `check_nlab.mjs` asks this of every tile that turns a gap into tosses.
+- **The lesson.** Both numbers were right on the setting in which the lab opens, and wrong elsewhere. A check of a lab has to go
+  over the whole range of its controls.
