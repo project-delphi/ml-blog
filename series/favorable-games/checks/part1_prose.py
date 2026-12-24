@@ -423,7 +423,7 @@ appears("so they hold $1.1^7 \\times 0.9^3 = 1.42$ dollars")
 # Part 1.1, its three sentences
 say("all in: the mean grows by 20% a toss", 2 * p - 1, 0.20, 1e-12)
 appears(
-    "the average of a crowd grows by 20% at every toss, while after $n$ tosses only a share $0.6^n$ of the crowd still holds money"
+    "the mean of your money grows by 20% at every toss, while the chance that you still hold any is only $0.6^n$ after $n$ tosses"
 )
 
 # Part 1.2, twenty gamblers settle. The cell asserts the same numbers when it draws them.
@@ -1061,7 +1061,7 @@ c.prose(
 c.prose("At 10% the values lie between <> and <>.", worth(0, 5, 0.1), worth(5, 5, 0.1))
 c.prose("At 40% they lie between <> and <>.", worth(0, 5, 0.4), worth(5, 5, 0.4))
 c.prose(
-    "A dollar becomes <>, then <> at Kelly's stake, then <>, then 0. It rises, peaks at 20%, and falls.",
+    "A dollar becomes <>, then <> at Kelly's stake, then <>, then 0.",
     worth(3, 5, 0.1),
     worth(3, 5, 0.2),
     worth(3, 5, 0.4),
@@ -1072,7 +1072,7 @@ c.holds(
 )
 c.prose(r"the last column alone gives $32 \times <> = <>$", chances[5], 32 * chances[5])
 c.prose(
-    "So the mean keeps rising, from <> to <>, <> and <>.",
+    "so the mean keeps rising, from <> to <>, <> and <>.",
     *((1 + 0.2 * f) ** 5 for f in (0.1, 0.2, 0.4, 1.0)),
 )
 c.prose(r"With five tosses that is $2 \times 3/5 - 1 = <>$.", 2 * 3 / 5 - 1)
@@ -1174,7 +1174,8 @@ c.prose(
 for snippet in (
     r"N_n = N(\vec H) = H_1 + H_2 + \cdots + H_n",
     r"z_n(h; f) = (1 + f)^h \, (1 - f)^{n - h}",
-    r"\mu(f; p) = \mathbb{E}[W_k] = p \log(1 + f) + q \log(1 - f)",
+    r"\mu(f; p) = p \log(1 + f) + q \log(1 - f)",
+    r"so the growth rate is $\mu(f; p) = \mathbb{E}[W_k]$.",
     r"f^*(p) = p - q",
     r"So the best growth rate is $\mu(f^*; p) = p \log(2p) + q \log(2q)$.",
     r"Write $\mu^* = \mu(f^*; p)$ for the best growth rate",
@@ -1238,8 +1239,13 @@ def mid(f, n, p=0.6):
 
 
 # Part 1.1: the game, the crowd and the mean that nobody reaches
+broke_by = {n: (1 - 0.6**n) ** 1000 for n in (14, 15)}
 c.prose(
-    "and $1.2^{100}$, about <> million, after a hundred", 1.2**100 / 1e6, about=True
+    "If 1,000 gamblers bet everything, then after 15 tosses they are probably all broke, and their average is 0."
+)
+c.holds(
+    f"1.1: probably all broke after 15 tosses, not after 14 ({broke_by[14]:.2f}, {broke_by[15]:.2f})",
+    broke_by[14] < 0.5 < broke_by[15],
 )
 c.prose(
     r"At 20% the gambler in the middle turns those \$25 into <>.",
@@ -1333,13 +1339,15 @@ c.prose(
     ln(1.5),
 )
 c.holds("1.2: at 50% the plank balances to the left of 0", mu(0.5) < 0 < mu(0.1))
-pairs, whole = 1 - 0.99**4, 1 - worth(6, 10, 0.1) / 1.02**10
 c.prose(
-    "The gambler in the middle has four such pairs in every ten tosses, and they cost about <> in ten tosses. That is most of the gap.",
-    pairs,
-    about=True,
+    "The factors are 1.5 and 0.5. Their average is <>, and yet a quarter of your money is gone.",
+    (1.5 + 0.5) / 2,
 )
-c.holds(f"1.2: {pairs:.4f} is most of {whole:.4f}", whole / 2 < pairs < whole)
+c.prose(
+    "the average of a very large crowd grows by <> a toss, because a few lucky gamblers carry it. The gambler in the middle grows by only <> a toss",
+    0.2 * 0.1,
+    math.exp(mu(0.1)) - 1,
+)
 c.holds("1.2: less than 1% after 1,000", mid(0.1, 1000) / 1.02**1000 < 0.01)
 c.prose(
     r"so after 100 tosses the mean is $1.04^{100} = <>$ dollars. The gambler in the middle holds <> dollars, from answer 2. That is $33.5/50.5 = <>$ of the mean.",
@@ -1351,8 +1359,7 @@ c.cell("1.2 answer 4: the same from the printed numbers", 33.5 / 50.5, "0.66")
 
 # Part 1.3: Kelly's lead over a steady 10%
 c.prose(
-    "The two balance when <> of the tosses are heads. In the long run 60% of them are, so in the long run Kelly is ahead. After 100 tosses that is so in <> games out of 100, and after 1,000 tosses in <>.",
-    kelly_share(0.1),
+    "After 100 tosses Kelly is ahead of you in <> games out of 100, and after 1,000 tosses in <>.",
     100 * heads_above(100, kelly_share(0.1)),
     100 * heads_above(1000, kelly_share(0.1)),
     about=True,
@@ -1391,16 +1398,24 @@ c.prose(
 )
 c.holds("1.4: ... and ten heads are worth the same", abs(1.5**10 - 7.6**2) < 0.5)
 c.prose(
-    "you need about <> of heads to come out level: 55 heads in 100 tosses leave you with <> of your start.",
+    "you need a little more than <> of heads to end ahead: 55 heads in 100 tosses leave you with <> of your start.",
     share_ahead(0.2),
     worth(55, 100, 0.2),
     about=True,
 )
+c.holds("1.4: ... a little more than 55%", 0.55 < share_ahead(0.2) < 0.551)
+c.holds(
+    "1.4: at 10% growth is three quarters as fast and luck half as big",
+    0.74 < mu(0.1) / mu(0.2) < 0.76 and 0.49 < sig(0.1) / sig(0.2) < 0.51,
+)
 c.prose("One head and one tail leave you with <> of your start.", 1.2 * 0.8)
-c.prose(
-    r"here $\sigma$ is <>, and so is $f$. Growth is about half of the stake squared: here it is $0.02^2/2 = <>$.",
-    s51,
-    mu(0.02, 0.51),
+c.holds(
+    "1.4: at small edges sigma is close to the edge, and growth to half its square",
+    all(
+        abs(sig(e, 0.5 + e / 2) / e - 1) < 0.01
+        and abs(mu(e, 0.5 + e / 2) / (e * e / 2) - 1) < 0.01
+        for e in (0.01, 0.02, 0.05, 0.1)
+    ),
 )
 c.prose(
     r"About $4/0.04^2 = 2{,}500$ tosses. At 50 tosses a week that is <> weeks, about a year.",
@@ -1621,6 +1636,16 @@ c.prose(
 c.holds(
     "1.5: at the best stake one in 77 is behind after 500 tosses",
     76.5 < 1 / behind(500) < 77.5,
+)
+fall_on = {
+    pp: ride.falls_from_most(0.2, pp, 0.5, [100])[100] for pp in (0.5, 0.55, 0.6)
+}
+c.prose(
+    "the fall says very little about the coin, because at the best stake it happens to nearly everybody."
+)
+c.holds(
+    "1.5: at a stake of 20% nearly everybody falls by half within 100 tosses, on a good coin or a bad one",
+    all(0.98 < v for v in fall_on.values()),
 )
 # the lab opens with the game of the figure: the same draws, cut to four digits
 kit = (REPO / "series/favorable-games/widgets/ridekit.js").read_text()

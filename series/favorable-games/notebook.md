@@ -1172,5 +1172,15 @@ its own as an argument: every exercise and all seven new problems could be done 
   play lab (1.6). The coin lab without the hill and without the mean is on the landing page only.
 - **The lab of the ride** opens with the game of the figure: NumPy's draws, cut to four digits (cut and not rounded, because
   rounding moved a toss across a multiple of 0.01). `part1_prose.py` checks that the two are the same.
+- **A fifth reader read version 2 in order** (`sequence-v2.md`): every exercise and every new problem solved, no wrong number.
+  Clarity, ease and the wish to go on: 1.1 8/8/8, 1.2 7/5/5, 1.3 8/8/8, 1.4 7/6/7, 1.5 9/8/9 (the old page of the ride and the rules had
+  5/4/5). So 1.2 was rewritten once more. What it taught, for the parts still to come:
+  1. *A section needs a question that the reader has at that point.* "One toss is enough" came after the answer and asked nothing.
+     It is now "Why this average can be trusted": log factors add up, factors multiply.
+  2. *A letter that the open text of the next pages does not use belongs in the box.* $V_k$, $W_k$, $S_n$ and $L_n$ moved there.
+  3. *The average of a real crowd dies.* 1,000 gamblers who bet everything are probably all broke after 15 tosses. "Grows without
+     limit" is true of the mean only, which counts every way that the tosses can land.
+  4. *A fall by half says next to nothing about the coin,* because it comes on a good coin and on a bad one. Count the heads.
+  5. *The rule before its reason.* 1.4's "4 divided by the square of your edge" stands right after the example, and the reason is a footnote.
 - **Say "grows about three quarters as fast"**, and never "keeps three quarters of the growth". Say "in a long game" with the
   brink and with the best stake, and "at even money" with the two ceilings $x$ and $x^3$.

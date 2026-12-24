@@ -45,7 +45,6 @@ export function betGame(rules = RULES) {
   style();
   const frame = WK.frame({
     title: `Your turn: ${fmtMoney(rules.money).replace(".00", "")} and ${rules.tosses} tosses`,
-    badge: "play",
     note: `The coin lands heads with chance ${rules.chance} at every toss, whatever it did before. A bet is a share of what you hold at that moment, so it grows and shrinks with your money. Below one cent you are broke.`,
   });
 
