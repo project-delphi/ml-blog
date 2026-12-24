@@ -28,8 +28,8 @@ the same program in Python and in R. In every folder, look at the pictures when 
 
 **Rules.** Read only the files named here and in your own brief. Don't edit anything outside your report file and your scratch folder. Don't
 start other agents. Never run a bare `python` or `python3`; if you need to compute, use
-`/Users/ravikalia/Code/github.com/ml-blog-wt-favorable-games/.venv-favorable-games/bin/python`, and write small programs to
-`/private/tmp/claude-501/-Users-ravikalia-Code-github-com-ml-blog/7c8391f9-7f44-4658-8ff8-3afc0da841fc/scratchpad/review3/scratch/`.
+`<repo>/.venv-favorable-games/bin/python`, and write small programs to
+`<scratch>/review3/scratch/`.
 
 ## Step 1. The audit
 

@@ -1,9 +1,9 @@
 # Brief: read Part 1 in order, with the boxes shut
 
-First read `/private/tmp/claude-501/-Users-ravikalia-Code-github-com-ml-blog/7c8391f9-7f44-4658-8ff8-3afc0da841fc/scratchpad/review2/_brief-common.md`. It describes the reader you play and the entries you write.
+First read `<scratch>/review2/_brief-common.md`. It describes the reader you play and the entries you write.
 
 Then read these five pages in this order, and look at their pictures when the text points at them:
-`/private/tmp/claude-501/-Users-ravikalia-Code-github-com-ml-blog/7c8391f9-7f44-4658-8ff8-3afc0da841fc/scratchpad/review2/1.1/page.md`, `1.2/page.md`, `1.3/page.md`, `1.4/page.md`, `1.5/page.md` (same folder).
+`<scratch>/review2/1.1/page.md`, `1.2/page.md`, `1.3/page.md`, `1.4/page.md`, `1.5/page.md` (same folder).
 Don't open any `boxes.md` before step 2. The text of the boxes is not part of this test, except for the answers to the exercises.
 
 **Step 1. The audit,** page by page, as the common brief says. Also report every sentence that is wrong, that promises
@@ -41,5 +41,5 @@ you how.
 - The place where this reader is most likely to stop reading, and why.
 - The two best moments, so that nobody cuts them.
 
-Write the whole report as Markdown to `/private/tmp/claude-501/-Users-ravikalia-Code-github-com-ml-blog/7c8391f9-7f44-4658-8ff8-3afc0da841fc/scratchpad/review2/reports/sequence-v2.md`. Reply with step 5, the entries of step 1 that
+Write the whole report as Markdown to `<scratch>/review2/reports/sequence-v2.md`. Reply with step 5, the entries of step 1 that
 you marked 2 or 3 or found to be wrong, and the problems that this reader could not solve.

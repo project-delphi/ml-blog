@@ -1555,7 +1555,7 @@ c.prose(
     about=True,
 )
 c.prose(
-    r"so $24\% \times 1.549/1.144 = <>$. They lose $32.5\% \times 10.9\% = <>$. The steady gambler loses $132.5\% \times 10.9\% = <>$.",
+    r"So on that day it is $24\% \times 1.549/1.144 = <>$, and this follower loses $32.5\% \times 10.9\% = <>$ of their money. The steady gambler loses $132.5\% \times 10.9\% = <>$.",
     0.24 * 1.549 / 1.144,
     0.325 * 0.109,
     1.325 * 0.109,
