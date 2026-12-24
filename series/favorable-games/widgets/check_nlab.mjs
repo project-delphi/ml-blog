@@ -250,7 +250,11 @@ for (const p of [0.4, 0.45, 0.5, 0.55, 0.6]) {
     holds(`quitterCurve(${p}) at ${n}: won`, close(curve.won[n], won));
     holds(`quitterCurve(${p}) at ${n}: mean`, Math.abs(curve.mean[n] - mean) < 1e-12);
     holds(`quitterCurve(${p}) at ${n}: rest`, close(curve.rest[n], -restSum / restMass));
+    holds(`quitterCurve(${p}) at ${n}: left`, close(Math.exp(curve.left[n]), restMass));
   }
+  // hardly anyone is left on a good coin after 10,000 tosses, and the few still have an average loss
+  holds(`quitterCurve(${p}): the loss of the others rises to the end`, curve.rest[10000] > curve.rest[1000] && curve.rest[1000] > curve.rest[100]);
+  holds(`quitterCurve(${p}): won and left make 1`, Math.abs(curve.won[10000] + Math.exp(curve.left[10000]) - 1) < 1e-12);
 }
 // Part 1.5, against every path: having been down to the share x of the start, and having fallen
 // to the share x of the most held until then
@@ -1685,36 +1689,30 @@ const STEPS = [
     [0, "0.92"],
     [1, "$0"],
     [2, "$11.56"],
-  ].map(([k, v]) => ["4.1", 100, { p: 0.5 }, k, v, "The chance of quitting \\$1 ahead is 0.92, the mean of the winnings is \\$0, and those who are not ahead have lost \\$11.56 on average"]),
+  ].map(([k, v]) => ["4.1", 100, { p: 0.5 }, k, v, "At 100 tosses the chance of quitting \\$1 ahead is 0.92, the mean of the winnings is \\$0, and those who are not ahead have lost \\$11.56 on average."]),
   ...[
     [0, "0.9920"],
     [1, "$0"],
     [2, "$124"],
-  ].map(([k, v]) => ["4.1", 10000, { p: 0.5 }, k, v, "Slide $n$ to 10,000: 0.9920, \\$0 and \\$124."]),
-  ["4.1", 400, { p: 0.5 }, 2, "$24.08", "Those who are not ahead have lost \\$24.08 on average, about twice as much as after 100 tosses"],
-  ["4.1", 10000, { p: 0.45 }, 0, "0.82", "The chance is 0.82, where it levels off. The mean is $-\\$183$."],
-  ["4.1", 10000, { p: 0.45 }, 1, "−$183", "The chance is 0.82, where it levels off. The mean is $-\\$183$."],
-  ["4.1", 10000, { p: 0.45 }, 2, "$1,009", "they have lost \\$1,009 on average, about 10 cents a toss"],
-  ["4.1", 100, { p: 0.55 }, 0, "0.98", "The chance is 0.98, and the mean is \\$0.84, on its way to \\$1"],
-  ["4.1", 100, { p: 0.55 }, 1, "$0.84", "The chance is 0.98, and the mean is \\$0.84, on its way to \\$1"],
-  ["4.1", 100, { p: 0.55 }, 2, "$8.03", "Those who are not ahead have lost \\$8.03 on average"],
+  ].map(([k, v]) => ["4.1", 10000, { p: 0.5 }, k, v, "At 10,000 tosses it is 0.9920, \\$0 and \\$124."]),
+  ["4.1", 10000, { p: 0.45 }, 0, "0.82", "The chance is 0.82, and it stays there: the other 18% never get ahead"],
+  ["4.1", 1000, { p: 0.45 }, 0, "0.82", "The chance is 0.82, and it stays there: the other 18% never get ahead"],
+  ["4.1", 10000, { p: 0.45 }, 1, "−$183", "The mean is $-\\$183$ after 10,000 tosses."],
+  ["4.1", 100, { p: 0.55 }, 0, "0.98", "The chance is 0.98, and the mean is \\$0.84."],
+  ["4.1", 100, { p: 0.55 }, 1, "$0.84", "The chance is 0.98, and the mean is \\$0.84."],
   // Part 4.2: a lead at some time
-  ["4.2", 100, { p: 0.6, f: 0.5, r: 2 }, 0, "0.5", "The bound is 0.5. Right after toss 100 the chance is 0.04, and at some time it is 0.42."],
-  ["4.2", 100, { p: 0.6, f: 0.5, r: 2 }, 1, "0.04", "The bound is 0.5. Right after toss 100 the chance is 0.04, and at some time it is 0.42."],
-  ["4.2", 100, { p: 0.6, f: 0.5, r: 2 }, 2, "0.42", "The bound is 0.5. Right after toss 100 the chance is 0.04, and at some time it is 0.42."],
-  ["4.2", 1000, { p: 0.6, f: 0.5, r: 2 }, 1, "1.0 × 10⁻⁷", "the chance right after the last toss is $1.0 \\times 10^{-7}$, and at some time it is 0.43, the same as in 10,000 tosses"],
-  ["4.2", 1000, { p: 0.6, f: 0.5, r: 2 }, 2, "0.43", "the chance right after the last toss is $1.0 \\times 10^{-7}$, and at some time it is 0.43, the same as in 10,000 tosses"],
-  ["4.2", 1000, { p: 0.6, f: 0.5, r: 2 }, 3, "0.43", "the chance right after the last toss is $1.0 \\times 10^{-7}$, and at some time it is 0.43, the same as in 10,000 tosses"],
-  ["4.2", 1000, { p: 0.6, f: 0.25, r: 2 }, 1, "0.10", "At 1,000 tosses the chance right after the last toss is 0.10, and at some time it is 0.42. In 10,000 tosses it is 0.49"],
-  ["4.2", 1000, { p: 0.6, f: 0.25, r: 2 }, 2, "0.42", "At 1,000 tosses the chance right after the last toss is 0.10, and at some time it is 0.42. In 10,000 tosses it is 0.49"],
-  ["4.2", 1000, { p: 0.6, f: 0.25, r: 2 }, 3, "0.49", "At 1,000 tosses the chance right after the last toss is 0.10, and at some time it is 0.42. In 10,000 tosses it is 0.49"],
-  ["4.2", 100, { p: 0.6, f: 0.25, r: 2 }, 2, "0.11", "Slide $n$ to 100: at some time it is only 0.11 there."],
-  ["4.2", 10, { p: 0.6, f: 1, r: 2 }, 1, "0.006", "Right after toss 10 the chance is 0.006, which is $0.6^{10}$. At some time it is 0.36, and it is still 0.36 in 10,000 tosses"],
-  ["4.2", 10, { p: 0.6, f: 1, r: 2 }, 2, "0.36", "Right after toss 10 the chance is 0.006, which is $0.6^{10}$. At some time it is 0.36, and it is still 0.36 in 10,000 tosses"],
-  ["4.2", 10, { p: 0.6, f: 1, r: 2 }, 3, "0.36", "Right after toss 10 the chance is 0.006, which is $0.6^{10}$. At some time it is 0.36, and it is still 0.36 in 10,000 tosses"],
-  ["4.2", 10000, { p: 0.6, f: 0.2, r: 2 }, 1, "0", "Both chances are 0, and the tiles say that they stay 0."],
-  ["4.2", 10000, { p: 0.6, f: 0.2, r: 2 }, 2, "0", "Both chances are 0, and the tiles say that they stay 0."],
-  ["4.2", 10000, { p: 0.6, f: 0.22, r: 2 }, 2, "0.46", "In 10,000 tosses the chance at some time is 0.46"],
+  ...[
+    [0, "0.5"],
+    [1, "0.04"],
+    [2, "0.42"],
+  ].map(([k, v]) => ["4.2", 100, { p: 0.6, f: 0.5, r: 2 }, k, v, "The bound is 0.5. Right after toss 100 the chance is 0.04, and at some time it is 0.42."]),
+  ["4.2", 1000, { p: 0.6, f: 0.5, r: 2 }, 1, "1.0 × 10⁻⁷", "Right after the last toss the chance is only $1.0 \\times 10^{-7}$. At some time it is 0.43, and it is still 0.43 in 10,000 tosses."],
+  ["4.2", 1000, { p: 0.6, f: 0.5, r: 2 }, 2, "0.43", "Right after the last toss the chance is only $1.0 \\times 10^{-7}$. At some time it is 0.43, and it is still 0.43 in 10,000 tosses."],
+  ["4.2", 1000, { p: 0.6, f: 0.5, r: 2 }, 3, "0.43", "Right after the last toss the chance is only $1.0 \\times 10^{-7}$. At some time it is 0.43, and it is still 0.43 in 10,000 tosses."],
+  ["4.2", 100, { p: 0.6, f: 0.5, r: 10 }, 0, "0.1", "The bound is 0.1, so the ceiling is close to what this gambler gets."],
+  ["4.2", 100, { p: 0.6, f: 0.5, r: 10 }, 1, "0.0084", "Right after toss 100 the chance is 0.0084, the number that you know from the lab"],
+  ["4.2", 100, { p: 0.6, f: 0.5, r: 10 }, 2, "0.082", "At some time it is 0.082, and in 10,000 tosses it is 0.09."],
+  ["4.2", 100, { p: 0.6, f: 0.5, r: 10 }, 3, "0.09", "At some time it is 0.082, and in 10,000 tosses it is 0.09."],
   // Part 4.3: the climbs
   ...[
     [0, "0.36"],
@@ -1741,23 +1739,15 @@ const STEPS = [
     [1, "0.36"],
     [2, "0.21"],
   ].map(([k, v]) => ["4.3", 10000, { p: 0.6, f: 0.5, a: 0.8 }, k, v, "The bounds are now 0.8, 0.64 and 0.512, and the chances are 0.59, 0.36 and 0.21."]),
-  ...[0, 1, 2].map((k) => ["4.3", 10000, { p: 0.6, f: 0.2, a: 0.5 }, k, "0", "it never falls to the lower level, and there are no climbs at all"]),
   // Part 4.4: the ratio settles
-  ["4.4", 500, { p: 0.6, f: 0.5, k: 3 }, 0, "0.0033", "The chance that the ratio is $\\varepsilon$ or more right after toss 500 is 0.0033, and the chance that it is ever there again is at most 0.006."],
-  ["4.4", 500, { p: 0.6, f: 0.5, k: 3 }, 1, "0.006", "The chance that the ratio is $\\varepsilon$ or more right after toss 500 is 0.0033, and the chance that it is ever there again is at most 0.006."],
-  ["4.4", 100, { p: 0.6, f: 0.5, k: 3 }, 0, "0.70", "Slide $n$ to 100: 0.70 and 0.76."],
-  ["4.4", 100, { p: 0.6, f: 0.5, k: 3 }, 1, "0.76", "Slide $n$ to 100: 0.70 and 0.76."],
-  ["4.4", 1000, { p: 0.6, f: 0.5, k: 3 }, 0, "3.9 × 10⁻⁶", "The two chances are $3.9 \\times 10^{-6}$ and $7.8 \\times 10^{-6}$"],
-  ["4.4", 1000, { p: 0.6, f: 0.5, k: 3 }, 1, "7.8 × 10⁻⁶", "The two chances are $3.9 \\times 10^{-6}$ and $7.8 \\times 10^{-6}$"],
-  ["4.4", 1000, { p: 0.6, f: 0.5, k: 3 }, 3, "×3.1 × 10⁻²⁴", "the gambler in the middle holds $3.1 \\times 10^{-24}$ times Kelly's money"],
-  ["4.4", 5000, { p: 0.6, f: 0.1, k: 3 }, 0, "0.0046", "The chances are 0.0046 and 0.0073. The growth rate of the ratio is $-0.0051$"],
-  ["4.4", 5000, { p: 0.6, f: 0.1, k: 3 }, 1, "0.0073", "The chances are 0.0046 and 0.0073. The growth rate of the ratio is $-0.0051$"],
-  ["4.4", 5000, { p: 0.6, f: 0.1, k: 3 }, 2, "−0.0051", "The chances are 0.0046 and 0.0073. The growth rate of the ratio is $-0.0051$"],
-  ["4.4", 500, { p: 0.6, f: 0.5, k: 3 }, 2, "−0.0541", "about a tenth of the $-0.0541$ at a stake of 50%"],
-  ["4.4", 300, { p: 0.6, f: 0.5, k: 1 }, 1, "0.015", "At $\\varepsilon = 10^{-1}$ the bound is 0.015, at $10^{-3}$ it is 0.081, and at $10^{-6}$ it is 0.41."],
-  ["4.4", 300, { p: 0.6, f: 0.5, k: 3 }, 1, "0.081", "At $\\varepsilon = 10^{-1}$ the bound is 0.015, at $10^{-3}$ it is 0.081, and at $10^{-6}$ it is 0.41."],
-  ["4.4", 300, { p: 0.6, f: 0.5, k: 6 }, 1, "0.41", "At $\\varepsilon = 10^{-1}$ the bound is 0.015, at $10^{-3}$ it is 0.081, and at $10^{-6}$ it is 0.41."],
-  ["4.4", 700, { p: 0.6, f: 0.5, k: 6 }, 1, "0.0052", "Now slide $n$ to 700: at $10^{-6}$ the bound is 0.0052."],
+  ["4.4", 500, { p: 0.6, f: 0.5, k: 3 }, 0, "0.0033", "The chance of $\\varepsilon$ or more right after toss 500 is 0.0033, and the chance of $\\varepsilon$ or more ever again is at most 0.006."],
+  ["4.4", 500, { p: 0.6, f: 0.5, k: 3 }, 1, "0.006", "The chance of $\\varepsilon$ or more right after toss 500 is 0.0033, and the chance of $\\varepsilon$ or more ever again is at most 0.006."],
+  ["4.4", 100, { p: 0.6, f: 0.5, k: 3 }, 0, "0.70", "The two chances are 0.70 and 0.76."],
+  ["4.4", 100, { p: 0.6, f: 0.5, k: 3 }, 1, "0.76", "The two chances are 0.70 and 0.76."],
+  ["4.4", 5000, { p: 0.6, f: 0.1, k: 3 }, 0, "0.0046", "The chances are 0.0046 and 0.0073."],
+  ["4.4", 5000, { p: 0.6, f: 0.1, k: 3 }, 1, "0.0073", "The chances are 0.0046 and 0.0073."],
+  ["4.4", 5000, { p: 0.6, f: 0.1, k: 3 }, 2, "−0.0051", "The log of the ratio falls by 0.0051 a toss on average, about a tenth of the 0.0541 at a stake of 50%"],
+  ["4.4", 500, { p: 0.6, f: 0.5, k: 3 }, 2, "−0.0541", "The log of the ratio falls by 0.0051 a toss on average, about a tenth of the 0.0541 at a stake of 50%"],
   // Part 5
   ["5.1", 1000, { p: 0.6, f: 0.3 }, 0, "10", "The sitter-out has missed 10 tosses, then 20."],
   ["5.1", 1000000, { p: 0.6, f: 0.3 }, 0, "20", "The sitter-out has missed 10 tosses, then 20."],

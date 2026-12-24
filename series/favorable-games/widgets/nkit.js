@@ -1165,8 +1165,10 @@ const N4 = 10000;
 const TINY = 1e-30; // chances below this are dropped from the edges of the merged tree
 
 // Part 4.1: bet $1 on every toss of a coin with chance p, and quit as soon as you are $1 ahead.
-// For every n up to N4: the chance of having quit $1 ahead, the mean of the winnings, and the
-// average loss of those who are not ahead.
+// For every n up to N4: the chance of having quit $1 ahead, the log of the chance of not being
+// ahead, the mean of the winnings, and the average loss of those who are not ahead. On a coin with
+// an edge hardly anyone is left after a while, so their chances are kept as shares of what is left,
+// and the log of what is left is carried along.
 let quitMemo = { key: "", value: null };
 export function quitterCurve(p, N = N4) {
   const key = [p, N].join();
@@ -1177,9 +1179,10 @@ export function quitterCurve(p, N = N4) {
   dist[N] = 1;
   let lo = N;
   let won = 0;
-  const out = { won: new Float64Array(N + 1), mean: new Float64Array(N + 1), rest: new Float64Array(N + 1) };
+  let left = 0; // the log of the chance of not being ahead yet
+  const out = { won: new Float64Array(N + 1), left: new Float64Array(N + 1), mean: new Float64Array(N + 1), rest: new Float64Array(N + 1) };
   for (let n = 1; n <= N; n++) {
-    won += p * dist[N];
+    won += Math.exp(left) * p * dist[N];
     // a head moves i to i + 1 (from N it quits), a tail moves i to i - 1
     const newLo = Math.max(0, lo - 1);
     let prev = 0; // the old value of dist[i - 1]
@@ -1196,9 +1199,12 @@ export function quitterCurve(p, N = N4) {
       mass += dist[i];
       sum += dist[i] * (i - N);
     }
+    for (let i = lo; i <= N; i++) dist[i] /= mass;
+    left += Math.log(mass);
     out.won[n] = won;
-    out.mean[n] = won + sum;
-    out.rest[n] = mass > 0 ? -sum / mass : 0;
+    out.left[n] = left;
+    out.rest[n] = -sum / mass;
+    out.mean[n] = won - Math.exp(left) * out.rest[n];
   }
   quitMemo = { key, value: out };
   return out;
@@ -1331,7 +1337,10 @@ SPECS["4.1"] = {
   tiles: [
     {
       label: "Chance of quitting $1 ahead",
-      value: (n, P) => fmtChance(chanceOf(quitterCurve(P.p).won[n])),
+      value: (n, P) => {
+        const { won, left } = quitterCurve(P.p);
+        return fmtChance({ p: won[n], q: Math.exp(left[n]), logp: Math.log(won[n]), logq: left[n] });
+      },
       limit: (P) => (P.p >= 0.5 - 1e-9 ? "goes to 1" : `levels off at p/q = ${(P.p / (1 - P.p)).toFixed(2)}`),
     },
     {

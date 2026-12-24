@@ -511,7 +511,7 @@ before it. Commit one part at a time.
 | 1 | 1.1 `favorable-games-wealthy-friend`, 1.2 `favorable-games-growth-rate`, 1.3 `favorable-games-stake-your-edge`, 1.4 `favorable-games-growth-beats-luck`, 1.5 `favorable-games-the-ride` (since 2026-12-24), 1.6 `favorable-games-press-play` | `f7c1c466` |
 | 2 | 2.1 `favorable-games-fractions` (Edge Over Profit), 2.2 `favorable-games-the-brink` (Twice the Best Stake Is Too Much), 2.3 `favorable-games-one-bet-at-a-time` (One Bet at a Time), 2.4 `favorable-games-press-play-2` (Press Play: Any Odds, with a Cut) | `2dc00c45` |
 | 3 | 3.1 `favorable-games-fair-against-kelly` (Against Kelly, No Bet Is Better Than Fair), 3.2 `favorable-games-big-lead` (A Big Lead over Kelly Is Always Unlikely), 3.3 `favorable-games-fatou` (A Mean in Fewer and Fewer Hands), 3.4 `favorable-games-no-debt` (Without Debt, the Long Run Cannot Beat the Mean), 3.5 `favorable-games-press-play-3` (Press Play: Your Ratio to Kelly) | `e4a4d357` |
-| 4 | 4.1 `favorable-games-martingales` (Fold the Tree), 4.2 `favorable-games-freeze-a-lead` (Freeze a Lead), 4.3 `favorable-games-the-trader` (A Trader Who Buys Low and Sells High), 4.4 `favorable-games-ratio-settles` (So the Ratio Settles), 4.5 `favorable-games-press-play-4` (Press Play: Leads, Freezes and Climbs) | `797b4f1f` |
+| 4 | 4.1 `favorable-games-martingales` (Quit While You Are Ahead?), 4.2 `favorable-games-freeze-a-lead` (Freeze a Lead), 4.3 `favorable-games-the-trader` (A Trader Who Buys Low and Sells High), 4.4 `favorable-games-ratio-settles` (So the Ratio Settles), 4.5 `favorable-games-press-play-4` (Press Play: Leads, Freezes and Climbs) | `797b4f1f` |
 | 5 | 5.1 `favorable-games-magnitude` (What One Toss Costs), 5.2 `favorable-games-shortfalls-add-up` (Add Up the Shortfalls), 5.3 `favorable-games-the-helper` (Why Good Luck Cannot Save You), 5.4 `favorable-games-the-splitter` (The Splitter: One of Two Coins), 5.5 `favorable-games-the-learner` (Learning the Coin from Nothing), 5.6 `favorable-games-endless-list` (A List Without End), 5.7 `favorable-games-press-play-5` (Press Play: The Gap and the Guess) | `c5833a4c` |
 | 6 | 6.1 `favorable-games-race` (Time Is Distance Divided by Speed), 6.2 `favorable-games-the-bill` (The Bill of a Race), 6.3 `favorable-games-the-floor` (Nobody Beats Kelly by Ten Tosses), 6.4 `favorable-games-bet-to-the-goal` (The Bet to the Goal), 6.5 `favorable-games-nearly-right` (A Guess That Is Nearly Right), 6.6 `favorable-games-press-play-6` (Press Play: The Race to a Goal) | `3a856739` |
 | 7 | 7.1 `favorable-games-sawtooth` (Your Money Is a Number of Lottery Tickets), 7.2 `favorable-games-nearest-stone` (Bet to the Nearest Stepping Stone), 7.3 `favorable-games-the-triangles` (The Triangles, and the Missing Coin), 7.4 `favorable-games-kelly-catches-up` (With More Time, Kelly Catches Up), 7.5 `favorable-games-last-theorem` (Breiman's Last Theorem), 7.6 `favorable-games-press-play-7` (Press Play: A Few Tosses to the Goal) | `b5414f81` |
@@ -1102,7 +1102,8 @@ local commit per step or part. Nothing is pushed until Ravi says so.
 - [x] Part 2: the shape below on all four pages. New in the open text: 2.1 "what one win pays for" (a win pays for 1.73 losses, so 37
       wins in 100 are enough) and "the edge alone does not tell you how good a bet is"; 2.2 half of the best stake (`#half-the-stake`)
       and the bookmaker's cut (`#the-cut`); 2.4 opens with the recipe in five steps (`#what-to-do`)
-- [ ] The other parts, one commit each. Leave the n section open on 4.1, 5.2, 5.6, 8.1, 9.3, 9.5, 9.7, 10.4,
+- [x] Part 4 is about timing (see "Part 4 is about timing")
+- [ ] The other parts, one commit each. Leave the n section open on 5.2, 5.6, 8.1, 9.3, 9.5, 9.7, 10.4,
       10.7, 11.1 and 11.2, where it carries a new idea
 - [x] Part 3 in a new order, and its answer comes first: 3.1 `favorable-games-fair-against-kelly`, 3.2 `favorable-games-big-lead`,
       3.3 `favorable-games-fatou`, 3.4 `favorable-games-no-debt`, 3.5 the lab page (see "Part 3 in its new order")
@@ -1142,6 +1143,24 @@ Slugs stay, numbers move: old 3.3 → 3.1, old 3.4 → 3.2, old 3.1 → 3.3, old
   line at the end of each page and the opening of the next. Then compare the number in each link's text with its slug.
 - **Not changed:** `edition/index.qmd` and `edition/breiman-1961.qmd` link "Part 3" to `favorable-games-fatou`, which is now page
   3.3. Point them at `favorable-games-fair-against-kelly` when the edition is rendered again.
+
+### Part 4 is about timing (2026-12-24)
+
+Slugs and numbers stay. The question of the part is now "What does good timing do for you?", because "fold a tree" and "freeze a
+ratio" answered a question that no reader had asked.
+
+- **4.1 is the quitter** ("Quit While You Are Ahead?"): \$1 a toss on a fair coin, stop at \$1 ahead. 92 wins in 100, and nothing on
+  average. The tree holds dollars, and the fold is $\frac12(x + s) + \frac12(x - s) = x$. Then the same fold on the ratio to Kelly
+  proves what 3.1 promised: the mean is at most 1.
+- **4.2 keeps a lead.** New at its end: *once you are down to a share $x$ of Kelly's money, the chance of ever being level again is
+  at most $x$* (Ville's inequality in a game that starts now; 4.4 and 4.5 use it).
+- **4.3 has the climb lab** (`#climb-lab`), which stood on 4.5, and a section on the last purchase: the trader wins on every climb and
+  loses it all in the end, *measured against Kelly*. In dollars both may still grow.
+- **4.4 has the whole argument for settling:** two ways not to settle, both with a chance of 0. The first half stood on 4.3.
+- **4.5 opens with five points of advice** (`#what-timing-can-do`) and one rule: time your bets by the coin, and not by your luck.
+- **Words:** "holds twice as much as Kelly" (never "twice as rich"), *the quitter*, *freeze*, *frozen version*, *rival*, *trader*, *climb*.
+- `nkit.js`: `quitterCurve` keeps the chances of those who are not ahead as shares of what is left. Before, the last tile said "0" on
+  a good coin with many tosses.
 
 ### Numbers of the ride (60% coin)
 

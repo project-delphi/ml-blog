@@ -54,10 +54,84 @@ def look_back(past):
 
 
 box = {w: path_of(look_back, w)[-1] for n in range(3) for w, _ in ways(n)}
+
+# Page 4.1 opens with the quitter: $1 a toss on a fair coin, three tosses at most.
+HALF = Fraction(1, 2)
+
+
+def quitter_ends(n, stop=1, coin=HALF):
+    """Every end of the quitter's game in n tosses, with its chance: dollars -> chance."""
+    out = {}
+    for w in product("HT", repeat=n):
+        money, chance = 0, coin ** w.count("H") * (1 - coin) ** w.count("T")
+        for toss in w:
+            money += 1 if toss == "H" else -1
+            if money == stop:
+                break
+        out[money] = out.get(money, 0) + chance
+    return out
+
+
+ways_quit = {
+    "heads": (HALF, 1),
+    "tails, heads, heads": (Fraction(1, 8), 1),
+    "tails, heads, tails": (Fraction(1, 8), -1),
+    "tails, tails, heads": (Fraction(1, 8), -1),
+    "tails, tails, tails": (Fraction(1, 8), -3),
+}
+listed = {}
+for tosses, chance, _, end in c.table("tbl-quit"):
+    share, dollars = ways_quit.pop(tosses)
+    c.holds(f"tbl-quit {tosses}: the chance", num(chance.strip("$")) == share)
+    where = f"\\${abs(dollars)} {'ahead' if dollars > 0 else 'behind'}"
+    c.holds(f"tbl-quit {tosses}: ends {where}", end == where)
+    c.holds(
+        f"tbl-quit {tosses}: its chance is one half for each toss",
+        share == HALF ** len(tosses.split(", ")),
+    )
+    listed[dollars] = listed.get(dollars, 0) + share
+c.holds("tbl-quit: all five rows", not ways_quit)
+c.holds("tbl-quit: the ends are those of all eight ways", listed == quitter_ends(3))
+c.holds("the quitter wins five times in eight", listed[1] == Fraction(5, 8))
+c.holds("... and nothing on average", sum(k * v for k, v in listed.items()) == 0)
+c.prose(r"So the chance of a win is $\frac12 + \frac18 = \frac58$.")
 c.prose(
-    "At the start of the tree we were left with the mean ratio of the whole game, and it was 1."
+    r"\tfrac12 \times 1 + \tfrac18 \times 1 - \tfrac18 \times 1 - \tfrac18 \times 1 - \tfrac18 \times 3 = \tfrac58 - \tfrac58 = 0 ."
 )
-c.prose("That was one gambler and a game of two tosses.")
+# The folds of the tree, from right to left, as the text reads them out.
+tree = {}
+for n in (3, 2, 1, 0):
+    for w in product("HT", repeat=n):
+        here, quit_at = 0, None
+        for k, toss in enumerate(w):
+            here += 1 if toss == "H" else -1
+            if here == 1:
+                quit_at = k + 1
+                break
+        if quit_at is None or quit_at == n:
+            tree["".join(w)] = here
+c.prose(
+    "The two boxes at the top right hold +1 and −1. Their mean is 0, and that is the number in the box that they come from."
+)
+c.holds(
+    "... the boxes after tails, heads",
+    (tree["THH"], tree["THT"], tree["TH"]) == (1, -1, 0),
+)
+c.prose(
+    "The two under them hold −1 and −3. Their mean is −2, and that is in their box already."
+)
+c.holds(
+    "... the boxes after tails, tails",
+    (tree["TTH"], tree["TTT"], tree["TT"]) == (-1, -3, -2),
+)
+c.prose(
+    "One step to the left, 0 and −2 make −1. And +1 and −1 make 0, the number at the start."
+)
+c.holds("... the first two folds", (tree["T"], tree["H"], tree[""]) == (-1, 1, 0))
+c.holds(
+    "4.1: a fold on a fair coin gives back the number, whatever the bet",
+    all((x + b) / 2 + (x - b) / 2 == x for x in range(-5, 6) for b in range(12)),
+)
 c.holds(
     "the four boxes add up to 1 exactly",
     sum(chance * box[w] for w, chance in ways(2)) == 1,
@@ -73,12 +147,23 @@ c.holds(
     "0.6/1.2 and 0.4/0.8 are both 1/2",
     SIX / Fraction(12, 10) == FOUR / Fraction(8, 10) == Fraction(1, 2),
 )
-c.prose("A tree with fifteen tosses ends in <> boxes", 2**15)
+c.prose("The tree of a game with fifteen tosses ends in <> boxes", 2**15)
+
 c.prose(
-    r"the mean of the two is $0.45 \times 1.3 + 0.55 \times 0.7 = <>$",
-    0.45 * 1.3 + 0.55 * 0.7,
+    r"p \times x\,\frac{1 + f}{2p} + q \times x\,\frac{1 - f}{2q} = x\,\Bigl[\tfrac12 (1 + f) + \tfrac12 (1 - f)\Bigr] = x ."
 )
-c.prose(r"On a fair coin it is $0.5 \times 1.3 + 0.5 \times 0.7 = <>$", 1)
+c.prose(r"A fold gives $x\,[1 + (p - q)f]$.")
+c.holds(
+    "4.1: with an edge the stake drops out, and without one a fold never raises the mean",
+    all(
+        abs(p * (1 + f) / (2 * p) + (1 - p) * (1 - f) / (2 * (1 - p)) - 1) < 1e-12
+        if p > 0.5
+        else p * (1 + f) + (1 - p) * (1 - f) <= 1 + 1e-12
+        and abs(p * (1 + f) + (1 - p) * (1 - f) - (1 + (2 * p - 1) * f)) < 1e-12
+        for p in np.linspace(0.02, 0.98, 49)
+        for f in np.linspace(0, 1, 21)
+    ),
+)
 c.holds(
     "a bet without an edge never raises the mean, at any odds and stake",
     all(
@@ -170,7 +255,15 @@ c.holds(
     abs(float(sum(p for p, r in small if r[-1] >= 2)) - half[10][0]) < 1e-12
     and abs(float(sum(p for p, r in small if max(r) >= 2)) - half[10][1]) < 1e-12,
 )
-c.prose("Yet <> of them were so at some time.", half[1000][1], about=True)
+c.prose(
+    "And yet <> of them did so at some time along the way.", half[1000][1], about=True
+)
+KELLY_DOUBLES = math.log(2) / (0.6 * math.log(1.2) + 0.4 * math.log(0.8))
+c.prose(
+    "On the 60% coin Kelly's money doubles about every <> tosses, so if you simply stop betting",
+    KELLY_DOUBLES,
+    about=True,
+)
 c.holds("after 1,000 tosses almost nobody is twice as rich", half[1000][0] < 1e-4)
 
 # --- freezing a lead -----------------------------------------------------------------------------
@@ -270,8 +363,11 @@ for n, toss, theirs, does, mine in c.table("tbl-trader"):
     c.cell(f"tbl-trader {k}: trader", float(trader[k]), mine)
     copies = trade(steady_half, Fraction(1, 2), Fraction(1))(landed[: k - 1]) != FIFTH
     c.holds(f"tbl-trader {k}: {does}", does == ("copies" if copies else "waits"))
-c.prose("a head multiplies their ratio by $1.5/1.2 = <>$", 1.25)
-c.prose("a tail multiplies it by $0.5/0.8 = <>$", 0.625)
+c.prose(
+    "For a gambler who stakes 50%, a head multiplies the ratio by <>, and a tail multiplies it by <>.",
+    1.5 / 1.2,
+    0.5 / 0.8,
+)
 c.prose("After toss 2 the rival's ratio is <>.", float(rival[2]))
 c.prose("After toss 10 the rival's ratio is <>.", float(rival[10]))
 c.prose(
@@ -287,7 +383,9 @@ c.holds(
 )
 c.prose("it is multiplied by at least $1/0.5 = <>$", 2)
 c.prose("At toss <> the trader buys a fourth time", 388)
-c.prose("this trader was <> times as rich as Kelly", 10.379)
+c.prose(
+    "When the third climb ended, this trader held <> times as much as Kelly", 10.379
+)
 c.prose("and their ratio falls from <> to <>.", 10.379, 4.90)
 
 # --- the bounds ----------------------------------------------------------------------------------
@@ -332,16 +430,12 @@ def climb_chances(f, low, high, last, most=12):
 
 
 exact = climb_chances(0.3, 0.5, 1, 2000)
-for climbs, chance, bound in c.table("tbl-climbs"):
-    m = int(climbs.split()[0])
-    c.cell(f"tbl-climbs {m}: exact", exact[m], chance)
-    c.cell(f"tbl-climbs {m}: bound", 0.5**m, bound)
-    c.holds(f"tbl-climbs {m}: at most twice the exact chance", 0.5**m <= 2 * exact[m])
-    c.holds(f"tbl-climbs {m}: one or two are close", m > 2 or 0.5**m <= 1.25 * exact[m])
-c.holds("one climb: the bound is close", 0.5 / exact[1] < 1.11)
-c.holds(
-    "five climbs: the bound is about twice the chance", 1.85 < 0.5**5 / exact[5] < 2.1
+c.prose(
+    "Only <> of such rivals make five climbs or more, and the bound for five climbs is <>.",
+    exact[5],
+    0.5**5,
 )
+c.prose("Then the chance that $M$ is $m$ or more is at most $1/2^m$")
 
 # --- the program's lines -------------------------------------------------------------------------
 for name, s in (
@@ -356,13 +450,15 @@ for name, s in (
 ends = [(p, path_of(freeze(steady_half, 2), w)[-1]) for w, p in ways(10)]
 high_chance = float(sum(p for p, r in ends if r >= 2))
 high_part = float(sum(p * r for p, r in ends if r >= 2))
+
 c.prose(
-    "After ten tosses <> of the gamblers who play it are twice as rich as Kelly, and their mean ratio is <>.",
+    "After ten tosses <> of the frozen gamblers hold twice as much as Kelly or more, <> times as much on average.",
     high_chance,
     high_part / high_chance,
 )
+
 c.prose(
-    "The mean ratio of the other <> is only <>.",
+    "The other <> never had the lead, and they hold only <> times as much as Kelly on average.",
     1 - high_chance,
     (1 - high_part) / (1 - high_chance),
 )
@@ -408,30 +504,35 @@ c.holds(
 )
 
 # --- try it yourself -----------------------------------------------------------------------------
-ends = {}
-for w in product("HT", repeat=3):
-    money = 0
-    for toss in w:
-        money += 1 if toss == "H" else -1
-        if money == 1:
-            break
-    ends[money] = ends.get(money, 0) + Fraction(1, 8)
+# 1. The quitter the other way round: stop at $1 behind.
+mirror = quitter_ends(3, stop=-1)
 c.holds(
-    "quit when ahead: +1, -1 and -3",
-    ends == {1: Fraction(5, 8), -1: Fraction(1, 4), -3: Fraction(1, 8)},
+    "4.1, exercise 1: ends at -1, +1 and +3",
+    mirror == {-1: Fraction(5, 8), 1: Fraction(1, 4), 3: Fraction(1, 8)},
 )
-c.holds("quit when ahead: mean 0", sum(k * v for k, v in ends.items()) == 0)
-c.prose(r"So you win with a chance of $1/2 + 1/8 = 5/8$.")
-c.prose(r"$5/8 \times 1 - 1/8 \times 1 - 1/8 \times 1 - 1/8 \times 3 = 0$")
-c.prose(r"and a loss costs \$5/3 on average")
-c.holds(
-    "a loss costs 5/3 on average, and a win always brings 1",
-    -sum(k * v for k, v in ends.items() if k < 0)
-    / sum(v for k, v in ends.items() if k < 0)
-    == Fraction(5, 3)
-    and max(ends) == 1,
+c.prose("So you end ahead with a chance of only $3/8$.")
+c.holds("... 3/8", mirror[1] + mirror[3] == Fraction(3, 8))
+c.prose(r"The mean is $-\frac12 - \frac18 + \frac18 + \frac18 + \frac38 = 0$.")
+c.holds("... 0", sum(k * v for k, v in mirror.items()) == 0)
+# 2. $1 ahead before $b behind, on a fair coin: b in b + 1, from the mean of 0.
+for b in (3, 99):
+    win = Fraction(b, b + 1)
+    c.holds(f"4.1, exercise 2: mean 0 at $1 against ${b}", win * 1 - (1 - win) * b == 0)
+    level = np.zeros(b + 2)  # dollars above -b
+    level[b], won_b = 1.0, 0.0
+    for _ in range(60 * (b + 1) ** 2):
+        new = np.zeros_like(level)
+        new[1:] += 0.5 * level[:-1]
+        new[:-1] += 0.5 * level[1:]
+        won_b += new[b + 1]
+        new[b + 1] = new[0] = 0.0
+        level = new
+    c.holds(f"... and the program agrees, ${b}", abs(won_b - float(win)) < 1e-9)
+c.prose(
+    "That is 3 times in 4. A gambler who is ready to lose \\$99 wins 99 times in 100"
 )
-c.holds("5/8 - 1/8 - 1/8 - 3/8 = 0", Fraction(5 - 1 - 1 - 3, 8) == 0)
+# 3. One loss pays for 19 wins of $1.
+c.prose("what the 19 wins have brought in, which is \\$19.")
 low, high = Fraction(7, 10), Fraction(12, 10)
 landed = "TTHHHHHHT"
 rival = path_of(steady_half, landed)
@@ -531,14 +632,6 @@ c.cell(
 
 # --- the five pages: the sentences that each page added (2026-12-20) ------------------------------------
 # Part 4.1: the box, the caption of the tree, and the fourth exercise
-c.prose(
-    "On the 60% coin with a stake of 50% it is $0.6 \\times 1.25 + 0.4 \\times 0.625 = <>$.",
-    1,
-)
-c.prose(
-    "and you get $0.6 \\\\times 2.083 + 0.4 \\\\times 0 = <>$, the number in the box",
-    float(SIX * box["HH"] + FOUR * box["HT"]),
-)
 c.holds(
     "... which is the box after one head",
     SIX * box["HH"] + FOUR * box["HT"] == box["H"],
@@ -610,11 +703,6 @@ c.holds("... and it is 1 exactly", sum(v * ch for v, ch in ends.items()) == 1)
 c.prose("is at most $1/1.5 = <>$, whatever the system", 1 / 1.5)
 
 # Part 4.3: the box
-c.prose(
-    "At a stake of 30% they are $1.3/1.2 = <>$ and $0.7/0.8 = <>$.",
-    1.3 / 1.2,
-    0.7 / 0.8,
-)
 
 # Part 4.4: close levels, and three gamblers
 c.prose("by at least $1/0.9 = <>$", 1 / 0.9)
@@ -652,18 +740,6 @@ c.prose(
 
 # --- after the reader's review of the five pages (2026-12-20) ------------------------------------
 # Part 4.1: the folded number is the mean of the whole game
-ends_41 = {"HH": 1.25 / 1.2 * 2, "HT": 0.0, "TH": 0.625 / 1.2, "TT": 0.625 / 0.8}
-c.prose(
-    "the last number is $0.36 \\times <> + 0.24 \\times 0 + 0.24 \\times <> + 0.16 \\times <> = 1$",
-    ends_41["HH"],
-    ends_41["TH"],
-    ends_41["TT"],
-)
-c.holds(
-    "... and it is 1",
-    abs(0.36 * ends_41["HH"] + 0.24 * ends_41["TH"] + 0.16 * ends_41["TT"] - 1) < 1e-12,
-)
-c.prose("say the <> at the top", ends_41["HH"])
 
 # Part 4.2: the other six ways of the exercise never get above 1.25
 others = []
@@ -696,24 +772,12 @@ c.holds(
     < 1e-9,
 )
 c.prose("With the levels 0.5 and 1 that is $0.5/0.5 = <>$.", 0.5 / (1 - 0.5))
-c.prose(
-    "The chance of 4 or more is $<> + <> = <>$, so <>%.",
-    exact[4] - exact[5],
-    exact[5],
-    exact[4],
-    100 * exact[4],
-)
-c.prose(
-    "The chance of 1 or more is $1 - <> = <>$, so <>%.",
-    exact[0] - exact[1],
-    exact[1],
-    100 * exact[1],
-)
-c.prose("The chance of 5 climbs or more is <>%.", 100 * exact[5])
-c.prose("With the levels 0.5 and 1 that is $1/2^m$.")
+
 c.holds(
-    "the climb lab is on the lab page, and the story page points at it",
-    "{#climb-lab}" in c.raw and "favorable-games-press-play-4/#climb-lab" in c.raw,
+    "the climb lab is on page 4.3, and nowhere else",
+    c.raw.count("{#climb-lab}") == 1
+    and "{#climb-lab}" in Checker("favorable-games-the-trader").raw
+    and c.raw.count("climbLab = {") == 1,
 )
 
 # --- the second pass: as n grows (2026-12-21) -------------------------------------------------
@@ -839,29 +903,53 @@ for n in (100, 1000, 10000):
     )
 c.prose("here $<>/(\\sqrt n/2)$.]", 0.399)
 c.holds("4.1: 0.399 x 2 = 0.798, about 0.8", round(0.399 * 2, 1) == 0.8)
-for row in T41[:4]:
-    n = int(num(row[0].split()[0]))
+
+c.holds("4.1 tbl-n has five rows", len(T41) == 5)
+for row in T41:
+    n = int(num(row[0]))
     won, mean, rest, loss = quitter(0.5, n)
     c.cell(f"4.1 tbl-n {n}: won", won, row[1])
-    c.cell(f"4.1 tbl-n {n}: not ahead", rest, row[2])
-    c.cell(f"4.1 tbl-n {n}: mean", mean, row[3])
-    c.cell(f"4.1 tbl-n {n}: average loss", loss, row[4])
+    c.cell(f"4.1 tbl-n {n}: mean", mean, row[2])
+    c.cell(f"4.1 tbl-n {n}: average loss", loss, row[3])
     c.holds(
         f"4.1 tbl-n {n}: the loss is P(win)/P(not ahead)",
         abs(loss - won / rest) < 1e-6 * loss,
     )
-c.holds(
-    "4.1 tbl-n: the last row",
-    T41[4][1:]
-    == [
-        "goes to 1",
-        "shrinks like $0.8/\\sqrt n$",
-        "stays \\$0",
-        "grows like $1.25\\sqrt n$",
-    ],
+won100, _, rest100, loss100 = quitter(0.5, 100)
+c.prose(
+    "After 100 tosses <> quitters in 100 have their dollar.", 100 * won100, about=True
+)
+c.prose(
+    "The 92 have won \\$92 between them, and the other <> must have lost as much.",
+    100 * rest100,
+    about=True,
+)
+c.prose("That is about \\$<> each.", 92 / 8)
+c.holds("4.1: \\$11.50 is close to the exact loss", abs(92 / 8 - loss100) < 0.1)
+c.prose(
+    "In a long game of $n$ tosses the chance of no win is about $0.8/\\sqrt n$, so it halves when the game gets four times as long."
 )
 won55 = quitter(0.55, 100)
-c.prose("On the 55% coin it is \\$<> after 100 tosses.", won55[1])
+
+played = sum(
+    1 - quitter(0.55, k)[0] for k in range(100)
+)  # toss k + 1 is played if not ahead yet
+c.prose(
+    "On the 55% coin a quitter who may play 100 tosses plays <> of them on average, and $0.1 \\times 8.35 = <>$ dollars.",
+    played,
+    won55[1],
+)
+c.cell("4.1: the same from the printed numbers", 0.1 * 8.35, "0.84")
+c.holds(
+    "4.1: the mean is the edge times the mean number of tosses",
+    abs(0.1 * played - won55[1]) < 1e-9,
+)
+c.prose(
+    "On this coin every \\$1 bet adds <> cents to the mean, so a gambler who plays all 100 tosses wins \\$<> on average.",
+    100 * (0.55 - 0.45),
+    100 * (0.55 - 0.45),
+    about=True,
+)
 c.prose(
     "The chance of ever doing so is only $p/q$, which is $<>/<> = <>$ on the 45% coin.",
     0.45,
@@ -889,26 +977,6 @@ c.prose(
     q45[1000][1],
     q45[10000][1],
     about=True,
-)
-c.prose(
-    "Those who are not ahead have lost \\$<> on average, about twice as much",
-    quitter(0.5, 400)[3],
-)
-c.holds(
-    "4.1: ... about twice: 400 against 100 tosses",
-    1.9 < quitter(0.5, 400)[3] / quitter(0.5, 100)[3] < 2.2,
-)
-first = next(n for n in range(2, 10000) if comb(n, n // 2) / 2**n <= 0.01)
-c.prose(
-    "From $0.8/\\sqrt n = 0.01$ we get $\\sqrt n = <>$, so about <> tosses. (The exact count is <>.)",
-    0.8 / 0.01,
-    (0.8 / 0.01) ** 2,
-    first,
-    about=True,
-)
-c.prose("so the other 1% lose $0.99/0.01 = \\$<>$ on average.", 0.99 / 0.01)
-c.prose(
-    "they win with a chance that goes to 1, and the few who do not lose about $1.25\\sqrt n$ dollars."
 )
 
 
@@ -1026,21 +1094,39 @@ c.prose(
     runs["25%"][1],
     1 / 2.038,
 )
+
+# Far behind: from a share x of Kelly's money, the chance of ever being level again is at most x.
 c.prose(
-    "Each head multiplies the all-in gambler's ratio by $5/3$. Two heads give $(5/3)^2 = <>$, which is not enough, and three give $(5/3)^3 = <>$.",
-    (5 / 3) ** 2,
-    (5 / 3) ** 3,
+    "**If you are down to a share $x$ of Kelly's money, your chance of ever being level with Kelly again is at most $x$, whatever you do.**"
 )
-four = ever(1.0, 4, 50, marks=(50,))
+for x in (Fraction(9, 10), HALF, Fraction(36, 100), Fraction(1, 10)):
+    worst = Fraction(0)
+    for strategy in [
+        *made_up[:12],
+        lambda past: Fraction(1),
+        lambda past: HALF,
+        look_back,
+    ]:
+        back = sum(ch for w, ch in ways(7) if x * max(path_of(strategy, w)) >= 1)
+        worst = max(worst, back)
+    c.holds(
+        f"4.2: from {float(x)} of Kelly's money, level again with {float(worst):.3f} at most",
+        worst <= x,
+    )
+c.holds(
+    "4.2: ... and all in from 0.36 reaches the bound",
+    sum(
+        ch
+        for w, ch in ways(7)
+        if Fraction(36, 100) * max(path_of(lambda past: Fraction(1), w)) >= 1
+    )
+    == Fraction(36, 100),
+)
 c.prose(
-    "with a chance of $0.6^3 = <>$. Every gambler who reaches it is at <> at that moment, and $1/<> = <>$, as the rule says. The bound is $1/4 = <>$.",
-    four[2],
-    four[1],
-    (5 / 3) ** 3,
-    1 / (5 / 3) ** 3,
-    0.25,
+    "no strategy has more than a chance of $1/20$ of ever doing so. That is <>, and not two times out of three.",
+    1 / 20,
 )
-c.holds("4.2: all in, a lead of 4 has the chance 0.6^3", abs(four[2] - 0.216) < 1e-12)
+c.prose("so that chance is at most $1/40$, or <>.", 1 / 40)
 
 
 # 4.3: the climbs of a rival with a steady stake, levels a and 1, and the trader's ratio.
@@ -1158,10 +1244,9 @@ c.holds(
 all_in = climbs(1.0, 0.5, 200)
 c.holds("4.3: an all-in rival never climbs", all_in[0][200][1] == 0)
 c.prose(
-    "For a rival who stakes 50%, the chance of at least one climb in the whole game is <>.",
-    rivals["50%"][0][4000][1],
+    "4. The chance is 0. A head multiplies this rival's ratio by $2/1.2 = 5/3$, and a tail makes it 0."
 )
-c.prose("(b) It is $1/0.382 = <>$.", 1 / 0.382)
+c.prose("Whatever the trader does next, the mean of their ratio stays at <>", 10.379)
 
 
 # 4.4: after toss n, Ville's inequality started again bounds the chance of ever eps or more.
@@ -1227,10 +1312,19 @@ c.holds(
     "4.4: a thousand times smaller costs fewer than 200 more tosses",
     n50[6] - n50[3] < 200,
 )
+
+now500, bound500, _ = settle(500, 0.5, 1e-3)
 c.prose(
-    "A stake of 50% has a ratio whose log falls by <> a toss on average, and a stake of 10% one whose log falls by only <>.",
-    mu_even(0.2) - mu_even(0.5),
+    "After 500 tosses the chance that they still hold that much is only <>.", now500
+)
+c.prose(
+    "the chance that this gambler *ever* holds a thousandth of Kelly's money again is at most <>.",
+    bound500,
+)
+c.prose(
+    "The log of the ratio falls by <> a toss on average, about a tenth of the <> at a stake of 50%, and so it takes about ten times as many tosses.",
     mu_even(0.2) - mu_even(0.1),
+    mu_even(0.2) - mu_even(0.5),
 )
 c.prose(
     "and one toss adds $0.75 \\log 1.25 + 0.25 \\log 0.625 = <>$ to the log of the ratio on average.",
@@ -1290,10 +1384,29 @@ c.prose(
     100 * (1 - settle(500, 0.5, 1e-3)[1]),
 )
 
+c.prose(
+    "Then you win <> times in 100. The other <> times you lose \\$<> on average, and all in all you win nothing.",
+    100 * won100,
+    100 * rest100,
+    round(loss100, 2),
+    about=True,
+)
+c.prose(
+    "On the 60% coin Kelly's money doubles about every <> tosses, so a lead of two is soon gone.",
+    KELLY_DOUBLES,
+    about=True,
+)
+c.prose(
+    "your chance of *ever* holding ten times as much as Kelly is at most one in ten."
+)
+c.prose(
+    "Once you are down to a tenth of Kelly's money, your chance of ever being level again is at most one in ten, whatever you do."
+)
+
 # --- the notation pass (Ravi, 2026-12-21) -----------------------------------------------
 # Kelly's money is z_n(h; f^*); every page says who decides what; no old form is left.
 for snippet in (
-    r"**Who decides what.** You decide when to quit. The coin gives $p$, here one half.",
+    r"**Who decides what.** You decide when to quit. The coin gives $p$.",
     r"**Who decides what.** You decide the stake $f$ and the lead $r$. The coin gives $p$, and with it Kelly's stake $f^*(p)$.",
     "**Who decides what.** The rival decides their stake, and the trader decides when to buy and when to sell.",
     r"**Who decides what.** You decide the stake $f$, and the level $\varepsilon$ is yours to pick.",
@@ -1325,7 +1438,7 @@ for slug in PAGES:
             not re.search(r"\d\.\d", row[1]),
         )
 
-# Page 4.2: how deep Kelly can fall (2026-12-24). Page 1.4 states both rules.
+# Page 4.2: how deep Kelly can fall (2026-12-24). Page 1.5 states both rules.
 fall = {x: ride.ever_down(0.2, 0.6, x, [10_000])[10_000] for x in (0.5, 0.25, 0.1)}
 c.prose(
     "On the 60% coin the exact chances are <> for a half, <> for a quarter, and <> for a tenth.",
@@ -1336,7 +1449,7 @@ c.holds(
     all(0.85 * x < v < x for x, v in fall.items()),
 )
 c.prose(
-    "**The chance that Kelly's money is ever down to a share $x$ of the start is at most $x$.**"
+    "**At the best stake, the chance that your money is ever down to a share $x$ of the start is at most $x$.**"
 )
 c.prose("when you are down to half, it is $1/0.5^3 = <>$", 1 / 0.5**3)
 c.prose(

@@ -108,7 +108,6 @@ PARTS = {
                 "tbl-trader",
                 "fig-trader",
                 "tbl-bounds",
-                "tbl-climbs",
             )
         ],
         shot(".callout-tip", "part4-try"),
