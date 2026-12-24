@@ -1108,6 +1108,7 @@ local commit per step or part. Nothing is pushed until Ravi says so.
 - [x] Part 6 ends with a plan for a race (see "Part 6 plans a race")
 - [x] Part 7 says when to count tickets and when to bet like Kelly (see "Part 7 has a rule of thumb")
 - [x] Part 8 ends with half of the bet (see "Part 8 listens to the Market")
+- [x] Part 9 gives five rules for the stock market (see "Part 9 stays on the left side of the hill")
 - [ ] The other parts, one commit each. Leave the n section open on 8.1, 9.3, 9.5, 9.7, 10.4, 10.7, 11.1 and
       11.2, where it carries a new idea (or bring that idea into the open text)
 - [x] Part 3 in a new order, and its answer comes first: 3.1 `favorable-games-fair-against-kelly`, 3.2 `favorable-games-big-lead`,
@@ -1263,6 +1264,32 @@ money (8.5), the cure (8.6), and five points of advice (8.7).
 - **Not true, so don't write it:** that less than the full bet is always better (half of it earns less with 100 trees, 0.0302 against
   0.0310), or that half of the bet saves every model (ten trees lose at half, too, −0.0187).
 - **The GDP remarks are gone** from Part 8, except the one on 8.3 that says why the number is not a promise.
+
+### Part 9 stays on the left side of the hill (2026-12-24)
+
+Slugs, titles and numbers stay. Open prose 15,745 words, from 22,553. The story: the game (9.1), its best stake (9.2), the past
+teaches you nearly nothing about the edge (9.3), so bet half (9.4), but a lot about the risk (9.5), so let the stake follow it (9.6),
+a fair test (9.7), and five rules (9.8).
+
+- **9.1** asks one new question in the open text: how often do stocks lose to savings (`#stretches`, `#tbl-stretches`)? The bell curve and the
+  bag are in the box. Every losing stretch of five years meets one of the two crashes of 2000 to 2009, every one of ten years both.
+- **9.3** has the years lab now (`widgets/yearslab.js`, moved from 9.8), and a new section, `#too-short`: with less than about nine years of the past, the
+  program's own stake grows more slowly on average than 100%. The numbers of `#tbl-cost` come from
+  `runs/sp500_short_pasts.py` (100,000 drawn pasts for each length). The rule 1/(2n) is in the box: it holds from 15 years on, and it is far off for a
+  short past, because the program never bets against stocks.
+- **9.4** has the ride of the half stake as a table (`#tbl-fall`) and says how long a wrong belief can hide (`#lifetime`). The half-believer is
+  the *doubter* here too, as on 9.7.
+- **9.5** merges the edge into the table of quiet and wild months, and has one box (`#long-run`) for the penalty's formula.
+- **9.6** keeps its accounts in a box (`#accounts`). The years lab stands here again, with the switch that makes you the follower.
+- **9.7** ends with two sections of advice (`#left-side`, `#dont-borrow`), and the bank's 60/40 is the last paragraph of the second.
+- **9.8 opens with five rules** (`#what-to-do`) and a table of five stakes (`#tbl-four-stakes`): what they grow at if the past was right, and if the
+  edge is only 3%. Its two boxes on the data and on the table's rows are closed.
+- **The bag of days** is first explained in the open text of 9.2, so a link that means the bag goes to 9.2.
+- **Say** "the usual move" and not "the standard deviation" after 9.1, "the extra" of a day, "worst fall". The follower's
+  rule makes the ride calmer. Whether it makes you richer, 34 years can't tell.
+- **Not true, so don't write it:** that seven years of the past cost $1/14$ a year (that is the rule, and the program's own number is 0.011
+  less than the holder), or that wild months have a larger edge (15%, give or take 12).
+- **The GDP remarks are gone** from Part 9. The labs still draw the line of the world's GDP, as in the other parts.
 
 ### Numbers of the ride (60% coin)
 

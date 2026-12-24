@@ -4608,7 +4608,7 @@ const beliefRow9 = (i) => BELIEF9[i];
 export const EDGES9 = BELIEF9.map((r) => r[0]);
 const WHO9 = [
   { name: "the believer", stake: "265%" },
-  { name: "the half-believer", stake: "132.5%" },
+  { name: "the doubter", stake: "132.5%" },
   { name: "the holder", stake: "100%" },
 ];
 // the chance that gambler j is ahead of the savings account after n years, by the bell curve
@@ -4622,7 +4622,7 @@ const STOPS94 = [1, 2, 3, 5, 7, 10, 15, 20, 25, 34, 50, 75, 100, 150, 200, 300, 
 SPECS["9.4"] = {
   title: "As n grows: three gamblers who believe in an edge of 9.3%",
   note:
-    "The believer stakes 265%, the half-believer 132.5%, and the holder 100%. You choose the true edge: every day of the bag is moved by the same amount, so that its edge per year is the one that you choose. Top: each gambler's money divided by what the savings account would have made of it, for the gambler in the middle, on a log scale. Bottom: the chance that each one is ahead of the savings account, by the bell curve. The years run on a log scale.",
+    "The believer stakes 265%, the doubter half of that, 132.5%, and the holder 100%. You choose the true edge: every day of the bag is moved by the same amount, so that its edge per year is the one that you choose. Top: each gambler's money divided by what the savings account would have made of it, for the gambler in the middle, on a log scale. Bottom: the chance that each one is ahead of the savings account, by the bell curve. The years run on a log scale.",
   n: { label: "Years, n", axis: "years, n", max: 1000, value: 34, stops: STOPS94 },
   params: [E9_SLIDER],
   panels: [

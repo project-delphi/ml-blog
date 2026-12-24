@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 from favgames import sp500 as S
 from favgames.paths import CACHE, WIDGETS
+from favgames.runs import sp500_short_pasts as short
 
 pytestmark = pytest.mark.skipif(
     not S.DAYS.exists(), reason="no cache/sp500-days.csv.gz"
@@ -113,3 +114,24 @@ def test_the_lab_file(days):
     assert np.log1p(extra + bill).sum() == pytest.approx(
         S.play(1.0, days).sum(), abs=2e-3
     )
+
+
+def test_the_stake_of_a_short_past(days, monkeypatch):
+    """Counting the slips of a past gives the stake that the program of the post finds in it."""
+    monkeypatch.setattr(short, "BATCH", 40)
+    found = short.short_pasts(days, years=(2,), pasts=40, seed=3)["years"]["2"]
+    draws = np.random.default_rng(3).integers(
+        0, len(days), (40, 2 * S.PER_YEAR), dtype=np.int32
+    )
+    by_hand = [
+        S.growth(S.best_stake(days.iloc[slips], short.STAKES), days) for slips in draws
+    ]
+    assert found["growth"] == pytest.approx(np.mean(by_hand), abs=2e-4)
+
+
+def test_longer_pasts_do_better():
+    """tbl-cost: the average climbs with the years, and stays below the top of the hill."""
+    cached = json.loads((CACHE / "sp500-short-pasts.json").read_text())
+    growth = [row["growth"] for row in cached["years"].values()]
+    assert growth == sorted(growth) and growth[-1] < cached["top"]
+    assert all(row["error"] < 5e-4 for row in cached["years"].values())
