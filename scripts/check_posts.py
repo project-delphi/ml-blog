@@ -14,7 +14,8 @@
 4. Every post must appear in docs/listings.json, which only a *project*
    render writes. A single-document render publishes the post's own page
    and never touches the site index, so the post is live at its URL and
-   invisible from the home page.
+   invisible from the home page. A long series may take one row there, its
+   landing page. Then each of its parts must be linked from that page.
 
 Invariant 2 is the one that actually bit: the cover-image commits edited
 11 post sources without re-rendering, silently marking their frozen output
@@ -42,6 +43,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 POSTS = ROOT / "posts"
 FREEZE = ROOT / "_freeze" / "posts"
+SERIES = ROOT / "series"
+DOCS_SERIES = ROOT / "docs" / "series"
 LISTINGS = ROOT / "docs" / "listings.json"
 MAKEFILE = ROOT / "Makefile"
 
@@ -206,8 +209,30 @@ def check_categories(cats: list[str], canon: set[str]) -> list[str]:
     return problems
 
 
+PART_SLUG_RE = re.compile(r"^[ \t-]*slug:[ \t]*([\w-]+)", re.M)
+POST_LINK_RE = re.compile(r"""href=["'](?:\.\./)+posts/([\w-]+)/""")
+
+
+def series_slugs(name: str) -> set[str]:
+    """The parts of a series that its *built* landing page links to.
+
+    Both halves are needed. parts.yml alone would pass a part that was added
+    without a project render, and the links alone would pass any post that the
+    landing page happens to mention.
+    """
+    parts, page = SERIES / name / "parts.yml", DOCS_SERIES / name / "index.html"
+    if not (parts.exists() and page.exists()):
+        return set()
+    named = PART_SLUG_RE.findall(parts.read_text())
+    return set(named) & set(POST_LINK_RE.findall(page.read_text()))
+
+
 def listed_slugs() -> set[str] | None:
-    """Read the slugs the built site actually lists, or None if unbuilt."""
+    """Read the slugs the built site actually lists, or None if unbuilt.
+
+    A listing that holds a series' landing page counts for every part which
+    that page links to.
+    """
     if not LISTINGS.exists():
         # docs/ is tracked, so this file is normally present on every
         # clone. Guard anyway: a tree with docs/ deleted should get a
@@ -219,6 +244,8 @@ def listed_slugs() -> set[str] | None:
             parts = item.strip("/").split("/")
             if len(parts) >= 2 and parts[0] == "posts":
                 slugs.add(parts[1])
+            elif len(parts) >= 2 and parts[0] == "series":
+                slugs |= series_slugs(parts[1])
     return slugs
 
 
@@ -229,7 +256,8 @@ def check_listed(slugs: list[str]) -> dict[str, list[str]]:
         return {}
     return {
         f"posts/{slug}/": [
-            "is missing from docs/listings.json, so it is published at its own "
+            "is missing from docs/listings.json (and from the landing page of any "
+            "series listed there), so it is published at its own "
             "URL but absent from the home page and site search. Only a project "
             "render writes the site index -- a single-document `quarto render "
             "posts/<slug>/index.qmd` never touches it. Run "

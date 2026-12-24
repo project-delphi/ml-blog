@@ -1,13 +1,14 @@
 # Favorable Games: shared series assets
 
-Ten posts (`posts/favorable-games-*`) unpack Leo Breiman's paper *Optimal Gambling Systems
+Eleven parts in 65 pages (`posts/favorable-games-*`) unpack Leo Breiman's paper *Optimal Gambling Systems
 for Favorable Games* (1961) for a second-year computer science student. This folder holds
 everything that the posts share.
 
 | Path | What it is |
 |---|---|
-| `parts.yml` | Part order, titles, descriptions, slugs and status |
-| `index.qmd`, `parts.ejs` | The landing page: a Quarto listing of `parts.yml` |
+| `parts.yml` | Part order, titles, descriptions, slugs and status, and one answer per part |
+| `index.qmd`, `parts.ejs` | The landing page: a Quarto listing of `parts.yml`, one row per part. It is the series' only row on the home page |
+| `cover.png` | The landing page's cover. `favgames.runs.series_cover` draws it from the coins of the lab |
 | `references.bib` | The series bibliography |
 | `python/favgames/` | The mathematics (`kelly`, `race`, `dp`, `learners`), the data (`elec`, `sp500`, `leaps`), the figure style, the covers and the R bridge |
 | `python/favgames/runs/` | The long computations. Each one writes its results to `cache/` and the numbers of a lab to `widgets/` |
@@ -18,6 +19,7 @@ everything that the posts share.
 | `widgets/favkit.js` | The models and the drawing helpers of the labs, on top of the site's widget kit |
 | `widgets/check_partN.mjs` | Every claim that a post makes about its lab, tested over all settings of the lab |
 | `checks/partN_prose.py` | Every number that a post writes by hand, computed again |
+| `checks/reading_time.py` | The words that stand open on every page, and the page counts of the landing page's three routes |
 | `checks/run_part.sh`, `run_all.sh`, `page_shots.sh` | All checks and the render of one part; the checks of all parts; a page in a real browser, with pictures |
 | `R/` | The R environment, and the tests that R and Python agree |
 | `edition/` | The paper itself, set anew for the screen. It is part of the series (Ravi, 2026-12-19): the landing page lists it, and Parts 1 and 10 link to it |

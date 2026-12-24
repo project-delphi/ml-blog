@@ -52,7 +52,8 @@ hash-only realign republishes the old prose under a valid-looking record.
   `requirements.txt`;
 - every pinned kernel appears in `make kernels-stub`;
 - no post's frozen output has drifted from its source;
-- every non-draft post appears in `docs/listings.json`;
+- every non-draft post appears in `docs/listings.json`, or is a part of a series whose
+  landing page appears there and links to it;
 - every post's `categories:` come from `scripts/categories.txt`, spelled as that file
   spells them.
 
@@ -133,6 +134,17 @@ format:
   the home-page facets.
 
 ## A series on the home page
+
+**One row for a long series.** The Favorable Games series has 65 pages, and they once
+filled the first 65 rows of the home page and all 20 items of the feed. Now the root
+`index.qmd` lists the landing page, `/series/favorable-games/index.qmd`, and leaves the
+pages out with `!/posts/favorable-games-*/index.qmd`. The landing page therefore carries
+its own `date:`, `categories:`, `image:` and `description:`. The pages stay in search.
+A new page of the series needs no row, but it needs an entry in `parts.yml` and a project
+render: `check-posts` wants a link to it on the built landing page. Do the same for the
+next series that is longer than about ten parts.
+
+A series whose parts have rows of their own follows the rules below.
 
 The home listing sorts by `date desc`, then by `order`, so a series reads Part 1 to
 Part N in place. Give every part of a series the same `date:`, day only with no time of
