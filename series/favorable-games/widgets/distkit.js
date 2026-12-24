@@ -143,6 +143,13 @@ export function describe(key, n, p, o, f) {
       const n4 = big ? r4 + Math.log1p(-4 * Math.exp(r3 - r4) + 6 * Math.exp(r2 - r4) - 3 * Math.exp(-r4)) : Math.log(Math.exp(r4) - 4 * Math.exp(r3) + 6 * Math.exp(r2) - 3);
       skew = held(n3.log - 1.5 * l2, n3.neg);
       kurt = held(n4 - 2 * l2);
+      if (k === 1) {
+        // One toss has two values, so its shape depends on the chances alone. The closed forms
+        // have no rounding noise: on a fair coin the skewness is 0 exactly.
+        const s1 = (q - p) / Math.sqrt(p * q);
+        skew = s1 === 0 ? held(-Infinity) : held(Math.log(Math.abs(s1)), s1 < 0);
+        kurt = held(Math.log(3 + (1 - 6 * p * q) / (p * q)));
+      }
     }
     // z(m) is the mean or more when m is at least k times the share of heads that the mean needs
     m0 = flat ? 0 : f >= 1 ? k : Math.ceil((k * (Math.log(ev) - ld)) / (lu - ld) - 1e-9);
@@ -213,7 +220,8 @@ export function rows(key, n, p, o, f) {
   const spec = varOf(key);
   const val = (s) => fmtValue(key, s);
   const some = d.support.count === 1 ? "1 value" : `${d.support.count.toLocaleString("en-US")} values`;
-  const share = (v) => (v >= 0.9995 ? "1" : v >= 0.01 ? v.toFixed(2) : fmtNumber(v));
+  const share = (v) => (v > 1 - 1e-12 ? "1" : v >= 0.9995 ? "more than 0.999" : v >= 0.995 ? v.toFixed(3) : v >= 0.01 ? v.toFixed(2) : fmtNumber(v));
+  const tie = d.modes.length > 1;
   const noLog = spec.log && f >= 1;
   return {
     d,
@@ -221,15 +229,15 @@ export function rows(key, n, p, o, f) {
       { key: "support", name: "Support", value: d.support.count === 1 ? val(d.support.min) : `${val(d.support.min)} to ${val(d.support.max)}`, words: `the values that it can take: ${some}` },
       { key: "mean", name: "Mean", value: val(d.mean), words: noLog ? "a single tail leaves nothing, and the log of nothing is −∞" : "the average over every way that the tosses can land" },
       { key: "median", name: "Median", value: val(d.median), words: "half of all games end at this value or below it: the gambler in the middle" },
-      { key: "mode", name: "Mode", value: d.modes.map(val).join(" and "), words: `the most likely value: its chance is ${share(d.modeChance)}` },
+      { key: "mode", name: "Mode", value: d.modes.map(val).join(" and "), words: tie ? `the most likely values, which tie: the chance of each is ${share(d.modeChance)}` : `the most likely value: its chance is ${share(d.modeChance)}` },
       { key: "quartiles", name: "Quartiles", value: `${val(d.q1)} and ${val(d.q3)}`, words: "a quarter of all games end at the first or below it, and three quarters at the second or below it" },
       { key: "iqr", name: "Interquartile range", value: spec.unit === "×" ? fmtPure(d.iqr) : val(d.iqr), words: "the second quartile less the first: the width of the middle half" },
-      { key: "variance", name: "Variance", value: fmtPure(d.variance), words: "the mean of the squared distance from the mean, in squared units" },
+      { key: "variance", name: "Variance", value: fmtPure(d.variance), words: noLog ? "none: the mean is −∞" : "the mean of the squared distance from the mean, in squared units" },
       { key: "sd", name: "Standard deviation", value: spec.unit === "×" ? fmtPure(d.sd) : val(d.sd), words: "the square root of the variance: the usual distance from the mean" },
       { key: "cv", name: "Coefficient of variation", value: fmtPure(d.cv), words: spec.log ? "not used for a variable that can be negative" : "the standard deviation divided by the mean" },
-      { key: "skew", name: "Skewness", value: fmtPure(d.skew), words: d.skew === null ? "none: it needs a spread" : "the mean of the cubed distance from the mean, counted in standard deviations: 0 for a balanced shape, above 0 when the long tail is on the right" },
-      { key: "kurt", name: "Kurtosis", value: fmtPure(d.kurt), words: d.kurt === null ? "none: it needs a spread" : "the mean of the fourth power of that distance: 3 for a bell curve, and more when rare values far from the mean carry the variance" },
-      { key: "atMean", name: "Chance of the mean or more", value: fmtChance(d.atMean), words: "the share of all games that end at the mean or above it" },
+      { key: "skew", name: "Skewness", value: fmtPure(d.skew), words: d.skew === null ? (noLog ? "none: the mean is −∞" : "none: it needs a spread") : "the mean of the cubed distance from the mean, counted in standard deviations: 0 for a balanced shape, above 0 when the long tail is on the right" },
+      { key: "kurt", name: "Kurtosis", value: fmtPure(d.kurt), words: d.kurt === null ? (noLog ? "none: the mean is −∞" : "none: it needs a spread") : "the mean of the fourth power of that distance: 3 for a bell curve, and more when rare values far from the mean carry the variance" },
+      { key: "atMean", name: "Chance of the mean or more", value: fmtChance(d.atMean), words: noLog ? "every game: the mean is −∞, and no game ends below that" : "the share of all games that end at the mean or above it" },
     ],
   };
 }

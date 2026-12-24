@@ -89,8 +89,8 @@ introduced, and so do four companion posts. This page gathers the fifteen tables
 look up a random variable without remembering which part it came from. On its own page each table
 has a lab under it, where the same rows move when you press *Play*. If you only want to know what
 a letter stands for, look on the page with [every letter](../letters/). And before the tables,
-[a lab](#whole-distribution) draws the whole distribution of the random variables of Parts 1 and 2:
-every value with its chance.
+[a lab](#whole-distribution) draws the whole distribution of the eight random variables of Part 1,
+at the odds of Part 2: every value with its chance.
 
 **How to read a row.** A *random variable* is a number that chance has not decided yet. Its
 *distribution* says which values it can take, and what the chance of each value is. The first
@@ -146,7 +146,7 @@ has them in one box.
 A table gives a random variable three numbers: its mean, its variance and its standard deviation.
 Three numbers can't show a shape. A fortune that is nearly always small and now and then huge can
 have the same mean as one that hardly moves. So this lab draws the whole distribution of the
-random variables of [Part 1](../../../posts/favorable-games-press-play/) and
+eight random variables of [Part 1](../../../posts/favorable-games-press-play/), at the odds of
 [Part 2](../../../posts/favorable-games-press-play-2/): every value that the random variable can
 take, with its chance. Under the picture it lists what a statistician reads off a distribution: the
 mean, the median, the mode, the quartiles, the variance, the skewness and more.

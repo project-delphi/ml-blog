@@ -206,6 +206,34 @@ for (const n of D.NS)
         if (f < 1) ok(near(num(W.mean), growthAt(f, p, o), 1e-12), `${tag}: the mean of W`);
       }
 
+// --- one toss of a fair coin has no skewness at all: the row reads 0, and never rounding noise ----------
+for (const key of ["H", "V", "W", "Z", "S"])
+  for (const o of D.OS)
+    for (const f of D.FS) {
+      const list = D.rows(key, 1, 0.5, o, f).list;
+      const skew = list.find((r) => r.key === "skew").value;
+      const kurt = list.find((r) => r.key === "kurt").value;
+      ok(key === "W" && f >= 1 ? skew === "–" : skew === "0", `${key}, one toss of a fair coin, o = ${o}, f = ${f}: the skewness reads ${skew}`);
+      ok(key === "W" && f >= 1 ? kurt === "–" : kurt === "1", `${key}, one toss of a fair coin, o = ${o}, f = ${f}: the kurtosis reads ${kurt}`);
+    }
+// no skewness or kurtosis is printed as a power of ten below one: that would be noise around 0
+for (const key of D.VARS.map((v) => v.key))
+  for (const n of D.NS)
+    for (const p of D.PS)
+      for (const o of D.OS)
+        for (const f of D.FS) {
+          const list = D.rows(key, n, p, o, f).list;
+          for (const name of ["skew", "kurt"]) {
+            const value = list.find((r) => r.key === name).value;
+            ok(!/10⁻/.test(value), `${key}, n = ${n}, p = ${p}, o = ${o}, f = ${f}: ${name} reads ${value}`);
+          }
+          // a chance that is not 1 is not printed as 1
+          const mode = list.find((r) => r.key === "mode");
+          const d = D.describe(key, n, p, o, f);
+          ok(!/chance (of each )?is 1(\.0+)?$/.test(mode.words) || d.modeChance > 1 - 1e-12, `${key}, n = ${n}, p = ${p}, o = ${o}, f = ${f}: the mode's words are "${mode.words}", and its chance is ${d.modeChance}`);
+          ok(/tie/.test(mode.words) === d.modes.length > 1, `${key}, n = ${n}, p = ${p}, o = ${o}, f = ${f}: the words say a tie exactly when two values tie`);
+        }
+
 // --- the bars, when values are gathered ---------------------------------------------------------------
 {
   const d = D.describe("N", 1000, 0.5, 2, 0.2);

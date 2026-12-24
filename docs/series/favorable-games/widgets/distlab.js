@@ -179,6 +179,9 @@ function moneyTicks(lo, hi) {
 }
 
 const pct = (v, digits = 1) => `${Number((100 * v).toFixed(digits))}%`;
+// a brink just under 100% is not printed as 100%
+const pctBelow = (v) => (v < 1 && pct(v) === "100%" ? "99.9%" : pct(v));
+const NO_LOG = new Set(["mean", "variance", "sd", "skew", "kurt", "atMean"]);
 
 export function distLab({ key = "Z", n = 100, p = 0.6, o = 2, f = 0.2, odds = true } = {}) {
   const WK = window.WK;
@@ -232,6 +235,7 @@ export function distLab({ key = "Z", n = 100, p = 0.6, o = 2, f = 0.2, odds = tr
   table.appendChild(body);
   const legend = WK.el("p", { class: "fg-dist-legend", text: LEGEND });
   frame.body.append(WK.el("div", { class: "fg-dist-scroll" }, table), legend);
+  typeset(legend);
   let cells = null;
   let lettersOf = null;
 
@@ -244,7 +248,7 @@ export function distLab({ key = "Z", n = 100, p = 0.6, o = 2, f = 0.2, odds = tr
       const tex = LETTERS[state.key][row.key];
       const letters = WK.el("td", { class: "fg-dist-letters", text: tex === undefined ? F`\(${COUNTED}\)` : tex === null ? "–" : F`\(${tex}\)` });
       body.appendChild(WK.el("tr", {}, WK.el("td", {}, WK.el("b", { text: row.name }), words), value, letters));
-      cells[row.key] = { value, words };
+      cells[row.key] = { value, words, letters };
     }
     lettersOf = state.key;
     typeset(body);
@@ -258,6 +262,8 @@ export function distLab({ key = "Z", n = 100, p = 0.6, o = 2, f = 0.2, odds = tr
     for (const row of list) {
       cells[row.key].value.textContent = row.value;
       cells[row.key].words.textContent = row.words;
+      // at a stake of 100% the log of a tail is −∞, and these formulas in letters no longer hold
+      cells[row.key].letters.classList.toggle("fg-dist-off", !!spec.log && f >= 1 && NO_LOG.has(row.key));
     }
     nT.root.classList.toggle("fg-dist-off", !!spec.one);
     // the bet
@@ -269,7 +275,7 @@ export function distLab({ key = "Z", n = 100, p = 0.6, o = 2, f = 0.2, odds = tr
     shown.best.hint.textContent = bet.best === 0 ? "no edge, no bet" : Math.abs(f - bet.best) < 1e-9 ? "your stake is the best one" : `your stake is ${fmtNumber(Number((f / bet.best).toPrecision(3)))} times it`;
     shown.growth.set(f >= 1 ? "none" : (bet.growth > 0 ? "+" : "") + fmtNumber(Number(bet.growth.toPrecision(3))));
     shown.growth.hint.textContent = f >= 1 ? "a single tail takes everything" : bet.growth > 0 ? "a toss: the gambler in the middle grows" : "a toss: the gambler in the middle shrinks";
-    shown.brink.set(bet.best === 0 ? "none" : pct(bet.brink));
+    shown.brink.set(bet.best === 0 ? "none" : pctBelow(bet.brink));
     shown.brink.hint.textContent = bet.best === 0 ? "every stake shrinks your money in a long game" : f > bet.brink ? "your stake is past it" : "your stake is below it";
     // the words above the picture
     const view = bars(d);
@@ -327,10 +333,19 @@ export function distLab({ key = "Z", n = 100, p = 0.6, o = 2, f = 0.2, odds = tr
     } else if (spec.money) {
       const lo10 = x.domain[0] / Math.LN10;
       const hi10 = x.domain[1] / Math.LN10;
-      for (const t of moneyTicks(lo10, hi10)) {
+      let marks = moneyTicks(lo10, hi10);
+      if (marks.length < 2) marks = WK.ticks(lo10, hi10, 4).map((d10) => ({ d: d10, label: fmtNumber(Number(Math.pow(10, d10).toPrecision(2))) }));
+      let right = -Infinity; // where the label before this one ends
+      for (const t of marks) {
         const px = x(t.d * Math.LN10);
+        const words = (spec.unit || "") + t.label;
+        const half = 3.6 * words.length;
+        const atEnd = px + half > W - 2;
+        const from = atEnd ? px - 2 * half : px - half;
+        if (from < right + 8) continue; // no room beside the label before it
+        right = atEnd ? px : px + half;
         chart.appendChild(WK.h("line", { x1: px, x2: px, y1: H - B, y2: H - B + 5, stroke: "ink", "stroke-width": 1 }));
-        text(px, H - B + 18, (spec.unit || "") + t.label);
+        text(px, H - B + 18, words, atEnd ? "end" : "middle");
       }
     } else {
       for (const t of WK.ticks(x.domain[0], x.domain[1], 7)) {
