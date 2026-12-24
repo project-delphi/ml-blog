@@ -2788,7 +2788,7 @@ const LIMITS = [
   ["10.5", { e: 0.025, s: 0.5 }, 3, "goes to 1, slowly", "| goes to 1, slowly |"],
   ["10.6", { t: 1 }, 1, "a growth rate of +0.0337 a year", "| 100% in stocks | **+0.034** | +0.020 |"],
   ["10.6", { t: 1 }, 3, "goes to 1", "| $1 - 3.9 \\times 10^{-22}$ | goes to 1 |"],
-  ["10.6", { t: 1.47 }, 3, "goes to 0", "If you go on, both shares go to 0."],
+  ["10.6", { t: 1.47 }, 3, "goes to 0", "So this share shrinks toward 0: in the long run a mistake costs nearly all of your money, compared with the best split."],
   ["10.7", { g: 0 }, 0, "give or take 0.322", "A year's log lead of the believer over the holder is 0.07495 on average, with a standard deviation of 0.322"],
   ["10.7", { g: 0 }, 2, "goes to 1", "| 0.84 | 0.95 | 0.99 | $1 - 9.8 \\times 10^{-14}$ | goes to 1 |"],
   ["11.1", { p: 0.1, li: 6, f: 0.2 }, 2, "goes to 1", "goes to 1, because $c(f; o)$ is below ${1 - p_i}$"],

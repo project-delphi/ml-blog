@@ -177,8 +177,8 @@ c.holds("at 100% nothing is left", dollar(1.0) == 0)
 c.holds(
     "the first long shot by hand",
     "$0.1 \\times 11 = 1.10$" in c.text
-    and "your edge is 0.1." in c.text
-    and "$0.1/10 = 1\\%$" in c.text,
+    and "your edge is 10 cents on the dollar." in c.text
+    and "$0.10/10 = 1\\%$" in c.text,
 )
 for row in c.table("tbl-longshots"):
     odds = num(row[0])
@@ -286,7 +286,18 @@ for row in c.table("tbl-lens"):
     up = num(row[0])
     c.cell(f"tbl-lens {row[0]}: stocks", up * 1.2 + (1 - up) * 0.8, row[1])
     c.cell(f"tbl-lens {row[0]}: options", up * 20 / 10, row[2])
-c.prose("Here the right price is <>.", 0.5 * 20)
+c.prose("is its **right price**. Here it is <>.", 0.5 * 20)
+c.prose("and \\$1 in options becomes $0.45 \\times 2 = <>$ dollars.", 0.45 * 2)
+c.holds(
+    "tbl-lens in letters: a dollar in stocks and a dollar in options, for every chance",
+    r"$1.2\,p + 0.8\,q = (p + q) + 0.2\,(p - q)$" in c.text
+    and r"$2p = (p + q) + (p - q)$" in c.text
+    and all(
+        math.isclose(1.2 * p + 0.8 * (1 - p), 1 + 0.2 * (2 * p - 1))
+        and math.isclose(2 * p, 1 + (2 * p - 1))
+        for p in (0.45, 0.5, 0.55, 0.6, 0.7)
+    ),
+)
 c.prose(
     "If stocks have an edge of <>, the option has an edge of <>.", 0.04, 0.6 * 2 - 1
 )
@@ -442,6 +453,32 @@ c.holds(
     == [True, False, True],
 )
 c.prose("(In our example, $o_{32} = <>$:", world[2, 1])
+c.prose(
+    "If only one year in ten is quiet, the right price of the option is <>.", 25 * 0.45
+)
+c.holds(
+    "with one quiet year in ten the program buys options without an edge",
+    best(world, np.array([0.45, 0.10, 0.45]))[2] > 0
+    and "the program buys options even without an edge, for the insurance in them."
+    in c.text,
+)
+for quiet in (0.20, 0.25, 0.30):
+    for edge in (0, 0.01, 0.025, 0.04):
+        up = (1 - quiet) / 2 + 2 * edge
+        split = best(world, np.array([1 - quiet - up, quiet, up]))
+        c.holds(
+            f"a quiet chance of {quiet:.0%}, an edge of {edge:.1%}: no option while the stocks can be paid for",
+            split[2] == 0 and split[1] < 1,
+        )
+swing_stocks, swing_options = (
+    math.sqrt(second @ (world @ same[name]) ** 2 - (second @ world @ same[name]) ** 2)
+    for name in ("stocks", "options")
+)
+c.holds(
+    f"tbl-same: with the option your money swings more ({swing_options:.3f} against {swing_stocks:.3f})",
+    swing_options > swing_stocks
+    and "For the same average, more swing means less growth." in c.text,
+)
 c.prose("**With an edge of <>,** half of your money goes into stocks.", 0.025)
 c.prose("**With an edge of <>,** all your money is in stocks.", 0.05)
 c.prose("**With an edge of <> or <>,** you would like to have more stocks", 0.075, 0.10)
@@ -632,7 +669,7 @@ c.prose(
     printed[2][1] - printed[0][1],
 )
 c.prose(
-    "you get <> and not <>. This mistake costs you <>.",
+    "you get <> and not <>. This mistake costs you <>, more than twice as much.",
     option_row[0],
     stock_row[0],
     printed[0][0] - printed[2][0],
@@ -866,8 +903,12 @@ quiet = ended[known & (before <= before[known].quantile(1 / 3))].to_numpy()
 quiet_price = 100 * np.maximum(quiet / quiet.mean() - 1, 0).mean()
 c.holds(
     "a low price is no bargain: after a quiet year the right price is below the $5.45 of January 2018",
-    quiet_price < 100 * january.cost[2018] < 100 * RIGHT
-    and "A low price is no bargain if the Market expects a quiet year, and the Market is right."
+    quiet_price < 100 * january.cost[2018] < 100 * RIGHT,
+)
+c.holds(
+    "a low price doesn't say which way: the same move up would have paid more than the price",
+    100 * abs(moves[2018]) > 100 * january.cost[2018]
+    and "A low price only says that the Market expects a small move. It doesn't say which way."
     in c.text,
 )
 for share in (0.1, 0.2, 0.25):
@@ -1333,7 +1374,7 @@ c.prose(
     about=True,
 )
 c.prose(
-    r"so the Market expected about <>. The fund moved by <>, a little further than the price paid for. The seller keeps the price and loses half of the move, $11.42 - 12.40 = <>$ dollars.",
+    r"so the Market expected about <>. The fund moved by <>, a little further than that. The seller keeps the price and loses half of the move, $11.42 - 12.40 = <>$ dollars.",
     2 * 100 * january.cost[2023],
     100 * 0.248,  # the 24.8% of the exercise
     11.42 - 12.40,
@@ -1471,8 +1512,12 @@ CLOSER = "Never. Mind. The. Prize. Ask. What. The. Price. Expects."
 c.holds("the closer has 9 words", CLOSER in c.text and len(CLOSER.split()) == 9)
 
 # --- 10.8: how much of your money belongs in an option ----------------------------------------------------
-c.prose("An option that costs <> for a fund of \\$100 pays for a move of <>.", 8, 2 * 8)
-c.prose("In the years since 1993 the fund moved by about <> on average,", round(move))
+c.prose(
+    "An option that costs <> for a fund of \\$100 pays for a move of <>, twice its price.",
+    8,
+    2 * 8,
+)
+c.prose("For the years since 1993 that is a move of about <> on average.", round(move))
 c.holds("the bag of years begins in 1993", days.index[0].year == 1993)
 pays_something = [(b / b.mean() * 1.047 > 1).mean() for b in (years, wild)]
 c.prose(
@@ -1490,7 +1535,10 @@ c.prose(
     0.20 * 6,
     0.20 * 7,
 )
-c.prose("The 18 Januaries said <>. In both bags this stake shrinks your money.", top)
+c.prose(
+    "The 18 Januaries said <>. With half the edge of the past, this stake shrinks your money in both bags.",
+    top,
+)
 SIX = {
     "All in the savings account": np.array([1, 0, 0]),
     "100% in stocks": np.array([0, 1, 0]),
@@ -1559,6 +1607,10 @@ def mean_sd(values, chances):
 
 c.cell("tbl-rv: slips", len(january), "18")
 c.cell("tbl-rv: slips that say $0", int((january.option == 0).sum()), "5")
+c.holds(
+    "tbl-rv: \\$0 has the chance 5/18",
+    "(Five slips say \\$0, so the option pays nothing with the chance 5/18.)" in c.text,
+)
 c.cell("tbl-rv: the largest option slip", january.option.max(), "4.29")
 c.cell("tbl-rv: mean of the option's dollar", january.option.mean(), "1.75")
 c.cell("tbl-rv: sd of the option's dollar", january.option.std(ddof=0), "1.34")
@@ -1615,9 +1667,10 @@ for a, times in ((10, 10), (20, 5), (40, 2.5)):
             and math.isclose(option_edge, times * stocks_edge),
         )
 c.holds(
-    "the three magnifications are in the post",
-    "ten times for the calm fund, five times for ours, and two and a half times for the wild one"
-    in c.text,
+    "the three magnifications are in the post: the $50 of stocks over the price",
+    "For \\$5 the calm option holds \\$50 in stocks, ten times its price. Ours holds five times its price, and the wild one two and a half times."
+    in c.text
+    and [50 / (a / 2) for a in (10, 20, 40)] == [10, 5, 2.5],
 )
 c.cell("the square root of 18", math.sqrt(18), "4.24")
 c.cell("sd of the mean of 18 slips", january.option.std(ddof=0) / math.sqrt(18), "0.32")
@@ -1828,6 +1881,7 @@ c.prose(
     about=True,
 )
 c.holds("10.1: the middle slip is about 1.75 too", round(MID1, 2) == 1.75)
+c.prose("(The gambler in the middle happens to hold the same <>.)", MID1)
 c.prose(
     "All in the option, a dollar becomes \\$<> on average, and <> of the gamblers hold anything.",
     EO,
@@ -2156,7 +2210,14 @@ c.holds(
     2 * seller4(10, 0) + seller4(10, 1) == 0
     and abs(seller4(10, 1 / 3)) < 1e-12
     and math.isclose((2 * 10 + 40) / 3, 20)
-    and "in such years the fund moves by \\$20 on average" in c.text,
+    and "Then the fund moves by \\$20 on average, which is just twice your price."
+    in c.text,
+)
+c.holds(
+    "10.4: with one wild year in four the seller has the edge, and 60% lost in a wild year shrinks their money",
+    seller4(10, 0.25) > 0
+    and 0.75 * math.log(1 + 0.6 * 5 / 10) + 0.25 * math.log(1 - 0.6) < 0
+    and "a wild year costs them 60% of their money" in c.text,
 )
 c.prose(
     "What if two years in five are wild? Then the fund moves by <> on average, and <> is too little. After one year you are ahead with a chance of <> all the same",
@@ -2410,6 +2471,49 @@ c.holds(
     and abs(math.exp(-34 * 0.0116) - 2 / 3) < 0.01,
 )
 c.prose("The right price is \\$<>.", price6(BAG6), about=True)
+# --- the fresh readers (2026-12-24): the seller, the condition on the quiet years, the turning point ---
+c.prose("so they tell us no more than <> separate years would.)", len(days) // 252)
+c.prose(
+    "if the fund falls to <>, you lose $65/2 - 8 = <>$ dollars on an option that you sold for <>.",
+    35,
+    65 / 2 - 8,
+    8,
+)
+c.holds(
+    "10.6: in the old bag the seller has the edge, and no slip of it falls to $35",
+    100 * np.abs(BAG6 / BAG6.mean() - 1).mean() < 16
+    and 100 * (BAG6 / BAG6.mean()).min() > 40
+    and 100 * (WILD6 / WILD6.mean() * 1.047).min() < 35.5,
+)
+
+
+def mistakes6(t, edge=0.047):
+    """What too few and too many options cost, if the wilder bag is t times as wild."""
+    w = L.wilder(BAG6, t)
+    few = (logs6(w, SPLITS6["opt20"], edge) - logs6(w, SPLITS6["stocks"], edge)).mean()
+    many = (
+        logs6(BAG6, SPLITS6["stocks"], edge) - logs6(BAG6, SPLITS6["opt20"], edge)
+    ).mean()
+    return few, many
+
+
+TURN6 = brentq(lambda t: mistakes6(t)[0] - mistakes6(t)[1], 1.47, 2.0)
+turned = L.wilder(BAG6, TURN6)
+c.prose(
+    "From an average move of about <> on, too few options is the costlier mistake.)",
+    100 * np.abs(turned / turned.mean() - 1).mean(),
+    about=True,
+)
+c.holds(
+    f"10.6: before that, too many options is the costlier one, over the whole range of the lab (turns at x{TURN6:.2f})",
+    TURN6 > 1.6
+    and all(mistakes6(t)[0] < mistakes6(t)[1] for t in (1.0, 1.2, 1.47, 1.6)),
+)
+c.prose(
+    "(Without rounding, the two lose <> and <> a year against the stocks.)",
+    M_OLD,
+    F_OLD,
+)
 MU6 = {t6: {k: logs6(L.wilder(BAG6, t6) if t6 != 1 else BAG6, s).mean() for k, s in SPLITS6.items()} for t6 in (1, 1.47, 1.33)}  # fmt: skip
 c.prose(
     "The gambler in the middle with 100% in stocks holds ×<>, the one with 20% in options ×<>, and the chance that stocks are ahead is <>.",
@@ -2419,7 +2523,7 @@ c.prose(
     about=True,
 )
 c.prose(
-    "After 34 years, as long as our data, too many options have left the gambler in the middle <> cents for every dollar of the best split. With the other mistake it is <> cents.",
+    "After 34 years, as long as our data, it has left the gambler in the middle <> cents for every dollar of the best split. With the other mistake it is <> cents.",
     100 * math.exp(-34 * M_OLD),
     100 * math.exp(-34 * M_WILD),
     about=True,
