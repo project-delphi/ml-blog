@@ -81,6 +81,9 @@ export function fmtMoney(x) {
   return "$" + x.toFixed(2);
 }
 
+// a ratio above 1 as a reader would say it: 1.01, 3.4, 12
+const times = (x) => x.toFixed(x < 2 ? 2 : x < 10 ? 1 : 0);
+
 // What the lab says when a game is over.
 export function verdict(game) {
   const r = result(game);
@@ -89,7 +92,7 @@ export function verdict(game) {
     return `You went broke on toss ${tossesSoFar(game)}. Kelly could go on, and ended with ${theirs}.`;
   if (r.how === "level") return "You bet as Kelly did on every toss, so you ended level.";
   if (r.how === "ahead")
-    return `You ended ahead of Kelly this time. A game of ${game.rules.tosses} tosses is short enough for luck to do that. Play again, and see how often you stay ahead.`;
+    return `You ended ahead of Kelly this time, with ${times(moneyNow(game) / r.kelly[r.kelly.length - 1])} times as much money. In a game of ${game.rules.tosses} tosses luck can do that. Play again, and see how often you end ahead, and by how much.`;
   return "Kelly ended ahead of you, on the same heads and tails. Only the bets were different.";
 }
 

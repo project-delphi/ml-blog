@@ -9,7 +9,7 @@ dollar. Two chances describe the ride:
   below it, of the most that the gambler had held until then.
 
 Both are exact. The chances go forward toss by toss, and the games that reach the line are
-taken out and added up. Page 1.4 prints them, page 4.2 proves the bounds x and x^3, and
+taken out and added up. Page 1.5 prints them, page 4.2 proves the bounds x and x^3, and
 `widgets/nkit.js` works out the first one again for the lab.
 """
 

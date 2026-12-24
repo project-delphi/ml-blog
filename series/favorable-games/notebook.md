@@ -414,7 +414,7 @@ pilot. **Ravi on the pilot, 2026-12-20: "So much better, keep going like this."*
 and Parts 2 to 10 are cut the same way, one commit for each part. The list of what is cut is under
 "Progress of the split" below.
 
-**Part 1, in five pages** (words from `scripts/wordcount.py`: the body, then the boxes with the captions,
+**Part 1, in five pages** (six since 2026-12-24, see "The lighter pass"; words from `scripts/wordcount.py`: the body, then the boxes with the captions,
 open and closed, then the total):
 
 | Page | Slug | Title | Body | Boxes | Total |
@@ -508,7 +508,7 @@ before it. Commit one part at a time.
 
 | Part | Pages | Commit |
 |---|---|---|
-| 1 | 1.1 `favorable-games-wealthy-friend`, 1.2 `favorable-games-growth-rate`, 1.3 `favorable-games-stake-your-edge`, 1.4 `favorable-games-growth-beats-luck`, 1.5 `favorable-games-press-play` | `f7c1c466` |
+| 1 | 1.1 `favorable-games-wealthy-friend`, 1.2 `favorable-games-growth-rate`, 1.3 `favorable-games-stake-your-edge`, 1.4 `favorable-games-growth-beats-luck`, 1.5 `favorable-games-the-ride` (since 2026-12-24), 1.6 `favorable-games-press-play` | `f7c1c466` |
 | 2 | 2.1 `favorable-games-fractions` (Edge Over Profit), 2.2 `favorable-games-the-brink` (Twice the Best Stake Is Too Much), 2.3 `favorable-games-one-bet-at-a-time` (One Bet at a Time), 2.4 `favorable-games-press-play-2` (Press Play: Any Odds, with a Cut) | `2dc00c45` |
 | 3 | 3.1 `favorable-games-fatou` (A Mean in Fewer and Fewer Hands), 3.2 `favorable-games-no-debt` (Without Debt, the Long Run Cannot Beat the Mean), 3.3 `favorable-games-fair-against-kelly` (Against Kelly, No Bet Is Better Than Fair), 3.4 `favorable-games-big-lead` (A Big Lead over Kelly Is Always Unlikely), 3.5 `favorable-games-press-play-3` (Press Play: Your Ratio to Kelly) | `e4a4d357` |
 | 4 | 4.1 `favorable-games-martingales` (Fold the Tree), 4.2 `favorable-games-freeze-a-lead` (Freeze a Lead), 4.3 `favorable-games-the-trader` (A Trader Who Buys Low and Sells High), 4.4 `favorable-games-ratio-settles` (So the Ratio Settles), 4.5 `favorable-games-press-play-4` (Press Play: Leads, Freezes and Climbs) | `797b4f1f` |
@@ -1095,7 +1095,9 @@ local commit per step or part. Nothing is pushed until Ravi says so.
 - [x] Steps 3 to 5 on Part 1, the pilot. Open prose 13,600 words, from 17,800. New: the betting game that opens
       1.1 (`betgame.js`, `betkit.js`), and *the ride* on 1.4 with its proof on 4.2 (`favgames/ride.py`): how deep
       the money falls on the way up, and why half of the best stake is so much calmer
-- [ ] Simulated readers on the pilot, reports in `notes/`
+- [x] Simulated readers on the pilot, reports in `notes/reviews-2026-12-24/`
+- [x] Part 1, version 2, from their findings: six pages. 1.5 `favorable-games-the-ride` is new, with the ride lab
+      (`ridelab.js`, `ridekit.js`, `check_ridelab.mjs`)
 - [ ] The other parts, one commit each. Leave the n section open on 4.1, 5.2, 5.6, 8.1, 9.3, 9.5, 9.7, 10.4,
       10.7, 11.1 and 11.2, where it carries a new idea
 - [ ] Part 3 opens with 3.3 and 3.4, then 3.1 and 3.2. In Part 5, 5.4 and 5.5 follow 5.1. The farewell moves
@@ -1117,7 +1119,7 @@ This replaces "The shape, on every story page" of the second pass.
   because many readers never opened that box.
 - **The exercises can be solved from the open text.**
 - **A part's last page starts with its answer:** what to do, then the part in five lines, then the table, then the lab.
-- `x` is a value of a random variable. On 1.4 and 4.2 it is a share of the starting money that your money may fall to.
+- `x` is a value of a random variable. On 1.5 and 4.2 it is a share of the starting money that your money may fall to.
 
 ### Numbers of the ride (60% coin)
 
@@ -1136,3 +1138,39 @@ both). Exact recursion, simulation and the lab agree.
 `PYTHONPATH=series/favorable-games/python:series/favorable-games/checks` for every render and check here.
 `checks/run_all.sh` also runs the n labs and the betting game. `checks/page_steps.py` tests every link into a closed box
 and measures the page again with all boxes open. The game with real clicks: `checks/steps-betgame.json`.
+
+### What the four readers of the pilot found, and what follows (2026-12-24)
+
+Reports and briefs: `notes/reviews-2026-12-24/`. One read 1.1 to 1.5 in order with the boxes shut, one read 1.4 cold, one only
+wanted to use the rule, and one checker tried to break every sentence that compares, ranks or advises. The open text stands on
+its own as an argument: every exercise and all seven new problems could be done with the boxes shut. What failed:
+
+1. **1.4 was two pages in one**, and its best advice (half of the best stake) came after the algebra. All three readers said
+   so. Part 1 gets six pages: 1.4 keeps growth against luck, the new **1.5 `favorable-games-the-ride`** ("How Deep You Fall, and
+   What to Do") has the ride and the four rules, and Press Play is **1.6**, a workbench. Every later page says "Part 1.5" once, for
+   the table of letters: change it to 1.6 when that page is edited, and grep at the end.
+2. **The lesson on random variables stopped 1.1.** It moves to 1.2, on that page's own example, with the plank redrawn for the
+   log factor at two stakes.
+3. **"What you need" was a wall of symbols.** At most about 130 words, only what the open text uses, words before letters.
+4. **The coin lab came three times.** One open lab a page: the game on 1.1, the coin lab on 1.3, the ride lab on 1.5.
+5. **Advice without its conditions.** "Three quarters of the growth" is the growth *rate* (after 500 tosses the middle holds
+   ×1,846 at half the stake against ×23,571). "The brink is at twice your edge" holds only near a fair coin. "About a hundred tosses" is our
+   coin's number. "Judge a plan by the middle" is not enough: ask also how deep it falls. A stake of 100% has no growth rate.
+   *The same wording still stands in Parts 8 and 9*: `log-loss` ("earns three quarters"), `wrong-belief`, `follow-the-risk`, `the-test`,
+   `press-play-9`, and in `parts.yml` for 9.4 ("halves the ride"). Fix each when its part is done.
+6. **The landing page gave an unsafe rule**: no word that the chances must be known, none on the ride, and an "edge" that is wrong
+   at other odds.
+
+**What version 2 of Part 1 did about it.**
+
+- **One question a page.** 1.1 whom to ask (play, the crowd, the gambler in the middle, why good bets can lose). 1.2 one number
+  for a stake (logs, then random variable, distribution and mean on that page's own example). 1.3 the hill and its brink. 1.4
+  growth against luck and nothing else. 1.5 the ride, half the stake, the four rules. 1.6 the workshop.
+- **A pair of a head and a tail costs $f^2$** is the reason for the brink on 1.3, and the billionaire in the café is the reason
+  to leave the average on 1.1. The readers liked both best, so they stay in the open text.
+- **Open labs:** the game (1.1), the average steps (1.2), the coin lab with the hill (1.3), growth and luck (1.4), the ride (1.5), the
+  play lab (1.6). The coin lab without the hill and without the mean is on the landing page only.
+- **The lab of the ride** opens with the game of the figure: NumPy's draws, cut to four digits (cut and not rounded, because
+  rounding moved a toss across a multiple of 0.01). `part1_prose.py` checks that the two are the same.
+- **Say "grows about three quarters as fast"**, and never "keeps three quarters of the growth". Say "in a long game" with the
+  brink and with the best stake, and "at even money" with the two ceilings $x$ and $x^3$.

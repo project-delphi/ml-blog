@@ -135,8 +135,8 @@ format:
 
 ## A series on the home page
 
-**One row for a long series.** The Favorable Games series has 65 pages, and they once
-filled the first 65 rows of the home page and all 20 items of the feed. Now the root
+**One row for a long series.** The Favorable Games series has 66 pages, and they once
+filled the first screens of the home page and all 20 items of the feed. Now the root
 `index.qmd` lists the landing page, `/series/favorable-games/index.qmd`, and leaves the
 pages out with `!/posts/favorable-games-*/index.qmd`. The landing page therefore carries
 its own `date:`, `categories:`, `image:` and `description:`. The pages stay in search.

@@ -283,7 +283,7 @@ export function chanceBehind(n, f, p, o = 2) {
   return { p: t.q, q: t.p, logp: t.logq, logq: t.logp };
 }
 
-// Part 1.4: the chance that your money has been down to the share x of the start at some time in
+// Part 1.5: the chance that your money has been down to the share x of the start at some time in
 // the first n tosses, for every n up to N, as { gone, left } with left = 1 - gone. The chances of
 // every number of heads go forward toss by toss, and those that fall to x are taken out. The rest
 // is added up on its own, so that a chance close to 1 keeps its digits. For stakes below 1.
@@ -330,6 +330,87 @@ export function downCurve(f, p, x, N = 10000) {
 
 export function chanceDown(n, f, p, x) {
   const { gone, left } = downCurve(f, p, x);
+  return { p: gone[n], q: left[n], logp: Math.log(gone[n]), logq: Math.log(left[n]) };
+}
+
+// Part 1.5: the chance that within the first n tosses the money has fallen to the share x of the
+// most that you had held until then, for every n up to N, as { gone, left }. Every new high starts
+// the count again, so one stretch is followed toss by toss, from a high until it reaches the next
+// high or the line. By k tosses after the high only the number of heads matters. The stretches are
+// then put end to end: high[m] is the chance of a new high at toss m, with no fall before it.
+let fallMemo = { key: "", value: null };
+export function fallCurve(f, p, x, N = 10000) {
+  const key = [f, p, x, N].join();
+  if (fallMemo.key === key) return fallMemo.value;
+  const gone = new Float64Array(N + 1);
+  const left = new Float64Array(N + 1).fill(1);
+  if (f > 0) {
+    const a = Math.log1p(f);
+    const b = Math.log1p(-f);
+    const lx = Math.log(x) + 1e-12;
+    const up = []; // up[k]: the stretch ends at a new high on its toss k
+    const fell = [0]; // fell[k]: it has reached the line by toss k
+    const live = [1]; // live[k]: it is still going after toss k
+    let dist = new Float64Array(N + 2);
+    dist[0] = 1;
+    let lo = 0;
+    let hi = 0;
+    let down = 0;
+    for (let k = 1; k <= N && live[k - 1] > 1e-80; k++) {
+      let rose = 0;
+      let rest = 0;
+      hi += 1;
+      let first = -1;
+      let last = -1;
+      for (let h = hi; h >= lo; h--) {
+        const chance = p * (h > 0 ? dist[h - 1] : 0) + (1 - p) * dist[h];
+        const money = h * a + (k - h) * b;
+        dist[h] = 0;
+        if (money >= -1e-12) rose += chance;
+        else if (money <= lx) down += chance;
+        else {
+          dist[h] = chance;
+          rest += chance;
+          if (last < 0) last = h;
+          first = h;
+        }
+      }
+      up[k] = rose;
+      fell[k] = down;
+      live[k] = rest;
+      if (last < 0) break;
+      lo = first;
+      hi = last;
+    }
+    const K = live.length - 1;
+    const high = new Float64Array(N + 1);
+    const highs = new Float64Array(N + 1); // highs[m] = high[0] + ... + high[m]
+    high[0] = 1;
+    highs[0] = 1;
+    for (let n = 1; n <= N; n++) {
+      let s = 0;
+      for (let k = 1; k <= Math.min(n, K); k++) s += up[k] * high[n - k];
+      high[n] = s;
+      highs[n] = highs[n - 1] + s;
+      // a stretch older than K tosses is over: it rose, and is counted in high, or it fell
+      let g = n > K ? fell[K] * highs[n - K - 1] : 0;
+      let l = 0;
+      for (let k = 0; k <= Math.min(n, K); k++) {
+        l += live[k] * high[n - k];
+        g += fell[k] * high[n - k];
+      }
+      gone[n] = g;
+      left[n] = l;
+    }
+  }
+  fallMemo = { key, value: { gone, left } };
+  return fallMemo.value;
+}
+
+export function chanceFall(n, f, p, x) {
+  const { gone, left } = fallCurve(f, p, x);
+  // past this a double has lost its digits
+  if (left[n] < 1e-290) return { p: 1, q: 0, logp: 0, logq: -Infinity };
   return { p: gone[n], q: left[n], logp: Math.log(gone[n]), logq: Math.log(left[n]) };
 }
 
@@ -399,8 +480,8 @@ SPECS["1.2"] = {
       },
       hline: 0,
       series: [
-        { label: "the growth rate μ(f; p)", colour: "c2", f: (n, P) => coinGrowth(P.f, P.p) },
-        { label: "log of the mean factor", colour: "c3", dash: true, f: (n, P) => Math.log1p((2 * P.p - 1) * P.f) },
+        { label: "the growth rate μ(f; p)", colour: "c3", f: (n, P) => coinGrowth(P.f, P.p) },
+        { label: "log of the mean factor", colour: "c2", dash: true, f: (n, P) => Math.log1p((2 * P.p - 1) * P.f) },
       ],
     },
     {
@@ -470,11 +551,11 @@ SPECS["1.3"] = {
 };
 
 SPECS["1.4"] = {
-  title: "As n grows: growth, luck, and the falls on the way",
+  title: "As n grows: growth pulls away from luck",
   note:
-    "Top: the gambler in the middle, e^(nμ), and the band of luck, e^(nμ ± σ√n), which holds about two gamblers in three, on a log scale. The dashed line is the starting dollar. The money axis fits the band up to the n that you choose, and the dotted line, once the band reaches it, is what the whole world produced in 2025. Bottom: the chance that you are behind where you started after n tosses, and the chance that at some time in those n tosses you have been down to the share x of what you started with, or less. The tosses run on a log scale.",
+    "Top: the gambler in the middle, e^(nμ), and the band of luck, e^(nμ ± σ√n), which holds about two gamblers in three, on a log scale. The dashed line is the starting dollar. The money axis fits the band up to the n that you choose, and the dotted line, once the band reaches it, is what the whole world produced in 2025. Bottom: the chance that you are behind where you started after n tosses. The tosses run on a log scale.",
   n: { label: "Tosses, n", max: 10000, value: 100 },
-  params: [P_SLIDER, F_SLIDER(0.2, 0.6), { key: "x", label: "Down to a share, x", min: 0.05, max: 0.95, step: 0.05, value: 0.5, fmt: two }],
+  params: [P_SLIDER, F_SLIDER(0.2, 0.6)],
   panels: [
     {
       kind: "log",
@@ -487,10 +568,7 @@ SPECS["1.4"] = {
     {
       kind: "prob",
       label: "chance",
-      series: [
-        { label: "behind the start", colour: "c1", f: (n, P) => chanceBehind(n, P.f, P.p).p },
-        { label: "have been down to x at some time", colour: "c3", dash: true, f: (n, P) => chanceDown(n, P.f, P.p, P.x).p },
-      ],
+      series: [{ label: "behind the start", colour: "c1", f: (n, P) => chanceBehind(n, P.f, P.p).p }],
     },
   ],
   tiles: [
@@ -515,10 +593,35 @@ SPECS["1.4"] = {
       value: (n, P) => fmtChance(chanceBehind(n, P.f, P.p)),
       limit: (P) => (P.f <= 0 ? "stays 0" : toward(coinGrowth(P.f, P.p), "goes to 0", "goes to 1", "stays near ½")),
     },
+  ],
+};
+
+SPECS["1.5"] = {
+  title: "As n grows: two ways to be down",
+  note:
+    "The chance that at some time in the first n tosses you have been down to the share x of the money that you started with, and the chance that your money has fallen to the share x of the most that you had held until then. Neither can ever go down, because what has happened has happened. The tosses run on a log scale.",
+  n: { label: "Tosses, n", max: 10000, value: 100 },
+  params: [P_SLIDER, F_SLIDER(0.2, 0.6), { key: "x", label: "Down to a share, x", min: 0.05, max: 0.95, step: 0.05, value: 0.5, fmt: two }],
+  panels: [
     {
-      label: "Chance of having been down to x",
+      kind: "prob",
+      label: "chance",
+      series: [
+        { label: "down to x of the start", colour: "c1", f: (n, P) => chanceDown(n, P.f, P.p, P.x).p },
+        { label: "down to x of the most held", colour: "c3", dash: true, f: (n, P) => chanceFall(n, P.f, P.p, P.x).p },
+      ],
+    },
+  ],
+  tiles: [
+    {
+      label: "Chance of having been down to x of the start",
       value: (n, P) => fmtChance(chanceDown(n, P.f, P.p, P.x)),
       limit: (P) => (P.f <= 0 ? "stays 0" : toward(coinGrowth(P.f, P.p), "rises, then levels off", "goes to 1", "goes to 1")),
+    },
+    {
+      label: "Chance of a fall to x of the most held",
+      value: (n, P) => fmtChance(chanceFall(n, P.f, P.p, P.x)),
+      limit: (P) => (P.f <= 0 ? "stays 0" : "goes to 1"),
     },
   ],
 };

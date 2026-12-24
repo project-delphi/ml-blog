@@ -1,7 +1,7 @@
 // Checks the numbers Part 1's prose quotes from its widget, "One coin, a hundred
 // gamblers", and sweeps every slider setting the widget allows for NaN or Infinity.
 //   node series/favorable-games/widgets/check_part1.mjs
-// The widget is coinLab() in coinlab.js. Part 1.1 shows it without the growth curve, and
+// The widget is coinLab() in coinlab.js. The series page shows it without the growth curve, and
 // Part 1.3 with it. It calls labSummary(p, f) with its defaults (100 gamblers, 500 tosses,
 // seed 1961), so this script sees exactly what a reader sees.
 import * as K from "./favkit.js";

@@ -1,6 +1,6 @@
 # Favorable Games: shared series assets
 
-Eleven parts in 65 pages (`posts/favorable-games-*`) unpack Leo Breiman's paper *Optimal Gambling Systems
+Eleven parts in 66 pages (`posts/favorable-games-*`) unpack Leo Breiman's paper *Optimal Gambling Systems
 for Favorable Games* (1961) for a second-year computer science student. This folder holds
 everything that the posts share.
 
@@ -20,6 +20,7 @@ everything that the posts share.
 | `widgets/check_partN.mjs` | Every claim that a post makes about its lab, tested over all settings of the lab |
 | `widgets/nlab.js`, `nkit.js`, `check_nlab.mjs` | The labs that follow the number of tosses, one spec per page, and every number that a page quotes from them |
 | `widgets/betgame.js`, `betkit.js`, `check_betgame.mjs` | The betting game that opens page 1.1. `checks/steps-betgame.json` plays it with real clicks |
+| `widgets/ridelab.js`, `ridekit.js`, `check_ridelab.mjs` | The lab of page 1.5, which follows one game and shows how deep it falls |
 | `checks/partN_prose.py` | Every number that a post writes by hand, computed again |
 | `checks/reading_time.py` | The words that stand open on every page, and the page counts of the landing page's three routes |
 | `checks/run_part.sh`, `run_all.sh`, `page_shots.sh` | All checks and the render of one part; the checks of all parts; a page in a real browser, with pictures |

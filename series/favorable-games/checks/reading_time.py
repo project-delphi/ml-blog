@@ -27,8 +27,8 @@ ENTRY = re.compile(r"^- part: ([\d.]+)\n(?:  .*\n)*?  slug: ([\w-]+)", re.M)
 
 # The routes of the landing page's table, in its order. A whole number is a whole part.
 ROUTES = {
-    "use the rule": "1.1 1.2 1.3 1.4 2.1 2.2 8.1 8.2 8.3 8.4 8.6 9.1 9.2 9.3 9.4 9.7",
-    "see why nobody gets far ahead of it": "1 3 4",
+    "use the rule": "1.1 1.3 1.5 2.1 2.2 8.1 8.2 8.3 8.4 8.6 9.1 9.2 9.3 9.4 9.7",
+    "see why hardly anyone gets far ahead of it": "1 3 4",
     "read all of it": "1 2 3 4 5 6 7 8 9 10 11",
 }
 
