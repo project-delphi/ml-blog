@@ -5251,7 +5251,7 @@ SPECS["11.1"] = {
     "The long shot wins with the chance p. You lay it at the lay odds: a dollar that you put up as liability becomes lay odds / (lay odds − 1) dollars if the long shot loses, and nothing if it wins. You put up the share f of your money every time. Top: the mean of what a dollar becomes, the gambler in the middle, and the gambler in the middle at Kelly's share, on a log scale. The dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the chance of being ahead of your starting dollar, and the chance that you have won every lay so far. The bets run on a log scale.",
   n: { label: "Bets, n", axis: "bets, n", max: 10000, value: 10 },
   params: [
-    { key: "p", label: "Your chance that the long shot wins, p", min: 0.01, max: 0.5, step: 0.01, value: 0.1, fmt: two },
+    { key: "p", label: "Chance that the long shot wins, p", min: 0.01, max: 0.5, step: 0.01, value: 0.1, fmt: two },
     { key: "li", label: "Lay odds", min: 0, max: LAYS11.length - 1, step: 1, value: 6, fmt: (i) => String(LAYS11[i]) },
     { key: "f", label: "Your share, f", min: 0.01, max: 0.99, step: 0.01, value: 0.2, fmt: pct },
   ],

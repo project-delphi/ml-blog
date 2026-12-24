@@ -1110,11 +1110,10 @@ local commit per step or part. Nothing is pushed until Ravi says so.
 - [x] Part 8 ends with half of the bet (see "Part 8 listens to the Market")
 - [x] Part 9 gives five rules for the stock market (see "Part 9 stays on the left side of the hill")
 - [x] Part 10 says how much of your money belongs in an option (see "Part 10 turns a price into a move")
-- [ ] The other parts, one commit each. Leave the n section open on 8.1, 9.3, 9.5, 9.7, 10.4, 10.7, 11.1 and
-      11.2, where it carries a new idea (or bring that idea into the open text)
+- [x] Part 11 bets on both sides and says goodbye (see "Part 11 bets on both sides")
 - [x] Part 3 in a new order, and its answer comes first: 3.1 `favorable-games-fair-against-kelly`, 3.2 `favorable-games-big-lead`,
       3.3 `favorable-games-fatou`, 3.4 `favorable-games-no-debt`, 3.5 the lab page (see "Part 3 in its new order")
-- [ ] The farewell moves from 10.8 to 11.4. Slugs stay
+- [x] The farewell moved from 10.8 to 11.4
 
 ### The shape of a page now
 
@@ -1310,6 +1309,27 @@ $\mathbb{E}[x - 100] = 0$, so $\mathbb{E}[(x - 100)^+] = \mathbb{E}|x - 100|/2$,
   paid for \$15.98. Also not "buy an option only if it costs no more than its right price": in the old bag the program still buys some
   at \$6.50 and \$7, so write "if it costs much more than its right price, leave it alone".
 - **Say** "the move", "half of the move", "right price", "the wilder bag", "the seller", "empty January", "long shot", "the hole".
+
+### Part 11 bets on both sides (2026-12-24)
+
+Slugs, titles and numbers stay. Open prose 8,667 words, from 9,580, although the farewell is new here.
+
+- **11.1 a lay is a bet on the other side.** The derivation starts with a stranger who puts down \$1. New: `#tbl-make-up` counts how many
+  won lays make up for a lost one. At a true chance of 10% there are nine won lays for each lost one. Who believes 10%, 7.5% or 5% needs
+  7.9, 9.2 or 11.1. So a mistake of 2.5 points about a long shot already turns a good lay into a losing one. The advice: put up half.
+- **11.2 the band and the commission.** `#tbl-commission` shows why 5% of the winnings take half of the growth: 70% of the edge is left
+  and 74% of the stake, and the growth is their product. The general formulas and the program are in a box (`#the-formulas`), so the
+  letter $\delta$ is not in the open text.
+- **11.3 has a puzzle now.** Three of the seven bets have an edge, and the best split takes one, the lay of the draw (`#three-edges`). Two
+  reasons: the price (`#either-team`), and that a bet counts less if it pays when you have won already (`#already-won`: divide what a dollar
+  brings by what you hold there; the back of the home team counts as $1.05/1.08 = 0.97$, a kept dollar as 1). Those are the conditions for
+  a best split, without their name. All three bets, each at its own Kelly stake, grow at 0.0061, the lay alone at 0.0087.
+- **11.4 opens with five rules** (`#what-to-do`) and `#tbl-half`: Kelly's stake and half of it, if you are right and if you are off by 2.5 points.
+- **The farewell** (`#farewell`): eleven sentences, one line to keep ("Work out Kelly's stake, and if you are not sure of your chances, bet
+  half of it"), four roads, the closer. The first road is now the companion posts, from `kelly-many-horses` on.
+- **The landing page** has a paragraph "Only want the advice?" with a link to the list of rules of every part.
+- **Words:** *exchange*, *back* and *lay*, *backer* and *layer*, *liability*, *lay odds*, *the band*, *spread*, *commission*, *prediction market*,
+  *Yes* and *No*, "backs only" (not "backs alone").
 
 ### Numbers of the ride (60% coin)
 

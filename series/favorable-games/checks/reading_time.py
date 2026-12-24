@@ -4,7 +4,7 @@ Counts the prose words that stand open on a page (``scripts/wordcount.py`` says 
 word is) and divides by 200 a minute, Quarto's own speed. A closed box does not count: a
 reader opens it on purpose. Labs and exercises do not count either, and the landing page
 says so. Two of its claims are checked here: the number of pages on each of its three
-routes, and "about a quarter of an hour" for a page.
+routes, and "ten to fifteen minutes" for a page.
 
     .venv-favorable-games/bin/python series/favorable-games/checks/reading_time.py          # parts and routes
     .venv-favorable-games/bin/python series/favorable-games/checks/reading_time.py --pages  # every page too
@@ -104,7 +104,9 @@ def main(argv: list[str]) -> int:
         )
     mean = sum(words.values()) / len(words) / SPEED
     fair = (
-        "about a quarter of an hour" in landing.replace("\n", " ") and 10 <= mean <= 20
+        "ten to fifteen minutes" in landing.replace("\n", " ")
+        and 10 <= mean <= 15
+        and max(words.values()) / SPEED < 15.5
     )
     wrong += not fair
     print(f"a page: {mean:.0f} minutes on average  [{'ok' if fair else 'NOT ok'}]")
