@@ -113,3 +113,31 @@ def test_categories_check_runs_by_default_and_no_categories_skips_it(
     # run must fail and only `--no-categories` may pass.
     assert cp.main([]) != 0
     assert cp.main(["--no-categories"]) == 0
+
+
+def test_named_parts_need_separate_listings_and_freezes(tmp_path, monkeypatch, capsys):
+    post, canon, listings = _fixture_repo(tmp_path, "Machine Learning")
+    folder = post.parent / "jepa-series"
+    folder.mkdir()
+    source = folder / "part-1-demo.qmd"
+    source.write_text((post / "index.qmd").read_text())
+    other = folder / "part-2-demo.qmd"
+    other.write_text(source.read_text())
+    freeze = tmp_path / "_freeze"
+    record = freeze / folder.name / other.stem / "execute-results" / "html.json"
+    record.parent.mkdir(parents=True)
+    record.write_text(json.dumps({"hash": hashlib.md5(other.read_bytes()).hexdigest()}))
+    monkeypatch.setattr(cp, "POSTS", post.parent)
+    monkeypatch.setattr(cp, "FREEZE", freeze)
+    monkeypatch.setattr(cp, "CATEGORIES", canon)
+    monkeypatch.setattr(cp, "LISTINGS", listings)
+    urls = ["/posts/slug/index.html", "/posts/jepa-series/part-1-demo.html"]
+    listings.write_text(json.dumps([{"items": urls}]))
+    assert cp.main([]) != 0
+    assert "part-2-demo.html" in capsys.readouterr().out
+    urls.append("/posts/jepa-series/part-2-demo.html")
+    listings.write_text(json.dumps([{"items": urls}]))
+    assert cp.main([]) == 0
+    other.write_text(other.read_text() + "An edit.\n")
+    assert cp.main(["--no-listing"]) != 0
+    assert "frozen output is stale" in capsys.readouterr().out

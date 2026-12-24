@@ -115,7 +115,7 @@ def check_environment(slug: str, text: str, post_dir: Path) -> list[str]:
 
 def check_freeze(slug: str, source: Path, executes: bool) -> list[str]:
     """Match frozen output against its source; drift means re-execution."""
-    record = FREEZE / slug / "index" / "execute-results" / "html.json"
+    record = FREEZE / slug / source.stem / "execute-results" / "html.json"
     if not record.exists():
         # For a legacy post the frozen output is the *only* reproducible copy
         # of what it computes -- there is no environment left to regenerate it
@@ -140,6 +140,11 @@ def check_freeze(slug: str, source: Path, executes: bool) -> list[str]:
     actual = hashlib.md5(source.read_bytes()).hexdigest()
     if stored == actual:
         return []
+    if source.stem != "index":
+        return [
+            f"frozen output is stale ({stored[:8]} != {actual[:8]}). "
+            f"Re-render posts/{slug}/{source.name} with the series kernel."
+        ]
     return [
         f"frozen output is stale ({stored[:8]} != {actual[:8]}): the source changed "
         "without a re-render, so a project render will try to re-execute this post. "
@@ -243,7 +248,10 @@ def listed_slugs() -> set[str] | None:
         for item in listing.get("items", []):
             parts = item.strip("/").split("/")
             if len(parts) >= 2 and parts[0] == "posts":
-                slugs.add(parts[1])
+                if len(parts) == 3 and parts[2].startswith("part-"):
+                    slugs.add(f"{parts[1]}/{parts[2]}")
+                else:
+                    slugs.add(parts[1])
             elif len(parts) >= 2 and parts[0] == "series":
                 slugs |= series_slugs(parts[1])
     return slugs
@@ -255,7 +263,7 @@ def check_listed(slugs: list[str]) -> dict[str, list[str]]:
     if listed is None:
         return {}
     return {
-        f"posts/{slug}/": [
+        (f"posts/{slug}" if slug.endswith(".html") else f"posts/{slug}/"): [
             "is missing from docs/listings.json (and from the landing page of any "
             "series listed there), so it is published at its own "
             "URL but absent from the home page and site search. Only a project "
@@ -283,10 +291,10 @@ def check_kernel_stubs(pinned: dict[str, str]) -> list[str]:
     if not stubbed:
         return ["could not parse the kernel list out of the kernels-stub recipe."]
     return [
-        f"`{kernel}` is pinned by posts/{slug}/index.qmd but is not in the "
+        f"`{kernel}` is pinned by posts/{source} but is not in the "
         "kernels-stub list, so a fresh clone cannot render *any* page. Add it "
         "to the Makefile."
-        for slug, kernel in sorted(pinned.items())
+        for source, kernel in sorted(pinned.items())
         if kernel not in stubbed
     ]
 
@@ -304,29 +312,37 @@ def main(argv: list[str] | None = None) -> int:
     failures: dict[str, list[str]] = {}
     pinned: dict[str, str] = {}
     slugs: list[str] = []
-    for post_dir in sorted(p for p in POSTS.iterdir() if p.is_dir()):
-        source = post_dir / "index.qmd"
-        notebook = post_dir / "index.ipynb"
-        if not source.exists():
-            if notebook.exists() and not is_draft(notebook_frontmatter(notebook)):
-                slugs.append(post_dir.name)
-            continue  # .ipynb posts carry their own stored outputs
+    for notebook in sorted(POSTS.glob("*/index.ipynb")):
+        if not notebook.with_suffix(".qmd").exists() and not is_draft(
+            notebook_frontmatter(notebook)
+        ):
+            slugs.append(notebook.parent.name)
+    # Match the home listing. Named parts share a directory and environment,
+    # but each has its own listing URL and frozen execution record.
+    sources = [*POSTS.glob("*/index.qmd"), *POSTS.glob("jepa-series/part-*.qmd")]
+    for source in sorted(sources):
+        post_dir = source.parent
+        path = source.relative_to(POSTS)
         text = source.read_text(errors="ignore")
         # `draft-mode: unlinked` (_quarto.yml) renders a draft but keeps it
         # out of the listing on purpose, so a draft is not a missing post.
         if not is_draft(text):
-            slugs.append(post_dir.name)
+            slugs.append(
+                post_dir.name
+                if source.stem == "index"
+                else str(path.with_suffix(".html"))
+            )
         executes = executes_code(text)
         kernel = KERNEL_RE.search(text)
         if kernel:
-            pinned[post_dir.name] = kernel.group(1)
+            pinned[str(path)] = kernel.group(1)
         problems = check_freeze(post_dir.name, source, executes)
         if executes:
             problems += check_environment(post_dir.name, text, post_dir)
         if with_categories:
             problems += check_categories(categories(text), canon)
         if problems:
-            failures[f"posts/{post_dir.name}/index.qmd"] = problems
+            failures[f"posts/{path}"] = problems
 
     if with_listing:
         failures.update(check_listed(slugs))

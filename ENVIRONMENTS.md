@@ -494,6 +494,28 @@ caffeinate -i .venv-favorable-games/bin/python -m favgames.runs.race_best       
 - **The R tabs run real R** (R 4.5, base R only) through `favgames.rbridge`. The tests
   also need `jsonlite` and `testthat`, which `R/environment.yml` installs.
 
+## The three JEPA lessons share a directory and a kernel
+
+The named files in `posts/jepa-series/` share `requirements.txt`. Each runs
+independently on CPU with synthetic inputs. Part 1 uses NumPy. Parts 2 and 3
+also use PyTorch and Matplotlib. The Observable cells use the site's widget kit.
+
+```bash
+uv venv .venv-jepa-series --python 3.12
+uv pip install --python .venv-jepa-series/bin/python -r posts/jepa-series/requirements.txt
+.venv-jepa-series/bin/python -m ipykernel install --user --name jepa-series-blog
+make check-quarto
+for page in posts/jepa-series/part-*.qmd; do
+  QUARTO_PYTHON="$PWD/.venv/bin/python" "$(make -s which-quarto)" render "$page" \
+    > render-post.log 2>&1 || { tail -40 render-post.log; break; }
+done
+make render
+```
+
+The loop refreshes the three separate freeze records. For a single edit, render
+just that file with the pinned binary before rebuilding the site. The usual
+`make render-post` and `make freeze-realign` targets look for `index.qmd`.
+
 ## The tabular foundation models post runs its benchmark outside the render
 
 `tabular-foundation-models` uses `.venv-tabular-fm` (kernel `tabular-fm-blog`, Python
