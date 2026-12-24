@@ -931,7 +931,7 @@ const P3_SLIDER = { ...P_SLIDER, min: 0.5, max: 0.75 };
 const pctTrim = (v) => String(Number((v * 100).toFixed(1))) + "%";
 const atLeastWord = (P) => (P.f > kellyEven(P.p) ? "at least" : "at most");
 
-SPECS["3.1"] = {
+SPECS["3.3"] = {
   title: "As n grows: who holds the mean of your ratio to Kelly",
   note:
     "Your ratio to Kelly at a steady stake f, on a coin at even money. Top, on a log scale: the mean of the ratio, which is 1 at every n; the gambler in the middle of the crowd, who throws a share p of heads; and, dashed, a gambler who throws a share (1 + f)/2 of heads, the chance of the coin of the ratio's mean, where most of the mean sits. Bottom: the share of the crowd that holds at least as much as Kelly, and, dashed, the share of the mean that those gamblers hold. The tosses run on a log scale.",
@@ -986,7 +986,7 @@ SPECS["3.1"] = {
   ],
 };
 
-// Part 3.2: a crowd that doubles the bet after every loss, on credit, and stops at the first
+// Part 3.4: a crowd that doubles the bet after every loss, on credit, and stops at the first
 // win. Its money after n tosses depends only on T, the toss of the first head: $1 ahead if
 // T <= n, and 2^n - 1 dollars in debt if T > n, which has the chance q^n.
 const logOwed = (n) => n * Math.LN2 + Math.log1p(-Math.pow(2, -n));
@@ -1005,7 +1005,7 @@ function fmtSignedDollars(v) {
   return (v < 0 ? "−" : "") + dollars(Math.log(Math.abs(v)));
 }
 
-SPECS["3.2"] = {
+SPECS["3.4"] = {
   title: "As n grows: doubling the bet on credit",
   note:
     "Every gambler bets $1 on heads at even money, doubles the bet after every loss, and stops at the first win. Top, in dollars on a log scale: what each gambler who is still losing owes, 2^n − 1; those debts shared over the whole crowd, q^n × (2^n − 1); and, dashed, the winnings shared over the whole crowd, 1 − q^n. The mean is the winnings minus the debts. The dotted line, once the debts reach it, is what the whole world produced in 2025. Bottom: the chance of still losing after n tosses, and, dashed, the chance of being $1 ahead. The tosses run on a log scale.",
@@ -1048,13 +1048,13 @@ SPECS["3.2"] = {
   ],
 };
 
-// Part 3.3: three ways to compare yourself with Kelly. The mean of your money over the mean of
+// Part 3.1: three ways to compare yourself with Kelly. The mean of your money over the mean of
 // Kelly's, the mean of your ratio (1), and the ratio of the gambler in the middle.
 const logMeanEven = (n, f, p) => n * Math.log1p((2 * p - 1) * f);
 const logMiddleEven = (n, f, p) => logMiddle(n, f, p);
 const fmtRate4 = (v) => (v === -Infinity ? "−∞" : Math.abs(v) < 5e-5 ? "0" : (v < 0 ? "−" : "+") + Math.abs(v).toFixed(4));
 
-SPECS["3.3"] = {
+SPECS["3.1"] = {
   title: "As n grows: three ways to compare yourself with Kelly",
   note:
     "A steady stake f against Kelly's f* = p − q, on a coin at even money. Top: what a dollar becomes, on a log scale: the mean and the gambler in the middle at your stake, and, dashed, the same two for Kelly. The money axis fits the curves up to the n that you choose. Bottom: three ways to compare yourself with Kelly, as multiples of Kelly's money: your mean divided by Kelly's mean; the mean of your ratio to Kelly, which is 1 at every n; and the ratio of the gambler in the middle. The tosses run on a log scale.",
@@ -1104,7 +1104,7 @@ SPECS["3.3"] = {
   ],
 };
 
-// Part 3.4: the chance of holding at least r times as much as Kelly, against Markov's bound
+// Part 3.2: the chance of holding at least r times as much as Kelly, against Markov's bound
 // 1/r, and the most that chance gets at any n up to the end of the slider.
 let peakMemo = { key: "", value: null };
 export function peakChance(f, p, r, upto = 10000) {
@@ -1121,7 +1121,7 @@ export function peakChance(f, p, r, upto = 10000) {
 const fmtBound = (r) => String(Number((1 / r).toPrecision(3)));
 const fmtPeak = (v) => (v === 0 ? "0" : v >= 0.1 ? v.toFixed(2) : String(Number(v.toPrecision(2))));
 
-SPECS["3.4"] = {
+SPECS["3.2"] = {
   title: "As n grows: the chance of a big lead over Kelly",
   note:
     "A steady stake f against Kelly, on a coin at even money. The solid line is the chance that you hold at least r times as much as Kelly after n tosses, worked out exactly from the number of heads. The dashed line is Markov's bound, 1/r, which no strategy can pass. The chances run on a log scale from 1 down to one in ten thousand, and the tosses on a log scale too.",

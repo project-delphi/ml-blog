@@ -510,7 +510,7 @@ before it. Commit one part at a time.
 |---|---|---|
 | 1 | 1.1 `favorable-games-wealthy-friend`, 1.2 `favorable-games-growth-rate`, 1.3 `favorable-games-stake-your-edge`, 1.4 `favorable-games-growth-beats-luck`, 1.5 `favorable-games-the-ride` (since 2026-12-24), 1.6 `favorable-games-press-play` | `f7c1c466` |
 | 2 | 2.1 `favorable-games-fractions` (Edge Over Profit), 2.2 `favorable-games-the-brink` (Twice the Best Stake Is Too Much), 2.3 `favorable-games-one-bet-at-a-time` (One Bet at a Time), 2.4 `favorable-games-press-play-2` (Press Play: Any Odds, with a Cut) | `2dc00c45` |
-| 3 | 3.1 `favorable-games-fatou` (A Mean in Fewer and Fewer Hands), 3.2 `favorable-games-no-debt` (Without Debt, the Long Run Cannot Beat the Mean), 3.3 `favorable-games-fair-against-kelly` (Against Kelly, No Bet Is Better Than Fair), 3.4 `favorable-games-big-lead` (A Big Lead over Kelly Is Always Unlikely), 3.5 `favorable-games-press-play-3` (Press Play: Your Ratio to Kelly) | `e4a4d357` |
+| 3 | 3.1 `favorable-games-fair-against-kelly` (Against Kelly, No Bet Is Better Than Fair), 3.2 `favorable-games-big-lead` (A Big Lead over Kelly Is Always Unlikely), 3.3 `favorable-games-fatou` (A Mean in Fewer and Fewer Hands), 3.4 `favorable-games-no-debt` (Without Debt, the Long Run Cannot Beat the Mean), 3.5 `favorable-games-press-play-3` (Press Play: Your Ratio to Kelly) | `e4a4d357` |
 | 4 | 4.1 `favorable-games-martingales` (Fold the Tree), 4.2 `favorable-games-freeze-a-lead` (Freeze a Lead), 4.3 `favorable-games-the-trader` (A Trader Who Buys Low and Sells High), 4.4 `favorable-games-ratio-settles` (So the Ratio Settles), 4.5 `favorable-games-press-play-4` (Press Play: Leads, Freezes and Climbs) | `797b4f1f` |
 | 5 | 5.1 `favorable-games-magnitude` (What One Toss Costs), 5.2 `favorable-games-shortfalls-add-up` (Add Up the Shortfalls), 5.3 `favorable-games-the-helper` (Why Good Luck Cannot Save You), 5.4 `favorable-games-the-splitter` (The Splitter: One of Two Coins), 5.5 `favorable-games-the-learner` (Learning the Coin from Nothing), 5.6 `favorable-games-endless-list` (A List Without End), 5.7 `favorable-games-press-play-5` (Press Play: The Gap and the Guess) | `c5833a4c` |
 | 6 | 6.1 `favorable-games-race` (Time Is Distance Divided by Speed), 6.2 `favorable-games-the-bill` (The Bill of a Race), 6.3 `favorable-games-the-floor` (Nobody Beats Kelly by Ten Tosses), 6.4 `favorable-games-bet-to-the-goal` (The Bet to the Goal), 6.5 `favorable-games-nearly-right` (A Guess That Is Nearly Right), 6.6 `favorable-games-press-play-6` (Press Play: The Race to a Goal) | `3a856739` |
@@ -519,7 +519,8 @@ before it. Commit one part at a time.
 | 9 | 9.1 `favorable-games-sp500` (A Day on the Stock Market Is a Toss), 9.2 `favorable-games-best-stake` (The Best Stake Is the Edge Divided by the Variance), 9.3 `favorable-games-six-tosses` (A Year of the Stock Market Is Worth Six Tosses), 9.4 `favorable-games-wrong-belief` (What a Wrong Belief Costs, and Why You Bet Half), 9.5 `favorable-games-wild-days` (The Last Month Is a Good Teacher of the Risk), 9.6 `favorable-games-follow-the-risk` (Twice as Wild, Half the Stake), 9.7 `favorable-games-the-test` (One History Is One Game), 9.8 `favorable-games-press-play-9` (Press Play: Thirty-Four Years of Wall Street) | `6b74b83e` |
 | 10 | 10.1 `favorable-games-spy-leaps` (An Option Can Pay Many Times Its Price, or Nothing), 10.2 `favorable-games-the-ceiling` (However Large the Prize, the Stake Has a Ceiling), 10.3 `favorable-games-hidden-loan` (An Option Is Stocks With a Hidden Loan), 10.4 `favorable-games-how-wild` (The Price Is the Market's Forecast of How Wild the Year Will Be), 10.5 `favorable-games-several-bets` (Several Bets at the Same Time), 10.6 `favorable-games-worth-its-price` (Is the Option Worth Its Price? It Depends on the Crashes), 10.7 `favorable-games-options-test` (Four Gamblers Meet the Real Prices of Options), 10.8 `favorable-games-press-play-10` (Press Play: Savings, Stocks and an Option) | `459fc196` |
 
-**Conventions that Part 3 added.**
+**Conventions that Part 3 added.** (Page numbers in this list are the old ones. Since 2026-12-24 old 3.3 is 3.1,
+old 3.4 is 3.2, old 3.1 is 3.3 and old 3.2 is 3.4, as in the table.)
 
 - A lab that two pages use lives in its own module. Part 3's crowd lab is `widgets/crowdlab.js`
   (`crowdLab({doubling, kind})`): page 3.1 shows the all-in crowd alone, and page 3.2 opens on the
@@ -546,7 +547,7 @@ before it. Commit one part at a time.
   `R_FOLD`, `R_RATIOS`). The page's box names them under "functions of the program", and the text
   says which page each one is from.
 - A figure that a page needs from an earlier page is drawn again, with a caption that says so (the
-  tree of Part 3.3 on page 4.1).
+  tree of `favorable-games-fair-against-kelly` on page 4.1).
 - Old H3 sections become H2 on their page, and a long section gets two or three H2 headings that
   each state a claim.
 - A story page that runs long gives its lab to the lab page. The reader's report judged page 4.4 at 40
@@ -915,7 +916,7 @@ of from Z_n = S_n/S_0, changes depending on how we fraction or kelly bet." Page 
    $[1 + (p - q)f]^n$, rising to $f = 1$.
 3. **The coin of the mean** of your multiple: $\operatorname{binom}(n,h,p)\,g_n(h;f)/\mathbb{E}[Z_n] =
    \operatorname{binom}(n, h, t)$ with $t = p(1+f)/[1 + (p-q)f]$ (64.7% at 10%, 69.2% at 20%, 77.8% at 40%).
-   Part 3.1 already has a *coin of the mean* for the ratio to Kelly, $(1 + f)/2$: when Part 3 is converted,
+   Part 3 (`favorable-games-fatou`) already has a *coin of the mean* for the ratio to Kelly, $(1 + f)/2$: when Part 3 is converted,
    call that one the coin of the ratio's mean and point back to 1.3. The gamblers who hold half the mean:
    65+ heads, 18% of the crowd after 100 tosses at 10%; 647+, 0.13% after 1,000.
 4. `widgets/countlab.js` (`countLab()`), numbers in `nkit.js` (`countView`, `countTiles`, `meanCoinOf`,
@@ -1103,8 +1104,9 @@ local commit per step or part. Nothing is pushed until Ravi says so.
       and the bookmaker's cut (`#the-cut`); 2.4 opens with the recipe in five steps (`#what-to-do`)
 - [ ] The other parts, one commit each. Leave the n section open on 4.1, 5.2, 5.6, 8.1, 9.3, 9.5, 9.7, 10.4,
       10.7, 11.1 and 11.2, where it carries a new idea
-- [ ] Part 3 opens with 3.3 and 3.4, then 3.1 and 3.2. In Part 5, 5.4 and 5.5 follow 5.1. The farewell moves
-      from 10.8 to 11.4. Slugs stay
+- [x] Part 3 in a new order, and its answer comes first: 3.1 `favorable-games-fair-against-kelly`, 3.2 `favorable-games-big-lead`,
+      3.3 `favorable-games-fatou`, 3.4 `favorable-games-no-debt`, 3.5 the lab page (see "Part 3 in its new order")
+- [ ] In Part 5, 5.4 and 5.5 follow 5.1. The farewell moves from 10.8 to 11.4. Slugs stay
 
 ### The shape of a page now
 
@@ -1123,6 +1125,23 @@ This replaces "The shape, on every story page" of the second pass.
 - **The exercises can be solved from the open text.**
 - **A part's last page starts with its answer:** what to do, then the part in five lines, then the table, then the lab.
 - `x` is a value of a random variable. On 1.5 and 4.2 it is a share of the starting money that your money may fall to.
+
+### Part 3 in its new order (2026-12-24)
+
+Slugs stay, numbers move: old 3.3 → 3.1, old 3.4 → 3.2, old 3.1 → 3.3, old 3.2 → 3.4. Part 3 is now called "You Against Kelly".
+
+- **3.1 gives the part's answer in its second paragraph** (at most one gambler in ten can hold ten times Kelly's money) and says what
+  each page adds. The argument for a fixed number of tosses is complete after 3.2. Pages 3.3 and 3.4 ask whether it still holds
+  in the long run, which gives the escape of the mean and Fatou's lemma a reason to be there. 3.4 closes the question.
+- **Words:** *ceiling* for the limit on a chance (never "limit", which clashes with $n \to \infty$), *the bound* for $1/r$, and
+  *the mean is a budget*: a lead costs its size times its chance.
+- **3.5 opens with four questions** for someone who claims to beat Kelly (`#what-to-ask`): lead times chance, what happens the rest
+  of the time, mean or middle, how many tried.
+- **What a change of order touches:** YAML titles and `order:`, `parts.yml`, the `nLab("N.M")` calls, the keys of `SPECS` in `nkit.js`, the
+  map and the rows of `check_nlab.mjs`, `partN_prose.py`, every "Part N.M" in the later posts, the landing page and this file, the
+  line at the end of each page and the opening of the next. Then compare the number in each link's text with its slug.
+- **Not changed:** `edition/index.qmd` and `edition/breiman-1961.qmd` link "Part 3" to `favorable-games-fatou`, which is now page
+  3.3. Point them at `favorable-games-fair-against-kelly` when the edition is rendered again.
 
 ### Numbers of the ride (60% coin)
 
