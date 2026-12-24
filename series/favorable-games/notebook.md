@@ -1107,6 +1107,7 @@ local commit per step or part. Nothing is pushed until Ravi says so.
 - [x] Part 5 in a new order, with one unit for every cost (see "Part 5 prices a coin that you don't know")
 - [x] Part 6 ends with a plan for a race (see "Part 6 plans a race")
 - [x] Part 7 says when to count tickets and when to bet like Kelly (see "Part 7 has a rule of thumb")
+- [x] Part 8 ends with half of the bet (see "Part 8 listens to the Market")
 - [ ] The other parts, one commit each. Leave the n section open on 8.1, 9.3, 9.5, 9.7, 10.4, 10.7, 11.1 and
       11.2, where it carries a new idea (or bring that idea into the open text)
 - [x] Part 3 in a new order, and its answer comes first: 3.1 `favorable-games-fair-against-kelly`, 3.2 `favorable-games-big-lead`,
@@ -1238,6 +1239,30 @@ the worst start (7.5), and five points of advice (7.6).
 - **Say "the best plan"**, never "the best strategy", on these pages. Say "Kelly who stops at the goal" and "Kelly who plays on (until
   the bell rings)".
 - **`nkit.js`, SPECS["7.4"]** has three curves and new tiles; `stopsLogMiss` runs to 100,000 tosses without losing digits.
+
+### Part 8 listens to the Market (2026-12-24)
+
+Slugs, titles and numbers stay. Open prose 16,143 words, from about 21,300. The story: the best split when you know the chances (8.1), what a
+better forecast is worth (8.2), a real test (8.3), right more often and still broke (8.4), how to see it before it costs you
+money (8.5), the cure (8.6), and five points of advice (8.7).
+
+- **8.1** keeps the proof in a box (`#the-proof`). Three reasons stand in the open text: pocket money, one more dollar, and the hidden
+  coin. The sum in the proof is what 10.2 needs; "moving a dollar" on 10.5 can link to `#one-more-dollar`.
+- **8.3** has the Market's program in a box (`#the-market`), and its lab is about bad half-hours that come in clusters (`#clusters`).
+- **8.4 has a new middle** (`#how-sure`, `#tbl-how-sure`): right 90% of the time against a Market that says 50%, you may say 99.9% but not
+  99.99%. The ten bets come before it and the trees after it. The lab moved there from the end of the page.
+- **8.5** defines the Brier penalty in words, as (1 − the chance that it gave to what happened)², and has the $u_k$ form in a footnote. The test
+  for luck has two warnings: one group in twenty misses by luck, and a small miss needs a large group.
+- **8.6 opens with the coin of Part 1.** Half of the stake of a 60% coin is the stake of a 55% coin, and 55% is halfway to the Market's 50%. So
+  to bet half is to average the two forecasts. Then the share is chosen from the past (`#fig-shares`). Three boxes: how to translate
+  a forecaster (`#translate`), a Market that takes a cut (`#market-cut`), and the ten bets on and on (`#long-run`).
+- **8.7 opens with five points** (`#what-to-do`) and a table of three models with three shares (`#tbl-three-shares`). Its bold line:
+  "Bet what you believe, but listen to the Market."
+- **Words:** say "give the other side x%", never "leave". "Your share of the full bet" is $\theta$, and "half of the bet" is not "half Kelly" until
+  8.6 has shown that the two are the same thing.
+- **Not true, so don't write it:** that less than the full bet is always better (half of it earns less with 100 trees, 0.0302 against
+  0.0310), or that half of the bet saves every model (ten trees lose at half, too, −0.0187).
+- **The GDP remarks are gone** from Part 8, except the one on 8.3 that says why the number is not a promise.
 
 ### Numbers of the ride (60% coin)
 

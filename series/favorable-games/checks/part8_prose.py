@@ -72,7 +72,7 @@ c.prose(r"A dollar on Byte brings back $0.3 \times 4 = <>$ dollars on average", 
 c.holds(
     "a dollar on Ada brings back 1 dollar, on Cobol 80 cents",
     np.allclose(P * ODDS, [1, 1.2, 0.8])
-    and "On Ada it is exactly 1 dollar, and on Cobol only 80 cents." in c.text,
+    and "On Ada it is 1 dollar, and on Cobol only 80 cents." in c.text,
 )
 c.prose("Byte loses <> of the races", 0.7)
 c.prose(r"= 0 + <> - <> = <>", 0.3 * log(1.2), -0.2 * log(0.8), growth((50, 30, 20)))
@@ -125,13 +125,28 @@ c.holds(
 
 # the coin as a race
 c.prose(
-    "You bet \\$<> on heads and \\$<> on tails. A heap of \\$<> on heads and \\$<> on tails always brings back \\$<>. What is left is a bet of \\$<> on heads.",
+    r"you bet \$<> on heads and \$<> on tails. Now make the two heaps again. A heap of \$<> on heads and \$<> on tails always brings back \$<>, so it is pocket money. What is left is a real bet of \$<> on heads.",
     60,
     40,
     40,
     40,
     80,
     20,
+)
+c.prose(
+    r"You bet \$<> on heads and \$<> on tails. A heap of \$<> on heads and \$<> on tails always brings back \$<>, so it is pocket money. What is left is a real bet of \$<> on heads, which is",
+    70,
+    30,
+    30,
+    30,
+    60,
+    40,
+)
+c.prose(
+    "**The second heap is the rest, \\$<>:** \\$<> on Ada and \\$<> on Byte.",
+    20,
+    10,
+    10,
 )
 
 # --- the Market's chances ------------------------------------------------------------------
@@ -241,7 +256,7 @@ c.prose(
     -log(0.45),
     says[1],
 )
-c.prose("On this coin it is <>.", min(says))
+c.prose("On this coin it is <>, and in the long run nobody gets below that.", min(says))
 c.holds("the truth has the smallest log-loss", says.index(min(says)) == 2)
 for q, stake, rate, g in zip(said, stakes[1:], rates[1:], earns, strict=True):
     c.holds(
@@ -253,13 +268,29 @@ for q, stake, rate, g in zip(said, stakes[1:], rates[1:], earns, strict=True):
     else:
         c.cell(f"tbl-closer {q:.0%}: growth", g, rate.strip("*"))
 c.holds(
-    "55% earns three quarters of the truth",
+    "55% grows about three quarters as fast as the truth",
     0.73 < earns[1] / earns[2] < 0.77
-    and "A model that says 55% earns three quarters of what the truth would earn."
+    and "The model that says 55% grows about three quarters as fast as the truth."
+    in c.text,
+)
+c.holds(
+    "being too sure costs more than being too careful by the same number of points, on every coin",
+    all(
+        -(p * log(p + d) + (1 - p) * log(1 - p - d))
+        > -(p * log(p - d) + (1 - p) * log(1 - p + d))
+        for p in np.arange(0.51, 0.995, 0.01)
+        for d in np.arange(0.005, min(1 - p, p - 0.5) + 1e-9, 0.005)
+        if p + d < 1
+    )
+    and "It charges more for being too sure than for being too careful by the same number of points."
     in c.text,
 )
 c.prose(r"the stake is $0.55 - 0.45 = <>\%$", 10)
-c.prose(r"Its penalty is $-\log \frac12 = <>$ for a head and for a tail", math.log(2))
+c.prose(
+    r"The Market's penalty is $-\log \frac12 = <>$ for a head and for a tail, so its log-loss is <>.",
+    math.log(2),
+    math.log(2),
+)
 c.prose(
     r"So its growth rate is $0.693 - 0.678 = <>$.",
     math.log(2) + 0.6 * math.log(0.55) + 0.4 * math.log(0.45),
@@ -461,7 +492,7 @@ c.prose(
 )
 c.holds(f"less than a week: {days:.1f} days", 5 < days < 7)
 c.prose(
-    "It never gives a side more than <>, even if the Market is much surer and right.",
+    "It never gives a side more than <>, even where the Market is much surer and right.",
     found["trees"]["10"]["surest"],
     about=True,
 )
@@ -628,6 +659,29 @@ c.holds(
     "half of 0.70/0.60 and a half is 0.65/0.60, and for DOWN 0.35/0.40",
     abs(0.7 / 0.6 / 2 + 0.5 - 0.65 / 0.6) < 1e-12
     and abs(0.3 / 0.4 / 2 + 0.5 - 0.35 / 0.4) < 1e-12,
+)
+c.prose(
+    "You believe in <> heads. The Market pays even money, so its forecast is <>. Your edge is <>, and that is your stake. Half of it is <>. But 10% is also the stake of somebody who believes in <> heads.",
+    0.6,
+    0.5,
+    0.6 - 0.4,
+    (0.6 - 0.4) / 2,
+    (1 + 0.1) / 2,
+)
+c.holds(
+    "55% is halfway between 60% and 50%",
+    abs((0.6 + 0.5) / 2 - 0.55) < 1e-12
+    and "55% is halfway between your 60% and the Market's 50%." in c.text,
+)
+c.prose(r"$\frac13 \times 70\% + \frac23 \times 60\% = <>\%$", 70 / 3 + 2 * 60 / 3)
+c.holds(
+    "with the share theta you bet the average of the two forecasts, for UP and for DOWN",
+    all(
+        abs(th * g / m + 1 - th - (th * g + (1 - th) * m) / m) < 1e-12
+        for th in np.linspace(0, 1, 11)
+        for g in (0.001, 0.3, 0.7, 0.999)
+        for m in (0.2, 0.4, 0.6)
+    ),
 )
 c.holds(
     "the average of 0.1% and 20% is about 10%", abs((0.001 + 0.2) / 2 - 0.1) < 0.001
@@ -879,8 +933,10 @@ c.holds(
     == (0.061, 0.054),
 )
 c.prose(
-    "The truth has the log-loss <> and grows at $0.693 - 0.611 = <>$, so A earns $0.061/0.082$, about three quarters of it.",
+    "The truth has the log-loss <> and grows at $0.693 - 0.611 = <>$. So A grows $<>/<>$ as fast as the truth, which is about three quarters.",
     _L(0.7, 0.7),
+    0.693 - 0.611,
+    0.693 - 0.632,
     0.693 - 0.611,
 )
 c.holds(
@@ -949,30 +1005,59 @@ c.holds(
 # 8.4, ten bets against a Market that says 50%
 
 
-def _ten(s):
-    return 100 * (2 * s) ** 9 * 2 * (1 - s)
+def _ten(s, rights=8):
+    """What $100 become in ten bets against 50%, if you give the share s to your side every time."""
+    return 100 * (2 * s) ** rights * (2 * (1 - s)) ** (10 - rights)
 
 
-c.prose(r"So you hold $100 \times 1.8^9 \times 0.2 = <>$ dollars.", _ten(0.9))
+def _ten_loss(s):
+    return (8 * -math.log(s) + 2 * -math.log(1 - s)) / 10
+
+
 c.prose(
-    r"Your penalties are $-\log 0.9 = <>$ nine times and $-\log 0.1 = <>$ once, so your log-loss is $(9 \times 0.105 + 2.303)/10 = <>$.",
-    -math.log(0.9),
-    -math.log(0.1),
-    (9 * 0.105 + 2.303) / 10,
+    "A bet that you win multiplies your money by $0.8/0.5 = <>$, and one that you lose by $0.2/0.5 = <>$. So you hold $100 \\times 1.6^8 \\times 0.4^2 = <>$ dollars.",
+    1.6,
+    0.4,
+    _ten(0.8),
 )
-c.holds(
-    "the exact log-loss with 90% rounds to 0.325",
-    round((9 * -math.log(0.9) - math.log(0.1)) / 10, 3) == 0.325,
-)
-c.prose(r"and you hold $100 \times 1.998^9 \times 0.002 = <>$ dollars.", _ten(0.999))
 c.prose(
-    r"Your log-loss is $(9 \times 0.001 + 6.908)/10 = <>$, just below the Market's <>.",
-    (9 * 0.001 + 6.908) / 10,
+    r"Your penalties are $-\log 0.8 = <>$ eight times and $-\log 0.2 = <>$ twice, so your log-loss is $(8 \times 0.223 + 2 \times 1.609)/10 = <>$. The Market's is $-\log 0.5 = <>$.",
+    -math.log(0.8),
+    -math.log(0.2),
+    (8 * 0.223 + 2 * 1.609) / 10,
     math.log(2),
 )
-c.prose("and you have earned \\$<>.", _ten(0.999) - 100)
-c.prose("You hold \\$<>. Nine right bets at 99.99%", _ten(0.9999))
+c.holds("the exact log-loss with 80% rounds to 0.500", round(_ten_loss(0.8), 3) == 0.5)
+c.prose(
+    r"Now the factors are <> and <>, and you hold $100 \times 1.98^8 \times 0.02^2 = <>$ dollars.",
+    1.98,
+    0.02,
+    _ten(0.99),
+)
+c.holds(
+    "more than 90% of the money is gone",
+    _ten(0.99) < 10
+    and "You were right eight times out of ten, and more than 90% of your money is gone."
+    in c.text,
+)
+c.prose(
+    r"Your log-loss is $(8 \times 0.010 + 2 \times 4.605)/10 = <>$, far above the Market's <>.",
+    (8 * 0.010 + 2 * 4.605) / 10,
+    math.log(2),
+)
+c.holds(
+    "the exact log-loss with 99% rounds to 0.929", round(_ten_loss(0.99), 3) == 0.929
+)
+c.prose(
+    r"With 96% you hold $100 \times 1.92^8 \times 0.08^2 = <>$ dollars, and with 97% only $100 \times 1.94^8 \times 0.06^2 = <>$.",
+    _ten(0.96),
+    _ten(0.97),
+)
 c.prose(r"It should win about $2\% \times 1{,}000 = <>$ times.", 20)
+c.holds(
+    "60 wins are three times as many",
+    60 / 20 == 3 and "It wins three times as often." in c.text,
+)
 # 8.5, a quarter of the bet in the ten bets
 _q_up = 0.25 * 0.999 + 0.75 * 0.80
 _f = [
@@ -1069,19 +1154,19 @@ c.prose("every time you divide your chance by 10, it grows by <>.", log(10))
 you = np.array([0.999] * 9 + [0.001])
 mkt = np.array([0.8] * 8 + [0.2] * 2)
 c.prose(
-    "So its Brier score is $(8 \\times <>^2 + 2 \\times <>^2)/10 = <>$.",
+    "Its Brier score is $(8 \\times <>^2 + 2 \\times <>^2)/10 = <>$.",
     0.2,
     0.8,
     float(((1 - mkt) ** 2).mean()),
 )
 c.prose(
-    "So your Brier score is $(9 \\times <>^2 + <>^2)/10 = <>$.",
+    "Your Brier score is $(9 \\times <>^2 + <>^2)/10 = <>$.",
     0.001,
     0.999,
     float(((1 - you) ** 2).mean()),
 )
 c.prose(
-    "By the log-loss you are the worse one, <> against the Market's <>, and your \\$100 became \\$<>.",
+    "By the log-loss you are the worse one, <> against the Market's <>. Your money agrees with the log-loss: your \\$100 became \\$<>.",
     float(-np.log(you).mean()),
     float(-np.log(mkt).mean()),
     100 * float(np.prod(you / mkt)),
@@ -1119,12 +1204,11 @@ c.prose(
     100 * calibration_error(T[1000]),
 )
 c.prose(
-    "Say that a forecaster names <> every half-hour, which is the share of UPs among these bets.",
+    "Take one that names <> every half-hour, which is the share of UPs among these bets.",
     came.mean(),
 )
 c.prose(
-    "It is right only when DOWN comes, in <> of the bets. Its log-loss is <>,",
-    right(always),
+    "Its log-loss is <>, so against the Market its average step would be",
     log_loss(always),
 )
 c.prose(
@@ -1159,18 +1243,10 @@ c.holds(
     f"thirteen times: {(came[g1].mean() - T[1000][g1].mean()) / lucky:.1f}",
     round((came[g1].mean() - T[1000][g1].mean()) / lucky) == 13,
 )
-c.prose(
-    r"a dot can be off by $\sqrt{0.5 \times 0.5/600} = <>$, two points,",
-    math.sqrt(0.25 / 600),
-)
-c.holds(
-    "1,000 trees has a middle group of about 600 bets",
-    any(550 <= n <= 700 for n in np.bincount(group)[3:7]),
-)
 c.holds(
     "the model was right in 99% of the old half-hours",
-    "[Part 8.4](../favorable-games-too-sure/) found the model with 1,000 trees right in 99% of them."
-    in c.text,
+    round(past["1000"]["right"], 2) == 0.99
+    and "The model with 1,000 trees is right in 99% of those." in c.text,
 )
 # the exercises of 8.5
 c.prose(
@@ -1213,33 +1289,15 @@ miss = (unlikely_side < 0.01) & (chance(T[1000]) < 0.5)
 b_tree, b_mkt = (1 - chance(T[1000])) ** 2, (1 - chance(M)) ** 2
 l_tree, l_mkt = -np.log(chance(T[1000])), -np.log(chance(M))
 c.prose(
-    "The difference comes from the <> sure mistakes of",
+    "The difference comes from the <> bets of [Part 8.4](../favorable-games-too-sure/#too-sure) in which the model gave one side less than 1%, and that side won.",
     miss.sum(),
 )
 c.prose(
-    "pays a Brier penalty of <> on average, and the Market, which was less sure, pays <>. In the log-loss the model pays <> and the Market <>. In the other <> bets",
+    "In each of them the model pays a Brier penalty of <> on average, and the Market, which was less sure, pays <>. That is a small difference. In the log-loss the model pays <> and the Market <>.",
     b_tree[miss].mean(),
     b_mkt[miss].mean(),
     l_tree[miss].mean(),
     l_mkt[miss].mean(),
-    (~miss).sum(),
-)
-gain_b = (b_mkt - b_tree)[~miss].sum()
-loss_b = (b_tree - b_mkt)[miss].sum()
-gain_l = (l_mkt - l_tree)[~miss].sum()
-loss_l = (l_tree - l_mkt)[miss].sum()
-c.holds(
-    f"in the other bets the model is better by both scores: Brier {gain_b:.1f}, log {gain_l:.1f}",
-    gain_b > 0 and gain_l > 0,
-)
-c.holds(
-    f"Brier charges the sure mistakes about as much as the gain: {loss_b:.1f} against {gain_b:.1f}",
-    0.9 < loss_b / gain_b < 1.2,
-)
-c.holds(
-    f"the log-loss charges them four times as much: {loss_l / gain_l:.2f}",
-    round(loss_l / gain_l) == 4
-    and "The log-loss charges them four times as much." in c.text,
 )
 c.holds("a Brier penalty is never more than 1", ((1 - chance(T[1000])) ** 2).max() <= 1)
 
@@ -1293,25 +1351,10 @@ c.holds(
     / math.sqrt(M[m9].mean() * (1 - M[m9].mean()) / m9.sum())
     > 4,
 )
-c.prose(
-    "but it puts 1,000 trees only <> behind the Market, while your money falls by <> a half-hour.",
-    brier(T[1000]) - brier(M),
-    log_loss(T[1000]) - log_loss(M),
-    about=True,
-)
 c.holds(
-    "the Brier score ranks the four as the money does",
-    brier(T[100]) < brier(M) < brier(T[1000]) < brier(always),
-)
-c.prose(
-    "It gives one side less than 1% in <> bets, and the Market does so in <>.",
-    int(((T[1000] < 0.01) | (T[1000] > 0.99)).sum()),
-    int(((M < 0.01) | (M > 0.99)).sum()),
-)
-c.prose(
-    "your one sure mistake, <>, costs less than the Market's two careful ones, $2 \\times 0.64 = <>$.",
-    0.999**2,
-    2 * 0.64,
+    "the Brier score puts 1,000 trees level with the Market: within 0.0002 of it",
+    0 < brier(T[1000]) - brier(M) < 0.0003
+    and c.text.count("It puts 1,000 trees level with the Market.") == 1,
 )
 c.prose("2% more money adds $\\log 1.02 = <>$ to the log.", log(1.02))
 c.prose(
@@ -1330,7 +1373,7 @@ c.holds(
 
 # --- the front matter ----------------------------------------------------------------------
 c.prose(
-    "A model of boosted trees bets <> times on the price of electricity.", len(bets)
+    "A model of boosted trees bets <> times on the price of electricity (", len(bets)
 )
 c.prose("A model of 100 boosted trees bets on that <> times", len(bets))
 c.prose("bets on the price of electricity, <> times in a row.", len(bets))
@@ -1537,18 +1580,25 @@ c.holds(
 c.prose(r"If you bet the chances, that is $e^{<> n}$.", race_mu(CHANCES))
 MU60 = 0.6 * math.log(1.2) + 0.4 * math.log(0.8)
 c.prose(
-    r"So the growth rate is half of Kelly's on the coin: $\frac12 \times <> = <>$.",
-    MU60,
+    "You toss it only in every second race, on average, so your money grows half as fast: <> is half of <>.",
     race_mu(CHANCES),
+    MU60,
 )
 c.holds(
     "8.1: the growth rate is exactly half of Kelly's",
     abs(race_mu(CHANCES) - MU60 / 2) < 1e-15,
 )
 C55 = math.log(1 / 0.8) / math.log(1.2 / 0.8)
-c.prose("Byte wins with the chance $0.3/0.5 = <>$", 0.6)
 c.prose(
-    "you are ahead when Byte wins more than <> of the races that Ada doesn't win", C55
+    "In the other half Byte wins 30 times for every 20 wins of Cobol, which is <> of the time, and your money goes up <> or down <>.",
+    0.3 / 0.5,
+    0.2,
+    0.2,
+)
+c.prose("Byte wins <> of them on average.", 0.3 / 0.5)
+c.prose(
+    "You are ahead when Byte wins more than <> of the races that Ada doesn't win, the share of heads below which Kelly was behind the start",
+    C55,
 )
 c.prose(
     r"So the chance that you are ahead goes to 1: it is <> after 100 races, <> after 1,000, and $1 - 5.4 \times 10^{-13}$ after 10,000.",
@@ -1576,41 +1626,49 @@ for row, s in zip(T81, (BYTE, SPLIT4, THIRDS, CHANCES), strict=True):
     money_cell(f"tbl-n 8.1 {name}: the middle after 100", 100 * race_mu(s), row[4])
     chance_cell(f"tbl-n 8.1 {name}: the chance after 100", *r81[s, 100], row[5])
 # GDP: the mean of a dollar on Byte, 1.2^n
-n_gdp = math.ceil(math.log(WORLD_GDP) / math.log(1.2))
-c.holds(
-    "8.1: 1.2^n first passes the world's GDP at 178 races",
-    n_gdp == 178 and 1.2**177 < WORLD_GDP < 1.2**178,
+c.prose(
+    "If you bet the chances, you are ahead after 100 races in <> games out of 100, and after 1,000 races in <>.",
+    round(100 * math.exp(r81[CHANCES, 100][0])),
+    round(100 * math.exp(r81[CHANCES, 1000][0])),
 )
 c.prose(
-    "the mean of a dollar passes the world's GDP for a year, about \\$117 trillion, after <> races",
-    n_gdp,
+    r"the split that likes Byte best, \$<>, \$<> and \$<>. A race multiplies its money by <> on average, and yours only by <>.",
+    40,
+    50,
+    10,
+    race_mean(SPLIT4),
+    race_mean(CHANCES),
 )
-sci_holds("8.1: 0.3^178", 178 * math.log10(0.3), r"8.5 \times 10^{-94}")
 c.holds(
-    "8.1: the page says 0.3^178 = 8.5 x 10^-94",
-    says(r"$0.3^{178} = 8.5 \times 10^{-94}$"),
+    "8.1: after 1,000 races fewer than one in a million of them are ahead",
+    r81[SPLIT4, 1000][0] < math.log(1e-6)
+    and says(
+        "after 1,000 races, fewer than one in a million of the gamblers who bet like that are ahead."
+    ),
+)
+c.prose(
+    "The lab starts with 50%, 30% and 20%, and a growth rate of <>.", race_mu(CHANCES)
+)
+c.holds(
+    "8.1 step 1: every other split in whole percent grows more slowly",
+    max(
+        growth((a, b, 100 - a - b))
+        for a, b in product(range(1, 99), repeat=2)
+        if a + b < 100 and (a, b) != (50, 30)
+    )
+    < growth((50, 30, 20)),
+)
+c.holds(
+    "8.1 step 2: no other split has a larger mean than everything on Byte",
+    max(P * ODDS) == (P * ODDS)[1] and says("No other split has a larger mean."),
+)
+c.holds(
+    "8.1: the two splits with the largest means shrink fastest",
+    sorted((BYTE, SPLIT4, THIRDS, CHANCES), key=race_mean)[-2:]
+    == sorted((BYTE, SPLIT4, THIRDS, CHANCES), key=race_mu, reverse=True)[-2:]
+    and says("The two splits with the largest means are the two that shrink fastest."),
 )
 # the steps
-c.prose(
-    r"The mean of a dollar grows from ×<> to $\times 4.0 \times 10^{8}$ and $\times 1.0 \times 10^{86}$, and the gambler in the middle from ×<> to ×<> and $\times 5.3 \times 10^{43}$. The chance of ending ahead climbs from <> to <>, and then to $1 - 5.4 \times 10^{-13}$.",
-    race_mean(CHANCES) ** 100,
-    math.exp(100 * race_mu(CHANCES)),
-    math.exp(1000 * race_mu(CHANCES)),
-    math.exp(r81[CHANCES, 100][0]),
-    math.exp(r81[CHANCES, 1000][0]),
-    about=True,
-)
-sci_holds(
-    "8.1 step 1: the mean at 1,000", 1000 * math.log10(1.02), r"4.0 \times 10^{8}"
-)
-sci_holds(
-    "8.1 step 1: the mean at 10,000", 10000 * math.log10(1.02), r"1.0 \times 10^{86}"
-)
-sci_holds(
-    "8.1 step 1: the middle at 10,000",
-    10000 * race_mu(CHANCES) / LOG10,
-    r"5.3 \times 10^{43}",
-)
 sci_holds(
     "8.1 step 2: the mean at 100 on Byte", 100 * math.log10(1.2), r"8.3 \times 10^{7}"
 )
@@ -1618,14 +1676,6 @@ sci_holds(
     "8.1 step 2: the chance at 100 on Byte",
     r81[BYTE, 100][0] / LOG10,
     r"5.2 \times 10^{-53}",
-)
-c.prose(
-    r"The growth rate per race is <>. With 100 races the mean is ×<>, the gambler in the middle holds ×<>, and the chance of ending ahead is <>.",
-    race_mu(SPLIT4),
-    race_mean(SPLIT4) ** 100,
-    math.exp(100 * race_mu(SPLIT4)),
-    math.exp(r81[SPLIT4, 100][0]),
-    about=True,
 )
 sci_holds(
     "8.1 step 3: the chance at 1,000",
@@ -1638,21 +1688,24 @@ c.holds(
 )
 # exercises 5 and 6
 c.prose(
-    "That is more than 1 when $b$ is more than 55.0% of 480, which is <>. So Byte must win at least <> of them. Byte wins 60% of them on average, which is <>.",
-    C55 * 480,
-    math.floor(C55 * 480) + 1,
-    0.6 * 480,
-)
-c.prose(
-    r"that is, when $n > <>/<> = <>$. So after <> races.",
-    math.log(WORLD_GDP),
-    math.log(1.2),
-    math.log(WORLD_GDP) / math.log(1.2),
-    n_gdp,
+    r"So the log of your dollar is $270 \log 1.2 + 210 \log 0.8 = <> - <> = <>$, and the dollar has become $e^{2.37} = <>$ dollars.",
+    270 * math.log(1.2),
+    -210 * math.log(0.8),
+    270 * math.log(1.2) + 210 * math.log(0.8),
+    math.exp(2.37),
 )
 c.holds(
-    "8.1 exercise 6: the printed division round-trips",
-    abs(32.39 / 0.1823 - 177.7) < 0.05,
+    "8.1 exercise 5: 49.23 - 46.86 = 2.37, and the exact end is 10.7 too",
+    round(49.23 - 46.86, 2) == 2.37
+    and round(1.2**270 * 0.8**210, 1) == 10.7
+    and 520 + 270 + 210 == 1000,
+)
+c.prose(
+    "Byte won 270 of the <> races that Ada lost, which is <>. That is less than the usual <>, and you are still ahead.",
+    270 + 210,
+    270 / 480,
+    0.6,
+    about=True,
 )
 
 # 8.2: many tosses ---------------------------------------------------------------------------
@@ -1707,62 +1760,68 @@ c.cell(
 )
 c.prose(r"and here $c(2g - 1) = <>$", c_share(0.55))
 c.prose(
-    "The truth, $g = 60\\%$, has the smallest log-loss in the long run, <>.", loss(0.6)
+    "Each of its penalties is <> or <>. So one penalty is <> on average, give or take <>.",
+    -math.log(0.55),
+    -math.log(0.45),
+    loss(0.55),
+    loss_sd(0.55),
+)
+c.prose(
+    r"its give-or-take is only $<>/\sqrt{n}$, which is <> after 100 tosses.",
+    loss_sd(0.55),
+    loss_sd(0.55) / 10,
+)
+c.prose(
+    "The Market's log-loss is only <> larger than the model's.",
+    math.log(2) - loss(0.55),
+)
+c.prose(
+    "After 100 tosses the model's log-loss is below the Market's in <> games out of 100.",
+    round(100 * math.exp(below(100, 0.55)[0])),
 )
 c.holds(
     "8.2: the truth has the smallest log-loss of every g",
     all(loss(g) > loss(0.6) for g in np.linspace(0.5, 0.8, 301) if abs(g - 0.6) > 1e-9),
 )
 c.prose(
-    "But after 100 tosses it is below the Market's in only <> of the games, less often than the model that says 55%, with its <>.",
-    math.exp(below(100, 0.6)[0]),
-    math.exp(below(100, 0.55)[0]),
+    "It has the smallest log-loss in the long run. And yet, after 100 tosses it is below the Market's in only <> games out of 100.",
+    round(100 * math.exp(below(100, 0.6)[0])),
 )
-c.prose(
-    "so its log-loss wobbles twice as much, <> after 100 tosses against <>.",
-    loss_sd(0.6) / 10,
-    loss_sd(0.55) / 10,
+c.holds(
+    "8.2: the truth stakes twice as much, so its log-loss wobbles twice as much",
+    says("It stakes twice as much, so its log-loss wobbles twice as much."),
 )
 c.holds("8.2: twice as much", 1.9 < loss_sd(0.6) / loss_sd(0.55) < 2.1)
 c.prose(
-    "Its log-loss settles at <>, just above the Market's. After 100 tosses it wobbles by <>, so it beats the Market in <> of the games, and after 10,000 tosses still in <>.",
-    loss(0.7),
-    loss_sd(0.7) / 10,
-    math.exp(below(100, 0.7)[0]),
-    math.exp(below(10000, 0.7)[0]),
+    "But after 100 tosses its log-loss is below the Market's in <> games out of 100, and after 10,000 tosses still in <>.",
+    round(100 * math.exp(below(100, 0.7)[0])),
+    round(100 * math.exp(below(10000, 0.7)[0])),
 )
 c.prose(
-    "Your log-loss is <> ± <>, then <> ± <> and <> ± <>. The band closes in on the line, far below the Market's dashed line at <>.",
-    loss(0.55),
-    loss_sd(0.55) / 10,
-    loss(0.55),
-    loss_sd(0.55) / math.sqrt(1000),
-    loss(0.55),
-    loss_sd(0.55) / 100,
+    "With 100 tosses the chance that it is below the Market's is <>, and with 1,000 tosses there is hardly any doubt left.",
+    math.exp(below(100, 0.55)[0]),
+)
+c.holds("8.2 step 1: hardly any doubt", below(1000, 0.55)[1] < math.log(1e-5))
+c.prose(
+    "Its log-loss settles at <>, just above the Market's <>. But the chance that it is below the Market's is still <> with 100 tosses, <> with 1,000, <> with 10,000 and <> with 100,000.",
+    loss(0.7),
     math.log(2),
-)
-c.prose(
-    "Its log-loss settles lower, at <>, but it wobbles by <>. So it is below the Market's in only <> of the games. With 1,000 tosses it is <>.",
-    loss(0.6),
-    loss_sd(0.6) / 10,
-    math.exp(below(100, 0.6)[0]),
-    math.exp(below(1000, 0.6)[0]),
-)
-c.prose(
-    "Its stake is <>, and its log-loss settles at <>, above the Market's. But with 100 tosses the chance that it is below the Market's is still <>. Slide on: <> with 1,000 tosses, <> with 10,000, and <> with 100,000.",
-    2 * 0.7 - 1,
-    loss(0.7),
     math.exp(below(100, 0.7)[0]),
     math.exp(below(1000, 0.7)[0]),
     math.exp(below(10000, 0.7)[0]),
     math.exp(below(100000, 0.7)[0]),
 )
 c.prose(
-    "Their growth rates are <> and <> a toss. After 100 tosses the model that says 60% is below the Market's log-loss in <> of the games, and the model that says 80% in only <>.",
+    "The careful one grows by <> a toss, and the sure one by <>. And the careful one is below the Market's log-loss in <> of the games, the sure one in only <>.",
     math.log(2) - loss(0.6, 0.7),
     math.log(2) - loss(0.8, 0.7),
     math.exp(below(100, 0.6, 0.7)[0]),
     math.exp(below(100, 0.8, 0.7)[0]),
+)
+c.prose(
+    "The model that says 70% needs <> heads, and the coin brings <>.",
+    c_share(0.7),
+    0.6,
 )
 gap70 = loss(0.7) - math.log(2)
 c.prose(
@@ -1849,11 +1908,42 @@ c.holds(
     "8.3: some stretch of 1,994 shrank, and none from 1,995 on",
     worst_min[0] < 0 and (worst_min[1:] > 0).all(),
 )
+c.prose("And from <> half-hours on, not a single stretch shrank.", 1995)
 c.prose(
-    "And from <> half-hours on, which is about six weeks, not a single stretch shrank.",
+    "And of all the stretches of <> bets or more, which is about six weeks, not a single one did.",
     1995,
 )
 c.holds("8.3: 1,995 half-hours are about six weeks", abs(1995 / 336 - 6) < 0.1)
+c.prose(
+    "One step is <> on average, give or take <>, so a single bet is mostly luck.",
+    m83,
+    s83,
+)
+c.prose(
+    "the 336 steps of a week would add up to <>, give or take <>. Then only about <> of the <> weeks would lose.",
+    336 * m83,
+    s83 * math.sqrt(336),
+    81 * bag(336),
+    81,
+    about=True,
+)
+c.prose("So <> weeks went wrong.", 81 - 68)
+c.holds(
+    "8.3: 13 weeks are three times as many as 4",
+    round((81 - 68) / round(81 * bag(336)), 0) == 3
+    and says("You lost in three times as many."),
+)
+_worse = STEPS83 < math.log(0.5)
+c.prose(
+    "In <> of all bets you lose more than half of your money. But right after such a bet, the next one does the same in <> of the cases.",
+    float(_worse.mean()),
+    float(_worse[1:][_worse[:-1]].mean()),
+)
+c.prose(
+    "Take every stretch of 1,000 bets in a row, about three weeks: only <> of them lost money.",
+    shrank(1000),
+)
+c.holds("8.3: 1,000 half-hours are about three weeks", abs(1000 / 336 - 3) < 0.05)
 for col, n in zip(range(2, 6), (48, 336, 1000, 2000), strict=True):
     money_cell(f"tbl-n 8.3 n = {n}: the average step", n * m83, T83[0][col])
     money_cell(
@@ -1877,40 +1967,19 @@ c.prose("The worst single bet multiplied your money by <>,", math.exp(STEPS83.mi
 sci_holds(
     "8.3: the worst week", float(stretch(336).min()) / LOG10, r"3.0 \times 10^{-12}"
 )
-mid1440 = float(np.median(stretch(1440)))
-sci_holds("8.3: the middle stretch of 30 days", mid1440 / LOG10, r"2.2 \times 10^{16}")
-c.holds("8.3: and that is more than the world's GDP", math.exp(mid1440) > WORLD_GDP)
 c.prose(
-    r"In the stretch in the middle \$1 became ×<>, and in the worst one $\times 3.0 \times 10^{-12}$. Your money shrank in <> of the stretches, while the bell curve says <>.",
+    r"In the stretch in the middle \$1 became ×<>, and in the worst one $\times 3.0 \times 10^{-12}$. Your money shrank in <> of the stretches. The bell curve treats the steps as independent, and it says <>.",
     math.exp(float(np.median(stretch(336)))),
     shrank(336),
     bag(336),
     about=True,
 )
+c.prose("You lost money in <> of them.", shrank(1))
 c.prose(
-    "For a day the two are close, <> and <>. A single bet lost money in <> of the half-hours",
-    shrank(48),
-    bag(48),
-    shrank(1),
-    about=True,
-)
-c.prose(
-    r"The share of stretches that shrank falls from <> to <> and to <>, while the bell curve says <>, then $4.4 \times 10^{-4}$ and $4.4 \times 10^{-5}$. The worst stretch of 2,000 half-hours still turned \$1 into ×<>.",
+    "The share of the stretches that shrank falls to <>, and then to <>.",
     shrank(1000),
-    shrank(1440),
     shrank(2000),
-    bag(1000),
-    math.exp(float(stretch(2000).min())),
 )
-sci_holds(
-    "8.3 step 3: the bag at 30 days", math.log10(bag(1440)), r"4.4 \times 10^{-4}"
-)
-sci_holds(
-    "8.3 step 4: the worst of 10,000",
-    float(stretch(10000).min()) / LOG10,
-    r"2.9 \times 10^{54}",
-)
-c.holds("8.3: 30 days are 1,440 half-hours", 30 * 48 == 1440)
 n520 = (2 * s83 / m83) ** 2
 c.prose(
     r"so $\sqrt{n} = <>/<> = <>$ and $n = <>^2 \approx <>$ half-hours, about 11 days.",
@@ -1949,15 +2018,42 @@ chance84 = {
     for g in (0.9, 0.999, 0.9999)
     for n in (10, 100, 1000, 10000, 100000)
 }
+for row, g in zip(c.table("tbl-how-sure"), (0.9, 0.99, 0.999, 0.9999), strict=True):
+    c.cell(f"tbl-how-sure {g}: your side", g, row[0].strip("*"))
+    c.cell(f"tbl-how-sure {g}: the other side", 1 - g, row[1])
+    c.cell(f"tbl-how-sure {g}: a right bet", 2 * g, row[2].strip("×"))
+    c.cell(f"tbl-how-sure {g}: a wrong bet", 2 * (1 - g), row[3].strip("×"))
+    c.cell(f"tbl-how-sure {g}: growth", sure_mu(g), row[4].strip("*"))
+c.holds(
+    "tbl-how-sure: with every line a wrong bet leaves a tenth",
+    all(
+        abs((1 - a) / (1 - b) - 10) < 1e-6
+        for a, b in ((0.9, 0.99), (0.99, 0.999), (0.999, 0.9999))
+    )
+    and says(
+        "But with every line a wrong bet leaves you only a tenth of what it left you before."
+    ),
+)
+c.prose("The brink lies between the last two lines, at <>.", 1 - brink(0.9))
 c.prose(
-    r"For a model that is right 90% of the time that is $\mu(0.8; 0.9) = <>$ a bet.",
-    sure_mu(0.9),
+    "If you are right in 80% of the bets, you may not say more than <>. If you are right in 60% of them, you may not say more than <>.",
+    1 - brink(0.8),
+    1 - brink(0.6),
+)
+c.holds(
+    "8.4: the less often you are right, the less sure you may be",
+    all(
+        brink(a) > brink(b)
+        for a, b in zip(np.arange(0.55, 0.96, 0.05), np.arange(0.6, 1.0, 0.05))
+    ),
 )
 c.prose(
-    r"For a model that is right 90% of the time the brink is at $1 - g = <>$. At 0.1% you still grow, by <> a bet. At 0.01% you lose <> a bet.",
-    brink(0.9),
-    sure_mu(0.999),
-    -sure_mu(0.9999),
+    "It is the <> of the page, because eight right bets in ten are <>.",
+    1 - brink(0.8),
+    0.8,
+)
+c.prose(
+    r"The growth rate is $\mu(2g - 1; p) = p \log 2g + q \log 2(1 - g)$, which is the Market's log-loss, $\log 2$, minus yours.",
 )
 c.holds(
     "8.4: the growth rate is largest at g = p",
@@ -1989,23 +2085,14 @@ for col, g in zip(range(2, 5), (0.9, 0.999, 0.9999), strict=True):
     chance_cell(f"tbl-n 8.4 g = {g}: after 100", *chance84[g, 100], T84[3][col])
     chance_cell(f"tbl-n 8.4 g = {g}: after 1,000", *chance84[g, 1000], T84[4][col])
 c.prose(
-    "The growth rate is <> a bet, and you end ahead with the chance <>, because you need nine or ten right bets.",
-    sure_mu(0.999),
+    "Your growth rate is just above 0. The chance of ending ahead is <>. Now slide $n$ up. With 1,000 bets the chance is <>, and with 100,000 it is still only <>.",
     math.exp(chance84[0.999, 10][0]),
-)
-c.holds(
-    "8.4: nine or ten right bets",
-    abs(math.exp(chance84[0.999, 10][0]) - binom_dist.sf(8, 10, 0.9)) < 1e-12,
-)
-c.prose(
-    "The chance is <>, <>, <> and <>. It goes to 1, but very slowly.",
-    math.exp(chance84[0.999, 100][0]),
     math.exp(chance84[0.999, 1000][0]),
-    math.exp(chance84[0.999, 10000][0]),
     math.exp(chance84[0.999, 100000][0]),
 )
+c.holds("8.4 step 1: just above 0", 0 < sure_mu(0.999) < 0.002)
 c.prose(
-    "The growth rate is <>, and after ten bets the gambler in the middle holds ×<>.",
+    "The growth rate jumps to <>, and after ten bets the gambler in the middle holds ×<>.",
     sure_mu(0.9),
     math.exp(10 * sure_mu(0.9)),
 )
@@ -2020,52 +2107,17 @@ sci_holds(
     r"3.6 \times 10^{-51}",
 )
 c.prose(
-    r"The growth rate is <>. After 100 bets the gambler in the middle holds $\times 1.3 \times 10^{-10}$, and the chance of ending ahead is <>. After 1,000 bets it is <>.",
-    sure_mu(0.9999),
-    math.exp(chance84[0.9999, 100][0]),
-    math.exp(chance84[0.9999, 1000][0]),
-)
-sci_holds(
-    "8.4 step 3: the middle after 100",
-    100 * sure_mu(0.9999) / LOG10,
-    r"1.3 \times 10^{-10}",
-)
-c.prose(
-    "If you are right 90% of the time, the surest forecast that still grows gives the other side <>. If you are right 80% of the time, it gives it <>, and at 60% it gives it <>. So on the 60% coin the brink is at $g = <>$",
+    "It shows the least that you may give the other side: <> if you are right 90% of the time, <> at 80%, and <> at 60%.",
     brink(0.9),
     brink(0.8),
     brink(0.6),
-    1 - brink(0.6),
     about=True,
 )
 c.holds(
     "8.4: the 70% model is just past the 60% coin's brink", 0.7 > 1 - brink(0.6) > 0.69
 )
 c.prose(
-    r"So the growth rate is $0.8 \log 1.98 + 0.2 \log 0.02 = <> - <> = <>$",
-    0.8 * math.log(1.98),
-    -0.2 * math.log(0.02),
-    sure_mu(0.99, 0.8),
-)
-c.holds(
-    "8.4 exercise 6: the printed sum round-trips", abs(0.5465 - 0.7824 - -0.2359) < 1e-9
-)
-c.prose(
-    r"and the growth rate is $0.8 \log 1.6 + 0.2 \log 0.4 = <> - <> = <>$.",
-    0.8 * math.log(1.6),
-    -0.2 * math.log(0.4),
-    sure_mu(0.8, 0.8),
-)
-c.holds(
-    "8.4 exercise 6: the calibrated sum round-trips",
-    abs(0.3760 - 0.1833 - 0.1927) < 1e-9,
-)
-c.prose(
-    "The lab says that the model grows as long as it gives the other side at least <>.",
-    brink(0.8),
-)
-c.prose(
-    "a model that is right 90% of the time and gives the other side less than <> loses",
+    "a model that is right 90% of the time and gives the other side less than <> goes broke in the long run.",
     brink(0.9),
 )
 
@@ -2088,16 +2140,12 @@ def caught(n, g, p):
 
 G85, P85 = 0.145, 0.275
 c.prose(
-    r"Take the group of 1,000 trees between 10% and 20%. The model said <> there, and let the true chance be <>.",
+    "In the group of 1,000 trees between 10% and 20%, the model said <>. Let the true chance be <>.",
     G85,
     P85,
 )
 c.prose(
-    'In a group of 10 bets the miss is only <> give-or-takes on average, and the test says "not luck" with the chance <>. In a group of 100 bets the miss is <> give-or-takes, and the chance is <>. In a group of 1,200, about the size of the real one, it is <> give-or-takes',
-    (P85 - G85) / wobble(10, G85),
-    caught(10, G85, P85)[0],
-    (P85 - G85) / wobble(100, G85),
-    caught(100, G85, P85)[0],
+    "In a group of 1,200, about the size of the real one, the miss is <> give-or-takes, and the test says",
     (P85 - G85) / wobble(1200, G85),
 )
 sci_holds(
@@ -2122,41 +2170,43 @@ for col, n in zip(range(2, 5), (10, 100, 1200), strict=True):
     else:
         c.cell(f"tbl-n 8.5 n = {n}: the chance", got, T85[3][col])
 c.prose(
-    "however large the group: the bell curve's chance beyond two give-or-takes is <>.",
+    "It stays near <>, the bell curve's chance beyond two give-or-takes, however large the group is.",
     2 * norm.sf(2),
 )
+c.holds(
+    "8.5: more than two give-or-takes off in about one group in twenty, by luck",
+    all(
+        0.02 < caught(n, g, g)[0] < 0.08
+        for n in (100, 200, 600, 1251, 2711, 10000)
+        for g in (0.15, 0.3, 0.5, 0.854)
+    )
+    and says(
+        "A calibrated forecaster has a dot that is more than two give-or-takes off in about one group in twenty."
+    ),
+)
 c.prose(
-    "A forecaster that says 50% when the truth is 52% is caught in a group of 100 with the chance <>, no more often than a calibrated one. With 1,000 bets the chance is <>, and with 10,000 it is <>.",
+    "In a group of 100 bets the test catches this with the chance <>, hardly more often than it accuses a calibrated forecaster. In a group of 10,000 bets the chance is <>.",
     caught(100, 0.5, 0.52)[0],
-    caught(1000, 0.5, 0.52)[0],
     caught(10000, 0.5, 0.52)[0],
 )
 c.holds(
-    "8.5: at 100 bets the 52% forecaster is caught no more often than 0.05",
-    caught(100, 0.5, 0.52)[0] < 0.055,
+    "8.5: at 100 bets the 52% forecaster is caught hardly more often than a calibrated one",
+    0 < caught(100, 0.5, 0.52)[0] - caught(100, 0.5, 0.5)[0] < 0.02,
 )
 c.prose(
-    'A calibrated dot\'s give-or-take is <> points, the miss is <> give-or-takes, and the test says "not luck" with the chance <>. Slide to 1,200 bets: <> points, <> give-or-takes',
-    100 * wobble(100, G85),
+    'The miss is <> give-or-takes on average, and the test says "not luck" with the chance <>. In a group of 10 bets, the chance is only <>.',
     (P85 - G85) / wobble(100, G85),
     caught(100, G85, P85)[0],
-    100 * wobble(1200, G85),
-    (P85 - G85) / wobble(1200, G85),
-)
-c.prose(
-    "Now the dot lands anywhere from <> to <>, and the test catches the wrong chance only with the chance <>.",
-    binom_dist.ppf(0.025, 10, P85) / 10,
-    binom_dist.ppf(0.975, 10, P85) / 10,
     caught(10, G85, P85)[0],
 )
 c.prose(
-    'Still the test says "not luck" with the chance <> in a group of 100, <> in a group of 1,000, and <> in a group of 10,000.',
+    'Still the test says "not luck" with the chance <> in a group of 100 bets, <> in a group of 1,000, and <> in a group of 10,000.',
     caught(100, 0.5, 0.5)[0],
     caught(1000, 0.5, 0.5)[0],
     caught(10000, 0.5, 0.5)[0],
 )
 c.prose(
-    "In a group of 100 the test catches it with the chance <>, and in a group of 600 with <>. It takes 10,000 bets to reach <>.",
+    "In a group of 100 the test catches it with the chance <>, and in a group of 600 with <>. Keep sliding, and at 10,000 bets it is <>.",
     caught(100, 0.5, 0.52)[0],
     caught(600, 0.5, 0.52)[0],
     caught(10000, 0.5, 0.52)[0],
@@ -2191,9 +2241,6 @@ r86 = {
     for th in (1, 0.65, 0.5, 0.25)
     for n in (10, 100, 1000)
 }
-r86[0.95, 100] = three_ahead(100, TEN_P, ten_logs(0.95))
-r86[0.95, 10000] = three_ahead(10000, TEN_P, ten_logs(0.95))
-r86[1, 81] = three_ahead(81, TEN_P, ten_logs(1))
 top = minimize_scalar(
     lambda th: -ten_mu(th), bounds=(0, 1), method="bounded", options={"xatol": 1e-10}
 ).x
@@ -2273,29 +2320,16 @@ c.holds(
     "tbl-n 8.6: and its middle grows slower",
     ten_mu(0.65) > ten_mu(0.5) > ten_mu(0.25) > 0 > ten_mu(1),
 )
-n_gdp6 = math.ceil(math.log(WORLD_GDP) / math.log(ten_mean(1)))
 c.prose(
-    "Its mean of a dollar passes the world's GDP for a year, about \\$117 trillion, after <> bets, and no bookmaker could pay that.",
-    n_gdp6,
-)
-c.holds(
-    "8.6: 1.499^80 is below the world's GDP, 1.499^81 above",
-    ten_mean(1) ** 80 < WORLD_GDP < ten_mean(1) ** 81,
-)
-sci_holds("8.6: the middle at 81 bets", 81 * ten_mu(1) / LOG10, r"1.9 \times 10^{-7}")
-c.prose(
-    r"and the chance of being ahead is <>. Nearly all of the mean, <> of it, comes from the gamblers on whom the model was never wrong in 81 bets, and they are $0.9^{81} = <>$ of all gamblers.",
-    math.exp(r86[1, 81][0]),
-    ((TEN_P[0] * TEN_F[0] + TEN_P[1] * TEN_F[1]) / ten_mean(1)) ** 81,
-    0.9**81,
+    "After 100 bets, <> of its mean comes from the gamblers for whom the model was never wrong, and that is only one gambler in about <>.",
+    ((TEN_P[0] * TEN_F[0] + TEN_P[1] * TEN_F[1]) / ten_mean(1)) ** 100,
+    round(1 / 0.9**100, -3),
     about=True,
 )
 c.prose(
-    r"The growth rate is <>, and the gambler in the middle holds ×<>, the \$14.77 of the ten bets. The mean is ×<>, and the chance of ending ahead is <>.",
-    ten_mu(1),
+    r"The gambler in the middle holds ×<>, the \$14.77 of the ten bets, while the mean is ×<>.",
     math.exp(10 * ten_mu(1)),
     ten_mean(1) ** 10,
-    math.exp(r86[1, 10][0]),
 )
 sci_holds(
     "8.6 step 1: the mean at 100", 100 * math.log10(ten_mean(1)), r"3.8 \times 10^{17}"
@@ -2326,44 +2360,39 @@ c.holds(
     2.4 < ratio < 2.6,
 )
 c.prose(
-    "But the chance of ending ahead is <>, a little less than with half.",
-    math.exp(r86[0.65, 100][0]),
-)
-c.holds("8.6 step 3: a little less", r86[0.65, 100][1] > r86[0.5, 100][1])
-c.prose(
-    "At 95% the growth rate is still <>, and at 100% it is <>, so the brink lies between them. With 95% the chance of ending ahead is only <> after 100 bets",
+    "It is largest at 65%, <>. At 95% it is still <>, and at 100% it is <>. So the brink lies between these two.",
+    ten_mu(0.65),
     ten_mu(0.95),
     ten_mu(1),
-    math.exp(r86[0.95, 100][0]),
 )
 c.holds("8.6 step 4: the brink lies between 95% and 100%", 0.95 < edge < 1)
-sci_holds(
-    "8.6 step 4: 95% after 10,000 misses 1 by",
-    r86[0.95, 10000][1] / LOG10,
-    r"3.9 \times 10^{-4}",
-)
-c.prose("if the ten bets go on and on, the top is at <>", top)
-q4 = [0.8 * math.log(1.0622), 0.1 * math.log(1.99875), 0.1 * math.log(0.75125)]
 c.prose(
-    r"$\mu(\frac14; \vec p) = 0.8 \log 1.0622 + 0.1 \log 1.99875 + 0.1 \log 0.75125 = <> + <> - <> = <>$.",
-    q4[0],
-    q4[1],
-    -q4[2],
+    r"With the full bet it is $0.8 \log <> + 0.1 \log <> + 0.1 \log <> = <>$, and you go broke. With half of it, it is $0.8 \log <> + 0.1 \log <> + 0.1 \log <> = <>$. With a quarter it is $0.8 \log <> + 0.1 \log <> + 0.1 \log <> = <>$.",
+    *TEN_F,
+    ten_mu(1),
+    *(1 + 0.5 * (f - 1) for f in TEN_F),
+    ten_mu(0.5),
+    *(1 + 0.25 * (f - 1) for f in TEN_F),
     ten_mu(0.25),
 )
 c.holds(
-    "8.6 exercise 4: the printed sum round-trips",
-    abs(0.04827 + 0.06925 - 0.02860 - 0.0889) < 0.00005,
+    "8.6 exercise 4: the printed factors give the printed sums",
+    [
+        round(0.8 * math.log(a) + 0.1 * math.log(b) + 0.1 * math.log(d), 4)
+        for a, b, d in (
+            (1.24875, 4.995, 0.005),
+            (1.124375, 2.9975, 0.5025),
+            (1.0622, 1.99875, 0.75125),
+        )
+    ]
+    == [-0.1913, 0.1347, 0.0889],
 )
 c.prose(
-    r"and $e^{10 \times 0.0889} = <>$: the \$243 of question 1.",
-    math.exp(10 * ten_mu(0.25)),
-)
-c.prose(
-    r"The mean of one factor is $1 + 0.499 \times 0.25 = <>$, so after ten bets the mean is $<>^{10} = <>$ per dollar, more than the 2.43 in the middle.",
-    ten_mean(0.25),
-    ten_mean(0.25),
-    ten_mean(0.25) ** 10,
+    r"So $e^{10 \times 0.1347} = <>$ is the \$<> of @tbl-half again.) [The box about the long run](#long-run) finds the top of this hill, at <>.",
+    math.exp(10 * 0.1347),
+    385,
+    top,
+    about=True,
 )
 
 # 8.7: the fifth thing, and the letters -------------------------------------------------------
@@ -2371,6 +2400,39 @@ c.prose(
     r"The mean of $Z_n$ is the mean of $V_k$ to the power $n$, here $<>^n$, and the gambler in the middle holds $e^{n\,\mathbb{E}[W_k]}$, here $e^{<>\,n}$.",
     race_mean(CHANCES),
     race_mu(CHANCES),
+)
+c.prose(
+    "the model with 1,000 trees was right <> times in 100. On new ones it was right <> times.",
+    round(100 * past["1000"]["right"]),
+    round(100 * right(T[1000])),
+)
+c.prose(
+    "On the 60% coin a model that says 70% loses in a long game, and still it beats the Market in <> out of 100 tests with 100 tosses each.",
+    round(100 * math.exp(below(100, 0.7)[0])),
+)
+advice = c.table("tbl-three-shares")
+for col, k in ((1, 100), (2, 1000), (3, 3000)):
+    grew = found["share_growth"][str(k)]
+    c.cell(f"tbl-three-shares {k}: all of it", grew[-1], advice[0][col])
+    c.cell(
+        f"tbl-three-shares {k}: half", grew[found["shares"].index(0.5)], advice[1][col]
+    )
+    c.cell(f"tbl-three-shares {k}: from the past", picked[k], advice[2][col])
+c.holds(
+    "8.7: with more trees the model gets surer of itself",
+    [found["trees"][str(k)]["surest"] for k in (100, 1000, 3000)]
+    == sorted(found["trees"][str(k)]["surest"] for k in (100, 1000, 3000)),
+)
+c.holds(
+    "8.7: every word ruins you with 1,000 and 3,000 trees, and both other rows make you rich",
+    all(
+        num(advice[0][k]) < 0 < min(num(advice[1][k]), num(advice[2][k]))
+        for k in (2, 3)
+    ),
+)
+c.holds(
+    "8.7: the model with 100 trees does best with the share from the past",
+    num(advice[2][1]) > max(num(advice[0][1]), num(advice[1][1])),
 )
 c.prose("After 100 tosses that is <>, give or take <>", loss(0.55), loss_sd(0.55) / 10)
 
