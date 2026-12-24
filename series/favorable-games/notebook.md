@@ -1105,6 +1105,7 @@ local commit per step or part. Nothing is pushed until Ravi says so.
       and the bookmaker's cut (`#the-cut`); 2.4 opens with the recipe in five steps (`#what-to-do`)
 - [x] Part 4 is about timing (see "Part 4 is about timing")
 - [x] Part 5 in a new order, with one unit for every cost (see "Part 5 prices a coin that you don't know")
+- [x] Part 6 ends with a plan for a race (see "Part 6 plans a race")
 - [ ] The other parts, one commit each. Leave the n section open on 8.1, 9.3, 9.5, 9.7, 10.4, 10.7, 11.1 and
       11.2, where it carries a new idea (or bring that idea into the open text)
 - [x] Part 3 in a new order, and its answer comes first: 3.1 `favorable-games-fair-against-kelly`, 3.2 `favorable-games-big-lead`,
@@ -1188,6 +1189,28 @@ said what the sums were for.
 - **Kelly's stake in "What you need"** reads "$f^*(p) = p - q$, or $f^*$ for short". The checkers of Parts 4 to 10 reject "$f^* = p - q$".
 - **A check on the checks.** Run the prose checker with the sentences that it matched marked, and list the numbers in the open
   text that no sentence covers. On Part 5 the list held inputs only (stakes, coins, numbers of tosses).
+
+### Part 6 plans a race (2026-12-24)
+
+Slugs, titles and numbers stay. Open prose 11,960 words, from 16,273. The story: how long Kelly takes (6.1), how long everybody else
+takes (6.2), whether anybody can be faster (6.3), whether the last four tosses can be saved (6.4 and 6.5), and how to plan a race of
+your own (6.6).
+
+- **6.1 counts in zeros** (`#zeros`): every zero on the goal costs 114 tosses on the 60% coin, 460 on the 55% coin and 28 on the 70% coin. Half
+  the edge makes a race four times as long. Every race ends, because the goal asks for a smaller and smaller share of heads.
+- **6.2 opens with somebody in a hurry.** 30% on every toss takes 945 tosses and not 690, and 10% takes 921, about as late but calm.
+  After that the bill, for gamblers who have no steady speed. `#tbl-bill` has a row for 10%.
+- **6.3 reads the bill twice:** what is there to win (never ten tosses), and what is there to lose (34 tosses behind means 34 tosses late).
+- **6.4 opens with Breiman's own words**, "a moderate faith in the simplicity of things" (p. 66), and with Hayes, who showed in 2011 that
+  the guess is wrong. New: `#soon`, the fastest bet is not the one that is most likely to be there soon. It leads to Part 7.
+- **6.5 gives its answer first:** wrong here too, by at most 0.13 of a toss. It ends with everybody in one list (`#four-tosses`).
+- **6.6 opens with a plan in five points** (`#what-to-do`, `#tbl-plan`). "A larger stake than Kelly's does not get you there sooner. A
+  better bet does."
+- **Conditions that a scan forced.** For a goal of \$1.25 a stake of 25% beats Kelly (one head is enough), and in the race to
+  \$1,000,000 a stake of 19.9% is 0.05 of a toss faster than 20%, because its steps happen to land better. So the text says "in a
+  long race" and "no stake *on the slider* beats Kelly's 20%". `check_nlab.mjs` holds the second for all 12 goals.
+- **Words:** *the floor*, *the bill*, *overshoot* or "the way past it", *rival*, *the crowd*, *referee*, *threshold rule*, *bet to the goal*,
+  *stepping stones*, *two-thirds game*.
 
 ### Numbers of the ride (60% coin)
 

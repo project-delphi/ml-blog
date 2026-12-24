@@ -2289,7 +2289,8 @@ const overBy = (c, n) => ({ p: c.over[n], q: c.still[n], logp: Math.log(c.over[n
 // Kelly's money after n tosses is (2p)^N_n (2q)^(n - N_n). It is at or past the goal e^y when the
 // heads are at least (y + n log(1/2q)) / log(p/q), which is this share of the n tosses.
 export const goalShare = (n, p, y) => (y - n * Math.log(2 * (1 - p))) / (n * Math.log(p / (1 - p)));
-export const atGoal = (n, p, y) => headsAtLeast(n, Math.ceil(goalShare(n, p, y) * n - 1e-9), p);
+const goalHeads = (n, p, y) => Math.ceil(goalShare(n, p, y) * n - 1e-9);
+export const atGoal = (n, p, y) => headsAtLeast(n, goalHeads(n, p, y), p);
 // the share of heads that leaves Kelly's money where it started, which goalShare closes in on
 const kellyLevel = (p) => -Math.log(2 * (1 - p)) / Math.log(p / (1 - p));
 const logKellyMiddle = (n, p) => {
@@ -2300,7 +2301,6 @@ const goalOf = (P) => fmtGoal(Math.pow(10, P.e));
 const GOAL_SLIDER = (value) => ({ key: "e", label: "The goal, starting from $1", min: 1, max: 12, step: 1, value, fmt: (e) => fmtGoal(Math.pow(10, e)) });
 const P6_SLIDER = { key: "p", label: "Chance of heads, p", min: 0.55, max: 0.75, step: 0.01, value: 0.6, fmt: two };
 const fmtTosses = (v) => v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const fmtShare = (v) => (v > 1 ? "more than 100%" : pct1(v));
 
 SPECS["6.1"] = {
   title: "As n grows: when Kelly's race is over",
@@ -2332,9 +2332,13 @@ SPECS["6.1"] = {
     { label: "Chance that the race is over by toss n", value: (n, P) => fmtChance(overBy(kellyRace(P.p, P.e), n)), limit: () => "goes to 1" },
     { label: "Chance that Kelly holds the goal or more at toss n", value: (n, P) => fmtChance(atGoal(n, P.p, P.e * Math.LN10)), limit: () => "goes to 1" },
     {
-      label: "The share of heads that this takes",
-      value: (n, P) => fmtShare(goalShare(n, P.p, P.e * Math.LN10)),
-      limit: (P) => `closes in on ${pct1(kellyLevel(P.p))}, below the coin's ${pct(P.p)}`,
+      label: "Heads that this takes",
+      value: (n, P) => {
+        const heads = goalHeads(n, P.p, P.e * Math.LN10);
+        const of = n.toLocaleString("en-US");
+        return heads > n ? `more than ${of}` : `${heads.toLocaleString("en-US")} of ${of}`;
+      },
+      limit: (P) => `closes in on ${pct1(kellyLevel(P.p))} of the tosses, and the coin gives ${pct(P.p)}`,
     },
     {
       label: "Kelly's money in the middle game",
@@ -2345,7 +2349,7 @@ SPECS["6.1"] = {
     {
       label: "The mean length of the race",
       value: (n, P) => fmtTosses(kellyBill(P.p, P.e).tosses),
-      hint: (P) => `the floor is ${fmtTosses((P.e * Math.LN10) / growthStar(P.p))} tosses, and the rest is the overshoot`,
+      hint: (P) => `${fmtTosses((P.e * Math.LN10) / growthStar(P.p))} to the goal, and the rest is the overshoot`,
     },
   ],
 };
