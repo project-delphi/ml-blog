@@ -180,7 +180,7 @@ c.holds("the 3.2% are 0.037/1.17", round(0.037 / 1.17, 3) == 0.032)
 c.prose("In a year the edge is 252 times as large, and that makes <>.", EDGE_Y)
 c.prose(r"so for a year it is $\sqrt{252} \times 1.17\% = <>$", MOVE_Y)
 c.prose(
-    "The variance is the square of that, <>, and so it is 252 times as large again.",
+    "The variance is the square of that number (before we rounded it), <>. So it is 252 times as large as the variance of a day.",
     VARIANCE_Y,
 )
 c.prose(r"the best stake stays what it was: $0.093/0.0344 = <>$.", 0.093 / 0.0344)
@@ -233,7 +233,7 @@ decades = found["decades"]
 low, high = decades["edge_range"]
 c.prose("The edge of the bag is <>.", EDGE_Y)
 c.prose(
-    "the decades that come out of it show you anything from <> to <>.",
+    "But 95% of the decades that come out of it have an edge between <> and <>.",
     low,
     high,
     about=True,
@@ -301,6 +301,14 @@ for row, (edge, move) in zip(
 PER_TOSS = (0.2 / (EDGE / MOVE)) ** 2
 c.holds("40 days are one toss", round(PER_TOSS) == 40)
 c.holds("a year is worth about six tosses", 6 <= YEAR / PER_TOSS < 6.5)
+PER_TOSS_AT_6 = (0.2 / (0.06 / YEAR / MOVE)) ** 2
+c.prose(
+    "If the true one is <>, it takes about <> days to be worth one toss, and a year is worth fewer than three.",
+    0.06,
+    PER_TOSS_AT_6,
+    about=True,
+)
+c.holds("fewer than three", 2.5 < YEAR / PER_TOSS_AT_6 < 3)
 c.prose(
     "The seven wonderful years before 2000 had about <> trading days. At <> days for a toss, that is <> tosses.",
     round(len(before), -1),
@@ -354,11 +362,14 @@ c.prose(
 # 9.3: what the program's own stake grows at, if it has seen only n years
 short = json.loads((CACHE / "sp500-short-pasts.json").read_text())
 grown = {int(n): row["growth"] for n, row in short["years"].items()}
+smaller = short["smaller"]  # the same pasts, if the true edge is 6% a year
+grown6 = {int(n): row["growth"] for n, row in smaller["years"].items()}
 
 
-def own_stake(n, pasts, seed=9):
+def own_stake(n, pasts, seed=9, edge=None):
     """The growth on the whole bag of the stake that a drawn past of n years shows: mean, error."""
-    logs = np.log(1 + bill + (np.arange(141) / 20)[:, None] * extra)
+    moves = extra if edge is None else extra - extra.mean() + edge / YEAR
+    logs = np.log(1 + bill + (np.arange(141) / 20)[:, None] * moves)
     hill = YEAR * logs.mean(axis=1)
     rng = np.random.default_rng(seed)
     got = [
@@ -369,31 +380,75 @@ def own_stake(n, pasts, seed=9):
 
 
 for n, pasts in ((1, 4000), (7, 2000), (9, 2000), (34, 600)):
-    mean, error = own_stake(n, pasts)
-    c.holds(
-        f"9.3: {n} years, {pasts} pasts of our own give {mean:.4f} +- {error:.4f}, the run says {grown[n]:.4f}",
-        abs(mean - grown[n]) < 4 * error,
-    )
+    for run, edge in ((grown, None), (grown6, 0.06)):
+        mean, error = own_stake(n, pasts, edge=edge)
+        c.holds(
+            f"9.3: {n} years, edge {edge or 'as it was'}, {pasts} pasts of our own give {mean:.4f} +- {error:.4f}, the run says {run[n]:.4f}",
+            abs(mean - run[n]) < 4 * error,
+        )
 c.prose(
-    "Do that a hundred thousand times, and take the average. It is <> a year.",
+    "Do both a hundred thousand times, and take the average. It is <> a year.",
     grown[7],
 )
+c.holds("a hundred thousand pasts", short["pasts"] == 100_000)
 c.prose("borrows nothing, and asks nobody. They grow at <> a year.", rate(1))
-c.prose("| Years of the past | 1 | 3 | 5 | 7 | 9 | 20 | 34 |")
-for n, cell in zip((1, 3, 5, 7, 9, 20, 34), c.table("tbl-cost")[0][1:], strict=True):
-    c.cell(f"tbl-cost, {n} years", grown[n], cell)
-c.prose(
-    "on average over <> pasts. The holder grows at <>, and the top of the hill is <>.",
-    short["pasts"],
-    rate(1),
-    rate(BEST),
-)
+c.prose("until the edge of the bag is <> a year.", smaller["edge"])
+c.prose("| Years of the past | 1 | 3 | 5 | 7 | 9 | 20 | 34 | The holder |")
+
+
+def rate_at(stake, edge):
+    """The growth rate per year of a stake, if the bag is moved until this is its edge."""
+    moved_by = edge / YEAR - days.extra.mean()
+    return YEAR * np.log(1 + days.bill + stake * (days.extra + moved_by)).mean()
+
+
+for row, run, edge in zip(
+    c.table("tbl-cost"), (grown, grown6), (EDGE_Y, 0.06), strict=True
+):
+    c.cell(f"tbl-cost: the edge of {row[0]}", edge, row[0].split()[-1])
+    for n, cell in zip((1, 3, 5, 7, 9, 20, 34), row[1:8], strict=True):
+        c.cell(f"tbl-cost, edge {edge:.3f}, {n} years", run[n], cell)
+    c.cell(f"tbl-cost, edge {edge:.3f}, the holder", rate_at(1, edge), row[8])
+c.prose("in a drawn past, on average over <> pasts.", short["pasts"])
 c.holds(
-    "it takes about nine years to draw level with the holder",
+    "it takes about nine years to draw level with the holder, if the edge is the one of the past",
     grown[8] < rate(1) - 0.004
     and abs(grown[9] - rate(1)) < 0.001
     and grown[10] > rate(1) + 0.003,
 )
+even = min(n for n, g in grown6.items() if g > rate_at(1, 0.06))
+c.holds(
+    f"and about fifty if it is 6% (it draws level at {even}), so even 34 years are not enough",
+    50 <= even <= 55 and grown6[34] < rate_at(1, 0.06) - 0.004,
+)
+c.holds(
+    "the bold rule and the summary both say nine and fifty",
+    "the program needs about nine years to do as well, on average, as the holder, who asks nobody. If it is 6%, it needs about fifty.**"
+    in c.text
+    and "the program needs about nine years to draw level if the true edge is 9.3%, and about fifty if it is 6%."
+    in c.text,
+)
+
+
+def level_years(edge):
+    """The closed box of 9.3: the years after which 1/(2n) is the step from the holder to the top."""
+    return VARIANCE_Y / (edge - VARIANCE_Y) ** 2
+
+
+c.prose(
+    "With an edge of 9.3% that is <> years, and with 6% it is <>.",
+    level_years(EDGE_Y),
+    level_years(0.06),
+    about=True,
+)
+for edge in (EDGE_Y, 0.06):
+    top = edge**2 / (2 * VARIANCE_Y)
+    holder = edge - VARIANCE_Y / 2
+    c.holds(
+        f"9.3's box: the step from the holder to the top, edge {edge:.3f}",
+        abs(top - holder - (edge - VARIANCE_Y) ** 2 / (2 * VARIANCE_Y)) < 1e-12
+        and abs(top - holder - 1 / (2 * level_years(edge))) < 1e-12,
+    )
 c.holds("in January 2000 there were seven", 6.9 < len(before) / YEAR < 7)
 
 # --- what a wrong belief costs ---------------------------------------------------------------------------
@@ -448,6 +503,20 @@ def needs(stake):
     return high
 
 
+c.prose(
+    r"so your money moves by $2.65 \times 18.6\% = <>$. Counted in logs, that multiplies it by $e^{0.49} = <>$ in a good year, and divides it by <> in a bad one.",
+    2.65 * 0.186,
+    math.exp(0.49),
+    math.exp(0.49),
+    about=True,
+)
+c.holds(
+    "and by the days themselves",
+    round(
+        math.exp((np.log(1 + days.bill + 2.65 * days.extra)).std() * math.sqrt(YEAR)), 1
+    )
+    == 1.6,
+)
 level = {stake: needs(stake) for stake in (BEST, BEST / 2)}
 c.prose(
     "You believed in <>. So the full stake needs a true edge of <> a year, and half of it needs <>.",
@@ -607,10 +676,32 @@ c.prose(
     follow.max(),
     about=True,
 )
+JUMP = "2007-02-27"
+own_day = {
+    name: -(days.bill[JUMP] + stake * days.extra[JUMP])
+    for name, stake in (
+        ("follower", follow[JUMP]),
+        ("steady", HALF),
+        ("largest", follow.max()),
+    )
+}
 c.prose(
-    "American stocks fell by 20.5% in a single day. Meet such a day with a stake of 478%, and you lose <> of your money.",
-    4.78 * 0.205,
+    "The month before had been so quiet that their stake was up at <>. Then stocks fell by <> in one day, ten times the usual move of that month. The follower lost <> of their money, and the steady gambler only <>.",
+    follow[JUMP],
+    -fund[JUMP],
+    own_day["follower"],
+    own_day["steady"],
     about=True,
+)
+c.prose(
+    "With the <> of October 2017, a day like that would have cost them <>.",
+    follow.max(),
+    own_day["largest"],
+    about=True,
+)
+c.holds(
+    "9.6: it was the follower's worst day of all",
+    (days.bill + follow * days.extra).idxmin().date() == date(2007, 2, 27),
 )
 inverse = 1 / days.extra.rolling(21).std()
 knows = (HALF * inverse / inverse.mean()).fillna(0)
@@ -793,7 +884,7 @@ c.prose(
     about=True,
 )
 c.holds("nearly four in five", 0.75 < 1 - risk["slower_in"] < 0.8)
-c.prose("So we draw pieces of the past: <> days in a row,", 63)
+c.prose("That is why the drawn pasts keep the days in quarters, <> in a row.", 63)
 c.holds("these pieces make 34 years", abs(len(days) // 63 * 63 / 252 - 34) < 0.3)
 c.holds("more than one in five", 0.2 < risk["slower_in"] < 0.25)
 
@@ -1042,7 +1133,10 @@ c.holds(
     "the bell is right for one year, the bag says the same",
     abs((sums > 0).mean() - ahead(1)) < 0.012,
 )
-c.prose("And a life of 80 years is only about <> tosses long.", 500)
+c.prose(
+    "And even with the edge of the past, a life of 80 years is only about <> tosses long.",
+    500,
+)
 c.holds("80 years", 490 < 80 * YEAR / PER_TOSS < 515)
 
 # --- the left side of the hill -------------------------------------------------------------------------------------
@@ -1343,7 +1437,7 @@ units = (days.extra[known] / said[known]).to_numpy()
 bell = [math.erfc(k / math.sqrt(2)) for k in (1, 2, 3, 4)]
 beyond = [int(np.sum(np.abs(units) > k)) for k in (1, 2, 3, 4)]
 c.prose(
-    "If the moves were spread like a bell curve, it would be <> of them, on about <> days.",
+    "If the moves were spread like a bell curve, <> of them would be surprises, on about <> days.",
     bell[2],
     bell[2] * len(units),
     about=True,
@@ -1357,8 +1451,40 @@ c.cell(
 )
 c.cell("tbl-tails: days beyond three", beyond[2], "139")
 c.prose(
-    "But moves of more than three came on <> days, six times as many as the bell curve expects.",
+    "But surprises came on <> days, six times as many as the bell curve expects.",
     beyond[2],
+)
+c.holds(
+    f"about four a year ({beyond[2] / (len(units) / YEAR):.2f}), as 9.5, 9.6 and 9.8 say",
+    3.8 < beyond[2] / (len(units) / YEAR) < 4.3
+    and c.text.count("about four times a year") >= 5,
+)
+size = pd.Series(np.abs(units), index=days.index[known])
+month_said = said[known]
+c.holds(
+    "February 27, 2007 was the largest surprise",
+    size.idxmax().date() == date(2007, 2, 27),
+)
+c.prose(
+    "Stocks fell by <> on that day, after a month in which they had usually moved by only <>. So this fall counts ten.",
+    -fund["2007-02-27"],
+    month_said["2007-02-27"],
+)
+c.holds("it counts ten", round(size["2007-02-27"]) == 10)
+c.prose(
+    "On March 16, 2020, stocks fell by <>, but in the month before they had usually moved by <> a day, so that fall counts only <>.",
+    -fund["2020-03-16"],
+    month_said["2020-03-16"],
+    size["2020-03-16"],
+)
+c.holds(
+    "after the quietest tenth of the months 1.4 times the risk came that the month said",
+    round(came.iloc[0] / told.iloc[0], 1) == 1.4
+    and round(came.iloc[1] / told.iloc[1], 1) == 1.2,
+)
+c.prose(
+    "After a very quiet month, expect about <> times the risk that the month showed.",
+    1.4,
 )
 c.holds("six times", round(beyond[2] / (bell[2] * len(units))) == 6)
 c.prose(
@@ -1382,9 +1508,8 @@ def penalty(r):
 
 so_far = days.extra.expanding().std().shift(1)[known].to_numpy()
 c.prose(
-    "The penalty sees the difference: this forecaster has <>, and the month <>.",
-    penalty(np.full(len(y), MOVE)),
-    penalty(said[known].to_numpy()),
+    "The penalty sees the difference: this forecaster's is worse than the month's by <>.",
+    penalty(np.full(len(y), MOVE)) - penalty(said[known].to_numpy()),
 )
 c.holds(
     "all the days so far are worse than the 1.17% that nobody knew in advance",
@@ -1399,16 +1524,11 @@ c.holds(
     ),
 )
 
-# 9.6: the follower's extremes, the 1987 crash, and the exercises
+# 9.6: the follower's extremes, and the exercises
 c.prose(
     "In the wild October of 2008 the stake went down to <>, and in the quiet October of 2017 it went up to <>.",
     follow[21:].min(),
     follow.max(),
-    about=True,
-)
-c.prose(
-    "Meet such a day with a stake of 478%, and you lose <> of your money.",
-    4.78 * 0.205,
     about=True,
 )
 c.prose(
@@ -1553,7 +1673,7 @@ def lab_years(stake, a="1993", b="2026", follows=False):
 
 opens, follows = lab_years(1.35), lab_years(1.35, follows=True)
 c.prose(
-    'The lab opens with a stake of 135% on every day. Your worst fall is <>, and you grow at <> a year. Now switch to "less when it is wild". The worst fall is only <>, and you grow at <>.',
+    'The lab opens with a stake of 135% on every day. (Its slider moves in steps of 5%, so it has no 132.5%.) Your worst fall is <>, and you grow at <> a year. Now switch to "less when it is wild". The worst fall is only <>, and you grow at <>.',
     opens[1],
     opens[0],
     follows[1],
@@ -1829,30 +1949,31 @@ c.holds(
     == (date(1997, 7, 31), date(2011, 10, 3)),
 )
 c.holds(
-    "9.1: five years in stocks were no safer than one",
-    SHARE1[1260] > SHARE1[252]
-    and "**Five years in stocks were no safer than one.**" in c.text,
+    "9.1: over five years stocks lost to savings a little more often than over one",
+    0.02 < SHARE1[1260] - SHARE1[252] < 0.05
+    and "**Over five years stocks lost to the savings account even a little more often than over one.**"
+    in c.text,
 )
 c.holds(
-    "9.1's heading: one stretch of five years in four",
+    "9.1's heading: one in four stretches of five years",
     0.22 < SHARE1[1260] < 0.28,
 )
 c.prose("Stocks did worse than savings in <> of the stretches.", SHARE1[252])
 s252 = stretches(CS, 252)
 c.prose(
-    "In the stretch in the middle \\$1 in stocks became ×<>, and in the worst one ×<>.",
+    "In the stretch in the middle \\$1 in stocks became <>, and in the worst one <> cents.",
     math.exp(np.median(s252)),
-    math.exp(s252.min()),
+    100 * math.exp(s252.min()),
     about=True,
 )
 c.prose(
-    "Now stocks did worse in <> of the stretches. The worst one turned \\$1 into ×<>.",
+    "Now stocks did worse in <> of the stretches. The worst one turned \\$1 into <> cents.",
     SHARE1[1260],
-    math.exp(stretches(CS, 1260).min()),
+    100 * math.exp(stretches(CS, 1260).min()),
     about=True,
 )
 c.prose(
-    "At 12 years <> of the stretches still lost to savings. At 14 years none did, and the worst stretch turned \\$1 into ×<>.",
+    "At 12 years <> of the stretches still lost to savings. At 14 years none did, and even the worst stretch turned \\$1 into <>.",
     SHARE1[3024],
     math.exp(stretches(CS, 3528).min()),
     about=True,
@@ -2165,8 +2286,7 @@ c.prose(
     about=True,
 )
 c.prose(
-    "In a single year, luck can easily multiply your money by <>, or divide it by <>. The wrong belief costs you only <> a year against the savings account.",
-    math.exp(B4[1]),
+    "and divides it by <> in a bad one. The wrong belief costs you only <> a year against the savings account.",
     math.exp(B4[1]),
     -B4[0],
     about=True,
@@ -2262,7 +2382,7 @@ def penalty5(n):
     return pen[21:].mean()
 
 
-PEN5 = {n: penalty5(n) for n in (5, 21, 63, 252, 1260)}
+PEN5 = {n: penalty5(n) for n in (5, 15, 21, 63, 252, 1260)}
 PEN_ALL5 = penalty5(N_DAYS)
 SCAN5 = {n: penalty5(n) for n in range(10, 60)}
 BEST5 = min(SCAN5, key=SCAN5.get)
@@ -2325,20 +2445,27 @@ c.holds(
     round((10 * RMS_Y / EDGE_Y) ** 2, -2) == 400,
 )
 c.prose(
-    "The average penalty is <>. (It can be below 0. Only the differences count.) All the days so far have <>, so the month is better by <>.",
-    PEN5[21],
-    PEN_ALL5,
-    PEN_ALL5 - PEN5[21],
+    "With <> days the penalty is worse by only <>, and with <> days, three months, by only <>.",
+    15,
+    PEN5[15] - PEN5[21],
+    63,
+    PEN5[63] - PEN5[21],
 )
-c.prose("The penalty jumps to <>.", PEN5[5])
+c.prose("Now the penalty is worse by <>.", PEN5[5] - PEN5[21])
 c.holds("9.5: a week is worse than all the days so far", PEN5[5] > PEN_ALL5)
 c.prose(
-    "The penalty rises to <>, and then to <>.",
-    PEN5[252],
-    PEN_ALL5,
+    "The penalty is worse by <>, and then by <>.",
+    PEN5[252] - PEN5[21],
+    PEN_ALL5 - PEN5[21],
+)
+c.prose("your trees beat the Market by <>.)", 0.031)
+c.holds(
+    "9.5's closed box: a bell curve can be higher than 1",
+    0.399 / month_said.median() > 1
+    and "The height of a bell curve can be more than 1, unlike a chance." in c.text,
 )
 c.prose(
-    "the last tile says that your guess of the edge is now <> points off, where it was <> after a month.",
+    "your guess of the edge is now <> points off, where it was <> after a month.",
     100 * RMS_Y * math.sqrt(YEAR / (N_DAYS - 1)),
     100 * RMS_Y * math.sqrt(12),
     about=True,
@@ -2354,9 +2481,8 @@ c.prose(
     about=True,
 )
 c.prose(
-    "Its penalty is <>, far worse than the month's <>.",
-    PEN_ALL5,
-    PEN5[21],
+    "Its penalty is worse than the month's by <>.",
+    PEN_ALL5 - PEN5[21],
 )
 
 # --- 9.6: the follower with the steady gambler's ride, stretch by stretch ---
@@ -2604,13 +2730,20 @@ c.prose(
     "you are on the left side of the hill for every edge above <> a year.", VARIANCE_Y
 )
 c.prose(
-    "the careful doubter ended behind the holder from all <> Januaries.", len(years)
-)
-c.prose(
     "With 60% in stocks and the rest in savings, the worst fall of the 34 years was <>. With 100% it was <>.",
     fall(0.6),
     fall(1.0),
     about=True,
+)
+c.holds(
+    "9.8, rule 3: half of the best stake for the past's edge is more than you own",
+    EDGE_Y / VARIANCE_Y / 2 > 1,
+)
+c.prose("For a fund with a best stake of <>, the limit is <>.", 0.67, 0.33)
+c.holds(
+    "9.8, rule 4: the careful doubter against the doubter, once a little richer and once poorer",
+    "in the test the careful doubter once ended a little richer than the doubter, and once poorer."
+    in c.text,
 )
 four = c.table("tbl-four-stakes")
 if_past, if_three = {}, {}

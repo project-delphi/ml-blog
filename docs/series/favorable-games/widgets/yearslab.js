@@ -6,7 +6,8 @@
 //   yearsLab(sp500Read(await FileAttachment("../../series/favorable-games/widgets/sp500-lab.json").json()))
 //
 // `start` may set the first and the last year, the stake (2.65 is 265%), and whether the stake
-// follows the risk. It needs the widget kit (window.WK), which every post loads.
+// follows the risk. With `rule: false` the lab has no switch for that rule: Part 9.3 comes before
+// it. It needs the widget kit (window.WK), which every post loads.
 
 import { sp500Read, sp500Range, sp500Play, sp500Hill, sp500Tiles, untilItLeaves } from "./favkit.js";
 
@@ -23,9 +24,10 @@ export function yearsLab(market, start = {}) {
   const WK = window.WK;
   const FIRST = market.years[0];
   const LAST = market.years[market.years.length - 1];
+  const rule = start.rule !== false;
   const frame = WK.frame({
     title: "Which years, and how much in stocks?",
-    note: `You start with $1. The stake is the money that you have in stocks, as a share of what you own. "Less when it is wild" means: twice as wild, half the stake. Then your stake is the average over all years. Every step on the left axis of the upper panel multiplies the money by 10. There are no costs in this lab.`,
+    note: `You start with $1. The stake is the money that you have in stocks, as a share of what you own. ${rule ? '"Less when it is wild" means: twice as wild, half the stake. Then your stake is the average over all years. ' : ""}Every step on the left axis of the upper panel multiplies the money by 10. There are no costs in this lab.`,
   });
   const firstS = WK.slider({
     label: "First year", min: FIRST, max: LAST, step: 1, value: start.from ?? FIRST, fmt: String,
@@ -49,7 +51,7 @@ export function yearsLab(market, start = {}) {
     label: "Your stake is", value: start.follow ? "wild" : "same", onchange: () => redraw(),
     options: [{ value: "same", label: "the same every day" }, { value: "wild", label: "less when it is wild" }],
   });
-  frame.controls.append(firstS.root, lastS.root, stakeS.root, followT.root);
+  frame.controls.append(firstS.root, lastS.root, stakeS.root, ...(rule ? [followT.root] : []));
   const svg = WK.svg(W, H);
   frame.body.append(svg);
   const tile = (label) => WK.stat({ label, value: "–" });

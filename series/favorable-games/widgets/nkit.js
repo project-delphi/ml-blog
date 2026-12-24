@@ -4657,29 +4657,29 @@ export const edgeOff9 = (n) => BOX9.sd * Math.sqrt(YEAR9 / n);
 const STOPS95 = [5, 10, 15, 21, 30, 42, 63, 126, 252, 504, 1260, 2520, 5040, 8515];
 const NAMED95 = { 5: "a week", 21: "a month", 63: "a quarter", 252: "a year", 1260: "5 years", 2520: "10 years", 5040: "20 years", 8515: "all the days so far" };
 const fmtPen9 = (v) => (v < 0 ? "−" : "") + Math.abs(v).toFixed(3);
+const worse9 = (n) => look9(n) - look9(21); // against the month, 21 days
 SPECS["9.5"] = {
   title: "As n grows: a forecast of the risk from the last n days",
   note:
-    "Before every day the forecaster says: tomorrow's move is spread like a bell curve around 0, with the usual move of the last n days as its standard deviation (or of all the days so far, if there are fewer). The penalty of a day is minus the log of the curve's height at the move that came, and small is good. The line is the average penalty over the 8,495 days that have 21 days before them. The dashed line is the forecaster who uses all the days so far, and the grey line the month of this page, 21 days. The days of the look-back run on a log scale.",
+    "Before every day the forecaster says: tomorrow's move is spread like a bell curve around 0, with the usual move of the last n days as its standard deviation (or of all the days so far, if there are fewer). The penalty of a day is minus the log of the curve's height at the move that came. The line shows how much worse the average penalty is than with a look-back of a month, 21 days, over the 8,495 days that have 21 days before them. The dashed line is the forecaster who uses all the days so far. The days of the look-back run on a log scale.",
   n: { label: "Days that the forecast looks back, n", axis: "days that the forecast looks back, n", max: 8515, value: 21, stops: STOPS95, fmt: yearsFmt9(NAMED95) },
   params: [],
   panels: [
     {
       kind: "lin",
-      label: "average penalty",
-      hline: look9(21),
-      range: () => [-3.25, -2.75],
+      label: "worse than the month by",
+      hline: 0,
+      range: () => [-0.05, 0.45],
       series: [
-        { label: "the last n days", colour: "c1", f: (n) => look9(n) },
-        { label: "all the days so far", colour: "c3", dash: true, f: () => LOOK_ALL9 },
+        { label: "the last n days", colour: "c1", f: worse9 },
+        { label: "all the days so far", colour: "c3", dash: true, f: () => worse9(8515) },
       ],
     },
   ],
   tiles: [
-    { label: "Average penalty, with the last n days", value: (n) => fmtPen9(look9(n)), hint: () => "small is good" },
-    { label: "Against the month, 21 days", value: (n) => signed3(look9(n) - look9(21)), hint: () => "above 0 is worse than the month" },
-    { label: "Against all the days so far", value: (n) => signed3(look9(n) - LOOK_ALL9), limit: () => `the look-back becomes all the days, ${fmtPen9(LOOK_ALL9)}` },
+    { label: "How much worse the penalty is than the month's", value: (n) => signed3(worse9(n)), limit: () => `settles at ${signed3(worse9(8515))}, all the days so far` },
     { label: "The same n days guess the edge per year, give or take", value: (n) => (100 * edgeOff9(n)).toFixed(1) + " points", limit: () => "shrinks like 1/√n: to a tenth of the edge in 400 years" },
+    { label: "The average penalty itself, for the closed box", value: (n) => fmtPen9(look9(n)), limit: () => `settles at ${fmtPen9(LOOK_ALL9)}, all the days so far` },
   ],
 };
 

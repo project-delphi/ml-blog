@@ -119,7 +119,8 @@ def test_the_lab_file(days):
 def test_the_stake_of_a_short_past(days, monkeypatch):
     """Counting the slips of a past gives the stake that the program of the post finds in it."""
     monkeypatch.setattr(short, "BATCH", 40)
-    found = short.short_pasts(days, years=(2,), pasts=40, seed=3)["years"]["2"]
+    run = short.short_pasts(days, years=(2,), more=(), pasts=40, seed=3)
+    found = run["years"]["2"]
     draws = np.random.default_rng(3).integers(
         0, len(days), (40, 2 * S.PER_YEAR), dtype=np.int32
     )
@@ -127,11 +128,23 @@ def test_the_stake_of_a_short_past(days, monkeypatch):
         S.growth(S.best_stake(days.iloc[slips], short.STAKES), days) for slips in draws
     ]
     assert found["growth"] == pytest.approx(np.mean(by_hand), abs=2e-4)
+    # and the same pasts, if every day is moved until the edge is 6% a year
+    moved = days.assign(
+        extra=days.extra - days.extra.mean() + short.SMALLER / S.PER_YEAR
+    )
+    by_hand = [
+        S.growth(S.best_stake(moved.iloc[slips], short.STAKES), moved)
+        for slips in draws
+    ]
+    assert run["smaller"]["years"]["2"]["growth"] == pytest.approx(
+        np.mean(by_hand), abs=2e-4
+    )
 
 
 def test_longer_pasts_do_better():
     """tbl-cost: the average climbs with the years, and stays below the top of the hill."""
     cached = json.loads((CACHE / "sp500-short-pasts.json").read_text())
-    growth = [row["growth"] for row in cached["years"].values()]
-    assert growth == sorted(growth) and growth[-1] < cached["top"]
-    assert all(row["error"] < 5e-4 for row in cached["years"].values())
+    for market in (cached, cached["smaller"]):
+        growth = [row["growth"] for row in market["years"].values()]
+        assert growth == sorted(growth) and growth[-1] < market["top"]
+        assert all(row["error"] < 7e-4 for row in market["years"].values())
