@@ -220,20 +220,49 @@ holds(
     all(abs((o - 1) * best(p, o) - (p * o - 1)) < 1e-12 for p, o in grid),
 )
 say("0.2/2", 0.2 / 2, 0.1, 1e-12)
-for p, o, edge, profit, stake, win in table("tbl-same"):
+same = []
+for p, o, profit, stake, win, end in table("tbl-same"):
     p, o = num(p), num(o)
-    cell(f"tbl-same p={p}: edge", p * o - 1, edge)
+    say(f"tbl-same p={p}: the edge of the caption", p * o - 1, 0.2, 1e-9)
+    say(
+        f"tbl-same p={p}: after 100 bets",
+        math.exp(100 * mu(best(p, o), p, o)),
+        num(end),
+        0.5 if num(end) > 100 else 0.005,
+    )
+    same.append((p, best(p, o), mu(best(p, o), p, o)))
     say(f"tbl-same p={p}: profit", o - 1, num(profit), 1e-9)
     say(f"tbl-same p={p}: best stake", best(p, o), num(stake), 1e-9)
     cell(f"tbl-same p={p}: a win multiplies by", 1 + (o - 1) * best(p, o), win)
+
+holds(
+    "tbl-same: the rarer the win, the smaller the stake and the slower the growth",
+    len(same) == 4
+    and all(
+        a[0] > b[0] and a[1] > b[1] and a[2] > b[2] for a, b in zip(same, same[1:])
+    ),
+)
+# the bold line of that section holds at every edge, and not only at 0.2
+for edge in (0.01, 0.05, 0.2, 0.5, 1.0, 3.0):
+    bets = [
+        (p, (1 + edge) / p)
+        for p in np.linspace(0.01, 0.995, 300)
+        if (1 + edge) / p > 1.0001
+    ]
+    ok = [(best(p, o), mu(best(p, o), p, o)) for p, o in bets if 0 < best(p, o) < 1]
+    holds(
+        f"among bets with an edge of {edge}, a higher chance gives a larger stake and faster growth ({len(ok)} bets)",
+        len(ok) > 50 and all(b[0] > a[0] and b[1] > a[1] for a, b in zip(ok, ok[1:])),
+    )
 
 # --- why twice -------------------------------------------------------------------------------------
 say("brink of the 60% coin", crit(0.6, 2), 0.389, 5e-4)
 say("brink of the 40% coin", crit(0.4, 3), 0.204, 5e-4)
 costs, gains = {}, {}
-for name, gain, rate, cost in table("tbl-cost"):
+for name, gain, cost, rate in table("tbl-cost"):
     p, o = (0.6, 2) if "60% coin" in name else (0.4, 3)
     f = num(name.split(",")[-1])
+    which = "twice" if "twice" in name else "half" if "half" in name else "best"
     cell(f"tbl-cost {name[4:12]} {f:.0%}: gain", (p * o - 1) * f, gain)
     cell(f"tbl-cost {name[4:12]} {f:.0%}: growth rate", mu(f, p, o), rate)
     cell(f"tbl-cost {name[4:12]} {f:.0%}: cost", 0.2 * f - mu(f, p, o), cost)
@@ -245,11 +274,20 @@ for name, gain, rate, cost in table("tbl-cost"):
     )
     holds(
         f"tbl-cost {name[4:12]} {f:.0%}: the row says what it is",
-        abs(f - best(p, o) * (2 if "twice" in name else 1)) < 1e-12,
+        abs(f - best(p, o) * {"half": 0.5, "best": 1, "twice": 2}[which]) < 1e-12,
     )
-    costs[p, "twice" if "twice" in name else "best"] = 0.2 * f - mu(f, p, o)
-    gains[p, "twice" if "twice" in name else "best"] = 0.2 * f
-holds("the table has both coins at both stakes", len(costs) == 4)
+    costs[p, which] = 0.2 * f - mu(f, p, o)
+    gains[p, which] = 0.2 * f
+holds("the table has both coins at all three stakes", len(costs) == 6)
+holds(
+    "at half of the best stake the cost is about a quarter, on both coins",
+    all(abs(costs[p, "half"] / costs[p, "best"] - 0.25) < 0.01 for p in (0.6, 0.4)),
+)
+holds(
+    "the 40% coin's gain at the best stake is half as large, and it grows at about half the rate",
+    abs(gains[0.4, "best"] / gains[0.6, "best"] - 0.5) < 1e-9
+    and abs(mu(0.1, 0.4, 3) / mu(0.2, 0.6) - 0.5) < 0.02,
+)
 holds(
     "the cost of the 60% coin goes up about four times",
     4 < costs[0.6, "twice"] / costs[0.6, "best"] < 4.2,
@@ -484,7 +522,7 @@ holds(
 )
 for sentence in (
     "At the best stake, a win grows your money by exactly your edge.",
-    "Doubling the stake doubles the gain and quadruples the drag.",
+    "Doubling the stake doubles the gain and about quadruples the drag.",
     "A strategy's growth rate is the average of the growth rates of its bets.",
 ):
     appears(sentence)
@@ -554,6 +592,9 @@ holds(
     abs((5 - 1) * best(0.25, 5) - (0.25 * 5 - 1)) < 1e-12,
 )
 appears("so the best stake is $0.25/4 = 6.25\\%$")
+appears(
+    "So the best stake is $0.25/4 = 6.25\\%$ of your money, and half of that is about 3%."
+)
 # Part 2.2: the exercise
 say("the 50% coin: gain at the best stake", 0.5 * 0.25, 0.125, 1e-12)
 say("... 0.5 log 1.5", 0.5 * ln(1.5), 0.2027, 0.00005)
@@ -610,9 +651,7 @@ table_rows = re.findall(
     r"^\| \$[^|]*\| (\$\{|[^|]*P(\(|\\bigl))", POSTS[3].read_text(), flags=re.M
 )
 say("rows in the table of random variables", len(table_rows), 4, 0)
-appears(
-    "The three pages of Part 2 used four random variables. One is new: what a dollar brings back."
-)
+appears("Part 2 used four random variables. One is new: what a dollar brings back.")
 for slug in PAGES[1:]:
     holds(f"Part 2.1 links to {slug}", f"(../{slug}/)" in POSTS[0].read_text())
 
@@ -644,7 +683,7 @@ appears(
 )
 say("the gain at the best stake of the 60% coin", 0.2 * 0.2, 0.04, 1e-12)
 appears(
-    "At a stake of 20% the gain is $0.2 \\times 0.2 = 0.04$. The drag should be $0.2^2/2 = 0.02$, half of that"
+    "On the 60% coin that makes a gain of $0.2^2 = 0.04$ and a drag of $0.2^2/2 = 0.02$, and the table says 0.0400 and 0.0199."
 )
 appears("the brink falls from 38.9% to 30.9%")
 # Part 2.4: the variance of one log factor of the strategy, and two rows of letters
@@ -668,7 +707,7 @@ say(
     5e-4,
 )
 say("the strategy of Part 2.3 grows at", (mu(0.2, 0.6) + 0) / 2, 0.0101, 5e-5)
-appears("and it grew at 0.0101 per toss")
+appears("is 0.0101, the $\\overline{\\mu}_{200}$ of Part 2.3, give or take 0.0099")
 
 # --- the second pass: as the bets go on (Ravi, 2026-12-20) ------------------------------
 # Every number below is worked out again from scipy's binomial, independently of nkit.js.
@@ -963,7 +1002,7 @@ say(
     0.0014,
     5e-5,
 )
-appears("Five things are worth knowing about this table.")
+appears("Five things worth knowing about this table")
 
 # --- the notation pass (Ravi, 2026-12-21) -----------------------------------------------
 # Functions are written in full, the cut is gamma, and no old form is left on a Part 2 page.
@@ -975,7 +1014,7 @@ c.prose(r"$d(0.2; 0.6, 2) = <>$", share_mean(0.2, 0.6, 2))
 c.prose(r"$d(0.1; 0.4, 3) = <>$", share_mean(0.1, 0.4, 3))
 c.prose(r"$f^*(0.4, 3) = 0.2/2 = <>$", (0.4 * 3 - 1) / (3 - 1))
 # the factors that a page writes for z_n at a stake and odds
-for f, o, win, loss in ((0.1, 3, "1.2", "0.9"), (0.25, 3, "1.5", "0.75")):
+for f, o, win, loss in ((0.1, 3, "1.2", "0.9"),):
     c.holds(
         f"z_n(h; {f}, {o}): a win is {win}", math.isclose(1 + (o - 1) * f, float(win))
     )
@@ -1002,7 +1041,7 @@ for snippet in (
     r"f_k^* = f^*(p_k, o_k) = \frac{p_k o_k - 1}{o_k - 1}",
     r"A cut divides your odds by $1 + \gamma$.",
     "**Who decides what.** You decide the stake $f$. The bet gives the chance $p$ and the odds $o$.",
-    "**Who decides what.** As on [Part 2.1](../favorable-games-fractions/), you decide the stake $f$",
+    "**Who decides what.** You decide the stake $f$, the bet gives $p$ and $o$",
     r"**Who decides what.** You decide the stakes $f_1, f_2, \dots$",
     "(../favorable-games-stake-your-edge/#stake-not-coin)",
     "(../favorable-games-wealthy-friend/#general-case)",
@@ -1032,8 +1071,204 @@ for slug in PAGES[:2]:
             f"{slug} tbl-n letters column has no decimals: {row[1][:40]}",
             not re.search(r"\d\.\d", row[1]),
         )
+# --- the lighter pass (Ravi, 2026-12-24): the passages that Part 2 gained ------------------
+# 2.1: what one win pays for
+c.prose("After a win and a loss you hold $1.2 \\times 0.9 = <>$ times", 1.2 * 0.9)
+c.prose(
+    "a win and two losses you hold $1.2 \\times 0.9 \\times 0.9 = <>$", 1.2 * 0.9**2
+)
+c.prose("A win adds $\\log 1.2 = <>$ to the log of your money", ln(1.2))
+c.prose("a loss takes away $-\\log 0.9 = <>$", -ln(0.9))
+c.prose("a win pays for $0.1823/0.1054 = <>$ losses", 0.1823 / 0.1054)
+c.holds("... and so do the exact logs", round(ln(1.2) / -ln(0.9), 2) == 1.73)
+c.prose(
+    "You need one win in every <> bets, and that is a share of <>",
+    1 + ln(1.2) / -ln(0.9),
+    share_ahead(0.1, 3),
+)
+c.holds("... as printed: 1/2.73 = 36.6%", round(100 / 2.73, 1) == 36.6)
+c.holds(
+    "37 wins in a hundred are enough, and 36 are not",
+    1.2**37 * 0.9**63 > 1 > 1.2**36 * 0.9**64,
+)
+c.prose("## You lose six bets in ten, and 37 wins in a hundred are enough")
+c.prose(
+    "After 100 bets it is <>, and after 1,000 bets it is <>.",
+    p_ahead(100, 0.1, 0.4, 3),
+    p_ahead(1000, 0.1, 0.4, 3),
+)
+c.prose(
+    "you need <> wins, and the coin gives you hardly more than that. So after 100 bets your chance of being ahead is only <>",
+    share_ahead(0.2, 3),
+    p_ahead(100, 0.2, 0.4, 3),
+)
+c.holds(
+    "the larger the stake, the more often you have to win, on every bet",
+    all(
+        np.all(np.diff([share_ahead(f, o) for f in np.linspace(0.01, 0.99, 200)]) > 0)
+        for o in (1.1, 4 / 3, 2, 3, 6, 20)
+    ),
+)
+c.prose(
+    "so one win pays for $0.4055/0.2877 = <>$ losses. You need one win in every <> bets, which is a share of <>",
+    ln(1.5) / -ln(0.75),
+    1 + ln(1.5) / -ln(0.75),
+    share_ahead(0.25, 3),
+)
+c.holds(
+    "... as printed", round(0.4055 / 0.2877, 2) == 1.41 and round(100 / 2.41, 1) == 41.5
+)
+c.prose(
+    "There one win pays for <> losses, and you have to win <> of the time",
+    ln(1.5) / -ln(0.75),
+    share_ahead(0.25, 3),
+)
+# 2.2: at the brink, below it and past it
+for n in (100, 10000):
+    c.holds(
+        f"at the brink the middle stays at 1 after {n}", abs(n * mu(fc, 0.6)) < 1e-6
+    )
+c.holds(
+    "the chance of ending ahead: to 1 below the brink, to 0 past it",
+    p_ahead(10**6, 0.35, 0.6, 2) > 0.999 and p_ahead(10**6, 0.43, 0.6, 2) < 1e-3,
+)
+# 2.2: half of the best stake
+c.prose(
+    "On the 60% coin the gain is cut in half, from <> to <>. But the drag falls to a quarter, from <> to <>. So the growth rate only falls from <> to <>.",
+    0.04,
+    0.02,
+    0.04 - mu(0.2, 0.6),
+    0.02 - mu(0.1, 0.6),
+    mu(0.2, 0.6),
+    mu(0.1, 0.6),
+)
+halves = [mu(best(p, o) / 2, p, o) / mu(best(p, o), p, o) for p, o in small]
+c.holds(
+    f"edge and best stake both under 5%: half grows three quarters as fast ({min(halves):.3f} to {max(halves):.3f})",
+    0.74 < min(halves) and max(halves) < 0.76,
+)
+c.holds(
+    "... and on both coins of the page",
+    all(
+        abs(mu(best(p, o) / 2, p, o) / mu(best(p, o), p, o) - 0.75) < 0.01
+        for p, o in ((0.6, 2), (0.4, 3))
+    ),
+)
+c.prose(
+    "at odds of 4/3 grows only <> times as fast at half of its best stake",
+    mu(0.3, 0.9, 4 / 3) / mu(0.6, 0.9, 4 / 3),
+)
+c.holds(
+    "a coin of 55%: its edge and its best stake are 10%",
+    abs(best(0.55, 2) - 0.1) < 1e-12,
+)
+c.holds("... and at 20% its growth is gone", -0.0002 < mu(0.2, 0.55) < 0)
+c.prose(
+    "On our coin that means about <> heads and <> heads, where you believed in 60%",
+    share_ahead(0.2, 2),
+    share_ahead(0.1, 2),
+    about=True,
+)
+c.holds(
+    "half of the edge, and a quarter of it, for small bets at any odds",
+    all(
+        abs(crit((1 + e / 2) / o, o) / best((1 + e) / o, o) - 1) < 0.03
+        and abs(crit((1 + e / 4) / o, o) / (best((1 + e) / o, o) / 2) - 1) < 0.03
+        for o in (2, 3, 6)
+        for e in (0.02, 0.05)
+    ),
+)
+# 2.2: the cut
+odds5 = 2 / 1.05
+c.prose(
+    "A dollar now brings back $0.6 \\times 1.905 = <>$ dollars on average, so your edge drops from 20 cents to <>.",
+    0.6 * odds5,
+    100 * (0.6 * odds5 - 1),
+    about=True,
+)
+c.prose(
+    "The best stake falls from <> to <>, and the brink falls from <> to <>.",
+    0.2,
+    best(0.6, odds5),
+    crit(0.6, 2),
+    crit(0.6, odds5),
+)
+c.prose(
+    "the growth rate falls from <> to <>.",
+    mu(0.2, 0.6),
+    mu(best(0.6, odds5), 0.6, odds5),
+)
+c.prose(
+    "That took the gambler in the middle about $0.693/0.0201 = <>$ tosses, and now it takes about <>.",
+    ln(2) / mu(0.2, 0.6),
+    ln(2) / mu(best(0.6, odds5), 0.6, odds5),
+    about=True,
+)
+c.holds(
+    "... from the printed rates",
+    round(ln(2) / 0.0201) == 34 and round(ln(2) / 0.0114) == 61,
+)
+c.holds(
+    "the growth suffers most: it falls by a larger share than the edge, the stake and the brink",
+    mu(best(0.6, odds5), 0.6, odds5) / mu(0.2, 0.6)
+    < min(
+        (0.6 * odds5 - 1) / 0.2, best(0.6, odds5) / 0.2, crit(0.6, odds5) / crit(0.6, 2)
+    ),
+)
+# 2.2: the exercise at half of the best stake
+c.prose(
+    "the gain is $0.5 \\times 0.125 = <>$ and the growth rate is $0.5 \\log 1.25 + 0.5 \\log 0.875 = <> - <> = <>$.",
+    0.0625,
+    0.5 * ln(1.25),
+    -0.5 * ln(0.875),
+    mu(0.125, 0.5, 3),
+)
+c.prose(
+    "So the drag is <>, about a quarter of what it was, and the money grows $0.0448/0.0589 = <>$ times as fast",
+    0.0625 - mu(0.125, 0.5, 3),
+    0.0448 / 0.0589,
+)
+c.holds(
+    "... about a quarter",
+    0.23 < (0.0625 - mu(0.125, 0.5, 3)) / (0.125 - mu(0.25, 0.5, 3)) < 0.28,
+)
+# 2.3: toss 7 in the open text
+c.prose("$\\mu_7 = 0.4 \\log 1.2 + 0.6 \\log 0.9 = <>$", mu(0.1, 0.4, 3))
+c.holds(
+    "the sign of the average decides the long run",
+    two_ahead(10000, 0.6, 0.2, 0.45, 0.0) > 0.99
+    and two_ahead(10000, 0.6, 0.05, 0.45, 0.05) > 0.99
+    and two_ahead(10000, 0.6, 0.2, 0.45, 0.2) < 0.01,
+)
+# the fresh reader's points (notes/reviews-2026-12-24/parts-2-3.md)
+c.prose("Doubling your money adds $\\log 2 = <>$ to its log.", ln(2))
+c.prose(
+    "(The break-even chance of <> is enough only for a tiny stake. The swings of a 10% stake cost you the other <> points.)",
+    1 / 3,
+    100 * (ln(1 / 0.9) / ln(1.2 / 0.9) - 1 / 3),
+)
+c.holds(
+    "... a stake of 1% needs hardly more than that",
+    ln(1 / 0.99) / ln(1.02 / 0.99) < 0.337,
+)
+# the lab of 2.2, step 2: how high the sheet stands over the surface, on the lab's map
+ratio = [
+    (best(p / 100, o / 20), crit(p / 100, o / 20))
+    for p in range(5, 96)
+    for o in range(21, 101)
+    if p / 100 * o / 20 - 1 > 0.01
+]
+c.holds(
+    "where the surface is low, the sheet stands about twice as high",
+    all(1.8 < b / f < 2.2 for f, b in ratio if f < 0.3)
+    and sum(f < 0.3 for f, b in ratio) > 800,
+)
+c.holds(
+    "... and where it is high there is no room for that",
+    all(b / f < 1.65 for f, b in ratio if f > 0.6) and all(b < 1 for f, b in ratio),
+)
 rows.extend(c.results)
-print(f"notation pass: {sum(c.results)}/{len(c.results)}")
+print(f"notation pass and lighter pass: {sum(c.results)}/{len(c.results)}")
 
 print(f"\n{sum(rows)}/{len(rows)} checks passed")
 raise SystemExit(0 if all(rows) else 1)

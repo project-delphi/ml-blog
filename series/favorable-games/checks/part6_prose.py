@@ -40,9 +40,11 @@ BETTORS = {
     "Kelly": Rc.kelly(0.6),
     "splitter": Rc.learner("twocoin", 0.6),
     "learner": Rc.learner("plugin", 0.6),
-    "30%": Rc.fixed(0.6, 0.3),
-    "25%": Rc.fixed(0.6, 0.25),
+    "10%": Rc.fixed(0.6, 0.1),
+    "15%": Rc.fixed(0.6, 0.15),
     "19%": Rc.fixed(0.6, 0.19),
+    "25%": Rc.fixed(0.6, 0.25),
+    "30%": Rc.fixed(0.6, 0.3),
 }
 seen = {}
 
@@ -63,9 +65,7 @@ front = c.raw.split("---")[1]
 floor = Y / mu
 c.holds(
     "the front matter's race times",
-    "in 690 tosses" in front
-    and "needs 690 tosses on average" in front
-    and "no strategy has a mean below the floor of 686.13" in c.text,
+    "in 690 tosses" in front and "needs 690 tosses on average" in front,
 )
 c.holds(
     "690 and 686 are the rounded race times",
@@ -74,7 +74,7 @@ c.holds(
 c.holds(
     "the learners arrive 34 and 128 tosses later",
     "a fixed 34 tosses for the splitter" in c.text
-    and "## The learner's bill is 128 tosses longer than Kelly's" in c.raw,
+    and "## Not knowing the coin costs the learner 128 tosses" in c.raw,
 )
 c.holds(
     "34 and 128 are rounded",
@@ -114,6 +114,34 @@ c.prose(r"$\log 1{,}000{,}000 = <>$", Y)
 c.prose(r"it would be $\log 1{,}000{,}000 - \log 100 = <>$.", Y - log(100))
 c.prose(r"On the 60% coin $\mu^* = <>$. This is the <> of Part 1", mu, mu)
 c.prose(r"\frac{13.8155}{0.0201355} = <> \text{ tosses.}", floor)
+c.prose(
+    r"At Kelly's speed each of them takes $2.30259/0.0201355 = <>$ tosses. A million has six zeros, and $6 \times 114.35 = <>$.",
+    2.30259 / 0.0201355,
+    6 * 114.35,
+)
+c.holds(
+    "the first zero brings in $9 and the last $900,000",
+    10 - 1 == 9
+    and GOAL - 100_000 == 900_000
+    and "The first zero brings in \\$9. The last one brings in \\$900,000" in c.raw,
+)
+speeds = {p_: float(K.coin_growth_star(p_)) for p_ in (0.55, 0.6, 0.7)}
+for row, (p_, speed_) in zip(c.table("tbl-zeros"), speeds.items(), strict=True):
+    c.holds(
+        f"tbl-zeros: the coin and Kelly's stake, {row[0]}",
+        row[0] == f"{p_:.0%}" and row[1] == f"{2 * p_ - 1:.0%}",
+    )
+    c.cell(f"tbl-zeros {row[0]}: the speed", speed_, row[2])
+    c.cell(
+        f"tbl-zeros {row[0]}: tosses for a zero", log(10) / speed_, row[3], about=True
+    )
+    c.cell(f"tbl-zeros {row[0]}: tosses for six", Y / speed_, row[4], about=True)
+c.holds(
+    "half the edge: a quarter of the speed, four times as long",
+    all(3.9 < speeds[a] / speeds[b] < 4.2 for a, b in ((0.6, 0.55), (0.7, 0.6)))
+    and "**On a coin with half the edge, a race takes about four times as long.**"
+    in c.raw,
+)
 c.prose(
     "and it is <> tosses. So <> tosses are missing.",
     race("Kelly").plays,
@@ -230,20 +258,64 @@ c.prose(
 )
 short30 = mu - float(K.coin_growth(0.3, 0.6))
 c.prose(
-    "and for 30% that is <>. So a toss is worth only $<> - <> = <>$ on average",
+    "At a stake of 30% the shortfall is <>, so a toss is worth $<> - <> = <>$.",
     short30,
     mu,
     short30,
     mu - short30,
+)
+short10 = mu - float(K.coin_growth(0.1, 0.6))
+c.prose(
+    "It is the growth rate of your stake, <>. Kelly's is <>, so you are slower, although you bet more. You also land past the goal, by <> on average",
+    mu - short30,
+    mu,
+    race("30%").overshoot,
+)
+c.prose(
+    r"\frac{13.8155 + 0.1189}{0.014749} = <> \text{ tosses}",
+    (13.8155 + 0.1189) / 0.014749,
+)
+c.prose(
+    "You wanted to be there first, and you arrive <> tosses later.",
+    later("30%"),
+    about=True,
+)
+c.prose(
+    "Then your speed is <>, and you land <> past the goal on average.",
+    mu - short10,
+    race("10%").overshoot,
+)
+c.prose(
+    r"\frac{13.8155 + 0.0445}{0.015042} = <> \text{ tosses.}",
+    (13.8155 + 0.0445) / 0.015042,
+)
+c.holds(
+    "own speeds: the two divisions are the mean race times",
+    round((13.8155 + 0.1189) / 0.014749, 1) == round(race("30%").plays, 1)
+    and round((13.8155 + 0.0445) / 0.015042, 1) == round(race("10%").plays, 1),
+)
+c.holds(
+    "the careful gambler and the one in a hurry are about equally late",
+    0.9 < later("10%") / later("30%") < 1.1 and "are about equally late" in c.text,
+)
+c.holds(
+    "but a near goal can be won with a larger stake: at $1.25 a 25% stake beats Kelly",
+    race("25%", 1.25).plays < race("Kelly", 1.25).plays
+    and "**In a long race, a steady stake far above Kelly's" in c.raw,
+)
+c.holds(
+    "at 30% the mean race is longer than Kelly's for every goal from $10 on",
+    all(later("30%", 10**e) > 40 for e in range(1, 13)),
 )
 c.holds(
     "with the overshoot it is the mean race time of the table",
     abs((Y + race("30%").overshoot) / (mu - short30) - race("30%").plays) < 1e-6,
 )
 for row, name in zip(
-    c.table("tbl-bill"), ("Kelly", "splitter", "learner", "30%"), strict=True
+    c.table("tbl-bill"), ("Kelly", "splitter", "learner", "10%", "30%"), strict=True
 ):
     r = race(name)
+    c.holds(f"tbl-bill: the row of {name}", row[0].endswith(name))
     c.cell(f"tbl-bill {name}: the way to the goal", floor, row[1])
     c.cell(f"tbl-bill {name}: the way past it", r.overshoot / mu, row[2])
     c.cell(f"tbl-bill {name}: the shortfalls", r.shortfall / mu, row[3])
@@ -258,6 +330,20 @@ for row, name in zip(
         f"tbl-bill {name}: the bill is the count",
         abs(floor + (r.overshoot + r.shortfall) / mu - r.plays) < 1e-6,
     )
+c.prose(
+    "The splitter doesn't know which of two coins it is, and that costs them <> tosses. The learner knows nothing at all, and that costs <>.",
+    race("splitter").shortfall / mu,
+    race("learner").shortfall / mu,
+    about=True,
+)
+c.holds(
+    "ten points off, known coin: about twice the bill of learning it",
+    all(
+        1.8 < race(b).shortfall / race("learner").shortfall < 2.2
+        for b in ("10%", "30%")
+    )
+    and "they pay about twice as much as somebody who had to learn it" in c.text,
+)
 c.prose(
     r"a shortfall of <> on every toss. In <> tosses that adds up to $944.80 \times 0.005387 = <>$.",
     short30,
@@ -291,7 +377,7 @@ c.prose("There Kelly is only <> tosses above the floor.", race("Kelly").plays - 
 # --- how late ------------------------------------------------------------------------------
 c.prose(r"$\log 2 = <>$ on average", log(2))
 c.prose(
-    "which is $0.693/0.0201355 = <>$ on our coin. So the splitter arrives about <> tosses after Kelly",
+    "That is worth $0.693/0.0201355 = <>$ tosses. So the splitter arrives about <> tosses after Kelly",
     0.693 / 0.0201355,
     later("splitter"),
     about=True,
@@ -342,7 +428,7 @@ longer = [
     for b in ("30%", "Kelly")
 ]
 c.prose(
-    "At 30% that is $2.3026/0.014749 = <>$ tosses more, and for Kelly only $2.3026/0.0201355 = <>$.",
+    "One more zero costs them $2.3026/0.014749 = <>$ tosses, and Kelly only $2.3026/0.0201355 = <>$.",
     round(log(10) / (mu - short30)),
     round(log(10) / mu),
 )
@@ -425,7 +511,7 @@ c.holds(
     abs(extra[0] - 1) < 0.001 and 1.05 < extra[1] < 1.2 and 1.9 < extra[2] < 2,
 )
 c.prose(
-    "In a short race the learner comes last, <> tosses after Kelly",
+    "In the shortest race the learner comes last, <> tosses after Kelly",
     later("learner", 10),
 )
 c.holds(
@@ -460,10 +546,19 @@ c.holds("about a fifth", 0.18 < later("25%") / later("30%") < 0.22)
 
 # --- near the goal -------------------------------------------------------------------------
 c.prose(
-    "Kelly needs <> tosses, and the floor is at <>. The <> tosses in between",
+    "Kelly needs <> tosses on average, and nobody can need fewer than <>",
     race("Kelly").plays,
     floor,
-    race("Kelly").plays - floor,
+)
+c.holds(
+    "that is about four tosses",
+    round(race("Kelly").plays - floor) == 4
+    and "that costs them about four tosses" in c.text,
+)
+c.holds(
+    "Breiman's own words: a moderate faith in the simplicity of things, p. 66",
+    "a moderate faith in the simplicity of things" in c.text
+    and "expresses a moderate faith in the simplicity of things" in EDITION,
 )
 c.prose(
     "The Kelly gambler stakes 20% as always, which is \\$<>. If it is a head, they land on \\$<>. That is \\$<> more than they need",
@@ -602,7 +697,7 @@ c.holds(
     "8,000 and 4,000 amounts",
     fine["G"] == 8000
     and coarse["G"] == 4000
-    and "The computer works with 8,000 amounts of money" in c.text
+    and "It works with 8,000 amounts of money" in c.text
     and "with 4,000 amounts in place of 8,000" in c.text,
 )
 c.prose("The threshold rule stakes 20% up to <> of the goal", round(fine["xi0"], 2))
@@ -618,12 +713,15 @@ c.prose(
     round(stake[below].min(), 2),
 )
 c.prose(
-    "At 78% this bet is a stake of <>, so it is even larger than Kelly's.",
+    "At 78% this bet is a stake of <>, which is even larger than Kelly's.",
     round(1 / 0.78 - 1, 2),
 )
 c.holds("from 78%, 20% needs two heads", 0.78 * 1.2 < 1 < 0.78 * 1.2**2)
-c.prose("On the 60% coin that is <> of the goal,", round(1 / 1.2, 3))
-c.prose("One stepping stone is at <> of the goal, one head away", round(1 / 1.2, 3))
+c.prose(
+    r"Kelly's stake of 20% turns <> of the goal into $83.3\% \times 1.2 = 100\%$, so one stone is at <>, one head away from the goal.",
+    round(1 / 1.2, 3),
+    round(1 / 1.2, 3),
+)
 c.prose("Another one is at <>, two heads away.", round(1 / 1.44, 3))
 c.prose(
     "and the bet to the goal is a stake of <>, which is a lot.", round(1 / 0.77 - 1, 2)
@@ -763,6 +861,7 @@ values = (
     race("Kelly").plays,
     race("splitter").plays,
     race("learner").plays,
+    race("10%").plays,
     race("30%").plays,
 )
 for row, value in zip(c.table("tbl-all"), values, strict=True):
@@ -770,6 +869,10 @@ for row, value in zip(c.table("tbl-all"), values, strict=True):
 c.holds(
     "looking at the goal saves four tosses in 690",
     round(race("Kelly").plays - fine["plays_from_1e_6"]) == 4,
+)
+c.prose(
+    "As the goal moves away, Kelly's extra tosses settle at <>.",
+    Rc.overshoot_limit(0.6) / mu,
 )
 c.holds("the best threshold rule never overshoots", fine["xi0"] * 1.2 < 1)
 
@@ -929,24 +1032,39 @@ c.holds(
 )
 
 # Part 6.2
-ten, quarter = Rc.race(Rc.fixed(0.6, 0.1), 0.6, Y), Rc.race(Rc.fixed(0.6, 0.25), 0.6, Y)
-short10 = mu - float(K.coin_growth(0.1, 0.6))
+ten, fifteen, quarter = race("10%"), race("15%"), race("25%")
 short25 = mu - float(K.coin_growth(0.25, 0.6))
+short15 = mu - float(K.coin_growth(0.15, 0.6))
 c.prose(
     r"The shortfall of that stake is <>, and the race takes <> tosses on average.",
-    short10,
-    ten.plays,
+    short15,
+    fifteen.plays,
 )
 c.prose(
-    r"The shortfalls add up to $921.43 \times 0.0050936 = <>$ on average. Divided by Kelly's speed that is $4.693/0.0201355 = <>$ tosses.",
-    ten.shortfall,
-    ten.shortfall / mu,
+    r"The shortfalls add up to $736.33 \times 0.0012859 = <>$ on average. Divided by Kelly's speed that is $0.9468/0.0201355 = <>$ tosses.",
+    736.33 * 0.0012859,
+    fifteen.shortfall / mu,
+)
+c.holds(
+    "6.2 question 1: the printed division gives the exact bill",
+    round(0.9468 / 0.0201355, 2) == round(fifteen.shortfall / mu, 2),
 )
 c.prose(
-    r"so the way past the goal costs $921.43 - 686.13 - 233.09 = <>$ tosses.",
-    ten.overshoot / mu,
+    r"so the way past the goal costs $736.33 - 686.13 - 47.02 = <>$ tosses.",
+    fifteen.overshoot / mu,
 )
-c.prose(r"and the overshoot is always less than $\log 1.1 = <>$.", log(1.1))
+c.prose(
+    r"and the overshoot is always less than $\log 1.15 = <>$. Kelly's can be anything up to $\log 1.2 = <>$.",
+    log(1.15),
+    log(1.2),
+)
+c.holds(
+    "the smaller steps land closer to the goal",
+    race("10%").overshoot
+    < fifteen.overshoot
+    < race("Kelly").overshoot
+    < race("30%").overshoot,
+)
 c.prose(
     r"The shortfall of that stake is <>, and the way past the goal costs <> tosses.",
     short25,
@@ -958,16 +1076,32 @@ c.prose(
 )
 c.prose(r"and $0.93434\,t = <>$. So $t = <>$ tosses.", 686.13 + 5.01, quarter.plays)
 c.prose(r"The shortfalls cost $739.71 - 691.14 = <>$ of them.", quarter.shortfall / mu)
-c.prose(
-    r"is its growth rate, $0.0201355 - 0.0050936 = <>$, and that is three quarters of Kelly's speed.",
-    mu - short10,
-)
+grow40 = float(K.coin_growth(0.4, 0.6))
 c.holds(
-    "a 10% stake: three quarters of the speed, a third longer, 921 against 690",
-    abs((mu - short10) / mu - 0.75) < 0.01
-    and abs(ten.plays / race("Kelly").plays - 4 / 3) < 0.01
-    and (round(ten.plays), round(race("Kelly").plays)) == (921, 690)
-    and "921 tosses against 690" in c.text,
+    "6.2 question 4: at 40% the growth rate is -0.0024",
+    round(grow40, 4) == -0.0024
+    and "The growth rate of that stake is $-0.0024$." in c.raw,
+)
+lo, hi = 1e-6, 1.0
+for _ in range(
+    200
+):  # the power theta that makes (money)^theta a fair game at a stake of 40%
+    mid = (lo + hi) / 2
+    lo, hi = (mid, hi) if 0.6 * 1.4**mid + 0.4 * 0.6**mid < 1 else (lo, mid)
+arrive = (
+    (GOAL * 1.4) ** -lo,
+    GOAL**-lo,
+)  # they land between the goal and 1.4 times the goal
+c.holds(
+    f"6.2 question 4: about one in three never arrives ({1 - arrive[1]:.3f} to {1 - arrive[0]:.3f})",
+    0.32 < 1 - arrive[1] < 1 - arrive[0] < 0.34
+    and "about one in three never does" in c.text,
+)
+c.prose(
+    "so they need <> of them on average, and as many more go by unplayed. That makes about <> tosses.",
+    race("Kelly").plays,
+    round(2 * race("Kelly").plays, -1),
+    about=True,
 )
 
 # Part 6.3
@@ -1069,7 +1203,6 @@ c.holds(
 )
 c.holds("6.1: the race climbed 13.8155 + 0.1461", "climbed $13.8155 + 0.1461$" in c.raw)
 # 6.3: a steady stake's own growth rate is its speed
-c.prose(r"On the 60% coin $\mu(0.3; 0.6) = <>$ ([Part 6.2]", mu - short30)
 c.holds(
     "6.3: a steady stake's bill: T mu* = way + overshoot + T (mu* - mu(f)) gives T = (way + overshoot) / mu(f)",
     abs(race("30%").plays * (mu - short30) - (log(GOAL) + race("30%").overshoot))
@@ -1090,7 +1223,8 @@ c.holds(
     and 1 + F(2, 3) * 2 + F(1, 3) * (3 + 5) == 5
     and 28 - F(36 - 28, 2) == 24
     and Rc.hayes_threshold_T(F(14, 36), F(26, 36)) == 5
-    and r"$1 + \frac13 \times 3 = 2$ plays, and \$14 take 5" in c.raw,
+    and r"and that takes 3 plays. So \$28 takes $1 + \frac13 \times 3 = 2$ plays."
+    in c.raw,
 )
 c.holds(
     "6.4: below $12 the bet to the goal is more than you have",
@@ -1266,68 +1400,77 @@ c.holds(
     sci(middle_money(10_000), 2.8, 87) and middle_money(10_000) > WORLD_GDP,
 )
 c.prose(
-    r"A race from \$1 to that much has a floor of $\log(1.17 \times 10^{14})/\mu^* = <>$ tosses.",
+    r"For a race from \$1 to that much, the distance divided by the speed is $\log(1.17 \times 10^{14})/\mu^* = <>$ tosses.",
     log(WORLD_GDP) / mu,
     about=True,
 )
+heads_needed = {n: math.ceil(needs(n) * n - 1e-9) for n in (100, 1000, 10_000)}
 c.prose(
-    "At toss 100 the goal needs <> heads, and the race is over with a chance of $4.2 \\times 10^{-11}$.",
-    needs(100),
+    "After 100 tosses Kelly holds \\$1,000,000 or more only if at least <> of them were heads.",
+    heads_needed[100],
 )
+c.prose(
+    "After 1,000 tosses <> heads are enough, and the coin gives about <>.",
+    heads_needed[1000],
+    600,
+)
+c.prose(
+    "After 10,000 tosses <> heads are enough, and the coin gives about <>.",
+    heads_needed[10_000],
+    6000,
+)
+c.prose("In whole heads that is <>, <> and <>.", *heads_needed.values())
+c.holds(
+    "that many heads reach the goal, and one fewer does not",
+    all(
+        h * log(1.2) + (n - h) * log(0.8)
+        >= Y
+        > (h - 1) * log(1.2) + (n - h + 1) * log(0.8)
+        for n, h in heads_needed.items()
+    ),
+)
+c.holds(
+    "that almost never happens",
+    holds_goal(100) < 1e-10 and "That almost never happens." in c.text,
+)
+c.prose("the share of heads that the goal asks for falls toward <>.", settles)
 c.holds("6.1: over by toss 100 with 4.2e-11", sci(kelly6["over"][100], 4.2, -11))
 c.prose(
-    "At toss 500 it needs <>, and the chance is <>.", needs(500), kelly6["over"][500]
+    "The chance that the race is over goes from $4.2 \\times 10^{-11}$ to <>, and then to <>.",
+    kelly6["over"][500],
+    kelly6["over"][1000],
 )
 c.prose(
-    "At toss 700 it needs <>, less than the coin's 60%, and the chance is <>.",
-    needs(700),
-    kelly6["over"][700],
-)
-c.prose("The race is over with a chance of <>, and then", kelly6["over"][1000])
-c.holds(
-    "6.1: still racing at toss 10,000: 4.0e-22", sci(kelly6["still"][10_000], 4.0, -22)
-)
-c.prose(
-    "The chance that Kelly holds the goal or more is a little smaller, <> and then",
-    holds_goal(1000),
-)
-short_of = binom.cdf(math.ceil(needs(10_000) * 10_000 - 1e-9) - 1, 10_000, 0.6)
-c.holds("6.1: short of the goal at toss 10,000: 3.0e-21", sci(short_of, 3.0, -21))
-c.prose("The goal needs <> heads, and then <>.", needs(1000), needs(10_000))
-c.prose("Now the race is over with a chance of only <>.", kelly12["over"][1000])
-c.prose(
-    "The floor is twice as far away, at <> tosses, and the mean race takes <>.",
-    Y12 / mu,
+    "and the mean race takes <> tosses, about twice as many as before. At toss 1,000 it is over with a chance of only <>, and at toss 2,000 with a chance of <>.",
     Rc.race(Rc.kelly(0.6), 0.6, Y12).plays,
+    kelly12["over"][1000],
+    kelly12["over"][2000],
 )
-c.prose("At toss 2,000 the chance is <>.", kelly12["over"][2000])
-c.prose("On this coin Kelly stakes 10%, and the growth rate is <>.", mu55)
-c.prose(
-    "The race to \\$1 trillion takes <> tosses on average, and at toss 10,000 it is over with a chance of <>.",
-    Rc.race(Rc.kelly(0.55), 0.55, Y12).plays,
-    kelly55["over"][10_000],
-)
-c.prose(
-    "The share of heads that the goal needs closes in on <> here, which is below the coin's 55%.",
-    log(1 / 0.9) / log(1.1 / 0.9),
+slow = Rc.race(Rc.kelly(0.55), 0.55, Y12).plays
+c.prose("This coin has half the edge, and now the mean race takes <> tosses.", slow)
+c.holds(
+    "6.1: four times as many tosses with half the edge, twice as many with twice the zeros",
+    3.95 < slow / Rc.race(Rc.kelly(0.6), 0.6, Y12).plays < 4.05
+    and 1.95 < Rc.race(Rc.kelly(0.6), 0.6, Y12).plays / race("Kelly").plays < 2.05
+    and "That is four times as many." in c.text,
 )
 # 6.1, question 5: the 70% coin
+# 6.1, question 4: races of nine and of three zeros
 c.prose(
-    r"= (<> + <>)/<> = <>$ heads at toss 1,000.",
-    Y / 1000,
-    log(1 / 0.6),
-    log(7 / 3),
-    needs(1000, 0.7),
+    "On the 60% coin every zero on the goal costs Kelly <> tosses on average, and the way past the goal costs about <> more.",
+    log(10) / mu,
+    race("Kelly").overshoot / mu,
+)
+c.prose(
+    r"so the race takes $9 \times 114.35 + 4.1 = <>$ tosses on average.",
+    race("Kelly", 10**9).plays,
+)
+c.prose(
+    r"and that takes $3 \times 114.35 + 4.1 = <>$ tosses.", race("Kelly", 1000).plays
 )
 c.holds(
-    "6.1 question 5: the printed sum gives 61.9%",
-    round((0.0138 + 0.5108) / 0.8473, 3) == 0.619,
-)
-c.prose(
-    r"the share closes in on $<>/<> = <>$.",
-    log(1 / 0.6),
-    log(7 / 3),
-    log(1 / 0.6) / log(7 / 3),
+    "6.1 question 4: the printed sums",
+    abs(9 * 114.35 + 4.1 - 1033.3) < 0.06 and abs(3 * 114.35 + 4.1 - 347.2) < 0.06,
 )
 
 # 6.2: the referee
@@ -1395,50 +1538,41 @@ c.holds(
     abs(heads[2]["heads"] - per_race) < 1e-9,
 )
 c.prose(
-    "Over finished races to \\$10 the share of heads is <> on average. To \\$1,000 it is <>, to \\$1,000,000 the <> from above, and to \\$1 trillion <>.",
+    "Over finished races to \\$10 the share of heads is <> on average. To \\$1,000 it is <>, to \\$1,000,000 it is <>, and to \\$1 trillion <>.",
     *(h["heads"] for h in heads),
 )
-c.prose(
-    "Of the crowd, <> are still racing, the 760 of the first section.",
-    r20["still"][500],
-    about=True,
-)
-c.prose(
-    "The mean number of tosses so far is <>, and all of it is distance",
-    r20["sofar"][500],
+c.holds(
+    "6.2: about three in four are still racing at toss 500, at 30% and at 20%",
+    round(r30["still"][500], 2) == 0.76 and round(r20["still"][500], 2) == 0.76,
 )
 c.holds(
     "6.2: Kelly's tosses so far are all distance",
     abs(r20["covered"][500] / mu - r20["sofar"][500]) < 1e-9,
 )
 c.prose(
-    "At toss 500 the mean number of tosses so far is <>: <> for the distance, and <> for the shortfalls.",
+    "the referee at toss 500 finds $<> = <> + <>$. (Slide $n$ to 500 in the lab, and you can read it there. About three in four gamblers are still racing then, <>.)",
     r30["sofar"][500],
     r30["covered"][500] / mu,
     r30["shorts"][500] / mu,
+    r30["still"][500],
 )
 c.prose(
-    "At toss 1,000 the mean number of tosses so far is <>, with <> for the distance and <> for the shortfalls (up to rounding), and <> are still racing.",
-    r30["sofar"][1000],
-    r30["covered"][1000] / mu,
-    r30["shorts"][1000] / mu,
-    r30["still"][1000],
-    about=True,
-)
-c.prose(
-    "At toss 10,000 the bill reads $<> = <> + <>$.",
+    "At 30% the bill reads $<> = <> + <>$: tosses, distance and shortfalls.",
     r30["sofar"][10_000],
     r30["covered"][10_000] / mu,
     r30["shorts"][10_000] / mu,
 )
 c.holds("6.2: still racing at toss 10,000: 9.0e-7", sci(r30["still"][10_000], 9.0, -7))
-c.prose("the whole race takes <>.", r.plays)
+c.prose(
+    "The mean number of tosses falls until you are at 20%, where it is <>. Then it goes up again, to <>.",
+    race("Kelly").plays,
+    race("10%").plays,
+)
 ten = Rc.race(BETTORS["30%"], 0.6, log(10))
 c.prose(
-    "This race takes <> tosses on average, and more than a quarter of that is shortfalls: <> tosses, against <> for the distance.",
+    "This race takes <> tosses on average, and more than a quarter of that is shortfalls: <> tosses.",
     ten.plays,
     ten.shortfall / mu,
-    (log(10) + ten.overshoot) / mu,
 )
 c.holds("6.2: more than a quarter", 4 * ten.shortfall / mu > ten.plays)
 c.holds(
@@ -1446,29 +1580,6 @@ c.holds(
     abs(r30ten["sofar"][-1] - ten.plays) < 1e-3,
 )
 # 6.2, question 5
-c.prose(
-    "the mean number of tosses so far is <>. What do the shortfalls so far cost",
-    r10["sofar"][1000],
-)
-c.prose(
-    "So the shortfalls so far add up to $<> \\times <> = <>$ on average, and divided by Kelly's speed that is $<>/<> = <>$ tosses.",
-    r10["sofar"][1000],
-    short10,
-    short10 * r10["sofar"][1000],
-    r10["shorts"][1000],
-    mu,
-    r10["shorts"][1000] / mu,
-)
-c.holds(
-    "6.2 question 5: the printed sums round-trip",
-    round(873.22 * 0.0050936, 3) == 4.448 and round(4.448 / 0.0201355, 2) == 220.90,
-)
-c.prose(
-    "so the distance covered so far is worth $<> - <> = <>$ tosses.",
-    r10["sofar"][1000],
-    r10["shorts"][1000] / mu,
-    r10["covered"][1000] / mu,
-)
 
 
 # 6.3: the sums of shortfalls up to toss n
@@ -1587,16 +1698,6 @@ c.prose(
     about=True,
 )
 c.prose(
-    "Your gambler's sum goes from <> tosses to <>, and so it passes the splitter's <> on the way.",
-    d_steady(500, 0.25) / mu,
-    d_steady(600, 0.25) / mu,
-    d_split(600) / mu,
-)
-c.holds(
-    "6.3: at 25% the sum passes the splitter's between tosses 500 and 600",
-    d_steady(500, 0.25) < d_split(500) and d_steady(600, 0.25) > d_split(600),
-)
-c.prose(
     "Your gambler's sum is <> against the learner's <>, and then <> against <>.",
     d_steady(2000, 0.25) / mu,
     d_learn(2000) / mu,
@@ -1607,18 +1708,6 @@ c.prose(
 c.holds(
     "6.3: from toss 3,000 on the 25% gambler's sum stays above the learner's",
     all(d_steady(n, 0.25) > d_learn(n) for n in range(3000, 10_001, 500)),
-)
-c.prose("On this coin Kelly stakes 50%, and the growth rate is <>.", mu75)
-c.prose(
-    r"The splitter's sum is worth only $\log 2/<> = <>$ tosses, as in question 3 below, and the learner's <>.",
-    mu75,
-    d_split(1000, 0.75) / mu75,
-    d_learn(1000, 0.75) / mu75,
-)
-c.prose(
-    "now bets only half of Kelly's stake, and their sum is worth <> tosses.",
-    d_steady(1000, 0.25, 0.75) / mu75,
-    about=True,
 )
 c.prose(
     r"That is more than $\log 2 = <>$ when $n$ is more than $<>/<> = <>$, so from toss <> on.",
@@ -1722,20 +1811,28 @@ c.prose(
     1 - fs5[2],
     1 - fs11[2],
 )
-c.prose("The mean numbers of plays so far are <> and <>.", sf5[2], sf11[2])
-c.prose("At play 5 your chance is <>, against <>.", 1 - fs5[5], 1 - fs11[5])
+for row, n in zip(c.table("tbl-soon"), (1, 2, 3, 5, 20), strict=True):
+    c.holds(f"6.4 tbl-soon: the row of {n} plays", row[0] == str(n))
+    c.cell(f"6.4 tbl-soon: $5 first, {n} plays", 1 - fs5[n], row[1])
+    c.cell(f"6.4 tbl-soon: $11 at once, {n} plays", 1 - fs11[n], row[2])
 c.prose(
-    "The mean numbers of plays so far are <> and <> at play 5, <> and <> at play 20, and <> and <> at play 100.",
-    sf5[5],
-    sf11[5],
-    sf5[20],
-    sf11[20],
-    sf5[100],
-    sf11[100],
+    "Now you are ahead, with <> against <>, and then with <> against <>.",
+    1 - fs5[3],
+    1 - fs11[3],
+    1 - fs5[5],
+    1 - fs11[5],
+)
+c.holds(
+    "6.4: from $3 one more play can't take you to $36, and with the rule it takes four",
+    3 + 2 * 3 < 36
+    and still11[5] < still11[4] == still11[1]
+    and "one more play can't take you to $36" in c.text.replace("\\$", "$"),
 )
 c.prose(
-    "says where it closes in: <> for \\$1, <> for \\$2, <> for \\$3, <> for \\$4, <> for \\$5, <> for \\$6, <> for \\$7, <> for \\$8, <> for \\$9, <> for \\$10, and <> for \\$11.",
-    *(means[b] for b in range(1, 12)),
+    "It is <> for \\$5, and more for every other bet. With <> and <>, \\$3 and \\$4 beat every threshold rule as well.",
+    means[5],
+    means[3],
+    means[4],
 )
 fs1, sf1 = first_bet(1, 1000, exact=False)
 c.holds(
@@ -1745,7 +1842,6 @@ c.holds("6.4: of the whole dollars, $5 is the fastest", min(means, key=means.get
 c.holds(
     "6.4: $3 and $4 beat every threshold rule", means[3] < least and means[4] < least
 )
-c.prose("The chance of being there is <>.", 1 - fs11[1])
 c.holds(
     "6.4: no first bet below $11 can be there after one play",
     all(14 + 2 * b < 36 for b in range(1, 11)) and 14 + 2 * 11 == 36,
@@ -1804,42 +1900,38 @@ c.cell("6.5 tbl-n: it settles at", settle6 / mu, T65[2][3].split()[2])
 c.cell("6.5 tbl-n: as a share", k1000 / (1000 + k1000), T65[3][2])
 c.holds("6.5 tbl-n: the goal is $560 million", T65[0][2] == "\\$560 million")
 k10 = kelly_above(10)
-c.prose(
-    "The goal is only \\$<>, but Kelly needs <> tosses more than the floor, <> of the race.",
-    math.exp(10 * mu),
-    k10,
-    k10 / (10 + k10),
-    about=True,
+c.holds(
+    "6.5: at a floor of 10 tosses the goal is $1.22",
+    round(math.exp(10 * mu), 2) == 1.22
+    and "The goal goes from \\$1.22 to \\$560 million" in c.raw,
 )
 c.holds(
     "6.5: one head takes $1 only to $1.20, short of the goal", 1.2 < math.exp(10 * mu)
 )
 k100 = kelly_above(100)
+c.prose("Kelly is <> tosses above it, then <>, and then <>.", k10, k100, k1000)
 c.prose(
-    "Kelly is <> and then <> tosses above it, which is <> and then <> of the race.",
-    k100,
-    k1000,
+    "Kelly's extra tosses are <> of the race at a floor of 10 tosses, <> at 100, and <> at 1,000.",
+    k10 / (10 + k10),
     k100 / (100 + k100),
     k1000 / (1000 + k1000),
 )
-c.prose("where it settles, at <>.", settle6 / mu)
+c.prose("The dashed line shows where they settle, at <>.", settle6 / mu)
 c.prose(
-    "At a floor of 1,000 tosses Kelly is <> tosses above it, which is where it settles, and the most that it can be is <>.",
+    "But Kelly's speed is only a quarter of what it was. At a floor of 1,000 tosses Kelly is <> above it.",
     kelly_above(1000, 0.55),
-    log(1.1) / mu55,
+)
+c.holds(
+    "6.5: on the 55% coin a quarter of the speed, and smaller steps that land closer",
+    0.24 < mu55 / mu < 0.26 and Rc.overshoot_limit(0.55) < 0.6 * settle6,
 )
 c.holds(
     "6.5: on the 55% coin it has settled by a floor of 1,000",
     round(kelly_above(1000, 0.55), 2) == round(Rc.overshoot_limit(0.55) / mu55, 2),
 )
 c.prose(
-    "At a floor of 100 tosses Kelly is <> tosses above it, at 700 only <>, and at 1,000 it is <>, close to the most there can be, <>.",
+    "At a floor of 100 tosses Kelly is <> tosses above it, at 700 only <>, and at 1,000 it is <>.",
     *(kelly_above(n, GOLDEN) for n in (100, 700, 1000)),
-    log(2 * GOLDEN) / mu_golden,
-)
-c.holds(
-    "6.5: the golden goal at a floor of 1,000 is $1.8 x 10^89, more than the world's GDP",
-    sci(math.exp(1000 * mu_golden), 1.8, 89) and math.exp(1000 * mu_golden) > WORLD_GDP,
 )
 c.prose(
     r"So looking at the goal saves at most about $<>/<> = <>$ tosses, which is $<>/10{,}004 = <>$ of Kelly's race.",
@@ -1867,7 +1959,87 @@ c.prose(
     *(s.sd / s.plays for s in spread),
     about=True,
 )
-c.prose("And the mean overshoot settles at <> ([Part 6.5]", settle6)
+c.prose("And the mean overshoot settles at <> ([Part 6.3]", settle6)
+
+
+def down_to(f, share, y=Y, p=0.6):
+    """The chance of being down to this share of the start at some time before the race is over."""
+    racing, hit, n = {0: 1.0}, 0.0, 0
+    while racing:
+        n += 1
+        step = {}
+        for h, w in racing.items():
+            for h2, w2 in ((h + 1, p * w), (h, (1 - p) * w)):
+                climb = h2 * log(1 + f) + (n - h2) * log(1 - f)
+                if climb <= log(share) + 1e-12:
+                    hit += w2
+                elif climb < y - 1e-12 and w2 > 1e-14:
+                    step[h2] = step.get(h2, 0.0) + w2
+        racing = step
+    return hit
+
+
+plan = {}
+for f in (0.1, 0.2, 0.3):
+    still = referee(Rc.fixed(0.6, f), Y, 0.6, 2500)["still"]
+    plan[f] = (
+        Rc.race(Rc.fixed(0.6, f), 0.6, Y).plays,
+        int(np.argmax(still <= 0.1)),
+        down_to(f, 0.5),
+    )
+for row, (f, (mean, tenth, half_)) in zip(
+    c.table("tbl-plan"), plan.items(), strict=True
+):
+    c.holds(f"6.6 tbl-plan: the row of {f:.0%}", row[0].startswith(f"{f:.0%}"))
+    c.cell(f"6.6 tbl-plan {f:.0%}: mean", mean, row[1], about=True)
+    c.cell(f"6.6 tbl-plan {f:.0%}: one race in ten takes more than", tenth, row[2])
+    c.cell(f"6.6 tbl-plan {f:.0%}: down to 50 cents", half_, row[3])
+c.prose(
+    "that makes about <> tosses for every doubling, and about <> for every zero.",
+    log(2) / mu,
+    log(10) / mu,
+    about=True,
+)
+c.holds(
+    f"6.6: from $500 to $4,000 it is three doublings, {race('Kelly', 8).plays:.1f} tosses",
+    4000 / 500 == 2**3
+    and 100 < race("Kelly", 8).plays < 110
+    and "so it takes a little more than 100 tosses" in c.text,
+)
+c.prose(
+    "Stake 30% instead of 20%, and the race to \\$1,000,000 takes <> tosses on average, and not <>.",
+    plan[0.3][0],
+    plan[0.2][0],
+    about=True,
+)
+c.holds(
+    "6.6: half of Kelly's stake takes a third longer",
+    abs(plan[0.1][0] / plan[0.2][0] - 4 / 3) < 0.01
+    and "The race takes a third longer." in c.text,
+)
+c.prose(
+    "down to half of what you started with falls from <> to <>.",
+    plan[0.2][2],
+    plan[0.1][2],
+)
+c.prose(
+    "On the 60% coin this pays from about <> of the goal on.",
+    round(fine["bets_to_goal_from"], 2),
+)
+c.prose(
+    "The first gambler arrives <> tosses after Kelly, and gets a calm ride for it. The last one arrives <> tosses after Kelly, and gets a wild one.",
+    later("10%"),
+    later("30%"),
+    about=True,
+)
+c.holds(
+    "6.6: twice the edge, a quarter of the time",
+    0.24 < race("Kelly").plays / Rc.race(Rc.kelly(0.55), 0.55, Y).plays < 0.26
+    and "in about a quarter of the time" in c.text,
+)
+sd = race("Kelly").sd
+c.prose("The standard deviation is <> tosses.", sd, about=True)
+c.holds("690 tosses, give or take 260", round(sd, -1) == 260)
 
 # --- the notation pass (Ravi, 2026-12-21) -----------------------------------------------
 # Kelly's money is z_n(h; f^*); every page says who decides what; no old form is left.

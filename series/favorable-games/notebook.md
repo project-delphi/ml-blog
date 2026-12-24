@@ -6,6 +6,12 @@ up. Decisions and their reasons go in `progress.md`. The plan of record is `next
 
 ## Now
 
+**The lighter pass is done** (approved by Ravi on 2026-12-24) and is PR #352, from the branch
+`feat/favorable-games-lighter`: one commit per part, with five fresh readers over Parts 2 to 11 and their findings
+worked in. Read "The lighter pass" at the end of this file before you edit a page: it has the page shape, the fixed
+words, and the claims that are not true. **Next:** the third job below, the distribution explorer, when Ravi asks for
+it. The series was published on 2026-12-22; the list that follows is how it got there.
+
 The clarity pass (decision 18): rewrite Parts 1–6 and the landing page for a second-year
 computer science student at a middle-ranked university. Ravi: "The concepts should be
 painstakingly clear"; on Part 1's new style: "looks decent, keep going in this style."
@@ -151,14 +157,13 @@ painstakingly clear"; on Part 1's new style: "looks decent, keep going in this s
 The main claim, the same sentence on the landing page, in Part 1 and in Part 7: *no way of betting has
 more than a small chance of ending up far ahead of the Kelly gambler* (a small lead is for sale).
 
-**Waiting on Ravi:** the read of the ten parts (Checkpoints B and C), and the word to push. The edition goes
-out with the series (Ravi, 2026-12-19); it is public from the push on, because the draft flag hides nothing.
+**Waiting on Ravi:** the read of the eleven parts (Checkpoints B and C).
 Defaults in use until Ravi says otherwise: the horse race opens Part 8; proofs sit in closed boxes.
 
 ## Rules that are easy to break
 
-- Nothing is pushed or merged until Ravi says so. Branch `post/favorable-games`, local only.
-- Another session shares this checkout. Not mine, never stage or revert:
+- Nothing is pushed or merged until Ravi says so.
+- Another session shares the main checkout, so work in a worktree. Not mine there, never stage or revert:
   `posts/gamblers-fortune-three-ways/` with its `_freeze/` and `docs/` output,
   `checks/steps-three-ways.json`, `checks/three_ways_prose.py`, its notes in `next-steps.md`,
   the root `docs/index.html`, `index.xml`, `search.json`, `sitemap.xml`, and `/cover.png`.
@@ -411,7 +416,7 @@ pilot. **Ravi on the pilot, 2026-12-20: "So much better, keep going like this."*
 and Parts 2 to 10 are cut the same way, one commit for each part. The list of what is cut is under
 "Progress of the split" below.
 
-**Part 1, in five pages** (words from `scripts/wordcount.py`: the body, then the boxes with the captions,
+**Part 1, in five pages** (six since 2026-12-24, see "The lighter pass"; words from `scripts/wordcount.py`: the body, then the boxes with the captions,
 open and closed, then the total):
 
 | Page | Slug | Title | Body | Boxes | Total |
@@ -505,18 +510,19 @@ before it. Commit one part at a time.
 
 | Part | Pages | Commit |
 |---|---|---|
-| 1 | 1.1 `favorable-games-wealthy-friend`, 1.2 `favorable-games-growth-rate`, 1.3 `favorable-games-stake-your-edge`, 1.4 `favorable-games-growth-beats-luck`, 1.5 `favorable-games-press-play` | `f7c1c466` |
+| 1 | 1.1 `favorable-games-wealthy-friend`, 1.2 `favorable-games-growth-rate`, 1.3 `favorable-games-stake-your-edge`, 1.4 `favorable-games-growth-beats-luck`, 1.5 `favorable-games-the-ride` (since 2026-12-24), 1.6 `favorable-games-press-play` | `f7c1c466` |
 | 2 | 2.1 `favorable-games-fractions` (Edge Over Profit), 2.2 `favorable-games-the-brink` (Twice the Best Stake Is Too Much), 2.3 `favorable-games-one-bet-at-a-time` (One Bet at a Time), 2.4 `favorable-games-press-play-2` (Press Play: Any Odds, with a Cut) | `2dc00c45` |
-| 3 | 3.1 `favorable-games-fatou` (A Mean in Fewer and Fewer Hands), 3.2 `favorable-games-no-debt` (Without Debt, the Long Run Cannot Beat the Mean), 3.3 `favorable-games-fair-against-kelly` (Against Kelly, No Bet Is Better Than Fair), 3.4 `favorable-games-big-lead` (A Big Lead over Kelly Is Always Unlikely), 3.5 `favorable-games-press-play-3` (Press Play: Your Ratio to Kelly) | `e4a4d357` |
-| 4 | 4.1 `favorable-games-martingales` (Fold the Tree), 4.2 `favorable-games-freeze-a-lead` (Freeze a Lead), 4.3 `favorable-games-the-trader` (A Trader Who Buys Low and Sells High), 4.4 `favorable-games-ratio-settles` (So the Ratio Settles), 4.5 `favorable-games-press-play-4` (Press Play: Leads, Freezes and Climbs) | `797b4f1f` |
-| 5 | 5.1 `favorable-games-magnitude` (What One Toss Costs), 5.2 `favorable-games-shortfalls-add-up` (Add Up the Shortfalls), 5.3 `favorable-games-the-helper` (Why Good Luck Cannot Save You), 5.4 `favorable-games-the-splitter` (The Splitter: One of Two Coins), 5.5 `favorable-games-the-learner` (Learning the Coin from Nothing), 5.6 `favorable-games-endless-list` (A List Without End), 5.7 `favorable-games-press-play-5` (Press Play: The Gap and the Guess) | `c5833a4c` |
+| 3 | 3.1 `favorable-games-fair-against-kelly` (Against Kelly, No Bet Is Better Than Fair), 3.2 `favorable-games-big-lead` (A Big Lead over Kelly Is Always Unlikely), 3.3 `favorable-games-fatou` (A Mean in Fewer and Fewer Hands), 3.4 `favorable-games-no-debt` (Without Debt, the Long Run Cannot Beat the Mean), 3.5 `favorable-games-press-play-3` (Press Play: Your Ratio to Kelly) | `e4a4d357` |
+| 4 | 4.1 `favorable-games-martingales` (Quit While You Are Ahead?), 4.2 `favorable-games-freeze-a-lead` (Freeze a Lead), 4.3 `favorable-games-the-trader` (A Trader Who Buys Low and Sells High), 4.4 `favorable-games-ratio-settles` (So the Ratio Settles), 4.5 `favorable-games-press-play-4` (Press Play: Leads, Freezes and Climbs) | `797b4f1f` |
+| 5 | 5.1 `favorable-games-magnitude` (What a Small Mistake Costs), 5.2 `favorable-games-the-splitter` (The Splitter: One of Two Coins), 5.3 `favorable-games-the-learner` (Learning the Coin from Nothing), 5.4 `favorable-games-endless-list` (A List Without End), 5.5 `favorable-games-shortfalls-add-up` (Add Up the Shortfalls), 5.6 `favorable-games-the-helper` (Why Good Luck Cannot Save You), 5.7 `favorable-games-press-play-5` (Press Play: The Gap and the Guess) | `c5833a4c` |
 | 6 | 6.1 `favorable-games-race` (Time Is Distance Divided by Speed), 6.2 `favorable-games-the-bill` (The Bill of a Race), 6.3 `favorable-games-the-floor` (Nobody Beats Kelly by Ten Tosses), 6.4 `favorable-games-bet-to-the-goal` (The Bet to the Goal), 6.5 `favorable-games-nearly-right` (A Guess That Is Nearly Right), 6.6 `favorable-games-press-play-6` (Press Play: The Race to a Goal) | `3a856739` |
 | 7 | 7.1 `favorable-games-sawtooth` (Your Money Is a Number of Lottery Tickets), 7.2 `favorable-games-nearest-stone` (Bet to the Nearest Stepping Stone), 7.3 `favorable-games-the-triangles` (The Triangles, and the Missing Coin), 7.4 `favorable-games-kelly-catches-up` (With More Time, Kelly Catches Up), 7.5 `favorable-games-last-theorem` (Breiman's Last Theorem), 7.6 `favorable-games-press-play-7` (Press Play: A Few Tosses to the Goal) | `b5414f81` |
 | 8 | 8.1 `favorable-games-boosted-trees` (On Every Horse, Bet Its Chance), 8.2 `favorable-games-log-loss` (The Market Is a Forecaster Too), 8.3 `favorable-games-electricity` (Boosted Trees Bet on Electricity), 8.4 `favorable-games-too-sure` (Right More Often Than the Market, and Broke), 8.5 `favorable-games-check-the-chances` (Do the Chances Come True?), 8.6 `favorable-games-bet-half` (Bet Half, and Average the Two Forecasts), 8.7 `favorable-games-press-play-8` (Press Play: Three Horses, and How You Split) | `785b9f35` |
 | 9 | 9.1 `favorable-games-sp500` (A Day on the Stock Market Is a Toss), 9.2 `favorable-games-best-stake` (The Best Stake Is the Edge Divided by the Variance), 9.3 `favorable-games-six-tosses` (A Year of the Stock Market Is Worth Six Tosses), 9.4 `favorable-games-wrong-belief` (What a Wrong Belief Costs, and Why You Bet Half), 9.5 `favorable-games-wild-days` (The Last Month Is a Good Teacher of the Risk), 9.6 `favorable-games-follow-the-risk` (Twice as Wild, Half the Stake), 9.7 `favorable-games-the-test` (One History Is One Game), 9.8 `favorable-games-press-play-9` (Press Play: Thirty-Four Years of Wall Street) | `6b74b83e` |
 | 10 | 10.1 `favorable-games-spy-leaps` (An Option Can Pay Many Times Its Price, or Nothing), 10.2 `favorable-games-the-ceiling` (However Large the Prize, the Stake Has a Ceiling), 10.3 `favorable-games-hidden-loan` (An Option Is Stocks With a Hidden Loan), 10.4 `favorable-games-how-wild` (The Price Is the Market's Forecast of How Wild the Year Will Be), 10.5 `favorable-games-several-bets` (Several Bets at the Same Time), 10.6 `favorable-games-worth-its-price` (Is the Option Worth Its Price? It Depends on the Crashes), 10.7 `favorable-games-options-test` (Four Gamblers Meet the Real Prices of Options), 10.8 `favorable-games-press-play-10` (Press Play: Savings, Stocks and an Option) | `459fc196` |
 
-**Conventions that Part 3 added.**
+**Conventions that Part 3 added.** (Page numbers in this list are the old ones. Since 2026-12-24 old 3.3 is 3.1,
+old 3.4 is 3.2, old 3.1 is 3.3 and old 3.2 is 3.4, as in the table.)
 
 - A lab that two pages use lives in its own module. Part 3's crowd lab is `widgets/crowdlab.js`
   (`crowdLab({doubling, kind})`): page 3.1 shows the all-in crowd alone, and page 3.2 opens on the
@@ -543,7 +549,7 @@ before it. Commit one part at a time.
   `R_FOLD`, `R_RATIOS`). The page's box names them under "functions of the program", and the text
   says which page each one is from.
 - A figure that a page needs from an earlier page is drawn again, with a caption that says so (the
-  tree of Part 3.3 on page 4.1).
+  tree of `favorable-games-fair-against-kelly` on page 4.1).
 - Old H3 sections become H2 on their page, and a long section gets two or three H2 headings that
   each state a claim.
 - A story page that runs long gives its lab to the lab page. The reader's report judged page 4.4 at 40
@@ -554,7 +560,8 @@ before it. Commit one part at a time.
   statements between them (a summary that held only among bets with the same edge, a lab step that
   said the lucky gamblers never turn up while one did) and about twenty stumbles. All were worked in.
 
-**Conventions that Part 5 added.**
+**Conventions that Part 5 added.** (Page numbers in this list are the old ones. Since 2026-12-24 old 5.4 is 5.2,
+old 5.5 is 5.3, old 5.6 is 5.4, old 5.2 is 5.5 and old 5.3 is 5.6, as in the table.)
 
 - Seven pages, because Part 5 had six questions. A part gets as many story pages as it has ideas, and
   the first page says which page answers which question.
@@ -563,8 +570,8 @@ before it. Commit one part at a time.
   reads the same on every page.
 - Four story pages got a figure that the old part did not have (`fig-sums`, `fig-interest`,
   `fig-stake`, `fig-learner`). A page whose claim had only a table before gets a picture of it.
-- The old part's conclusion and its table of all the gamblers (`tbl-all`) are the closing section of
-  the lab page, before "Part 5 in seven lines".
+- The old part's table of all the gamblers (`tbl-all`) closed the lab page. Since 2026-12-24 its content is
+  `#tbl-verdict` on 5.5, and 5.7 has `#tbl-costs`, the price of each piece of advice in tosses.
 - A toss grid on a log scale must hold the tosses that an assert or a label names. `np.logspace(0, 5,
   160)` has no 1,000 in it, and the page died in the render. `np.logspace(0, 5, 161)` has every power
   of ten.
@@ -772,7 +779,7 @@ last tick label cut off at the right edge. Look at every lab before committing i
 | 2 | 2.1 any odds (the 40% coin grows at half the rate), 2.2 the brink (the middle stands still, chance → ½), 2.3 two coins in turn ($N_n = A + B$ is not binomial; the mean is a product), a lab and an exercise 4 each; 2.4 a bullet; labs checked against brute-force sums at five other odds and for two coins | done |
 | 3 | the ratio as $g(N_n)/g^*(N_n)$, and $\operatorname{binom}(n,h,p) \times$ ratio $= \operatorname{binom}(n,h,\frac{1+f}{2})$ (the coin of the mean) used on every page: 3.1 the crowd at or above Kelly → 0 while its part of the mean → 1; 3.2 doubling, mean $1-(2q)^n$ on three coins, a debt past world GDP after 47 losses; 3.3 your mean ÷ Kelly's mean against the mean of the ratio against the middle; 3.4 Markov proved with the binomial sum, and the chance of a lead of ten rises then fades; a lab and an exercise 4 each; 3.5 a bullet | done |
 | 4 | one rule on three pages: freeze, keep a mean of 1, let the rest sink to 0, and *chance = 1 / (mean ratio at the moment)*. 4.1 the quitter on a fair coin, $P(\text{never ahead}) = \operatorname{binom}(n, \lfloor n/2 \rfloor, \frac12) \approx 0.8/\sqrt n$ by reflection (a box), mean \$0 at every $n$, so the rest lose $\approx 1.25\sqrt n$; other coins by $(p - q) \times$ tosses played and $p/q$; 4.2 a lead at the end → 0 while a lead at some time levels off at 1 / (mean ratio when first reached), below $1/r$ by the overshoot (25%: 0.4908, needs 40,000 tosses to pin); 4.3 $P(M_n \ge m)$ rises to 1 / (trader's mean ratio after climb $m$) (50%: 0.382 = 1/2.62); 4.4 Ville started again at toss $n$, $\le P(R_n \ge \varepsilon) + \frac1\varepsilon P_{(1+f)/2}(R_n < \varepsilon)$, 1% after 461 tosses at 50%, 4,759 at 10%; a lab and an extra exercise each; 4.5 a bullet and the letters $M_n$, $\varepsilon$ | done |
-| 5 | every gap as a function of the heads, and its mean as a product of one mean a toss: 5.1 the sitter-out $\prod_{k = 1, 2, 4, \dots} (2p)^{H_k}(2q)^{1-H_k}$, mean $1.04^{\lfloor \log_2 n \rfloor + 1}$, typically $n^{0.029}$, below 1% ahead for good only from miss 548 (toss $2^{547}$), against $1.011^n$ at 30%, and a stake of 21% passes the sitter-out for good from toss 6,722; 5.2 the stakes $f^* + 0.4/k^a$: variance ≈ twice the sum, mean gap ≈ $e^{2 \times \text{sum}}$, the mean log $\sqrt{\text{sum}/2}$ SDs above 0, chances by exact enumeration to toss 20 and Edgeworth after (a fine numpy grid in the checker agrees); 5.3 interest, helper² and ratio as powers of the heads, Ville gives $(1.56/1.5625)^{n/2}$; 5.4 $2/(1 + (q/p)^{2N_n - n})$, the wrong gambler's money keeps mean 1 and sinks like $e^{-0.0811n}$; 5.5 $(n+1)\operatorname{binom}(n, N_n, p)$: ceiling $0.399\sqrt{n/pq}$, mean $0.28\sqrt{n/pq}$ below the typical $0.32\sqrt{n/pq}$; 5.6 a list's gap is the true coin's chance of the tosses over the list's average chance: with the coin on it the gap is the length times the true gambler's share, without it the log grows by the smallest shortfall (5 candidates ≈ sitting out, $2.8 \times 10^9$ at 1,000); a lab and an exercise each; 5.7 a sixth bullet. No GDP note: Part 5's gaps are ratios, not money | done |
+| 5 | every gap as a function of the heads, and its mean as a product of one mean a toss: 5.1 the sitter-out $\prod_{k = 1, 2, 4, \dots} (2p)^{H_k}(2q)^{1-H_k}$, mean $1.04^{\lfloor \log_2 n \rfloor + 1}$, typically $n^{0.029}$, below 1% ahead for good only from miss 548 (toss $2^{547}$), against $1.011^n$ at 30%; 5.5 (old 5.2) the stakes $f^* + 0.4/k^a$: variance ≈ twice the sum, mean gap ≈ $e^{2 \times \text{sum}}$, the mean log $\sqrt{\text{sum}/2}$ SDs above 0, chances by exact enumeration to toss 20 and Edgeworth after (a fine numpy grid in the checker agrees); 5.6 (old 5.3) interest, helper² and ratio as powers of the heads, Ville gives $(1.56/1.5625)^{n/2}$; 5.2 (old 5.4) $2/(1 + (q/p)^{2N_n - n})$, the wrong gambler's money keeps mean 1 and sinks like $e^{-0.0811n}$; 5.3 (old 5.5) $(n+1)\operatorname{binom}(n, N_n, p)$: ceiling $0.399\sqrt{n/pq}$, mean $0.28\sqrt{n/pq}$ below the typical $0.32\sqrt{n/pq}$; 5.4 (old 5.6) a list's gap is the true coin's chance of the tosses over the list's average chance: with the coin on it the gap is the length times the true gambler's share, without it the log grows by the smallest shortfall (5 candidates ≈ sitting out, $2.8 \times 10^9$ at 1,000); a lab and an exercise each; 5.7 a sixth bullet. No GDP note: Part 5's gaps are ratios, not money | done |
 | 6 | the race as $n$ grows, with $S_n = (2p)^{N_n}(2q)^{n - N_n}$ throughout: 6.1 the share of heads that the goal needs at toss $n$, $(\log x/n + \log\frac{1}{2q})/\log\frac pq$, falls to 55.0% (exactly $p$ at the floor), so every race ends; holding the goal by the binomial sum, the race being over by the crowd program; 6.2 a referee at toss $n$: $\mathbb{E}[\min(T, n)] = \sum_{k < n} P(T > k)$, and the bill holds at every $n$; the share of heads in finished races falls to 60% as the goal moves away; 6.3 the sums of shortfalls to toss $n$ by the binomial: the splitter's settle at $\log 2$, the learner's grow like $\frac12\log n$, a steady stake's like $n$; 6.4 the two-thirds game play by play: $P(T \le n)$ by hand, $\mathbb{E}[T]$ as a sum, the first bet of \$5 is ahead from play 3 and has the smaller sum so far from play 17; 6.5 a race whose floor is $n$: Kelly's tosses above it settle at $\mathbb{E}[H^2]/(2\mathbb{E}[H])/\mu^* = 4.12$ (a bus-stop box), never on the golden coin; a lab and an exercise each; 6.6 a bullet (SD/mean 53% to 9.2%). GDP notes on 6.1, 6.3 and 6.5. Pitfalls: on the 60% coin a goal $e^{n\mu^*}$ is hit exactly when $0.6n$ is whole, so ties must count as arrivals ($S \ge x$, `y - 1e-9`); a referee cut at 10,000 leaves 944.79 against the race's 944.80, so the limit tiles use `raceBill`; rounding the two-thirds game's amounts to 1e-9 made spurious states, so the map keys on the exact float | done |
 | 7 | $n$ counts the tosses *left*, $N_n$ the heads among them: 7.1 from \$500 you buy half the tickets, so $\phi_n(\frac12) = P(N_n > \frac n2) + \frac12 P(N_n = \frac n2)$ (the tie term for even $n$), and an even $n$ is worth the odd $n$ below it; from any money the allowance's share → ½ and the best chance → 1 (\$1 at 1,000 tosses: 450 tails, 99.95%); 7.2 a stone costs \$1,000 × a *fair* coin's chance of its allowance and wins with your coin's, so an allowance between the shares $q$ and ½ ($\tau$, a new letter: $s$ is Part 9's SD) gets cheap and sure; 7.3 a triangle's height is \$500 binom($n-1, j, \frac12$), the tallest ≈ \$399/√n, below Kelly's \$100 from 16 tosses, and \$500 is a top for odd $n$, a foot for even; 7.4 $S_n^* = 500\,g^*(N_n)$, mean $500(1+f^{*2})^n$ (past world GDP from 668 tosses, the middle game from 1,301), Kelly's allowance $\lfloor (n\log 2p - \log 2)/\log(p/q)\rfloor$ → 45.0% of the tosses; 7.5 the hard start in letters, between ~ log n, top ≈ 0.399/√(npq), and the 51% coin (70 numbers, 17.5% at 100,000); a lab and an exercise each; 7.6 a bullet, $N_n$ and $\tau$ in the letters, and its tails row as $n - N_n$. Pitfalls: the float `dp.sup_gap` is only within $p^n$ at small $n$, so the lab counts whole tickets up to 60 tosses; "more tails than that in 26 games out of a million" was the miss of the best chance, which also wins some 463-tail games (P(tails > 462) is 31 in a million); two printed equations failed to round-trip with four-decimal logs. Open: `rv_tables.py` reports the variables page out of date; rebuild it (`write`) and render it once at the end of the second pass | done |
 | 8 | $n$ counts races or bets, and every money is a function of the counts: 8.1 $Z_n = \prod_i (\lambda_i o_i)^{N_{n,i}}$ with multinomial counts $N_{n,i}$ (a new letter), mean $(\sum_i p_i\lambda_i o_i)^n$, middle $e^{n\mu}$; betting the chances is Kelly's 60% coin in the races Ada doesn't win ($\mu = \frac12 \times 0.0201$), ahead 0.76 / 0.99 / $1 - 5.4\times10^{-13}$, and all on Byte passes world GDP at 178 races with $0.3^{178}$ left; 8.2 $Z_n = (2g)^{N_n}(2(1-g))^{n-N_n}$ is stake $2g - 1$, the log-loss $\overline{Q}_n$ (a new letter) is a straight line in $N_n/n$ with SD $\sqrt{pq}\lvert\log\frac{g}{1-g}\rvert/\sqrt n$, and the truth (0.82 at 100 tosses) is below the Market less often than the 55% model (0.94); 8.3 every stretch of $n$ real bets (table built from `cache/elec-bets.csv.gz`, slider stops at a day, a week, 30 days): shrank 13.3% of weeks against the bag's 5.4%, none from 1,995 half-hours; 8.4 the 50% Market as the coin with $N_n$ right bets, brink $1 - g = 0.099\%$ at $p = 0.9$ (bisected on the log, $7.9\times10^{-31}$ at 0.99); 8.5 one dot, $N \sim \text{Binomial}(n, p)$ with $p$ the true chance (was $t$, which is Part 7's tails), the miss in give-or-takes grows like $\sqrt n$; 8.6 the ten bets drawn on and on with share $\theta$ (a new letter): mean $(1 + 0.499\theta)^n$, the ten bets *are* the gambler in the middle ($e^{10\mu}$ gives \$14.77, \$385, \$243), top of the hill 65.1%, brink 96.8%, the full bet's mean passes world GDP at 81 bets with 97% of it on 0.02% of gamblers; 8.7 a fifth bullet and rows for $N_{n,i}$, $\overline{Q}_n$, $\theta$. Checks: `part8_prose.py` sums every multinomial count by enumeration; `check_nlab.mjs` rebuilds the stretch table from the CSV. Pitfalls: nkit's `normalBelow` is good to 1e-7 relative, not 1e-12; "27%" printed whole needs `about`; the 33.33% split of tbl-n is unreachable on a 1% slider (33/33/34 gives other numbers), so no step uses it | done |
@@ -912,7 +919,7 @@ of from Z_n = S_n/S_0, changes depending on how we fraction or kelly bet." Page 
    $[1 + (p - q)f]^n$, rising to $f = 1$.
 3. **The coin of the mean** of your multiple: $\operatorname{binom}(n,h,p)\,g_n(h;f)/\mathbb{E}[Z_n] =
    \operatorname{binom}(n, h, t)$ with $t = p(1+f)/[1 + (p-q)f]$ (64.7% at 10%, 69.2% at 20%, 77.8% at 40%).
-   Part 3.1 already has a *coin of the mean* for the ratio to Kelly, $(1 + f)/2$: when Part 3 is converted,
+   Part 3 (`favorable-games-fatou`) already has a *coin of the mean* for the ratio to Kelly, $(1 + f)/2$: when Part 3 is converted,
    call that one the coin of the ratio's mean and point back to 1.3. The gamblers who hold half the mean:
    65+ heads, 18% of the crowd after 100 tosses at 10%; 647+, 0.13% after 1,000.
 4. `widgets/countlab.js` (`countLab()`), numbers in `nkit.js` (`countView`, `countTiles`, `meanCoinOf`,
@@ -934,7 +941,7 @@ of from Z_n = S_n/S_0, changes depending on how we fraction or kelly bet." Page 
   sitter-out and slow gambler; every race of Part 6 ($T(x)$, the overshoot); Part 7's best strategy away from
   a stepping stone; the real stretches of 8.3, 9.1 and 9.6 and the look-backs of 9.5. Of $N_n$ alone: the
   helper, the splitter, the learner, the list, Kelly in every part, a stepping stone.
-- **A stake moves values, not chances.** The line of 1.3's `#stake-not-coin` is said in 5.4, 8.1, 8.4, 8.6 and
+- **A stake moves values, not chances.** The line of 1.3's `#stake-not-coin` is said in 5.2 (old 5.4), 8.1, 8.4, 8.6 and
   9.2, each time with a link.
 - **Part 8.** $Z_n = g_n(N_{n,1}, N_{n,2}, N_{n,3}; \vec\lambda, \vec o)$, $\mu(\vec\lambda; \vec p, \vec o)$; the
   horses are the general case with $K = 3$ and no pocket. The model's chance $g$ stays; 8.2 and 8.7 say once
@@ -1075,3 +1082,406 @@ Ravi, 2026-12-22: "The un-drafting is good. SP500 data is fine. Those are fine t
 - **Tables with numbers.** The "as $n$ grows" tables and the worked examples keep their numbers;
   only the defining tables (rv tables, letters columns) are letters-only (Ravi: "fine tables as
   is").
+
+## The lighter pass (Ravi, 2026-12-24)
+
+Ravi: "Can you see ways to improve the series … give me a plan. Don't nit-pick." The plan had five
+steps: one entrance; advice that agrees with the numbers; one idea per page; let the reader bet;
+payoff first. Ravi approved it: the "As the tosses go on" sections may fold, and the home page gets
+one row for the whole series. No students are available, so simulated readers take their place.
+
+**Where.** Branch `feat/favorable-games-lighter`, in the worktree `../ml-blog-wt-favorable-games`. One
+local commit per step or part. Nothing is pushed until Ravi says so.
+
+- [x] Step 1, one entrance (`a8a12653`): one home-page row, a landing page that opens with the coin, three
+      routes with their hours, one plain answer per part (`part-answer` in `parts.yml`)
+- [x] Step 2, advice (`4cc038dd`): Part 9's bold lines say what its numbers say
+- [x] Steps 3 to 5 on Part 1, the pilot. Open prose 13,600 words, from 17,800. New: the betting game that opens
+      1.1 (`betgame.js`, `betkit.js`), and *the ride* on 1.4 with its proof on 4.2 (`favgames/ride.py`): how deep
+      the money falls on the way up, and why half of the best stake is so much calmer
+- [x] Simulated readers on the pilot, reports in `notes/reviews-2026-12-24/`
+- [x] Part 1, version 2, from their findings: six pages. 1.5 `favorable-games-the-ride` is new, with the ride lab
+      (`ridelab.js`, `ridekit.js`, `check_ridelab.mjs`)
+- [x] Part 2: the shape below on all four pages. New in the open text: 2.1 "what one win pays for" (a win pays for 1.73 losses, so 37
+      wins in 100 are enough) and "the edge alone does not tell you how good a bet is"; 2.2 half of the best stake (`#half-the-stake`)
+      and the bookmaker's cut (`#the-cut`); 2.4 opens with the recipe in five steps (`#what-to-do`)
+- [x] Part 4 is about timing (see "Part 4 is about timing")
+- [x] Part 5 in a new order, with one unit for every cost (see "Part 5 prices a coin that you don't know")
+- [x] Part 6 ends with a plan for a race (see "Part 6 plans a race")
+- [x] Part 7 says when to count tickets and when to bet like Kelly (see "Part 7 has a rule of thumb")
+- [x] Part 8 ends with half of the bet (see "Part 8 listens to the Market")
+- [x] Part 9 gives five rules for the stock market (see "Part 9 stays on the left side of the hill")
+- [x] Part 10 says how much of your money belongs in an option (see "Part 10 turns a price into a move")
+- [x] Part 11 bets on both sides and says goodbye (see "Part 11 bets on both sides")
+- [x] Part 3 in a new order, and its answer comes first: 3.1 `favorable-games-fair-against-kelly`, 3.2 `favorable-games-big-lead`,
+      3.3 `favorable-games-fatou`, 3.4 `favorable-games-no-debt`, 3.5 the lab page (see "Part 3 in its new order")
+- [x] The farewell moved from 10.8 to 11.4
+- [x] Five fresh readers for Parts 2 to 11, and their findings worked in (see "What the five readers of Parts 2 to 11
+      found"). One table of all the letters replaces up to ten links on every page
+
+### The shape of a page now
+
+This replaces "The shape, on every story page" of the second pass.
+
+- **The n section is a closed box:** `::: {#long-run .callout-note collapse="true"}`, titled "The long run: … after
+  $n$ tosses". Its first paragraph says what the box holds and ends "You can read on without it." It keeps
+  `@tbl-n`, the binomial sums, "Who decides what", the derivations and, if the page has another lab, its `nLab`.
+- **The open text keeps one sentence with the limit** where each quantity first appears ("As the game goes on, the
+  chance goes to 1").
+- **One open lab per page, with three or four short steps.** On a page whose only lab is its `nLab`, the lab stays open.
+- **Every box has a name** (`#long-run`, `#general-case`, `#coin-of-the-mean`, `#every-stake`, `#half-stake`), and a link
+  to it, or to anything inside it, opens it (`openCallout` in `widget-kit/kit.js`).
+- **"What you need" stands on its own.** A letter that an earlier page keeps in a closed box is defined again there,
+  because many readers never opened that box.
+- **The exercises can be solved from the open text.**
+- **A part's last page starts with its answer:** what to do, then the part in five lines, then the table, then the lab.
+- `x` is a value of a random variable. On 1.5 and 4.2 it is a share of the starting money that your money may fall to.
+
+### Part 3 in its new order (2026-12-24)
+
+Slugs stay, numbers move: old 3.3 → 3.1, old 3.4 → 3.2, old 3.1 → 3.3, old 3.2 → 3.4. Part 3 is now called "You Against Kelly".
+
+- **3.1 gives the part's answer in its second paragraph** (at most one gambler in ten can hold ten times Kelly's money) and says what
+  each page adds. The argument for a fixed number of tosses is complete after 3.2. Pages 3.3 and 3.4 ask whether it still holds
+  in the long run, which gives the escape of the mean and Fatou's lemma a reason to be there. 3.4 closes the question.
+- **Words:** *ceiling* for the limit on a chance (never "limit", which clashes with $n \to \infty$), *the bound* for $1/r$, and
+  *the mean is a budget*: a lead costs its size times its chance.
+- **3.5 opens with four questions** for someone who claims to beat Kelly (`#what-to-ask`): lead times chance, what happens the rest
+  of the time, mean or middle, how many tried.
+- **What a change of order touches:** YAML titles and `order:`, `parts.yml`, the `nLab("N.M")` calls, the keys of `SPECS` in `nkit.js`, the
+  map and the rows of `check_nlab.mjs`, `partN_prose.py`, every "Part N.M" in the later posts, the landing page and this file, the
+  line at the end of each page and the opening of the next. Then compare the number in each link's text with its slug.
+- **The edition's link to "Part 3"** goes to 3.1 now (`favorable-games-fair-against-kelly`). It stands in `edition/index.qmd`, and
+  `make edition-downloads` writes `breiman-1961.qmd` and the PDF from that file.
+
+### Part 4 is about timing (2026-12-24)
+
+Slugs and numbers stay. The question of the part is now "What does good timing do for you?", because "fold a tree" and "freeze a
+ratio" answered a question that no reader had asked.
+
+- **4.1 is the quitter** ("Quit While You Are Ahead?"): \$1 a toss on a fair coin, stop at \$1 ahead. 92 wins in 100, and nothing on
+  average. The tree holds dollars, and the fold is $\frac12(x + s) + \frac12(x - s) = x$. Then the same fold on the ratio to Kelly
+  proves what 3.1 promised: the mean is at most 1.
+- **4.2 keeps a lead.** New at its end: *once you are down to a share $x$ of Kelly's money, the chance of ever being level again is
+  at most $x$* (Ville's inequality in a game that starts now; 4.4 and 4.5 use it).
+- **4.3 has the climb lab** (`#climb-lab`), which stood on 4.5, and a section on the last purchase: the trader wins on every climb and
+  loses it all in the end, *measured against Kelly*. In dollars both may still grow.
+- **4.4 has the whole argument for settling:** two ways not to settle, both with a chance of 0. The first half stood on 4.3.
+- **4.5 opens with five points of advice** (`#what-timing-can-do`) and one rule: time your bets by the coin, and not by your luck.
+- **Words:** "holds twice as much as Kelly" (never "twice as rich"), *the quitter*, *freeze*, *frozen version*, *rival*, *trader*, *climb*.
+- `nkit.js`: `quitterCurve` keeps the chances of those who are not ahead as shares of what is left. Before, the last tile said "0" on
+  a good coin with many tosses.
+
+### Part 5 prices a coin that you don't know (2026-12-24)
+
+Slugs stay, numbers move: old 5.4 → 5.2, old 5.5 → 5.3, old 5.6 → 5.4, old 5.2 → 5.5, old 5.3 → 5.6. The part is now called
+"When You Don't Know the Coin". Before, two pages of sums and a proof stood between the reader and the splitter, and nobody had
+said what the sums were for.
+
+- **One unit for every cost: tosses behind Kelly.** It is the log of the typical gap divided by $\mu^*$ (0.0201 on the 60% coin), so
+  "268 tosses behind" means that you hold now about what Kelly held 268 tosses ago. 5.1 defines it (`#costs-add-up`), and every page after it uses it: 30% on
+  every toss 268 behind after 1,000 tosses, the splitter never more than 34, the learner 151, a sitter-out one for each miss.
+- **5.1 what a small mistake costs.** Five tosses that cost 2.7%, the shortfall as the price of one toss, half the error for a
+  quarter of the cost, and the costs add up. The sitter-out is the second half of the story: few mistakes, and still no limit.
+- **5.2 the splitter, 5.3 the learner, 5.4 lists.** 5.3's payoff comes first: in a long game, somebody who counts the heads
+  beats somebody who knows the coin and stakes ten points too much. 5.4 has a new section on a list that misses the true coin
+  (`#not-on-the-list`): leave no large hole in your list.
+- **5.5 is where the theorem belongs,** because the reader has now met one gambler whose costs stop and two whose costs do not.
+  `#tbl-verdict` applies it to all six. 5.6 answers one question, "can't one very lucky gambler escape?", and puts a number on
+  luck: after 10,000 tosses at 30%, at most 1 in 3,000 (`#how-long`).
+- **5.7 opens with five points of advice** (`#what-to-do`) and `#tbl-costs`, which prices each of them. "So do not ask how small your
+  mistakes are. Ask what they add up to."
+- **Words:** *tosses behind*, *costs* for the shortfalls ("your costs add up to"), *sitter-out*, *splitter*, *learner*, *candidates*, *the
+  list*, *helper*, *interest*. The typical gap is the gap of the gambler in the middle by gap.
+- **Kelly's stake in "What you need"** reads "$f^*(p) = p - q$, or $f^*$ for short". The checkers of Parts 4 to 10 reject "$f^* = p - q$".
+- **A check on the checks.** Run the prose checker with the sentences that it matched marked, and list the numbers in the open
+  text that no sentence covers. On Part 5 the list held inputs only (stakes, coins, numbers of tosses).
+
+### Part 6 plans a race (2026-12-24)
+
+Slugs, titles and numbers stay. Open prose 11,960 words, from 16,273. The story: how long Kelly takes (6.1), how long everybody else
+takes (6.2), whether anybody can be faster (6.3), whether the last four tosses can be saved (6.4 and 6.5), and how to plan a race of
+your own (6.6).
+
+- **6.1 counts in zeros** (`#zeros`): every zero on the goal costs 114 tosses on the 60% coin, 460 on the 55% coin and 28 on the 70% coin. Half
+  the edge makes a race four times as long. Every race ends, because the goal asks for a smaller and smaller share of heads.
+- **6.2 opens with somebody in a hurry.** 30% on every toss takes 945 tosses and not 690, and 10% takes 921, about as late but calm.
+  After that the bill, for gamblers who have no steady speed. `#tbl-bill` has a row for 10%.
+- **6.3 reads the bill twice:** what is there to win (never ten tosses), and what is there to lose (34 tosses behind means 34 tosses late).
+- **6.4 opens with Breiman's own words**, "a moderate faith in the simplicity of things" (p. 66), and with Hayes, who showed in 2011 that
+  the guess is wrong. New: `#soon`, the fastest bet is not the one that is most likely to be there soon. It leads to Part 7.
+- **6.5 gives its answer first:** wrong here too, by at most 0.13 of a toss. It ends with everybody in one list (`#four-tosses`).
+- **6.6 opens with a plan in five points** (`#what-to-do`, `#tbl-plan`). "A larger stake than Kelly's does not get you there sooner. A
+  better bet does."
+- **Conditions that a scan forced.** For a goal of \$1.25 a stake of 25% beats Kelly (one head is enough), and in the race to
+  \$1,000,000 a stake of 19.9% is 0.05 of a toss faster than 20%, because its steps happen to land better. So the text says "in a
+  long race" and "no stake *on the slider* beats Kelly's 20%". `check_nlab.mjs` holds the second for all 12 goals.
+- **Words:** *the floor*, *the bill*, *overshoot* or "the way past it", *rival*, *the crowd*, *referee*, *threshold rule*, *bet to the goal*,
+  *stepping stones*, *two-thirds game*.
+
+### Part 7 has a rule of thumb (2026-12-24)
+
+Slugs, titles and numbers stay. Open prose 12,305 words, from 17,943. The story: your best chance before a deadline (7.1), the bet that
+gets it (7.2, where the reader plays), why the coin is not in it (7.3), when the deadline is so far away that Kelly will do (7.4),
+the worst start (7.5), and five points of advice (7.6).
+
+- **7.1 opens with a real deadline**, the last flight home: \$999 is as bad as nothing. Its ten-toss, hundred-toss and one-dollar
+  numbers stand in the open text (`#more-time`), and the reason why a dollar is enough waits on 7.2 (`#one-dollar`).
+- **7.2 has a game of its own:** three tosses, the ladder of stepping stones, eight ticket boxes that fill when the bet owns them
+  (`widgets/ticketgame.js`, `ticketkit.js`, `check_ticketgame.mjs`, and `checks/steps-ticketgame.json` with real clicks). Two bold
+  lines are new: a stone costs the goal times a fair coin's chance of its allowance, and the tickets that you buy are rare on a
+  fair coin and common on yours.
+- **7.3 has the height of the triangles in the open text** (`#lower`), and points forward to 10.3 (`#no-coin`): prices that don't ask for your
+  chance. Link back from 10.3 when Part 10 is edited.
+- **7.4 is new in its second half.** *Kelly who stops at the goal* stands beside *Kelly who plays on* everywhere: with 100 tosses 91.2% and
+  76.3%, against 97.8% for the best plan. So most of the difference is in the stopping (`#stop-at-the-goal`). And a rule of thumb
+  (`#how-many-tosses`, `#tbl-enough`): from half of the goal, 98 games out of 100 take at most $5/f^{*2}$ tosses with the best plan, $10/f^{*2}$ with
+  Kelly who stops, and $20/f^{*2}$ with Kelly who plays on. `check_nlab.mjs` holds it for every coin of the slider and
+  `part7_prose.py` for ten coins from 51% to 95%. The remarks on the world's GDP and the 51% table are gone.
+- **7.5** keeps Kelly who plays on, as in the paper, and says so. The proof sketch and Breiman's letters are boxes.
+- **7.6 opens with five points** (`#what-to-do`): ask first whether it is a real deadline; count tickets if few tosses are left; the coin
+  doesn't matter for that; bet like Kelly if many are left; stop at the goal. `#tbl-four-ways` prices four ways to bet.
+- **Say "the best plan"**, never "the best strategy", on these pages. Say "Kelly who stops at the goal" and "Kelly who plays on (until
+  the bell rings)".
+- **`nkit.js`, SPECS["7.4"]** has three curves and new tiles; `stopsLogMiss` runs to 100,000 tosses without losing digits.
+
+### Part 8 listens to the Market (2026-12-24)
+
+Slugs, titles and numbers stay. Open prose 16,143 words, from about 21,300. The story: the best split when you know the chances (8.1), what a
+better forecast is worth (8.2), a real test (8.3), right more often and still broke (8.4), how to see it before it costs you
+money (8.5), the cure (8.6), and five points of advice (8.7).
+
+- **8.1** keeps the proof in a box (`#the-proof`). Three reasons stand in the open text: pocket money, one more dollar, and the hidden
+  coin. The sum in the proof is what 10.2 needs; "moving a dollar" on 10.5 can link to `#one-more-dollar`.
+- **8.3** has the Market's program in a box (`#the-market`), and its lab is about bad half-hours that come in clusters (`#clusters`).
+- **8.4 has a new middle** (`#how-sure`, `#tbl-how-sure`): right 90% of the time against a Market that says 50%, you may say 99.9% but not
+  99.99%. The ten bets come before it and the trees after it. The lab moved there from the end of the page.
+- **8.5** defines the Brier penalty in words, as (1 − the chance that it gave to what happened)², and has the $u_k$ form in a footnote. The test
+  for luck has two warnings: one group in twenty misses by luck, and a small miss needs a large group.
+- **8.6 opens with the coin of Part 1.** Half of the stake of a 60% coin is the stake of a 55% coin, and 55% is halfway to the Market's 50%. So
+  to bet half is to average the two forecasts. Then the share is chosen from the past (`#fig-shares`). Three boxes: how to translate
+  a forecaster (`#translate`), a Market that takes a cut (`#market-cut`), and the ten bets on and on (`#long-run`).
+- **8.7 opens with five points** (`#what-to-do`) and a table of three models with three shares (`#tbl-three-shares`). Its bold line:
+  "Bet what you believe, but listen to the Market."
+- **Words:** say "give the other side x%", never "leave". "Your share of the full bet" is $\theta$, and "half of the bet" is not "half Kelly" until
+  8.6 has shown that the two are the same thing.
+- **Not true, so don't write it:** that less than the full bet is always better (half of it earns less with 100 trees, 0.0302 against
+  0.0310), or that half of the bet saves every model (ten trees lose at half, too, −0.0187).
+- **The GDP comparison** of Part 8 stands on 8.3 (why $10^{367}$ dollars are not a promise), and the lab of 8.6 points to it.
+
+### Part 9 stays on the left side of the hill (2026-12-24)
+
+Slugs, titles and numbers stay. Open prose 15,745 words, from 22,553. The story: the game (9.1), its best stake (9.2), the past
+teaches you nearly nothing about the edge (9.3), so bet half (9.4), but a lot about the risk (9.5), so let the stake follow it (9.6),
+a fair test (9.7), and five rules (9.8).
+
+- **9.1** asks one new question in the open text: how often do stocks lose to savings (`#stretches`, `#tbl-stretches`)? The bell curve and the
+  bag are in the box. Every losing stretch of five years meets one of the two crashes of 2000 to 2009, every one of ten years both.
+- **9.3** has the years lab now (`widgets/yearslab.js`, moved from 9.8), and a new section, `#too-short`: with less than about nine years of the past, the
+  program's own stake grows more slowly on average than 100%. The numbers of `#tbl-cost` come from
+  `runs/sp500_short_pasts.py` (100,000 drawn pasts for each length). The rule 1/(2n) is in the box: it holds from 15 years on, and it is far off for a
+  short past, because the program never bets against stocks.
+- **9.4** has the ride of the half stake as a table (`#tbl-fall`) and says how long a wrong belief can hide (`#lifetime`). The half-believer is
+  the *doubter* here too, as on 9.7.
+- **9.5** merges the edge into the table of quiet and wild months, and has one box (`#long-run`) for the penalty's formula.
+- **9.6** keeps its accounts in a box (`#accounts`). The years lab stands here again, with the switch that makes you the follower.
+- **9.7** ends with two sections of advice (`#left-side`, `#dont-borrow`), and the bank's 60/40 is the last paragraph of the second.
+- **9.8 opens with five rules** (`#what-to-do`) and a table of five stakes (`#tbl-four-stakes`): what they grow at if the past was right, and if the
+  edge is only 3%. Its two boxes on the data and on the table's rows are closed.
+- **The bag of days** is first explained in the open text of 9.2, so a link that means the bag goes to 9.2.
+- **Say** "the usual move" and not "the standard deviation" after 9.1, "the extra" of a day, "worst fall". The follower's
+  rule makes the ride calmer. Whether it makes you richer, 34 years can't tell.
+- **Not true, so don't write it:** that seven years of the past cost $1/14$ a year (that is the rule, and the program's own number is 0.011
+  less than the holder), or that wild months have a larger edge (15%, give or take 12).
+- **The GDP comparisons stay on the real-data pages.** Ravi asked for them there above all ("Fortunes no one could pay", 2026-12-20). The lighter
+  pass had dropped them and put them back: on 9.1 (in the box, under the table that says "grows without limit"), 9.7, 10.1 and 10.7 (all
+  three in the open text), and 8.3. The page on 10.7 gives no rate, because exercise 1 asks for it. All money labs still draw the line.
+- **One limit in the open text** for every quantity that a page follows, as the plan promised. The last ones went in with the GDP comparisons:
+  8.5, 8.6, 9.1, 9.3, 9.6, 10.7 and 11.1.
+
+### Part 10 turns a price into a move (2026-12-24)
+
+Slugs, titles and numbers stay. Open prose 15,747 words, from 22,117. The question of the part: how much of your money belongs in an
+option? The rule that ties 10.4, 10.6 and 10.8 together: **the right price is half of the average move**. (Without an edge
+$\mathbb{E}[x - 100] = 0$, so $\mathbb{E}[(x - 100)^+] = \mathbb{E}|x - 100|/2$, for every distribution of the end $x$.) So a price of $c$ pays for a move of $2c$.
+
+- **10.2** has the lab with the real options now (it stood on 10.8), under "Eighteen slips are too few to trust the 48%". Its `nLab` is in the box.
+- **10.4** reads the price as the Market's forecast (`#the-forecast`), and the seller has an open section (`#the-seller`): the seller keeps the price
+  and loses half of the move. Part 11 can lean on that page.
+- **10.6** checks the right price by the average move (\$11.13 in the old bag, half of it is \$5.57). The recipe of the wilder bag is a footnote.
+- **10.7** ends with "Eighteen years can't tell a good gambler from a lucky one". Its advice went to 10.8.
+- **10.8 opens with five rules** (`#what-to-do`) and a table of six splits in the two bags (`#tbl-six-splits`). The table prints growth rates and no
+  dollars, because the lab of 10.6 uses the factor 1.47 where the bag has 1.4724.
+- **The farewell moved to 11.4**: the ten sentences and "If you want to go on from here".
+- **Not true, so don't write it:** that the Market's forecast was too high in the real 18 Januaries. The fund moved \$17.39 on average and the prices
+  paid for \$15.98. Also not "buy an option only if it costs no more than its right price": in the old bag the program still buys some
+  at \$6.50 and \$7, so write "if it costs much more than its right price, leave it alone".
+- **Say** "the move", "half of the move", "right price", "the wilder bag", "the seller", "empty January", "long shot", "the hole".
+
+### Part 11 bets on both sides (2026-12-24)
+
+Slugs, titles and numbers stay. Open prose 8,667 words, from 9,580, although the farewell is new here.
+
+- **11.1 a lay is a bet on the other side.** The derivation starts with a stranger who puts down \$1. New: `#tbl-make-up` counts how many
+  won lays make up for a lost one. At a true chance of 10% there are nine won lays for each lost one. Who believes 10%, 7.5% or 5% needs
+  7.9, 9.2 or 11.1. So a mistake of 2.5 points about a long shot already turns a good lay into a losing one. The advice: put up half.
+- **11.2 the band and the commission.** `#tbl-commission` shows why 5% of the winnings take half of the growth: 70% of the edge is left
+  and 74% of the stake, and the growth is their product. The general formulas and the program are in a box (`#the-formulas`), so the
+  letter $\delta$ is not in the open text.
+- **11.3 has a puzzle now.** Three of the seven bets have an edge, and the best split takes one, the lay of the draw (`#three-edges`). Two
+  reasons: the price (`#either-team`), and that a bet counts less if it pays when you have won already (`#already-won`: divide what a dollar
+  brings by what you hold there; the back of the home team counts as $1.05/1.08 = 0.97$, a kept dollar as 1). Those are the conditions for
+  a best split, without their name. All three bets, each at its own Kelly stake, grow at 0.0061, the lay alone at 0.0087.
+- **11.4 opens with five rules** (`#what-to-do`) and `#tbl-half`: Kelly's stake and half of it, if you are right and if you are off by 2.5 points.
+- **The farewell** (`#farewell`): eleven sentences, one line to keep ("Work out Kelly's stake, and if you are not sure of your chances, bet
+  half of it"), four roads, the closer. The first road is now the companion posts, from `kelly-many-horses` on.
+- **The landing page** has a paragraph "Only want the advice?" with a link to the list of rules of every part.
+- **Words:** *exchange*, *back* and *lay*, *backer* and *layer*, *liability*, *lay odds*, *the band*, *spread*, *commission*, *prediction market*,
+  *Yes* and *No*, "backs only" (not "backs alone").
+
+### Numbers of the ride (60% coin)
+
+| | 10% | 20% | 30% |
+|---|---|---|---|
+| in 100 tosses, down to half of the most held | 0.43 | 0.99 | 1.00 |
+| ever down to half of the start | 0.10 | 0.46 | 0.77 |
+| ever down to a tenth of it | 0.0008 | 0.09 | 0.46 |
+
+At the best stake the chance of ever being down to a share $x$ is at most $x$, and at half of it at most $x^3$ (4.2 proves
+both). Exact recursion, simulation and the lab agree.
+
+### Working in the worktree
+
+After a change to the callout with `@tbl-rv` on a press-play page: render that page first, then `rv_tables.py write`, then render the
+variables page. The script reads the tables from the frozen records.
+
+`favgames` is installed from the main checkout, so set
+`PYTHONPATH=series/favorable-games/python:series/favorable-games/checks` for every render and check here.
+`checks/run_all.sh` also runs the n labs and the betting game. `checks/page_steps.py` tests every link into a closed box
+and measures the page again with all boxes open. The game with real clicks: `checks/steps-betgame.json`.
+
+### What the four readers of the pilot found, and what follows (2026-12-24)
+
+Reports and briefs: `notes/reviews-2026-12-24/`. One read 1.1 to 1.5 in order with the boxes shut, one read 1.4 cold, one only
+wanted to use the rule, and one checker tried to break every sentence that compares, ranks or advises. The open text stands on
+its own as an argument: every exercise and all seven new problems could be done with the boxes shut. What failed:
+
+1. **1.4 was two pages in one**, and its best advice (half of the best stake) came after the algebra. All three readers said
+   so. Part 1 gets six pages: 1.4 keeps growth against luck, the new **1.5 `favorable-games-the-ride`** ("How Deep You Fall, and
+   What to Do") has the ride and the four rules, and Press Play is **1.6**, a workbench. Every later page says "Part 1.5" once, for
+   the table of letters: change it to 1.6 when that page is edited, and grep at the end.
+2. **The lesson on random variables stopped 1.1.** It moves to 1.2, on that page's own example, with the plank redrawn for the
+   log factor at two stakes.
+3. **"What you need" was a wall of symbols.** At most about 130 words, only what the open text uses, words before letters.
+4. **The coin lab came three times.** One open lab a page: the game on 1.1, the coin lab on 1.3, the ride lab on 1.5.
+5. **Advice without its conditions.** "Three quarters of the growth" is the growth *rate* (after 500 tosses the middle holds
+   ×1,846 at half the stake against ×23,571). "The brink is at twice your edge" holds only near a fair coin. "About a hundred tosses" is our
+   coin's number. "Judge a plan by the middle" is not enough: ask also how deep it falls. A stake of 100% has no growth rate.
+   *The same wording still stands in Parts 8 and 9*: `log-loss` ("earns three quarters"), `wrong-belief`, `follow-the-risk`, `the-test`,
+   `press-play-9`, and in `parts.yml` for 9.4 ("halves the ride"). Fix each when its part is done.
+6. **The landing page gave an unsafe rule**: no word that the chances must be known, none on the ride, and an "edge" that is wrong
+   at other odds.
+
+**What version 2 of Part 1 did about it.**
+
+- **One question a page.** 1.1 whom to ask (play, the crowd, the gambler in the middle, why good bets can lose). 1.2 one number
+  for a stake (logs, then random variable, distribution and mean on that page's own example). 1.3 the hill and its brink. 1.4
+  growth against luck and nothing else. 1.5 the ride, half the stake, the four rules. 1.6 the workshop.
+- **A pair of a head and a tail costs $f^2$** is the reason for the brink on 1.3, and the billionaire in the café is the reason
+  to leave the average on 1.1. The readers liked both best, so they stay in the open text.
+- **Open labs:** the game (1.1), the average steps (1.2), the coin lab with the hill (1.3), growth and luck (1.4), the ride (1.5), the
+  play lab (1.6). The coin lab without the hill and without the mean is on the landing page only.
+- **The lab of the ride** opens with the game of the figure: NumPy's draws, cut to four digits (cut and not rounded, because
+  rounding moved a toss across a multiple of 0.01). `part1_prose.py` checks that the two are the same.
+- **A fifth reader read version 2 in order** (`sequence-v2.md`): every exercise and every new problem solved, no wrong number.
+  Clarity, ease and the wish to go on: 1.1 8/8/8, 1.2 7/5/5, 1.3 8/8/8, 1.4 7/6/7, 1.5 9/8/9 (the old page of the ride and the rules had
+  5/4/5). So 1.2 was rewritten once more. What it taught, for the parts still to come:
+  1. *A section needs a question that the reader has at that point.* "One toss is enough" came after the answer and asked nothing.
+     It is now "Why this average can be trusted": log factors add up, factors multiply.
+  2. *A letter that the open text of the next pages does not use belongs in the box.* $V_k$, $W_k$, $S_n$ and $L_n$ moved there.
+  3. *The average of a real crowd dies.* 1,000 gamblers who bet everything are probably all broke after 15 tosses. "Grows without
+     limit" is true of the mean only, which counts every way that the tosses can land.
+  4. *A fall by half says next to nothing about the coin,* because it comes on a good coin and on a bad one. Count the heads.
+  5. *The rule before its reason.* 1.4's "4 divided by the square of your edge" stands right after the example, and the reason is a footnote.
+- **Say "grows about three quarters as fast"**, and never "keeps three quarters of the growth". Say "in a long game" with the
+  brink and with the best stake, and "at even money" with the two ceilings $x$ and $x^3$.
+
+### What the five readers of Parts 2 to 11 found, and what follows (2026-12-24)
+
+Five fresh readers took two parts each (reports `parts-2-3.md` to `parts-10-11.md`, briefs beside them). Every exercise and every
+new problem could be solved from the open text, and no printed number was wrong. What failed was the same on every part: a bold
+sentence that had lost its condition, and a wall at the end.
+
+- **The table of random variables is closed on the last pages of Parts 2 to 11**
+  (`::: {#random-variables .callout-note collapse="true"}`). All five said that the student stops there. The table is
+  the same, one click away, and on 1.6 it stays open, because Part 1 teaches how to read it. Its lead-in: "The closed box has a
+  table with a row for each. This is where the rows came from:". **Close the box with `:::` after the caption**: on 4.5 it
+  was missing, and the closed box swallowed the lab and the end of the page. `reading_time.py` checks the pairs now, and
+  `run_all.sh` runs it.
+- **One table of all the letters**, `letters/index.qmd`, written by `checks/letters.py` from the eleven `#letters` boxes. Edit a box, then run
+  `letters.py write`. Every page of Parts 2 to 11 links to it once, in place of up to ten links. A row of a box must
+  stand on its own ("their average" means nothing in a table sorted by letter), and no two parts may have the same row.
+- **Every claim carries its condition:** "on average" with every "nobody is faster than Kelly", "in a very long game" with
+  "Kelly nearly keeps up", "far enough above the best stake" with "even a good bet makes you poorer", "where one year in
+  five is quiet" with the small world of 10.5, "would have" with the start in 2000. When a conclusion changes, grep the subtitle, the
+  description, `parts.yml`, `part-answer`, the landing page, the three sentences, the part's last page and the farewell.
+- **A lab shows something that the text has not printed.** Steps that only repeat a number of the text are gone.
+- **What moved or is new:** 6.5 reordered. 7.4 has the rule of thumb first, and three ways to bet in the closed box
+  `#three-rules`. The lab of 7.6 makes Breiman's bet. 8.5 has the Brier score in the closed box `#brier`. 9.3 has a second row for a
+  true edge of 6% (`runs/sp500_short_pasts.py`): the program needs about nine years if the edge is 9.3%, and about fifty if it is 6%.
+  9.5's lab compares a look-back's penalty with the month's. 9.7 gives its answer before the section on patience. 10.6 answers "why
+  not sell the option?" and says at which wildness its two mistakes change places. 11.2 has the prediction market in a
+  closed box. 11.4 has the four roads before the farewell.
+- **Hours:** the open prose of all 66 pages is 134,000 words, 11.2 hours at 200 words a minute, about ten minutes a page
+  (6 to 15). The published version, counted the same way, has 187,000 words, 15.6 hours. The route "use the rule" is
+  15 pages and 2.9 hours.
+
+### One toss has no number (Ravi, 2026-12-24)
+
+Ravi: "Z and V could be explained a bit more. V_k can become V if there's no k dependence."
+
+- **The rule.** Every toss is the same bet, so one toss is like another, and a letter without a number stands for any one of
+  them: $H$, $V$, $W = \log V$, and also $D$, $Q$, $B$, $Y$, $O$ and $H_i$. The number comes back in two cases. A formula has to
+  tell the tosses apart ($N_n = H_1 + \cdots + H_n$, $Z_n = V_1 V_2 \cdots V_n$, sums, records, paths). Or the bet itself changes ($p_k$,
+  $o_k$, $f_k$, $V_k$). This replaces "never drop an index" of the notation pass.
+- **What keeps its $k$ on purpose.** 2.3 and the last row of 2.4, where the bets change. 5.1, 5.5, 7.4 and 9.6. $U_k$. The box of
+  the general case on 1.1. "Let $H_k$ be 1 if year $k$ …; $N_n$ counts them" on 10.2, 10.3, 10.4 and 10.7. The definitions of a
+  sum on 4.1 to 4.3, 4.5, 6.1 to 6.3 and 7.6. All of `gamblers-fortune-three-ways`, where the bets change.
+- **The words, the same on every page.** $V$ is "the factor of a toss, the number by which it multiplies your money". $Z_n$ is
+  "your multiple, what every dollar that you started with has become after $n$ tosses". $S_n = S_0 Z_n$ is "your fortune, the money
+  that you hold". The example is a stake of 20% and heads, tails, heads: $1.2 \times 0.8 \times 1.2 = 1.152$, and \$25 become \$28.80.
+- **Where they are taught.** 1.1 has the anchors `#factor` and `#multiple` in the box `#long-run`. 1.2 has them in `@tbl-names`, next
+  to the columns of a real game. 1.6 explains them again in front of the table, which has eight rows now: $Z_n$ got its own.
+- **Two letters that could collide.** Breiman's bare $W$ is a fixed number, our $\mu^*$. 5.5, 6.3 and the letters of 5.7 and 6.6
+  say so. And the small number beside $H$ counts tosses in most of the series, but outcomes in 8.7, 11.3 and
+  `kelly-many-horses` ($H_i$). Those pages say what it counts.
+- **The lab** (`widgets/playkit.js`) has the same labels. Its last row in Part 1 is $S_n = Z_n$, because everybody starts with \$1.
+
+### A button that did nothing (2026-12-24)
+
+*One step* of the play lab did nothing while Play moved the tosses, which is how all fifteen labs open. Ten pages tell the reader
+to press it first. The line was `midSweep = playVar !== "n" && !advance(1)`: when the first half is false, `advance` never runs.
+It was wrong from the first version of the lab, and it was live from 2026-12-22. No check saw it, because the checks in node and
+`steps-play.json` called `fgPlay.advance` and never the button.
+
+`checks/controls.js` is now the last step of `page_steps.py`, which loads the page again for it. It opens every box, presses every
+button, takes every choice and moves every slider of every lab. It names the ones that change nothing, and the ones that were
+switched off all the time. It fails on the old file and passes on the new one. A new kind of control needs nothing special, as
+long as it sits in a `.widget-container`. A control that may rightly change nothing goes into its list `QUIET`. One gap is left:
+the buttons are pressed one after the other, so only the first button of a lab finds it as the page opens it. *One step* has its
+own test in `steps-play.json`.
+
+### What the review of PR #352 found in the labs (2026-12-24)
+
+Nine findings, all on the code, and two of them important. Both were in labs. Both came with the branch of this PR, so no reader
+ever saw them.
+
+- **Part 7: the best plan stopped betting.** After a tail it could hold \$499.99999999999994. That buys no ticket for \$1,000 with
+  one toss to go, so the plan bet nothing. From \$550 with two tosses it won 36 of 100 games, next to a tile that promised 60. It
+  happened from 17 of the 165 starts and deadlines. `cents()` in `favkit.js` now rounds each bet of the plan, as the ticket game
+  always did. `check_play.mjs` plays the plan from every start, with every deadline, on four coins, and compares its chance with
+  `bestChance`.
+- **5.5 on a fair coin.** The tile *The same in tosses* said "grows without limit, by about 0". Now it says "Kelly does not play
+  this coin", as on 5.1, 5.2 and 5.3. `check_nlab.mjs` asks this of every tile that turns a gap into tosses.
+- **The lesson.** Both numbers were right on the setting in which the lab opens, and wrong elsewhere. A check of a lab has to go
+  over the whole range of its controls.

@@ -1,15 +1,16 @@
 # Favorable Games: shared series assets
 
-Ten posts (`posts/favorable-games-*`) unpack Leo Breiman's paper *Optimal Gambling Systems
+Eleven parts in 66 pages (`posts/favorable-games-*`) unpack Leo Breiman's paper *Optimal Gambling Systems
 for Favorable Games* (1961) for a second-year computer science student. This folder holds
 everything that the posts share.
 
 | Path | What it is |
 |---|---|
-| `parts.yml` | Part order, titles, descriptions, slugs and status |
-| `index.qmd`, `parts.ejs` | The landing page: a Quarto listing of `parts.yml` |
+| `parts.yml` | Part order, titles, descriptions, slugs and status, and one answer per part |
+| `index.qmd`, `parts.ejs` | The landing page: a Quarto listing of `parts.yml`, one row per part. It is the series' only row on the home page |
+| `cover.png` | The landing page's cover. `favgames.runs.series_cover` draws it from the coins of the lab |
 | `references.bib` | The series bibliography |
-| `python/favgames/` | The mathematics (`kelly`, `race`, `dp`, `learners`), the data (`elec`, `sp500`, `leaps`), the figure style, the covers and the R bridge |
+| `python/favgames/` | The mathematics (`kelly`, `ride`, `race`, `dp`, `learners`), the data (`elec`, `sp500`, `leaps`), the figure style, the covers and the R bridge |
 | `python/favgames/runs/` | The long computations. Each one writes its results to `cache/` and the numbers of a lab to `widgets/` |
 | `python/tests/` | The tests of the package. They also check that no gambler in Parts 8 to 10 sees the future |
 | `python/requirements-pipeline.txt` | Pinned packages for the runs of Parts 8 and 10 |
@@ -17,7 +18,12 @@ everything that the posts share.
 | `data/` | What the runs read. `yahoo/` and `options/` are ignored by git, because others own them |
 | `widgets/favkit.js` | The models and the drawing helpers of the labs, on top of the site's widget kit |
 | `widgets/check_partN.mjs` | Every claim that a post makes about its lab, tested over all settings of the lab |
+| `widgets/nlab.js`, `nkit.js`, `check_nlab.mjs` | The labs that follow the number of tosses, one spec per page, and every number that a page quotes from them |
+| `widgets/betgame.js`, `betkit.js`, `check_betgame.mjs` | The betting game that opens page 1.1. `checks/steps-betgame.json` plays it with real clicks |
+| `widgets/ridelab.js`, `ridekit.js`, `check_ridelab.mjs` | The lab of page 1.5, which follows one game and shows how deep it falls |
+| `widgets/ticketgame.js`, `ticketkit.js`, `check_ticketgame.mjs` | The game of page 7.2: three tosses to the goal, with the stepping stones and the eight tickets. `checks/steps-ticketgame.json` plays it with real clicks |
 | `checks/partN_prose.py` | Every number that a post writes by hand, computed again |
+| `checks/reading_time.py` | The words that stand open on every page, and the page counts of the landing page's three routes |
 | `checks/run_part.sh`, `run_all.sh`, `page_shots.sh` | All checks and the render of one part; the checks of all parts; a page in a real browser, with pictures |
 | `R/` | The R environment, and the tests that R and Python agree |
 | `edition/` | The paper itself, set anew for the screen. It is part of the series (Ravi, 2026-12-19): the landing page lists it, and Parts 1 and 10 link to it |
@@ -50,6 +56,8 @@ tests of the package, without a render.
 | 6 | `runs.race_best` | the fastest strategy of the race, on two grids |
 | 8 | `runs.elec_bets` | 27,263 bets on the price of electricity (OpenML 151, licence "Public") |
 | 9 | `runs.fetch_sp500`, then `runs.sp500_days` | the daily series of the S&P 500, and what the post says about it |
+| 9 | `runs.sp500_starts` | the gamblers of page 9.7, started in every January since 1994; it reads only the daily series, so it downloads nothing |
+| 9 | `runs.sp500_short_pasts` | how fast the stake grows that a program picks after only a few years, for page 9.3; it reads only the daily series as well |
 | 10 | `runs.fetch_options`, then `runs.leaps_years` | 216 one-year options, and what became of them |
 
 The run of Part 6 takes about 15 minutes and the one of Part 8 about 5. Part 10 downloads

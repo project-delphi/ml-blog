@@ -159,15 +159,39 @@ def cmd_excerpt(args) -> int:
     return 0
 
 
+def listed_series_page(link: re.Pattern[str]) -> str:
+    """The listed series landing page that carries this link, or an empty string."""
+    listings = DOCS / "listings.json"
+    for page in sorted((DOCS / "series").glob("*/index.html")):
+        # a page that has a listing is also a "listing" key, so look for an item
+        item = re.compile(
+            rf'"items":\s*\[[^\]]*"/series/{page.parent.name}/index\.html"'
+        )
+        if listings.is_file() and item.search(listings.read_text(encoding="utf-8")):
+            if count_in(page, link):
+                return f"docs/series/{page.parent.name}/index.html"
+    return ""
+
+
 def cmd_post(args) -> int:
-    """Is the post live on its own page, in the listing, and in search?"""
+    """Is the post live on its own page, in the listing, and in search?
+
+    A part of a long series may have no row of its own: the listing then holds
+    the series' landing page, and the part is reached from there.
+    """
     slug = args.slug
+    link = re.compile(re.escape(f"posts/{slug}/"))
     page = DOCS / "posts" / slug / "index.html"
     rows = [f"page: {'yes' if page.is_file() else 'NO'} docs/posts/{slug}/index.html"]
     for name in ("listings.json", "search.json"):
         f = DOCS / name
-        n = count_in(f, re.compile(re.escape(f"posts/{slug}/"))) if f.is_file() else 0
-        rows.append(f"{name}: {'yes' if n else 'NO'} ({n} reference(s))")
+        n = count_in(f, link) if f.is_file() else 0
+        via = "" if n or name != "listings.json" else listed_series_page(link)
+        rows.append(
+            f"{name}: yes (through its series page {via})"
+            if via
+            else f"{name}: {'yes' if n else 'NO'} ({n} reference(s))"
+        )
     emit(rows)
     return 0 if all("NO" not in r for r in rows) else 1
 

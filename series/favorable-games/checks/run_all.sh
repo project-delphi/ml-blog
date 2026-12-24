@@ -23,11 +23,25 @@ done) &
 (cd $F && nice -n 10 "$PY" -m pytest -q python/tests >"$LOGS/pytest.log" 2>&1
   echo $? >"$LOGS/pytest.code") &
 # The play labs under the tables of random variables, and the tables themselves, for all
-# fifteen posts at once. The tables are read from the frozen records.
+# fifteen posts at once. The tables are read from the frozen records. Then the labs that
+# follow the number of tosses, for every page that has one, the betting game of page 1.1, the
+# ride of page 1.5, and the ticket game of page 7.2.
 (nice -n 10 node $F/widgets/check_play.mjs >"$LOGS/play.log" 2>&1
   echo $? >"$LOGS/play.code"
   nice -n 10 "$PY" $F/checks/rv_tables.py >"$LOGS/tables.log" 2>&1
-  echo $? >"$LOGS/tables.code") &
+  echo $? >"$LOGS/tables.code"
+  nice -n 10 "$PY" $F/checks/letters.py >"$LOGS/letters.log" 2>&1
+  echo $? >"$LOGS/letters.code"
+  nice -n 10 "$PY" $F/checks/reading_time.py >"$LOGS/reading.log" 2>&1
+  echo $? >"$LOGS/reading.code"
+  nice -n 10 node $F/widgets/check_nlab.mjs >"$LOGS/nlab.log" 2>&1
+  echo $? >"$LOGS/nlab.code"
+  nice -n 10 node $F/widgets/check_betgame.mjs >"$LOGS/betgame.log" 2>&1
+  echo $? >"$LOGS/betgame.code"
+  nice -n 10 node $F/widgets/check_ridelab.mjs >"$LOGS/ridelab.log" 2>&1
+  echo $? >"$LOGS/ridelab.code"
+  nice -n 10 node $F/widgets/check_ticketgame.mjs >"$LOGS/ticketgame.log" 2>&1
+  echo $? >"$LOGS/ticketgame.code") &
 wait
 
 BAD=0
@@ -44,4 +58,10 @@ done
 report "tests" pytest
 report "play labs" play
 report "tables of random variables" tables
+report "table of letters" letters
+report "reading time and boxes" reading
+report "labs over the tosses" nlab
+report "betting game" betgame
+report "ride lab" ridelab
+report "ticket game" ticketgame
 exit $BAD

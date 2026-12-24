@@ -1,7 +1,7 @@
-// Does Part 9's lab show what the post says it shows?
+// Does the years lab (yearslab.js) show what Parts 9.3 and 9.6 say it shows?
 //
-// Runs the lab's own functions over the years, the stakes and the switch, and compares them with
-// the numbers of the Python pipeline. Exits 1 on any failure.
+// Runs the lab's own functions (favkit.js) over the years, the stakes and the switch, and compares
+// them with the numbers of the Python pipeline. Exits 1 on any failure.
 //
 //     node series/favorable-games/widgets/check_part9.mjs
 
@@ -58,32 +58,29 @@ for (const [name, stake] of [["stocks", 1], ["half", half], ["kelly", found.hill
   holds(`${name}: growth and worst fall`, near(p.growth, found.crashes[name].growth, 3e-4) && near(p.fall, found.crashes[name].worst_fall, 2e-3));
 }
 
-// what the tasks under the lab say
+// what the steps under the lab say, on 9.3
 const open = look(1993, 2026, 2.65).tiles;
-holds(`1. it opens with $161, a worst fall of 96% and a best stake of 265% (${JSON.stringify(open)})`,
+holds(`9.3, 1. it opens with $161, a worst fall of 96% and a best stake of 265% (${JSON.stringify(open)})`,
   open.dollar === "$161" && open.growth === "+0.150" && open.fall === "96%" && open.best === "265%");
 const before = look(1993, 1999, 6.3).tiles;
-holds(`2. 1993 to 1999: the top is at 630%, and $1 became $48 (${JSON.stringify(before)})`,
+holds(`9.3, 2. 1993 to 1999: the top is at 630%, and $1 became $48 (${JSON.stringify(before)})`,
   before.best === "630%" && /^\$48\./.test(before.dollar));
 const after = look(2000, 2009, 6.3).tiles;
-holds(`2. 2000 to 2009 with the same stake: nothing is left (${JSON.stringify(after)})`,
+holds(`9.3, 2. 2000 to 2009 with the same stake: nothing is left (${JSON.stringify(after)})`,
   Number(after.dollar.slice(1)) < 0.0001 && after.fall === ">99%" && after.best === "0%");
 const tops = [];
 for (let y = FIRST; y + 9 <= LAST; y++) tops.push(market.stakes[K.sp500Hill(market, { from: y, to: y + 9 }).top]);
-holds(`3. the top of ten years wanders from 0% to more than 500% (${tops.join(" ")})`,
+holds(`9.3, 3. the top of ten years wanders from 0% to more than 500% (${tops.join(" ")})`,
   Math.min(...tops) === 0 && Math.max(...tops) > 5 && Math.max(...tops) < 7);
+holds(`9.3, 2. less than a hundredth of a cent (${after.dollar})`, Number(after.dollar.slice(1)) < 0.0001);
+// and on 9.6, where the lab opens with 135% on every day
 const fixed = look(1993, 2026, 1.35).tiles, calm = look(1993, 2026, 1.35, true).tiles, more = look(1993, 2026, 1.8, true).tiles;
-const n = (s) => Number(s.replace(/[%$+,]/g, "").replace("−", "-"));
-holds(`4. with 135% the worst fall gets much smaller and the growth rate a little (${JSON.stringify([fixed, calm])})`,
-  n(calm.fall) < n(fixed.fall) - 15 && n(calm.growth) < n(fixed.growth) && n(calm.growth) > n(fixed.growth) - 0.02);
-holds(`4. with 180% and less when it is wild: more growth than 135% every day, and still a smaller fall (${JSON.stringify(more)})`,
-  n(more.growth) > n(fixed.growth) && n(more.fall) < n(fixed.fall));
-holds(`4. the numbers that the step prints: 68% to 50%, +0.120 to +0.111, then +0.132 and 61% (${JSON.stringify([fixed, calm, more])})`,
-  fixed.fall === "68%" && calm.fall === "50%" && fixed.growth === "+0.120" && calm.growth === "+0.111"
-  && more.growth === "+0.132" && more.fall === "61%");
-holds(`2. less than a hundredth of a cent (${after.dollar})`, Number(after.dollar.slice(1)) < 0.0001);
-holds(`3. the top jumps between 0% and more than 500% (${Math.min(...tops)} to ${Math.max(...tops)})`,
-  Math.min(...tops) === 0 && Math.max(...tops) > 5);
+holds(`9.6, 1. from 68% to 50%, and from +0.120 to +0.111 (${JSON.stringify([fixed, calm])})`,
+  fixed.fall === "68%" && calm.fall === "50%" && fixed.growth === "+0.120" && calm.growth === "+0.111");
+holds(`9.6, 2. with 180%: +0.132, and a worst fall of 61% (${JSON.stringify(more)})`, more.growth === "+0.132" && more.fall === "61%");
+const seven = look(1996, 2002, 1.8, true).tiles, steady = look(1996, 2002, 1.35).tiles;
+holds(`9.6, 3. from 1996 to 2002: +0.015 with the rule, and +0.063 with 135% on every day (${JSON.stringify([seven, steady])})`,
+  seven.growth === "+0.015" && steady.growth === "+0.063");
 
 // every pair of years with a few stakes: the numbers belong together, and the lines stay in their panels
 const STAKES = [0, 0.5, 1, 1.35, 2.65, 4.5, 7];

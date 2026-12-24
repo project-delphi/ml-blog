@@ -68,6 +68,26 @@ def test_post_reports_a_missing_listing(tmp_path, monkeypatch, capsys):
     assert "listings.json: yes" in out and "search.json: NO" in out
 
 
+def test_post_counts_a_part_reached_from_its_listed_series_page(
+    tmp_path, monkeypatch, capsys
+):
+    docs, _ = _repo(tmp_path, monkeypatch)
+    (docs / "posts" / "slug" / "index.html").write_text("<html>")
+    (docs / "search.json").write_text('"posts/slug/"')
+    series = docs / "series" / "games" / "index.html"
+    series.parent.mkdir(parents=True)
+    series.write_text('<a href="../../posts/slug/">a part</a>')
+    # the landing page owns a listing of its own, which does not list it anywhere
+    own = {"listing": "/series/games/index.html", "items": []}
+    (docs / "listings.json").write_text(json.dumps([own]))
+    assert dq.main(["post", "slug"]) == 1
+    assert "listings.json: NO" in capsys.readouterr().out
+    home = {"listing": "/index.html", "items": ["/series/games/index.html"]}
+    (docs / "listings.json").write_text(json.dumps([own, home]))
+    assert dq.main(["post", "slug"]) == 0
+    assert "through its series page" in capsys.readouterr().out
+
+
 BUNDLE = "\n".join(
     f"const marker{i} = 'a distinctive line of bundle text';" for i in range(40)
 )

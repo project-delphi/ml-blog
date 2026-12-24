@@ -8,6 +8,7 @@
 //      (100 gamblers, seed 1961), in the order in which each post makes them.
 import { readFileSync } from "node:fs";
 import * as P from "./playkit.js";
+import { bestChance } from "./favkit.js";
 
 // Part 9's lab draws from the bag of days, which the page loads from sp500-lab.json.
 const bag = JSON.parse(readFileSync(new URL("./sp500-lab.json", import.meta.url), "utf8"));
@@ -147,7 +148,7 @@ const firstBelow = (rows, field, level = 0) => {
   const L = lab("part1", {});
   // "Press One step five times. Your tosses land tails, tails, heads, heads, tails."
   ok(L.tosses(1, 5).join(" ") === "tails tails heads heads tails", "part 1: the first five tosses");
-  // "H_k jumps between 0 and 1, V_k between 0.8 and 1.2, and W_k between -0.223 and +0.182"
+  // "H jumps between 0 and 1, V between 0.8 and 1.2, and W between -0.223 and +0.182"
   ok(prints(L.you("V", 1), "0.8") && prints(L.you("V", 3), "1.2"), "part 1: the two factors");
   ok(prints(L.you("W", 1), "-0.223") && prints(L.you("W", 3), "0.182"), "part 1: the two log factors");
   ok(L.theory("H", 1).mean === L.theory("H", 400).mean, "part 1: the mean of a toss does not move");
@@ -203,7 +204,7 @@ const summary = (p, o, f) => P.betSummary(p, o, f);
 // ---- Part 2 ----
 {
   const L = lab("part2", {});
-  // "You lose five times in a row ... one gambler in thirteen. D_k is $0, V_k is 0.9 and W_k is -0.105"
+  // "You lose five times in a row ... one gambler in thirteen. D is $0, V is 0.9 and W is -0.105"
   ok(L.tosses(1, 5).every((x) => x === "a loss"), "part 2: five losses in a row");
   ok(Math.round(1 / 0.6 ** 5) === 13, "part 2: one gambler in thirteen");
   ok(L.you("D", 5) === 0 && prints(L.you("V", 5), "0.9") && prints(L.you("W", 5), "-0.105"), "part 2: your values on a loss");
@@ -297,16 +298,16 @@ const summary = (p, o, f) => P.betSummary(p, o, f);
 {
   const L = lab("part6", {});
   ok(L.tosses(1, 2).every((x) => x === "a halving") && prints(Math.exp(L.you("S", 2)), "0.25"), "part 6: two halvings, $0.25");
-  ok(L.you("T", 500) === 9 && Number.isNaN(L.you("T", 8)), "part 6: you arrive on play 9");
-  ok(count(L, "T", 1, (v) => !Number.isNaN(v)) === 65 && Math.max(...L.sim.values[3].map((path) => path[500])) === 21, "part 6: 65 on the first play, the last on play 21");
+  ok(L.you("T", 100) === 9 && Number.isNaN(L.you("T", 8)), "part 6: you arrive on play 9");
+  ok(count(L, "T", 1, (v) => !Number.isNaN(v)) === 65 && Math.max(...L.sim.values[3].map((path) => path[100])) === 21, "part 6: 65 on the first play, the last on play 21");
   ok(near(L.theory("T", 1).mean, 3, 1e-9) && near(L.theory("T", 1).variance, 24, 1e-9), "part 6: T(2) has the mean 3 and the variance 24");
   const X = lab("part6", { d: 10 });
-  const all = X.sim.values[3].map((path) => path[500]);
-  ok(Math.min(...all) === 10 && Math.max(...all) === 84 && X.you("T", 500) === 58, "part 6: ten doublings, first on 10, last on 84, you on 58");
-  ok(prints(X.crowd("T", 500).mean, "26.8") && near(X.theory("T", 1).mean, 30, 1e-9) && near(X.theory("T", 1).variance, 240, 1e-9), "part 6: the average 26.8 against 30, variance 240");
-  const d = sweep("part6", "d", "T", 500);
+  const all = X.sim.values[3].map((path) => path[100]);
+  ok(Math.min(...all) === 10 && Math.max(...all) === 84 && X.you("T", 100) === 58, "part 6: ten doublings, first on 10, last on 84, you on 58");
+  ok(prints(X.crowd("T", 100).mean, "26.8") && near(X.theory("T", 1).mean, 30, 1e-9) && near(X.theory("T", 1).variance, 240, 1e-9), "part 6: the average 26.8 against 30, variance 240");
+  const d = sweep("part6", "d", "T", 100);
   ok(d.every((r) => near(r.formula, 3 * r.v, 1e-9)), "part 6, doublings sweep: the mean is 3d");
-  const p = sweep("part6", "p", "T", 500, { d: 10 });
+  const p = sweep("part6", "p", "T", 100, { d: 10 });
   ok(prints(at(p, 0.9).formula, "12.5") && near(at(p, 0.6).formula, 50, 1e-9) && Number.isNaN(at(p, 0.5).formula), "part 6, chance sweep: 12.5, 50, and no mean at 0.5");
 }
 
@@ -326,6 +327,30 @@ const summary = (p, o, f) => P.betSummary(p, o, f);
   });
   ok(means.every((m) => m.clean), "part 7, deadline sweep: everybody ends with $1,000 or nothing");
   ok(prints(means[0].mean, "600") && prints(means[1].mean, "600") && prints(means[2].mean, "648") && prints(means[3].mean, "648") && prints(means[4].mean, "683"), "part 7, deadline sweep: 600, 600, 648, 648, 683");
+  // The plan that the lab plays has the chance that the tile promises, from every start and for
+  // every deadline. (A bet that was not in whole cents once left $499.99999999999994. That buys no
+  // ticket, so the plan stopped betting: found in the review of PR 352.)
+  const spec = P.PLAY.part7;
+  const range = (key) => {
+    const c = spec.controls.find((x) => x.key === key);
+    return Array.from({ length: Math.round((c.max - c.min) / c.step) + 1 }, (_, i) => c.min + i * c.step);
+  };
+  const reach = (game, state, left) => {
+    if (left === 0) return Number(game.read(state)[game.rows.findIndex((r) => r.key === "B")] >= 1000);
+    return game.outcomes.reduce((sum, o, i) => {
+      const next = structuredClone(state);
+      game.step(next, i);
+      return sum + o.chance * reach(game, next, left - 1);
+    }, 0);
+  };
+  for (const p of [0.5, 0.6, 0.75, 0.9])
+    for (const t of range("t")) {
+      const short = range("m").filter((m) => {
+        const game = spec.build({ p, m, t });
+        return Math.abs(reach(game, game.start(), t) - bestChance(p, t, m)) > 1e-12;
+      });
+      ok(short.length === 0, `part 7, p = ${p}, ${t} tosses: the plan has the best chance from every start, but not from: ${short.join(", ")}`);
+    }
 }
 
 // ---- Part 8 ----

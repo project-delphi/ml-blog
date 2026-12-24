@@ -3,9 +3,9 @@
     .venv-favorable-games/bin/python series/favorable-games/checks/rv_tables.py          check
     .venv-favorable-games/bin/python series/favorable-games/checks/rv_tables.py write    rebuild the page
 
-Every post of the series closes with a table of its random variables, `@tbl-rv`. This script
-reads the fifteen tables from the frozen records, where the inline code is already worked out,
-so render a post before you run it. It checks that
+Every part of the series closes with a table of its random variables, `@tbl-rv`, and so do four
+companion posts. This script reads the fifteen tables from the frozen records, where the inline
+code is already worked out, so render a post before you run it. It checks that
 
 - every row names a symbol and says in words what it is,
 - every row writes the random variable as a function of what chance decides, such as the tosses,
@@ -46,6 +46,9 @@ POSTS = [
     ("kelly-and-mean-variance", "Real odds"),
 ]
 
+# Paragraphs that the page says at the top, in its own words.
+AT_THE_TOP = ("**$H$, $V$ and $W$ belong to one toss",)
+
 # Sentences that every box repeats. The page says them once, at the top.
 REPEATED = (
     r"^As in Parts? \d",
@@ -79,19 +82,31 @@ toc: true
 </style>
 ```
 
-Every post of [Favorable Games](../) closes with a table of the random variables that it
-introduced. This page gathers the fifteen tables, so that you can look up a letter without
-remembering which part it came from. Under each table in its own post there is a lab, where the
-same rows move when you press *Play*.
+Every part of [Favorable Games](../) closes with a table of the random variables that it
+introduced, and so do four companion posts. This page gathers the fifteen tables, so that you can
+look up a random variable without remembering which part it came from. On its own page each table
+has a lab under it, where the same rows move when you press *Play*. If you only want to know what
+a letter stands for, look on the page with [every letter](../letters/).
 
 **How to read a row.** A *random variable* is a number that chance has not decided yet. Its
 *distribution* says which values it can take, and what the chance of each value is. The first
 column names the random variable, and under its name writes it as a function of what chance
-decides: the tosses $H_1, H_2, \\dots$, where $H_k$ is 1 for a head and 0 for a tail, or the
-outcome of a race or a year. So $V_k = 1 - f + 2f H_k$ is the factor of toss $k$ at even money.
-The second column writes the distribution as equations: $P(X = x)$ is the chance that the random variable $X$ takes the value
-$x$. So $P(H_k = 1) = p$ says that toss $k$ is a head with chance $p$. The tables are in letters
-only: the numbers of the examples are in the posts.
+decides: a toss, or the outcome of a race or a year. The second column writes the distribution
+as equations: $P(X = x)$ is the chance that the random variable $X$ takes the value $x$. So
+$P(H = 1) = p$ says that a toss is a head with chance $p$. The tables are in letters only: the
+numbers of the examples are in the posts.
+
+**One toss has no number.** In most games of the series every toss is the same bet, so one toss
+is like another. A letter without a number belongs to any one of them. $H$ is the toss itself, 1
+for a head and 0 for a tail. $V$ is its *factor*, the number by which the toss multiplies your
+money. $W = \\log V$ is its *log factor*. A number beside the letter says which toss is meant:
+$V_3$ is the factor of the third toss. You will see numbers where a formula has to tell the tosses
+apart, as $N_n = H_1 + \\cdots + H_n$ does when it counts the heads, and where the bet itself changes
+from toss to toss.
+
+**A small $n$ says how many tosses there have been.** $Z_n = V_1 V_2 \\cdots V_n$ is your
+*multiple*: what every dollar that you started with has become after $n$ tosses. Your fortune, the
+money that you hold, is $S_n = S_0 Z_n$. And $L_n = \\log Z_n = W_1 + \\cdots + W_n$ is your total growth.
 
 - $\\mathbb{E}$ is the **mean**: the average over very many repeats.
 - $\\operatorname{Var}$ is the **variance**: the mean of the squared distance from the mean. It is
@@ -440,7 +455,7 @@ def build():
         out.append(f"\n## {label}\n")
         kept = []
         for paragraph in table["intro"]:
-            if paragraph.startswith(("`", ":", "<", "|", "#")):
+            if paragraph.startswith(("`", ":", "<", "|", "#", *AT_THE_TOP)):
                 continue
             keep = [
                 s

@@ -5,6 +5,7 @@
 //   import {coinLab} from "../../series/favorable-games/widgets/coinlab.js"
 //   coinLab()                 // the fortunes, and under them the growth rate of every stake
 //   coinLab({curve: false})   // the fortunes only, for a page that has no growth rate yet
+//   coinLab({mean: false})    // without the expected fortune, for a page that has not met it
 //
 // It needs the widget kit (window.WK), which every post loads.
 
@@ -46,11 +47,11 @@ function runs(xs, vs, floor, x, y) {
   return out;
 }
 
-export function coinLab({ curve = true, stake = 0.2, chance = 0.6 } = {}) {
+export function coinLab({ curve = true, mean = true, stake = 0.2, chance = 0.6 } = {}) {
   const WK = window.WK;
   const frame = WK.frame({
     title: "One coin, a hundred gamblers",
-    note: (curve ? "Top: the fortunes" + NOTE_PATHS + NOTE_CURVE : "The fortunes" + NOTE_PATHS) + NOTE_MEAN,
+    note: (curve ? "Top: the fortunes" + NOTE_PATHS + NOTE_CURVE : "The fortunes" + NOTE_PATHS) + (mean ? NOTE_MEAN : ""),
   });
   const pS = WK.slider({ label: "Chance of heads, p", min: 0.5, max: 0.75, step: 0.01, value: chance, fmt: (v) => v.toFixed(2), oninput: draw });
   const fS = WK.slider({ label: "Stake, f", min: 0, max: 0.95, step: 0.01, value: stake, fmt: (v) => v.toFixed(2), oninput: draw });
@@ -61,7 +62,7 @@ export function coinLab({ curve = true, stake = 0.2, chance = 0.6 } = {}) {
   if (bottom) frame.body.append(bottom);
   const tile = (label) => WK.stat({ label, value: "–" });
   const tiles = {
-    mean: tile("Expected fortune after 500 tosses"),
+    ...(mean ? { mean: tile("Expected fortune after 500 tosses") } : {}),
     median: tile("Fortune of the gambler in the middle"),
     below: tile("Gamblers below where they started"),
   };
@@ -171,7 +172,7 @@ export function coinLab({ curve = true, stake = 0.2, chance = 0.6 } = {}) {
     const p = pS.get();
     const f = fS.get();
     const s = labSummary(p, f, G, N, 1961);
-    tiles.mean.set(fmtMultiple(s.meanLog));
+    if (mean) tiles.mean.set(fmtMultiple(s.meanLog));
     tiles.median.set(fmtMultiple(s.medianLog));
     tiles.below.set(`${s.belowStart} of ${G}`);
     if (curve) {

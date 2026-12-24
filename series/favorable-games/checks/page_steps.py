@@ -8,6 +8,13 @@ page has neither, so this script reads which figures, tables and labs the page d
 steps check the maths, the cross-references, the width of every table and formula, the two
 lines of series navigation, every image and every lab. They also take a picture of the cover,
 of each figure and of each lab, at its defaults and with every slider at its far end.
+
+Closed boxes stay closed for the first checks, as a reader finds the page. Then every named
+place inside one is reached through its link, which must open the box (`WK.goTo` in
+widget-kit/kit.js), and the widths are measured again with every box open.
+
+At the end the page is loaded again, and controls.js presses every button and moves every slider of
+every lab, as a reader would. It names the ones that change nothing or never come on.
 """
 
 import json
@@ -27,10 +34,10 @@ shared = {
 
 figures = re.findall(r"^#\| label: (fig-[\w-]+)$", source, flags=re.M)
 figures += re.findall(r"\{#(fig-[\w-]+)[ }]", source)
-# a lab is mounted from a module (coinLab, playLab, crowdLab, nLab) or written on the page (WK.frame)
-labs = len(
-    re.findall(r"^(?:coinLab|playLab|crowdLab|nLab)\(", source, flags=re.M)
-) + source.count("WK.frame(")
+# a lab is mounted from a module, such as coinLab() or nLab("1.1"), or written on the page (WK.frame)
+labs = len(re.findall(r"^\w+(?:Lab|Game)\(", source, flags=re.M)) + source.count(
+    "WK.frame("
+)
 
 steps = [
     {"wait": 9000},
@@ -63,6 +70,20 @@ steps = [
             "LABS", str(labs)
         ),
     },
+    {
+        "label": "links into closed boxes",
+        "eval": "JSON.stringify((() => { const boxes = [...document.querySelectorAll('.callout-collapse:not(.show)')]; "
+        "const inside = boxes.flatMap(b => [...b.querySelectorAll('[id]')].filter(e => !e.closest('svg')).map(e => e.id)).filter(i => /^(tbl|fig|eq)-|^[a-z-]+$/.test(i)); "
+        "const problems = []; "
+        "for (const id of inside) { boxes.forEach(b => b.classList.remove('show')); "
+        "const e = document.getElementById(id); if (!WK.goTo(id) || !e.getClientRects().length) problems.push(id); } "
+        "const named = boxes.filter(b => b.closest('.callout')?.id); "
+        "for (const b of named) { boxes.forEach(x => x.classList.remove('show')); "
+        "const id = b.closest('.callout').id; if (!WK.goTo(id) || !b.classList.contains('show')) problems.push(id); inside.push(id); } "
+        "boxes.forEach(b => b.classList.add('show')); window.dispatchEvent(new Event('resize')); "
+        "return {closed: boxes.length, places: inside.length, problems}; })())",
+    },
+    {**shared["wide"], "label": "wide, with every box open"},
     {"shot": "main img", "file": f"SHOTDIR/{slug}-cover.png"},
 ]
 for figure in dict.fromkeys(figures):
@@ -83,5 +104,26 @@ if labs:
         steps.append(
             {"shot": f"#fg-lab-{i}", "file": f"SHOTDIR/{slug}-lab-{i}-far.png"}
         )
+    # At the far end one slider can rightly switch another off, and a button can work that was dead
+    # when the page opened. So the controls are tried on a page that has just been loaded again.
+    steps += [
+        {
+            "label": "the page is loaded again",
+            "eval": "setTimeout(() => location.reload(), 50), 'yes'",
+        },
+        {"wait": 9000},
+        {
+            "label": "the labs are back",
+            "eval": "(async () => { const count = () => document.querySelectorAll('.widget-container').length; "
+            "for (let t = 0; t < 30000 && count() < LABS; t += 250) await new Promise(done => setTimeout(done, 250)); "
+            "return JSON.stringify({labs: count(), problems: count() < LABS ? ['LABS labs expected'] : []}); })()".replace(
+                "LABS", str(labs)
+            ),
+        },
+        {
+            "label": "every control does something",
+            "eval": (HERE / "controls.js").read_text(),
+        },
+    ]
 
 print(json.dumps(steps, indent=1))

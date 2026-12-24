@@ -83,7 +83,8 @@ that must call Quarto directly, `"$(make -s which-quarto)"` names the pinned bin
   closed vocabulary in `scripts/categories.txt`), and `feed: true` writes
   `docs/index.xml`.
 - **The listing globs only post entry files**, `/posts/*/index.qmd` and
-  `/posts/*/index.ipynb`. Listing the whole `posts` folder would put a deck, or any other
+  `/posts/*/index.ipynb`, plus the landing page of a series that takes one row
+  (`posts.md`, "A series on the home page"). Listing the whole `posts` folder would put a deck, or any other
   page in a post's folder, on the home page as its own post. Keep the leading `/`:
   Quarto matches an unanchored listing glob at any depth, so `posts/*/index.qmd` also
   listed every post of a git worktree checked out inside the repo.

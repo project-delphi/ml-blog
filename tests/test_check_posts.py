@@ -56,6 +56,33 @@ def test_check_categories_flags_unknown_and_missing():
     assert any("`Docker`" in p for p in problems)
 
 
+def test_a_listed_series_counts_for_the_parts_its_page_links_to(tmp_path, monkeypatch):
+    listings = tmp_path / "docs" / "listings.json"
+    page = tmp_path / "docs" / "series" / "games" / "index.html"
+    parts = tmp_path / "series" / "games" / "parts.yml"
+    for path in (page, parts):
+        path.parent.mkdir(parents=True)
+    listings.write_text(
+        json.dumps([{"items": ["/posts/other/index.html", "/series/games/index.html"]}])
+    )
+    parts.write_text(
+        "- part: 1\n  slug: games-one\n  title: a\n"
+        "- part: 2\n  slug: games-two\n  title: b\n"
+    )
+    page.write_text(
+        '<a href="../../posts/games-one/">a</a> <a href="../../posts/elsewhere/">c</a>'
+    )
+    monkeypatch.setattr(cp, "LISTINGS", listings)
+    monkeypatch.setattr(cp, "SERIES", tmp_path / "series")
+    monkeypatch.setattr(cp, "DOCS_SERIES", tmp_path / "docs" / "series")
+    # games-two is in parts.yml but not on the built page; `elsewhere` is on the
+    # page but no part of the series. Neither counts.
+    assert cp.listed_slugs() == {"other", "games-one"}
+    assert set(cp.check_listed(["other", "games-one", "games-two"])) == {
+        "posts/games-two/"
+    }
+
+
 def _fixture_repo(tmp_path, category):
     """One post, one stubbed kernel, one listing entry: enough for main()."""
     post = tmp_path / "posts" / "slug"
