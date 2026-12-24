@@ -73,12 +73,23 @@
     const buttons = () => lab.querySelectorAll("button:not(.widget-toggle-btn)");
     const sliders = () =>
       [...lab.querySelectorAll("input[type=range]")].filter((s) => !QUIET.includes(s.getAttribute("aria-label")));
+    // A game that is over takes no further step, and that is right. But Part 7's game has five
+    // tosses, and Play can reach the last one before it is paused. So go back by one toss then.
+    const notOver = () => {
+      if (!lab.fgPlay) return;
+      const { playVar, params } = lab.fgPlay.state();
+      const played = lab.querySelectorAll("input[type=range]")[[...Object.keys(params), "n"].indexOf(playVar)];
+      if (Number(played.value) < Number(played.max)) return;
+      played.stepDown();
+      played.dispatchEvent(new Event("input", { bubbles: true }));
+    };
     // press each of them in the state that the lab is in now
     const pressAll = async (state) => {
       for (let i = 0; i < buttons().length; i++) {
         const b = buttons()[i];
         if (off(b) || !drawn(b)) continue;
         used.add(b).add(name(b));
+        notOver();
         await press(`${name(b)} (${state})`, () => b.click(), 900);
         const running = [...buttons()].find((e) => /pause/i.test(e.textContent));
         if (running) running.click();
