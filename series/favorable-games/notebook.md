@@ -1098,6 +1098,9 @@ local commit per step or part. Nothing is pushed until Ravi says so.
 - [x] Simulated readers on the pilot, reports in `notes/reviews-2026-12-24/`
 - [x] Part 1, version 2, from their findings: six pages. 1.5 `favorable-games-the-ride` is new, with the ride lab
       (`ridelab.js`, `ridekit.js`, `check_ridelab.mjs`)
+- [x] Part 2: the shape below on all four pages. New in the open text: 2.1 "what one win pays for" (a win pays for 1.73 losses, so 37
+      wins in 100 are enough) and "the edge alone does not tell you how good a bet is"; 2.2 half of the best stake (`#half-the-stake`)
+      and the bookmaker's cut (`#the-cut`); 2.4 opens with the recipe in five steps (`#what-to-do`)
 - [ ] The other parts, one commit each. Leave the n section open on 4.1, 5.2, 5.6, 8.1, 9.3, 9.5, 9.7, 10.4,
       10.7, 11.1 and 11.2, where it carries a new idea
 - [ ] Part 3 opens with 3.3 and 3.4, then 3.1 and 3.2. In Part 5, 5.4 and 5.5 follow 5.1. The farewell moves
@@ -1133,6 +1136,9 @@ At the best stake the chance of ever being down to a share $x$ is at most $x$, a
 both). Exact recursion, simulation and the lab agree.
 
 ### Working in the worktree
+
+After a change to the callout with `@tbl-rv` on a press-play page: render that page first, then `rv_tables.py write`, then render the
+variables page. The script reads the tables from the frozen records.
 
 `favgames` is installed from the main checkout, so set
 `PYTHONPATH=series/favorable-games/python:series/favorable-games/checks` for every render and check here.
