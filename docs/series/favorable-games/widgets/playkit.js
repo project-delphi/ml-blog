@@ -842,11 +842,11 @@ export const PLAY = {
   // Part 7: a goal, a deadline, and the best bets against Kelly's.
   part7: {
     title: "Play it: a few tosses to reach $1,000",
-    note: "Play moves what you choose under “Play moves”. On the tosses, the picture draws the random variable that you clicked in the table, for each of 100 gamblers: thin lines for the hundred, and the bold green line for you, gambler number 1. On a slider, Play runs that slider over its whole range, and the picture draws the same random variable after n tosses against the slider: a purple dot for the hundred’s average and a green dot for you. The amber line is the mean that the formulas give, and the amber band reaches one standard deviation to either side of it. Here the formulas are sums over every sequence of heads and tails. With the best strategy you make the largest of the best bets of this part on every toss. Kelly stakes the fraction 2p − 1 of the money. After the deadline nobody bets. A variance is in squared units, here dollars squared. Moving a slider keeps the coins.",
+    note: "Play moves what you choose under “Play moves”. On the tosses, the picture draws the random variable that you clicked in the table, for each of 100 gamblers: thin lines for the hundred, and the bold green line for you, gambler number 1. On a slider, Play runs that slider over its whole range, and the picture draws the same random variable after n tosses against the slider: a purple dot for the hundred’s average and a green dot for you. The amber line is the mean that the formulas give, and the amber band reaches one standard deviation to either side of it. Here the formulas are sums over every sequence of heads and tails. With the best plan you make the largest of the best bets of this part on every toss. Kelly stakes the fraction 2p − 1 of the money. After the deadline nobody bets. A variance is in squared units, here dollars squared. Moving a slider keeps the coins.",
     roundWord: "toss",
     rounds: 5,
     sweepRounds: 5,
-    fortuneLabel: "Your money now, with the best strategy",
+    fortuneLabel: "Your money now, with the best plan",
     belowLabel: "Gamblers at the goal now",
     fortune: (sim, game, n) => `$${Math.round(sim.values[1][0][n]).toLocaleString("en-US")}`,
     below: (sim, game, n) => {
@@ -891,7 +891,7 @@ export const PLAY = {
         rounds: 5,
         rows: [
           { key: "tails", tex: "n - (H_1 + \\cdots + H_n)", words: "the number of tails so far", kind: "state" },
-          { key: "B", tex: "S_n", words: "your money, with the best strategy", kind: "state", unit: "$" },
+          { key: "B", tex: "S_n", words: "your money, with the best plan", kind: "state", unit: "$" },
           { key: "K", tex: "S_n^*", words: "Kelly’s money on the same tosses", kind: "state", unit: "$" },
         ],
         start: () => ({ n: 0, tails: 0, best: m, kelly: m }),

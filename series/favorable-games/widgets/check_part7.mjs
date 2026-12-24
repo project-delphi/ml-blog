@@ -1,6 +1,7 @@
 // Does Part 7's lab show what the post says it shows?
 //
-// Runs the lab's own functions over every setting of its four sliders. Exits 1 on any failure.
+// Runs the lab's own functions over every setting of its three sliders, and the chance after any
+// bet, which the ticket game of Part 7.2 uses as well. Exits 1 on any failure.
 //
 //     node series/favorable-games/widgets/check_part7.mjs
 
@@ -21,10 +22,10 @@ const COINS = Array.from({ length: 45 }, (_, i) => (51 + i) / 100);
 const MONEY = Array.from({ length: GOAL / moneyStep + 1 }, (_, i) => i * moneyStep);
 const TOSSES = Array.from({ length: maxTosses }, (_, i) => i + 1);
 
-// As it opens: the 60% coin, three tosses, $300, and a bet of $100.
-const open = K.deadlineTiles(0.6, 3, 300, 100);
-holds("opens with 2 of 8, 36.0%, $50, 21.6%",
-  open.tickets === "2 of 8" && open.best === "36.0%" && open.rule === "$50" && open.mine === "21.6%");
+// As it opens: the 60% coin, three tosses and $500.
+const open = K.deadlineTiles(0.6, 3, 500);
+holds("opens with 4 of 8, 64.8%, $250",
+  open.tickets === "4 of 8" && open.best === "64.8%" && open.rule === "$250");
 
 // A program of its own: the best chance from every amount, by trying every bet in steps of 50 cents.
 function byTrying(p, n) {
@@ -62,7 +63,7 @@ for (const n of TOSSES) {
       const none = m * 2 ** n < GOAL, all = m >= GOAL;
       holds(`the best chance grows with the coin: ${p}, ${n}, $${m}`, none || all ? true : best > last);
       last = best;
-      // The last tile is never above the best chance, and it reaches it exactly at the best bets.
+      // No bet has more than the best chance, and exactly the best bets have it.
       for (const bet of [0, 50, 100, 250]) {
         if (bet > K.mostToBet(m)) continue;
         const mine = K.chanceAfterBet(p, n, m, bet);
@@ -75,15 +76,15 @@ for (const n of TOSSES) {
 
 // 2. With $300 and three tosses: 36.0% up to $50, 21.6% right after it, 36.0% again from $200 on.
 for (let bet = 0; bet <= 300; bet += betStep) {
-  const want = bet <= 50 || bet >= 200 ? "36.0%" : "21.6%";
-  holds(`$300, a bet of $${bet}`, K.deadlineTiles(0.6, 3, 300, bet).mine === want);
+  const want = bet <= 50 || bet >= 200 ? 0.36 : 0.216;
+  holds(`$300, a bet of $${bet}`, near(K.chanceAfterBet(0.6, 3, 300, bet), want));
 }
 holds("two thick marks", JSON.stringify(K.bestBets(0.6, 3, 300)) === "[[0,50],[200,300]]");
 
 // 3. With $500: the best chance for one to five tosses, and Breiman's bet at two and four.
-const best = TOSSES.map((n) => K.deadlineTiles(0.6, n, 500, 0).best).join(" ");
+const best = TOSSES.map((n) => K.deadlineTiles(0.6, n, 500).best).join(" ");
 holds("60.0, 60.0, 64.8, 64.8, 68.3", best === "60.0% 60.0% 64.8% 64.8% 68.3%");
-const rules = TOSSES.map((n) => K.deadlineTiles(0.6, n, 500, 0).rule).join(" ");
+const rules = TOSSES.map((n) => K.deadlineTiles(0.6, n, 500).rule).join(" ");
 holds("$0 at two and four tosses", rules === "$500 $0 $250 $0 $187.50");
 
 // The note under the lab: the grey triangle holds every bet that makes sense.

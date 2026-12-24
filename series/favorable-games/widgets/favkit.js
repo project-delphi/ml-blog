@@ -831,14 +831,13 @@ export function fmtDollars(x) {
 }
 
 // What the lab's tiles show.
-export function deadlineTiles(p, n, money, bet, goal = DEADLINE.goal) {
+export function deadlineTiles(p, n, money, goal = DEADLINE.goal) {
   const percent = (c) => `${(100 * c).toFixed(1)}%`;
   const tickets = Math.min(2 ** n, Math.floor((money * 2 ** n) / goal));
   return {
     tickets: `${tickets} of ${2 ** n}`,
     best: percent(bestChance(p, n, money, goal)),
     rule: fmtDollars(stoneBet(n, money, goal)),
-    mine: percent(money >= goal ? 1 : chanceAfterBet(p, n, money, bet, goal)),
   };
 }
 

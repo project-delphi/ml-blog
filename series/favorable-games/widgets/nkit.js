@@ -2686,6 +2686,48 @@ export function kellyNeeds(n, x, p) {
 }
 export const kellyChance7 = (n, x, p) => headsAtLeast(n, kellyNeeds(n, x, p), p);
 
+// Kelly who stops at the goal: for every n up to `max`, the log of the chance that Kelly has not
+// held $1,000 after any of the first n tosses, starting from half of it. The recursion keeps the
+// chance of every number of heads that has not been enough so far, drops the numbers that no
+// longer count, and scales the rest, so that 100,000 tosses neither take long nor run into 0.
+export function stopsLogMiss(p, max = N74, need = Math.LN2) {
+  const q = 1 - p;
+  const up = Math.log(2 * p);
+  const down = Math.log(2 * q);
+  const out = new Float64Array(max + 1);
+  const way = new Float64Array(max + 2);
+  way[0] = 1;
+  let lo = 0;
+  let hi = 0;
+  let scale = 0;
+  for (let n = 1; n <= max; n++) {
+    const top = Math.ceil((need - n * down) / (up - down) - 1e-12) - 1; // the most heads that are not enough
+    way[hi + 1] = 0;
+    hi = Math.min(hi + 1, top);
+    let sum = 0;
+    for (let h = hi; h > lo; h--) {
+      const v = way[h] * q + way[h - 1] * p;
+      way[h] = v;
+      sum += v;
+    }
+    way[lo] *= q;
+    sum += way[lo];
+    while (lo < hi && way[lo] < 1e-18 * sum) way[lo++] = 0;
+    out[n] = scale + Math.log(sum);
+    if (sum < 1e-200) {
+      for (let h = lo; h <= hi; h++) way[h] /= sum;
+      scale += Math.log(sum);
+    }
+  }
+  return out;
+}
+const stopsCurve = (p) => cached(`stops7-${p}`, () => stopsLogMiss(p));
+export function kellyStops7(n, p) {
+  const logq = stopsCurve(p)[n];
+  const chance = logq > -1e-12 ? 0 : -Math.expm1(logq); // the sum of a chance that is 1 may miss it by rounding
+  return { p: chance, q: Math.exp(logq), logp: chance > 0 ? Math.log(chance) : -Infinity, logq };
+}
+
 // The best bet with n tosses left: just enough to land on the nearest stepping stone of the
 // next row, which is the side of a triangle on the row's interval that holds x (Part 7.3).
 export function bestBet(n, x) {
@@ -2772,7 +2814,7 @@ function topSum(n, kappa, p) {
   return total;
 }
 
-// The hard start of Part 7.5: the money with which the best strategy is allowed exactly the
+// The hard start of Part 7.5: the money with which the best plan is allowed exactly the
 // usual number of tails, nq rounded. What Kelly is allowed from there, how many numbers of tails
 // lie between the two allowances, the chance of the likeliest number of tails, and the two
 // chances from there.
@@ -2917,14 +2959,15 @@ SPECS["7.3"] = {
   ],
 };
 
-// Part 7.4: Kelly against the best strategy from $500, as the deadline moves away.
+// Part 7.4: Kelly, who plays on or stops at the goal, against the best plan from $500, as the
+// deadline moves away.
 const kellyAllows = (n, p) => n - kellyNeeds(n, 500, p);
 const cushion = (n, p) => (kellyAllows(n, p) - n * (1 - p)) / Math.sqrt(n * p * (1 - p));
 const kellyShare = (p) => Math.log(2 * p) / Math.log(p / (1 - p));
 SPECS["7.4"] = {
   title: "As n grows: Kelly catches up",
   note:
-    "Both start with $500, the goal is $1,000, and n tosses are left. Kelly stakes p − q on every toss and plays on to the bell. Top: Kelly's chance to hold $1,000 or more when the bell rings, and the best chance. Bottom: Kelly's cushion, the tails that Kelly can stand beyond the usual number, measured in give-or-takes. The flat dashed line is 2, where the deadline counts as far away. The tosses left run on a log scale.",
+    "Everybody starts with $500, the goal is $1,000, and n tosses are left. Kelly stakes p − q on every toss. Top: the chance of Kelly who stops at the goal, the chance of Kelly who plays on until the bell rings, and the best chance. Bottom: Kelly's cushion, the tails that Kelly can stand beyond the usual number, measured in give-or-takes. The flat dashed line is 2: with that much, Kelly who plays on has a chance of about 98%. The tosses left run on a log scale.",
   n: { label: "Tosses left, n", axis: "tosses left, n", max: N74, value: 100 },
   params: [P7_SLIDER],
   panels: [
@@ -2932,28 +2975,24 @@ SPECS["7.4"] = {
       kind: "prob",
       label: "chance",
       series: [
-        { label: "Kelly", colour: "c1", f: (n, P) => kellyChance7(n, 500, P.p).p },
-        { label: "the best strategy", colour: "c3", dash: true, f: (n, P) => bestChance7(n, 500, P.p).p },
+        { label: "Kelly, stops at the goal", colour: "c1", f: (n, P) => kellyStops7(n, P.p).p },
+        { label: "Kelly, plays on", colour: "c2", f: (n, P) => kellyChance7(n, 500, P.p).p },
+        { label: "the best plan", colour: "c3", dash: true, f: (n, P) => bestChance7(n, 500, P.p).p },
       ],
     },
     { kind: "lin", label: "give-or-takes", hline: 2, series: [{ label: "Kelly's cushion", colour: "c1", f: (n, P) => cushion(n, P.p) }] },
   ],
   tiles: [
     { label: "Kelly allows", value: (n, P) => (kellyAllows(n, P.p) < 0 ? "none: not even all heads are enough" : fmtTails(kellyAllows(n, P.p))), limit: (P) => `closes in on ${pct1(kellyShare(P.p))} of the tosses` },
-    { label: "The best strategy allows", value: (n, P) => fmtTails(allowance(n, 500).j), limit: () => "closes in on half of the tosses" },
+    { label: "The best plan allows", value: (n, P) => fmtTails(allowance(n, 500).j), limit: () => "closes in on half of the tosses" },
     {
       label: "Kelly's cushion, in give-or-takes",
       value: (n, P) => (cushion(n, P.p) < 0 ? "−" : "") + Math.abs(cushion(n, P.p)).toFixed(1),
       limit: () => "grows like √n",
     },
-    { label: "Kelly's chance", value: (n, P) => fmtPct7(kellyChance7(n, 500, P.p)), limit: () => "goes to 1" },
+    { label: "Kelly, who stops at the goal", value: (n, P) => (kellyStops7(n, P.p).p > 0 ? fmtPct7(kellyStops7(n, P.p)) : "0%"), limit: () => "goes to 1" },
+    { label: "Kelly, who plays on", value: (n, P) => (kellyChance7(n, 500, P.p).p > 0 ? fmtPct7(kellyChance7(n, 500, P.p)) : "0%"), limit: () => "goes to 1" },
     { label: "The best chance", value: (n, P) => fmtPct7(bestChance7(n, 500, P.p)), limit: () => "goes to 1" },
-    {
-      label: "Kelly's money at the bell, in the middle game",
-      value: (n, P) => fmtCashLog(Math.log(500) + logMiddle(n, 2 * P.p - 1, P.p)),
-      log: (n, P) => Math.log(500) + logMiddle(n, 2 * P.p - 1, P.p),
-      limit: () => "grows without limit",
-    },
   ],
 };
 
@@ -2967,7 +3006,7 @@ const gapAt = (n, p) => {
 SPECS["7.5"] = {
   title: "As n grows: the largest difference",
   note:
-    "Solid: the largest difference between the best chance and Kelly's chance, over every amount of money that you could start with (Breiman's last theorem says that it goes to 0). Dashed: the difference from the hard start, where the best strategy is allowed exactly the usual number of tails, nq rounded. The tosses left run on a log scale.",
+    "Solid: the largest difference between the best chance and Kelly's chance, over every amount of money that you could start with (Breiman's last theorem says that it goes to 0). Dashed: the difference from the hard start, where the best plan is allowed exactly the usual number of tails, nq rounded. The tosses left run on a log scale.",
   n: { label: "Tosses left, n", axis: "tosses left, n", max: N74, value: 100 },
   params: [P7_SLIDER],
   panels: [

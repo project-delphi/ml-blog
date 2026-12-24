@@ -1106,6 +1106,7 @@ local commit per step or part. Nothing is pushed until Ravi says so.
 - [x] Part 4 is about timing (see "Part 4 is about timing")
 - [x] Part 5 in a new order, with one unit for every cost (see "Part 5 prices a coin that you don't know")
 - [x] Part 6 ends with a plan for a race (see "Part 6 plans a race")
+- [x] Part 7 says when to count tickets and when to bet like Kelly (see "Part 7 has a rule of thumb")
 - [ ] The other parts, one commit each. Leave the n section open on 8.1, 9.3, 9.5, 9.7, 10.4, 10.7, 11.1 and
       11.2, where it carries a new idea (or bring that idea into the open text)
 - [x] Part 3 in a new order, and its answer comes first: 3.1 `favorable-games-fair-against-kelly`, 3.2 `favorable-games-big-lead`,
@@ -1211,6 +1212,32 @@ your own (6.6).
   long race" and "no stake *on the slider* beats Kelly's 20%". `check_nlab.mjs` holds the second for all 12 goals.
 - **Words:** *the floor*, *the bill*, *overshoot* or "the way past it", *rival*, *the crowd*, *referee*, *threshold rule*, *bet to the goal*,
   *stepping stones*, *two-thirds game*.
+
+### Part 7 has a rule of thumb (2026-12-24)
+
+Slugs, titles and numbers stay. Open prose 12,305 words, from 17,943. The story: your best chance before a deadline (7.1), the bet that
+gets it (7.2, where the reader plays), why the coin is not in it (7.3), when the deadline is so far away that Kelly will do (7.4),
+the worst start (7.5), and five points of advice (7.6).
+
+- **7.1 opens with a real deadline**, the last flight home: \$999 is as bad as nothing. Its ten-toss, hundred-toss and one-dollar
+  numbers stand in the open text (`#more-time`), and the reason why a dollar is enough waits on 7.2 (`#one-dollar`).
+- **7.2 has a game of its own:** three tosses, the ladder of stepping stones, eight ticket boxes that fill when the bet owns them
+  (`widgets/ticketgame.js`, `ticketkit.js`, `check_ticketgame.mjs`, and `checks/steps-ticketgame.json` with real clicks). Two bold
+  lines are new: a stone costs the goal times a fair coin's chance of its allowance, and the tickets that you buy are rare on a
+  fair coin and common on yours.
+- **7.3 has the height of the triangles in the open text** (`#lower`), and points forward to 10.3 (`#no-coin`): prices that don't ask for your
+  chance. Link back from 10.3 when Part 10 is edited.
+- **7.4 is new in its second half.** *Kelly who stops at the goal* stands beside *Kelly who plays on* everywhere: with 100 tosses 91.2% and
+  76.3%, against 97.8% for the best plan. So most of the difference is in the stopping (`#stop-at-the-goal`). And a rule of thumb
+  (`#how-many-tosses`, `#tbl-enough`): from half of the goal, 98 games out of 100 take at most $5/f^{*2}$ tosses with the best plan, $10/f^{*2}$ with
+  Kelly who stops, and $20/f^{*2}$ with Kelly who plays on. `check_nlab.mjs` holds it for every coin of the slider and
+  `part7_prose.py` for ten coins from 51% to 95%. The remarks on the world's GDP and the 51% table are gone.
+- **7.5** keeps Kelly who plays on, as in the paper, and says so. The proof sketch and Breiman's letters are boxes.
+- **7.6 opens with five points** (`#what-to-do`): ask first whether it is a real deadline; count tickets if few tosses are left; the coin
+  doesn't matter for that; bet like Kelly if many are left; stop at the goal. `#tbl-four-ways` prices four ways to bet.
+- **Say "the best plan"**, never "the best strategy", on these pages. Say "Kelly who stops at the goal" and "Kelly who plays on (until
+  the bell rings)".
+- **`nkit.js`, SPECS["7.4"]** has three curves and new tiles; `stopsLogMiss` runs to 100,000 tosses without losing digits.
 
 ### Numbers of the ride (60% coin)
 
