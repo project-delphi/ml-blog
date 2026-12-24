@@ -69,6 +69,15 @@ Every post loads `kit.js` through `posts/_metadata.yml`, so a widget file assume
    what to drag and what they will see, and the model is what a review checks that
    claim against.
 
+## Links into closed callouts
+
+A closed callout is not drawn, so the browser can't scroll to a place inside it, and a
+link to such a place seems dead. `kit.js` mends that on every post. When the page opens with
+a hash, or the reader follows one, `WK.goTo(id)` opens every closed callout around the
+place, and the callout itself when the hash names it, and then scrolls there. So a long
+derivation can go into `::: {#name .callout-note collapse="true"}` without breaking the
+links that other pages have into it.
+
 ## 3D widgets: `stage.js`
 
 `stage.js` is the kit's three.js stage, one global, `WKStage`. A post that draws in

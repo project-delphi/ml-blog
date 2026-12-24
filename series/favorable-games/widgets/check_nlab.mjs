@@ -13,6 +13,7 @@ import {
   chanceAhead,
   chanceAtMean,
   chanceBehind,
+  chanceDown,
   chanceKellyAhead,
   chanceShareNear,
   aheadShare,
@@ -250,6 +251,24 @@ for (const p of [0.4, 0.45, 0.5, 0.55, 0.6]) {
     holds(`quitterCurve(${p}) at ${n}: rest`, close(curve.rest[n], -restSum / restMass));
   }
 }
+// Part 1.4, against every path: having been down to the share x of the start
+for (const [p, f, x] of [[0.6, 0.2, 0.5], [0.6, 0.1, 0.8], [0.6, 0.5, 0.5], [0.51, 0.02, 0.9], [0.75, 0.6, 0.25], [0.5, 0.4, 0.5], [0.6, 0, 0.5]])
+  for (const n of [1, 2, 4, 7, 10, 12]) {
+    let gone = 0;
+    let left = 0;
+    paths(n, p, (heads, chance) => {
+      let money = 1;
+      let low = 1;
+      for (const h of heads) {
+        money *= h ? 1 + f : 1 - f;
+        low = Math.min(low, money);
+      }
+      if (low <= x * (1 + 1e-12)) gone += chance;
+      else left += chance;
+    });
+    const got = chanceDown(n, f, p, x);
+    holds(`chanceDown(${n}, ${f}, ${p}, ${x})`, close(got.p, gone) && close(got.q, left));
+  }
 for (const [p, f, r] of [[0.6, 0.5, 2], [0.6, 0.5, 1.5], [0.6, 0.3, 2], [0.6, 1, 2], [0.55, 0.1, 1.5], [0.7, 0.8, 3]]) {
   const curve = everCurve(f, p, r);
   for (const n of [1, 2, 4, 7, 10, 12]) {
@@ -1512,10 +1531,7 @@ const STEPS = [
   ["1.2", 100, { p: 0.6, f: 0.1 }, 1, "0.24", "The chance tile reads 0.24 at 100 tosses"],
   ["1.2", 1000, { p: 0.6, f: 0.1 }, 1, "0.50", "0.50 at 1,000 and 0.96 at 10,000"],
   ["1.2", 10000, { p: 0.6, f: 0.1 }, 1, "0.96", "0.50 at 1,000 and 0.96 at 10,000"],
-  ["1.2", 100, { p: 0.6, f: 0.1 }, 2, "×0.621", "is ×0.621 after 100 tosses"],
-  ["1.2", 1000, { p: 0.6, f: 0.1 }, 2, "×0.00856", "×0.00856 after 1,000"],
   ["1.2", 100, { p: 0.6, f: 0.4 }, 0, "−0.0024", "The growth rate is −0.0024"],
-  ["1.2", 100, { p: 0.6, f: 0.4 }, 1, "0.24", "The chance tile does not change"],
   ["1.2", 100, { p: 0.5, f: 0.1 }, 0, "−0.0050", "The growth rate is −0.0050"],
   ["1.3", 100, { p: 0.6, f: 0.1 }, 0, "×1.66", "is ×1.66 after 100 tosses"],
   ["1.3", 1000, { p: 0.6, f: 0.1 }, 0, "×163", "×163 after 1,000"],
@@ -1530,24 +1546,32 @@ const STEPS = [
   ["1.3", 10000, { p: 0.6, f: 0.38 }, 2, "0.70", "reads 0.70, 0.49 and 0.28"],
   ["1.3", 10000, { p: 0.6, f: 0.39 }, 2, "0.49", "reads 0.70, 0.49 and 0.28"],
   ["1.3", 10000, { p: 0.6, f: 0.4 }, 2, "0.28", "reads 0.70, 0.49 and 0.28"],
-  ["1.4", 10, { p: 0.6, f: 0.2 }, 2, "3.12", "Luck over growth reads 3.12"],
-  ["1.4", 100, { p: 0.6, f: 0.2 }, 2, "0.99", "then 0.99 at 100 tosses"],
-  ["1.4", 500, { p: 0.6, f: 0.2 }, 2, "0.44", "0.44 at 500 and 0.10 at 10,000"],
-  ["1.4", 10000, { p: 0.6, f: 0.2 }, 2, "0.10", "0.44 at 500 and 0.10 at 10,000"],
-  ["1.4", 10, { p: 0.6, f: 0.2 }, 3, "0.37", "falls from 0.37 to 0.18, 0.013"],
-  ["1.4", 100, { p: 0.6, f: 0.2 }, 3, "0.18", "falls from 0.37 to 0.18, 0.013"],
-  ["1.4", 500, { p: 0.6, f: 0.2 }, 3, "0.013", "falls from 0.37 to 0.18, 0.013"],
-  ["1.4", 10000, { p: 0.6, f: 0.2 }, 3, "3.6 × 10⁻²⁴", "and $3.6 \\times 10^{-24}$"],
-  ["1.4", 100, { p: 0.51, f: 0.02 }, 4, "9,997 tosses", "level after 9,997 tosses"],
-  ["1.4", 10000, { p: 0.51, f: 0.02 }, 2, "1.00", "luck over growth is 1.00"],
-  ["1.4", 10000, { p: 0.51, f: 0.02 }, 3, "0.16", "the chance of being behind is 0.16"],
-  ["1.4", 100, { p: 0.6, f: 0.1 }, 4, "43 tosses", "level after 43 tosses at 10%"],
-  ["1.4", 100, { p: 0.6, f: 0.3 }, 4, "423 tosses", "and after 423 at 30%"],
-  ["1.4", 1000, { p: 0.6, f: 0.1 }, 3, "9.2 × 10⁻⁷", "is $9.2 \\times 10^{-7}$ at 10%"],
-  ["1.4", 1000, { p: 0.6, f: 0.3 }, 3, "0.065", "and 0.065 at 30%"],
-  ["1.4", 1000, { p: 0.6, f: 0.4 }, 3, "0.56", "it is 0.56 after 1,000 tosses"],
-  ["1.4", 10000, { p: 0.6, f: 0.4 }, 3, "0.72", "and 0.72 after 10,000"],
-  // 2.1
+  ["1.4", 10, { p: 0.6, f: 0.2, x: 0.5 }, 1, "3.12", "it is 3.12 after 10 tosses"],
+  ["1.4", 500, { p: 0.6, f: 0.2, x: 0.5 }, 1, "0.44", "0.44 after 500 and 0.10 after 10,000"],
+  ["1.4", 10000, { p: 0.6, f: 0.2, x: 0.5 }, 1, "0.10", "0.44 after 500 and 0.10 after 10,000"],
+  ["1.4", 100, { p: 0.6, f: 0.2, x: 0.5 }, 0, "97 tosses", "Luck and growth are level after 97 tosses"],
+  ["1.4", 10, { p: 0.6, f: 0.2, x: 0.5 }, 2, "0.37", "The chance of being behind falls from 0.37 to 0.18 after 100 tosses and 0.013 after 500."],
+  ["1.4", 100, { p: 0.6, f: 0.2, x: 0.5 }, 2, "0.18", "The chance of being behind falls from 0.37 to 0.18 after 100 tosses and 0.013 after 500."],
+  ["1.4", 500, { p: 0.6, f: 0.2, x: 0.5 }, 2, "0.013", "The chance of being behind falls from 0.37 to 0.18 after 100 tosses and 0.013 after 500."],
+  ["1.4", 10, { p: 0.6, f: 0.2, x: 0.5 }, 3, "0.15", "The chance of having been down to half rises from 0.15 to 0.42 after 100 tosses, and then levels off at 0.46."],
+  ["1.4", 100, { p: 0.6, f: 0.2, x: 0.5 }, 3, "0.42", "The chance of having been down to half rises from 0.15 to 0.42 after 100 tosses, and then levels off at 0.46."],
+  ["1.4", 1000, { p: 0.6, f: 0.2, x: 0.5 }, 3, "0.46", "The chance of having been down to half rises from 0.15 to 0.42 after 100 tosses, and then levels off at 0.46."],
+  ["1.4", 10000, { p: 0.6, f: 0.2, x: 0.5 }, 3, "0.46", "The chance of having been down to half rises from 0.15 to 0.42 after 100 tosses, and then levels off at 0.46."],
+  ["1.4", 10000, { p: 0.6, f: 0.2, x: 0.5 }, 2, "3.6 × 10⁻²⁴", "after 10,000 it is $3.6 \\times 10^{-24}$"],
+  ["1.4", 1000, { p: 0.6, f: 0.1, x: 0.5 }, 0, "43 tosses", "growth and luck are level after 43 tosses at 10%, and after 423 at 30%"],
+  ["1.4", 1000, { p: 0.6, f: 0.3, x: 0.5 }, 0, "423 tosses", "growth and luck are level after 43 tosses at 10%, and after 423 at 30%"],
+  ["1.4", 1000, { p: 0.6, f: 0.1, x: 0.5 }, 2, "9.2 × 10⁻⁷", "The chance of being behind is $9.2 \\times 10^{-7}$ at 10%, and 0.065 at 30%."],
+  ["1.4", 1000, { p: 0.6, f: 0.3, x: 0.5 }, 2, "0.065", "The chance of being behind is $9.2 \\times 10^{-7}$ at 10%, and 0.065 at 30%."],
+  ["1.4", 1000, { p: 0.6, f: 0.1, x: 0.5 }, 3, "0.10", "The chance of having been down to half is 0.10 at 10%, and 0.77 at 30%."],
+  ["1.4", 1000, { p: 0.6, f: 0.3, x: 0.5 }, 3, "0.77", "The chance of having been down to half is 0.10 at 10%, and 0.77 at 30%."],
+  ["1.4", 100, { p: 0.51, f: 0.02, x: 0.5 }, 0, "9,997 tosses", "Growth and luck are level only after 9,997 tosses."],
+  ["1.4", 10000, { p: 0.51, f: 0.02, x: 0.5 }, 2, "0.16", "The chance of being behind is still 0.16, about one gambler in six"],
+  ["1.4", 10000, { p: 0.51, f: 0.02, x: 0.5 }, 3, "0.46", "the chance of having been down to half has reached 0.46"],
+  ["1.4", 1000, { p: 0.6, f: 0.4, x: 0.5 }, 2, "0.56", "it is 0.56 after 1,000 tosses and 0.72 after 10,000"],
+  ["1.4", 10000, { p: 0.6, f: 0.4, x: 0.5 }, 2, "0.72", "it is 0.56 after 1,000 tosses and 0.72 after 10,000"],
+  ["1.4", 1000, { p: 0.6, f: 0.4, x: 0.5 }, 3, "0.96", "it is 0.96 after 1,000 tosses, for $x = 1/2$"],
+  ["1.4", 10000, { p: 0.7, f: 0.4, x: 0.25 }, 3, "0.20", "The lab reads 0.20 at a stake of 40%, and 0.0093 at 20%."],
+  ["1.4", 10000, { p: 0.7, f: 0.2, x: 0.25 }, 3, "0.0093", "The lab reads 0.20 at a stake of 40%, and 0.0093 at 20%."],
   ["2.1", 100, { p: 0.4, o: 3, f: 0.1 }, 0, "+0.20", "The edge tile reads +0.20 and the best stake 10%"],
   ["2.1", 100, { p: 0.4, o: 3, f: 0.1 }, 1, "10%", "The edge tile reads +0.20 and the best stake 10%"],
   ["2.1", 100, { p: 0.4, o: 3, f: 0.1 }, 2, "36.6%", "you need 36.6% wins to end ahead"],
@@ -2592,6 +2616,10 @@ const STEPS = [
 
 // [page, settings, tile, what the tile says as n grows, what the page says]
 const LIMITS = [
+  ["1.4", { p: 0.6, f: 0.2, x: 0.5 }, 2, "goes to 0", "this chance goes to 0 as the game goes on"],
+  ["1.4", { p: 0.6, f: 0.2, x: 0.5 }, 3, "rises, then levels off", "This chance can only rise, because what has happened has happened. But it levels off"],
+  ["1.4", { p: 0.6, f: 0.4, x: 0.5 }, 2, "goes to 1", "At a stake of 40%, past the brink, the chance goes to 1 instead"],
+  ["1.4", { p: 0.6, f: 0.4, x: 0.5 }, 3, "goes to 1", "At a stake of 40% this chance goes to 1 as well"],
   ["5.1", { p: 0.6, f: 0.3 }, 4, "grows without limit, by ×1.0110 a toss", "so the mean gap is $1.011^n$"],
   ["5.2", { p: 0.6, a: 0.55 }, 2, "stops at 0.919", "That is enough: the sum stops, at 0.919."],
   ["5.2", { p: 0.6, a: 1 }, 2, "stops at 0.161", "The sum stops at 0.161"],

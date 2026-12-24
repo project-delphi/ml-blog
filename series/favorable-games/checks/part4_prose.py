@@ -10,6 +10,7 @@ from fractions import Fraction
 from itertools import product
 
 import numpy as np
+from favgames import ride
 from prosecheck import Checker, num
 
 # Part 4 is five pages. A number may stand on any of them.
@@ -1323,5 +1324,42 @@ for slug in PAGES:
             f"{slug} tbl-n letters column has no decimals: {row[1][:40]}",
             not re.search(r"\d\.\d", row[1]),
         )
+
+# Page 4.2: how deep Kelly can fall (2026-12-24). Page 1.4 states both rules.
+fall = {x: ride.ever_down(0.2, 0.6, x, [10_000])[10_000] for x in (0.5, 0.25, 0.1)}
+c.prose(
+    "On the 60% coin the exact chances are <> for a half, <> for a quarter, and <> for a tenth.",
+    *fall.values(),
+)
+c.holds(
+    "4.2: each is a little below its share",
+    all(0.85 * x < v < x for x, v in fall.items()),
+)
+c.prose(
+    "**The chance that Kelly's money is ever down to a share $x$ of the start is at most $x$.**"
+)
+c.prose("when you are down to half, it is $1/0.5^3 = <>$", 1 / 0.5**3)
+c.prose(
+    "A head multiplies this number by $1/1.1^3 = <>$, and a tail multiplies it by $1/0.9^3 = <>$.",
+    1 / 1.1**3,
+    1 / 0.9**3,
+)
+c.prose(r"0.6 \times 0.7513 + 0.4 \times 1.3717 = <> ,", 0.6 / 1.1**3 + 0.4 / 0.9**3)
+c.cell("4.2: the same from the printed numbers", 0.6 * 0.7513 + 0.4 * 1.3717, "0.9995")
+half_stake = ride.ever_down(0.1, 0.6, 0.5, [10_000])[10_000]
+c.prose(
+    "On our coin the exact chance for a half is <>, and the bound is <>.",
+    half_stake,
+    0.5**3,
+)
+for t in (0.005, 0.1, 0.25, 0.4, 0.499):
+    left = (0.5 + t) / (1 + t) ** 3 + (0.5 - t) / (1 - t) ** 3
+    top, below = 1 - 3 * t**2 - 2 * t**4, 1 - 3 * t**2 + 3 * t**4 - t**6
+    c.holds(
+        f"4.2: the average factor of 1/S^3 at half of Kelly's stake, t = {t}",
+        math.isclose(left, top / (1 - t**2) ** 3)
+        and math.isclose(below, (1 - t**2) ** 3)
+        and top < below,
+    )
 
 c.finish()

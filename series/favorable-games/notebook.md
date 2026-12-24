@@ -6,6 +6,9 @@ up. Decisions and their reasons go in `progress.md`. The plan of record is `next
 
 ## Now
 
+**The current job is the lighter pass** (Ravi, 2026-12-24): see "The lighter pass" at the end of this file.
+The series was published on 2026-12-22; the list that follows is how it got there.
+
 The clarity pass (decision 18): rewrite Parts 1–6 and the landing page for a second-year
 computer science student at a middle-ranked university. Ravi: "The concepts should be
 painstakingly clear"; on Part 1's new style: "looks decent, keep going in this style."
@@ -1075,3 +1078,61 @@ Ravi, 2026-12-22: "The un-drafting is good. SP500 data is fine. Those are fine t
 - **Tables with numbers.** The "as $n$ grows" tables and the worked examples keep their numbers;
   only the defining tables (rv tables, letters columns) are letters-only (Ravi: "fine tables as
   is").
+
+## The lighter pass (Ravi, 2026-12-24)
+
+Ravi: "Can you see ways to improve the series … give me a plan. Don't nit-pick." The plan had five
+steps: one entrance; advice that agrees with the numbers; one idea per page; let the reader bet;
+payoff first. Ravi approved it: the "As the tosses go on" sections may fold, and the home page gets
+one row for the whole series. No students are available, so simulated readers take their place.
+
+**Where.** Branch `feat/favorable-games-lighter`, in the worktree `../ml-blog-wt-favorable-games`. One
+local commit per step or part. Nothing is pushed until Ravi says so.
+
+- [x] Step 1, one entrance (`a8a12653`): one home-page row, a landing page that opens with the coin, three
+      routes with their hours, one plain answer per part (`part-answer` in `parts.yml`)
+- [x] Step 2, advice (`4cc038dd`): Part 9's bold lines say what its numbers say
+- [x] Steps 3 to 5 on Part 1, the pilot. Open prose 13,600 words, from 17,800. New: the betting game that opens
+      1.1 (`betgame.js`, `betkit.js`), and *the ride* on 1.4 with its proof on 4.2 (`favgames/ride.py`): how deep
+      the money falls on the way up, and why half of the best stake is so much calmer
+- [ ] Simulated readers on the pilot, reports in `notes/`
+- [ ] The other parts, one commit each. Leave the n section open on 4.1, 5.2, 5.6, 8.1, 9.3, 9.5, 9.7, 10.4,
+      10.7, 11.1 and 11.2, where it carries a new idea
+- [ ] Part 3 opens with 3.3 and 3.4, then 3.1 and 3.2. In Part 5, 5.4 and 5.5 follow 5.1. The farewell moves
+      from 10.8 to 11.4. Slugs stay
+
+### The shape of a page now
+
+This replaces "The shape, on every story page" of the second pass.
+
+- **The n section is a closed box:** `::: {#long-run .callout-note collapse="true"}`, titled "The long run: … after
+  $n$ tosses". Its first paragraph says what the box holds and ends "You can read on without it." It keeps
+  `@tbl-n`, the binomial sums, "Who decides what", the derivations and, if the page has another lab, its `nLab`.
+- **The open text keeps one sentence with the limit** where each quantity first appears ("As the game goes on, the
+  chance goes to 1").
+- **One open lab per page, with three or four short steps.** On a page whose only lab is its `nLab`, the lab stays open.
+- **Every box has a name** (`#long-run`, `#general-case`, `#coin-of-the-mean`, `#every-stake`, `#half-stake`), and a link
+  to it, or to anything inside it, opens it (`openCallout` in `widget-kit/kit.js`).
+- **"What you need" stands on its own.** A letter that an earlier page keeps in a closed box is defined again there,
+  because many readers never opened that box.
+- **The exercises can be solved from the open text.**
+- **A part's last page starts with its answer:** what to do, then the part in five lines, then the table, then the lab.
+- `x` is a value of a random variable. On 1.4 and 4.2 it is a share of the starting money that your money may fall to.
+
+### Numbers of the ride (60% coin)
+
+| | 10% | 20% | 30% |
+|---|---|---|---|
+| in 100 tosses, down to half of the most held | 0.43 | 0.99 | 1.00 |
+| ever down to half of the start | 0.10 | 0.46 | 0.77 |
+| ever down to a tenth of it | 0.0008 | 0.09 | 0.46 |
+
+At the best stake the chance of ever being down to a share $x$ is at most $x$, and at half of it at most $x^3$ (4.2 proves
+both). Exact recursion, simulation and the lab agree.
+
+### Working in the worktree
+
+`favgames` is installed from the main checkout, so set
+`PYTHONPATH=series/favorable-games/python:series/favorable-games/checks` for every render and check here.
+`checks/run_all.sh` also runs the n labs and the betting game. `checks/page_steps.py` tests every link into a closed box
+and measures the page again with all boxes open. The game with real clicks: `checks/steps-betgame.json`.

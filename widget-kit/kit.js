@@ -267,12 +267,60 @@ var WK = (function () {
     else go();
   }
 
+  // --------------------------------------------------------- closed callouts
+  // A link to a place inside a closed callout lands on nothing, because the
+  // browser cannot scroll to what it does not draw. So open every closed callout
+  // around the place first, and the callout itself when the link names one.
+  // `goTo(id)` returns false when the page has no such place.
+
+  function openCallout(box) {
+    if (box.classList.contains("show")) return;
+    box.classList.add("show");
+    var head = box.parentElement.querySelector('[data-bs-toggle="collapse"]');
+    if (head) {
+      head.classList.remove("collapsed");
+      head.setAttribute("aria-expanded", "true");
+    }
+  }
+
+  function goTo(id) {
+    var target = document.getElementById(id), e, closed = false;
+    if (!target) return false;
+    var boxes = [];
+    for (e = target; e; e = e.parentElement)
+      if (e.classList.contains("callout-collapse")) boxes.push(e);
+    if (target.classList.contains("callout")) {
+      e = target.querySelector(".callout-collapse");
+      if (e) boxes.push(e);
+    }
+    boxes.forEach(function (b) {
+      if (!b.classList.contains("show")) { closed = true; openCallout(b); }
+    });
+    if (closed) target.scrollIntoView();
+    return true;
+  }
+
+  function goToHash() {
+    var id;
+    try { id = decodeURIComponent(location.hash.slice(1)); } catch (err) { return; }
+    if (id) goTo(id);
+  }
+
+  window.addEventListener("hashchange", goToHash);
+  // the same link again, after the reader has closed the box: no hashchange fires
+  document.addEventListener("click", function (ev) {
+    var a = ev.target.closest && ev.target.closest("a[href*='#']");
+    if (a && a.hash && a.hash === location.hash && a.pathname === location.pathname) goToHash();
+  });
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", goToHash);
+  else goToHash();
+
   var api = {
     el: el, h: h, svg: svg, clear: clear,
     palette: palette, onTheme: onTheme, cssVar: cssVar, tokens: TOKENS.slice(),
     lin: lin, ticks: ticks, fmt: fmt,
     slider: slider, toggle: toggle, check: check, stat: stat, frame: frame,
-    drag: drag, data: data, mount: mount
+    drag: drag, data: data, mount: mount, goTo: goTo
   };
   return api;
 })();

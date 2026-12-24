@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 from favgames import kelly as K
+from favgames import ride
 from prosecheck import REPO, Checker
 from scipy.stats import binom
 
@@ -487,7 +488,7 @@ holds(
     "mu* = p log 2p + q log 2q", abs(mu(0.2) - (p * ln(2 * p) + q * ln(2 * q))) < 1e-12
 )
 appears(
-    "where the log of your money grows by $\\mu^* = p \\log(2p) + q \\log(2q) = 0.0201$ a toss"
+    "The growth rate is a hill, and its top is at your edge: the best stake is $f^* = p - q$, which is 20% on our coin."
 )
 appears(
     "So over a long game the gambler in the middle doubles their money about every 34 tosses."
@@ -564,7 +565,10 @@ holds(
     9.5 < sigma / mu(0.2) < 10.5,
 )
 say("Part 1.5: the wait, 4 over the edge squared", 4 / 0.2**2, 100, 1e-9)
-appears("growth needs about 4 divided by the square of your edge in tosses")
+appears(
+    "Square your edge, and divide 4 by the result. That is about how many tosses it takes until growth is as big as luck. With an edge of 20% it is 100 tosses, and with an edge of 2% it is 10,000."
+)
+say("Part 1.5: the wait with an edge of 2%", 4 / 0.02**2, 10_000, 1e-6)
 
 # Part 1.5: the table has the seven random variables that its opening counts
 table_rows = re.findall(
@@ -572,8 +576,11 @@ table_rows = re.findall(
 )
 say("rows in the table of random variables", len(table_rows), 7, 0)
 appears("The four pages of Part 1 brought in seven random variables")
-for slug in PAGES[1:]:
-    holds(f"Part 1.1 links to {slug}", f"(../{slug}/)" in POSTS[0].read_text())
+for here, following in zip(POSTS, PAGES[1:]):
+    holds(
+        f"{here.parent.name} links to {following}",
+        f"(../{following}/)" in here.read_text(),
+    )
 
 
 # --- the second pass: every amount as a function of n, and what it does as n grows ---------------
@@ -1012,7 +1019,7 @@ for n, quoted, tol in (
         quoted,
         tol,
     )
-appears("Eight things are worth knowing about this table.")
+appears("## Eight things worth knowing about this table")
 
 # --- the notation pass, and what a stake changes (Ravi, 2026-12-21) ----------------------------
 # "Might be good to show how the number of wins distribution is fixed, but the distribution of
@@ -1156,17 +1163,21 @@ c.prose(
     "and the gamblers who hold half of the mean are a share <> of the crowd.",
     holds_half(1000, 0.1)[1],
 )
-# exercise 5 on the 70% coin
+# exercises 4 and 5 on the 70% coin
+kelly70, you70 = worth(7, 10, 0.4), worth(7, 10, 0.2)
 c.prose(
-    r"The chance is $\operatorname{binom}(10, 7, 0.7) = <>$ at every stake,",
+    r"Kelly holds $1.4^7 \times 0.6^3 = <>$ dollars, and you hold $1.2^7 \times 0.8^3 = <>$. So Kelly holds $2.277/1.835 = <>$ times as much as you.",
+    kelly70,
+    you70,
+    kelly70 / you70,
+)
+c.cell("1.3 answer 4: the same from the printed numbers", 2.277 / 1.835, "1.24")
+c.prose(
+    "The chance is <> at every stake, because the coin does not know what you stake.",
     binom.pmf(7, 10, 0.7),
 )
-c.prose(r"at 40% they make $1.4^7 \times 0.6^3 = <>$ of a dollar.", 1.4**7 * 0.6**3)
 c.prose(
-    r"The coin of the mean lands heads with chance $0.7 \times 1.4 / (1 + 0.4 \times 0.4) = <>/<> = <>$.",
-    0.7 * 1.4,
-    1 + 0.4 * 0.4,
-    mean_coin(0.4, 0.7),
+    r"they turn a dollar into <> at a stake of 20%, and into <> at 40%.", you70, kelly70
 )
 # the letters of the notation pass
 for snippet in (
@@ -1226,6 +1237,236 @@ for slug in SERIES:
         f"{slug} keeps gamma for the cut",
         slug != "kelly-and-mean-variance" or "\\gamma" not in text,
     )
+
+
+# --- one idea per page, and the ride (2026-12-24) ----------------------------------------------
+def mid(f, n, p=0.6):
+    """The gambler in the middle after n tosses, from $1."""
+    return math.exp(n * float(K.coin_growth(f, p)))
+
+
+# Part 1.1: the game, the crowd and the mean that nobody reaches
+c.prose(
+    "and $1.2^{100}$, about <> million, after a hundred", 1.2**100 / 1e6, about=True
+)
+c.prose(
+    r"At 20% the gambler in the middle turns those \$25 into <>.",
+    25 * worth(60, 100, 0.2),
+    about=True,
+)
+c.prose(
+    "At a stake of 10%, <> gamblers in 100 end with the mean or more after 100 tosses. After 1,000 tosses it is <> in 100, and after 10,000 tosses fewer than one in a million.",
+    100 * heads_from(100, share_mean(0.1)),
+    100 * heads_from(1000, share_mean(0.1)),
+    about=True,
+)
+c.holds("1.1: fewer than one in a million", heads_from(10_000, share_mean(0.1)) < 1e-6)
+c.prose(
+    "**At every stake above 0, your chance of reaching the mean goes to 0 as the game goes on.**"
+)
+c.prose(
+    r"In 2025 the whole world produced about <> trillion, a little more than $10^{14}$ dollars.",
+    WORLD_GDP / 1e12,
+)
+c.prose(
+    r"so they are up $40 \times 5 = <>$ dollars and hold <>.",
+    5 * (70 - 30),
+    25 + 5 * (70 - 30),
+)
+c.prose(
+    r"The other gambler holds $25 \times 1.2^{70} \times 0.8^{30}$ dollars, about \$10,800."
+)
+c.holds("1.1 answer 4: about $10,800", abs(25 * worth(70, 100, 0.2) - 10_800) < 50)
+# the coin experiment, as the paper reports it (arXiv 1701.01427)
+c.prose("gave <> people \\$25 each, and half an hour with a coin like this one", 61)
+c.prose(
+    "Still, <> of them lost all of their money or nearly all of it, and <> of the 61 bet everything on a single toss at least once.",
+    0.28,
+    18,
+)
+
+# Part 1.2: the middle's share of the mean
+c.prose(
+    "After 100 tosses they hold <> of it, and after 1,000 tosses less than <>.",
+    mid(0.1, 100) / 1.02**100,
+    0.01,
+    about=True,
+)
+c.holds("1.2: less than 1% after 1,000", mid(0.1, 1000) / 1.02**1000 < 0.01)
+c.prose(
+    r"so after 100 tosses the mean is $1.04^{100} = <>$ dollars. The gambler in the middle holds <> dollars, from answer 2. That is $33.5/50.5 = <>$ of the mean.",
+    1.04**100,
+    mid(0.1, 100, 0.7),
+    mid(0.1, 100, 0.7) / 1.04**100,
+)
+c.cell("1.2 answer 4: the same from the printed numbers", 33.5 / 50.5, "0.66")
+
+# Part 1.3: Kelly's lead over a steady 10%
+c.prose(
+    "After 100 tosses Kelly is ahead of you in <> games out of 100, and after 1,000 tosses in <>.",
+    100 * heads_above(100, kelly_share(0.1)),
+    100 * heads_above(1000, kelly_share(0.1)),
+    about=True,
+)
+c.holds(
+    "1.3: the chance that Kelly is ahead goes to 1 against every other stake",
+    all(
+        kelly_share(f) < 0.6 if f < 0.2 else kelly_share(f) > 0.6
+        for f in np.linspace(0.01, 0.99, 99)
+        if abs(f - 0.2) > 1e-9
+    ),
+)
+
+# Part 1.4: the ride
+heads_ride = np.random.default_rng(638).random(100) < 0.6
+path = np.concatenate([[1.0], np.where(heads_ride, 1.2, 0.8).cumprod()])
+most = np.maximum.accumulate(path)
+top, bottom = 27, 61
+between = heads_ride[top:bottom]
+c.holds("fig-ride: 60 heads", heads_ride.sum() == 60)
+c.prose(
+    "They throw 60 heads, so they end with <>, as the gambler in the middle does.",
+    path[-1],
+)
+c.prose(
+    "After 27 tosses this gambler holds <>. After 61 tosses they hold <>, less than a quarter of that.",
+    path[top],
+    path[bottom],
+)
+c.holds("fig-ride: less than a quarter", path[bottom] < path[top] / 4)
+c.holds(
+    "fig-ride: that is the deepest fall of the game",
+    int((path / most).argmin()) == bottom and most[bottom] == path[top],
+)
+c.prose(
+    "The <> tosses in between simply brought <> heads and <> tails, where the coin brings about <> and <> on average.",
+    bottom - top,
+    int(between.sum()),
+    int((~between).sum()),
+    round(0.6 * len(between)),
+    round(0.4 * len(between)),
+)
+c.holds(
+    "fig-ride: only after 92 tosses do they hold more than after 27",
+    next(k for k in range(bottom, 101) if path[k] > path[top]) == 92,
+)
+c.prose("Only after <> tosses do they hold more than <> again.", 92, path[top])
+usual = ride.falls_from_most(0.2, 0.6, path[bottom] / path[top] * (1 + 1e-9), [100])[
+    100
+]
+c.holds(
+    f"fig-ride: about half of all games fall as deep ({usual:.3f})", 0.48 < usual < 0.52
+)
+c.prose(
+    "About half of all games of 100 tosses at this stake have a fall as deep as this one, or deeper."
+)
+c.prose("so four tails in a row leave you $0.8^4 = <>$ of it", 0.8**4)
+c.prose(
+    "four tails in a row turn up in <> games out of 100",
+    100 * ride.run_of_tails(4, 0.6, 100),
+    about=True,
+)
+STAKES = (0.1, 0.2, 0.3)
+MARKS = [10, 100, 1000, 10_000]
+half = {f: ride.ever_down(f, 0.6, 0.5, MARKS) for f in (*STAKES, 0.4)}
+tenth = {f: ride.ever_down(f, 0.6, 0.1, [10_000])[10_000] for f in STAKES}
+from_most = {f: ride.falls_from_most(f, 0.6, 0.5, [100])[100] for f in STAKES}
+growth_row, most_row, half_row, tenth_row = c.table("tbl-ride")
+for k, f in enumerate(STAKES, start=1):
+    c.cell(f"tbl-ride: the growth rate at {f:.0%}", mu(f), growth_row[k])
+    c.cell(f"tbl-ride: half of the most, at {f:.0%}", from_most[f], most_row[k])
+    c.cell(f"tbl-ride: ever down to half, at {f:.0%}", half[f][10_000], half_row[k])
+    c.cell(f"tbl-ride: ever down to a tenth, at {f:.0%}", tenth[f], tenth_row[k])
+    c.holds(
+        f"tbl-ride: at {f:.0%} the last 9,000 tosses add less than half a unit to the cell",
+        half[f][10_000] - half[f][1000] < 0.005,
+    )
+c.prose(
+    "Even at the best stake, <> gamblers in 100 see their money fall to half of the most that they have held, and that within 100 tosses.",
+    100 * from_most[0.2],
+    about=True,
+)
+c.holds("1.4: almost half are ever down to half", 0.44 < half[0.2][10_000] < 0.5)
+c.holds("1.4: about one in ten at 10%", 0.09 < half[0.1][10_000] < 0.115)
+c.holds("1.4: more than three in four at 30%", 0.75 < half[0.3][10_000] < 0.8)
+c.holds(
+    "1.4: half the stake keeps three quarters of the growth",
+    0.74 < mu(0.1) / mu(0.2) < 0.76,
+)
+c.prose(
+    "**Half of the best stake keeps three quarters of the growth, and it cuts your chance of ever being down to half of your start from almost one in two to about one in ten.**"
+)
+c.prose(
+    "the chance of ever being down to the share $x$ is at most $x$. For a half it is at most one half, and for a tenth at most one tenth."
+)
+c.prose(
+    "it is at most $x^3$. For a half it is at most one eighth, and for a tenth at most one thousandth."
+)
+c.holds(
+    "1.4: the two rules hold on many coins, for many shares",
+    all(
+        ride.ever_down(2 * pp - 1, pp, x, [1500])[1500] <= x
+        and ride.ever_down(pp - 0.5, pp, x, [1500])[1500] <= x**3
+        for pp in (0.51, 0.55, 0.6, 0.7, 0.9)
+        for x in (0.75, 0.5, 0.25, 0.1)
+    ),
+)
+c.prose(
+    "The chance of being behind falls from <> to <> after 100 tosses and <> after 500. The chance of having been down to half rises from <> to <> after 100 tosses, and then levels off at <>.",
+    heads_below(10, share_ahead(0.2)),
+    heads_below(100, share_ahead(0.2)),
+    heads_below(500, share_ahead(0.2)),
+    half[0.2][10],
+    half[0.2][100],
+    half[0.2][10_000],
+)
+c.prose(
+    "The chance of having been down to half is <> at 10%, and <> at 30%.",
+    half[0.1][1000],
+    half[0.3][1000],
+)
+small = ride.ever_down(0.02, 0.51, 0.5, [10_000])[10_000]
+c.prose(
+    "The chance of being behind is still <>, about one gambler in six, and the chance of having been down to half has reached <>.",
+    heads_below(10_000, share_ahead(0.02), 0.51),
+    small,
+)
+c.holds("1.4: one in six", 5.5 < 1 / heads_below(10_000, share_ahead(0.02), 0.51) < 6.5)
+c.prose("| <> after 100 tosses, for $x = 1/2$ |", half[0.2][100])
+c.prose(
+    "At a stake of 40% this chance goes to 1 as well: it is <> after 1,000 tosses, for $x = 1/2$.",
+    half[0.4][1000],
+)
+quarter = {f: ride.ever_down(f, 0.7, 0.25, [10_000])[10_000] for f in (0.4, 0.2)}
+c.prose(
+    "so there it is at most $(1/4)^3 = 1/64$, which is <>. The lab reads <> at a stake of 40%, and <> at 20%.",
+    0.25**3,
+    quarter[0.4],
+    quarter[0.2],
+)
+
+# Part 1.5: the four rules
+c.holds(
+    "1.5: half of the edge keeps about three quarters of the growth, up to an edge of 60%",
+    all(
+        0.71
+        < float(K.coin_growth(pp - 0.5, pp)) / float(K.coin_growth(2 * pp - 1, pp))
+        < 0.7501
+        for pp in np.arange(0.51, 0.801, 0.01)
+    ),
+)
+c.holds(
+    "1.5: a stake above the edge grows more slowly and falls deeper",
+    all(
+        mu(f) < mu(0.2)
+        and ride.ever_down(f, 0.6, 0.5, [2000])[2000] > half[0.2][10_000]
+        for f in (0.25, 0.3, 0.35, 0.4, 0.6)
+    ),
+)
+c.holds(
+    "1.5: with no edge every stake shrinks your money",
+    all(mu(f, pp) < 0 for pp in (0.3, 0.45, 0.5) for f in np.linspace(0.01, 0.99, 50)),
+)
 rows.extend(c.results)
 
 print(f"\n{sum(rows)}/{len(rows)} checks passed")
