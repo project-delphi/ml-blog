@@ -5311,11 +5311,11 @@ export const band11 = (d) => [(1 - d) / (LAY11 - d), 1 / (1 + (1 - d) * (BACK11 
 SPECS["11.2"] = {
   title: "As n grows: one side of the match, with a commission",
   note:
-    "Ana wins each match with the chance p₁. The exchange shows 1.80 to back her and 2.00 to lay her, and keeps the share δ of what you win. A lay of Ana is a back of Bea. You choose a side and stake the share f of your money on it in every match. Top: the mean of what a dollar becomes, the gambler in the middle, and the gambler in the middle at Kelly's share for that side, on a log scale. Bottom: the chance of being ahead of your starting dollar. The matches run on a log scale.",
+    "Ana wins each match with the chance p₁. The exchange shows 1.80 to back her and 2.00 to lay her, and takes its commission from what you win. A lay of Ana is a back of Bea. You choose a side and stake the share f of your money on it in every match. Top: the mean of what a dollar becomes, the gambler in the middle, and the gambler in the middle at Kelly's share for that side, on a log scale. Bottom: the chance of being ahead of your starting dollar. The matches run on a log scale.",
   n: { label: "Matches, n", axis: "matches, n", max: 10000, value: 1000 },
   params: [
     { key: "p", label: "Your chance that Ana wins, p₁", min: 0.3, max: 0.75, step: 0.01, value: 0.6, fmt: two },
-    { key: "d", label: "Commission, δ", min: 0, max: 0.1, step: 0.01, value: 0, fmt: pct },
+    { key: "d", label: "Commission", min: 0, max: 0.1, step: 0.01, value: 0, fmt: pct },
     { key: "side", label: "Your side", min: 0, max: 1, step: 1, value: 0, fmt: (i) => (i === 0 ? "back Ana at 1.80" : "lay Ana at 2.00") },
     { key: "f", label: "Your share, f", min: 0.01, max: 0.5, step: 0.01, value: 0.1, fmt: pct },
   ],

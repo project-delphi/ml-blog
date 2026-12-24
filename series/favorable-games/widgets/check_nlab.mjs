@@ -2615,16 +2615,17 @@ const STEPS = [
   ["11.2", 1000, { p: 0.53, d: 0.05, side: 0, f: 0.1 }, 0, "×0.000023", "After 1,000 matches at 10%, the back leaves the gambler in the middle with ×0.000023, and the lay with ×0.0000019."],
   ["11.2", 1000, { p: 0.53, d: 0.05, side: 1, f: 0.1 }, 0, "×0.0000019", "After 1,000 matches at 10%, the back leaves the gambler in the middle with ×0.000023, and the lay with ×0.0000019."],
   ["11.2", 1000, { p: 0.4, d: 0.05, side: 1, f: 0.1 }, 1, "17.9%", "with 40% your lay shrinks from 20% to 17.9%"],
-  ["11.3", 1000, { d: 0.22 }, 1, "×6,167", "The gambler in the middle holds ×6,167 with both sides and ×86.7 with backs only."],
-  ["11.3", 1000, { d: 0.22 }, 2, "×86.7", "The gambler in the middle holds ×6,167 with both sides and ×86.7 with backs only."],
+  ["11.3", 1000, { d: 0.22 }, 1, "×6,167", "Now the gambler in the middle holds ×6,167 with both sides and ×86.7 with backs only, and the chance of being ahead is nearly 1."],
+  ["11.3", 1000, { d: 0.22 }, 2, "×86.7", "Now the gambler in the middle holds ×6,167 with both sides and ×86.7 with backs only, and the chance of being ahead is nearly 1."],
   ["11.3", 10, { d: 0.22 }, 1, "×1.09", "| ×1.09 | ×2.39 | ×6,167 | $\\times 8.0 \\times 10^{37}$ | grows without limit |"],
   ["11.3", 100, { d: 0.22 }, 1, "×2.39", "| ×1.09 | ×2.39 | ×6,167 | $\\times 8.0 \\times 10^{37}$ | grows without limit |"],
   ["11.3", 10000, { d: 0.22 }, 1, "×8.0 × 10³⁷", "| ×1.09 | ×2.39 | ×6,167 | $\\times 8.0 \\times 10^{37}$ | grows without limit |"],
   ["11.3", 10000, { d: 0.22 }, 2, "×2.4 × 10¹⁹", "| ×1.05 | ×1.56 | ×86.7 | $\\times 2.4 \\times 10^{19}$ | grows without limit, more slowly |"],
   ["11.3", 100, { d: 0.22 }, 3, "0.88", "| 0.63 | 0.88 | 0.99985 | $1 - 1.6 \\times 10^{-30}$ | goes to 1 |"],
   ["11.3", 10000, { d: 0.22 }, 3, "1 − 1.6 × 10⁻³⁰", "| 0.63 | 0.88 | 0.99985 | $1 - 1.6 \\times 10^{-30}$ | goes to 1 |"],
-  ["11.3", 10, { d: 0.22 }, 0, "keep 79.2%, lay draw 20.8%", "Both sides lay the draw with 20.8%. The chance that both sides are ahead is 0.63."],
-  ["11.3", 10, { d: 0.22 }, 3, "0.63", "Both sides lay the draw with 20.8%. The chance that both sides are ahead is 0.63."],
+  ["11.3", 10, { d: 0.22 }, 0, "keep 79.2%, lay draw 20.8%", "The gambler with both sides lays the draw with 20.8%, and is ahead of the other one with a chance of 0.63."],
+  ["11.3", 10, { d: 0.22 }, 3, "0.63", "The gambler with both sides lays the draw with 20.8%, and is ahead of the other one with a chance of 0.63."],
+  ["11.3", 1000, { d: 0.22 }, 3, "1 − 1.5 × 10⁻⁴", "Now the gambler in the middle holds ×6,167 with both sides and ×86.7 with backs only, and the chance of being ahead is nearly 1."],
   ["11.3", 1000, { d: 0.28 }, 0, "keep 82.9%, lay draw 3.7%, lay away 13.4%", "Now the best split lays the draw with 3.7% and the away team with 13.4%."],
   ["11.3", 1000, { d: 0.3 }, 0, "keep 80.0%, lay away 20.0%", "Kelly's share for it is $1 - 0.2 \\times 4.00 = 0.2$."],
 ];
@@ -2794,7 +2795,7 @@ const LIMITS = [
   ["11.1", { p: 0.1, li: 6, f: 0.2 }, 2, "goes to 1", "goes to 1, because $c(f; o)$ is below ${1 - p_i}$"],
   ["11.1", { p: 0.1, li: 6, f: 0.6 }, 2, "goes to 0", "goes to 0, because $c(f; o)$ is above ${1 - p_i}$"],
   ["11.2", { p: 0.53, d: 0.05, side: 0, f: 0.1 }, 2, "your chance is inside it: do nothing", "It is inside the band, so every share on either side loses."],
-  ["11.3", { d: 0.22 }, 2, "with keep 84.4%, back home 9.8%, back away 5.8%", "The second one can only back, with 9.8% on the home team and 5.8% on the away team."],
+  ["11.3", { d: 0.22 }, 2, "with keep 84.4%, back home 9.8%, back away 5.8%", "The gambler who can only back has 9.8% on the home team and 5.8% on the away team, so $v = (1.050, 0.844, 1.064)$."],
 ];
 
 const texts = {};

@@ -115,13 +115,6 @@ c.prose(
 c.prose("So a dollar that you put up becomes \\$<> if Ana wins", (10 + 8) / 10)
 c.prose("For Bea that is $2.25/1.25 = <>$.", 2.25 / 1.25)
 c.prose(
-    "A *Yes* on Bea costs $1/2.25$ dollars, or <> cents, and pays if she wins. A *No* costs the other <> cents",
-    100 / 2.25,
-    100 - 100 / 2.25,
-    about=True,
-)
-c.prose("So you risk <> cents to win <>", 100 - 100 / 2.25, 100 / 2.25, about=True)
-c.prose(
     "So your edge is $0.6 \\times 1.80 - 1 = <>$, and the profit on a winning dollar is <>.",
     0.6 * 1.8 - 1,
     0.8,
@@ -351,10 +344,21 @@ c.prose(
 )
 c.prose("and it becomes $0.47 \\times 2.00 = <>$ dollars.", 0.47 * 2)
 c.prose("buy a Yes on Ana for <> cents, or sell one for <>.", 100 / 1.8, 50, about=True)
-c.prose("To lay Ana at 2.00 is to back Bea at $2/1 = <>$", 2.0)
-c.holds(
-    "11.2: to back Ana at 1.80 is to lay Bea at 2.25", abs(2.25 / 1.25 - 1.8) < 1e-12
+c.prose("The best layer offers <>, and the best backer holds out for <>.", 1.8, 2)
+c.prose(
+    "To back Ana at 1.80 is to buy a Yes on her for $1/1.80$ dollars, or <> cents. To lay her at 2.00 is to sell a Yes on her for $1/2.00$ dollars, or <> cents.",
+    100 / 1.8,
+    50,
+    about=True,
 )
+c.prose(
+    "So you risk <> cents of your own to win the buyer's <>, and that is just what a No for <> cents does.",
+    100 - 100 / 2,
+    100 / 2,
+    100 - 100 / 2,
+)
+c.prose("If you think that she wins <> times in 100, leave both alone.", 53)
+c.holds("11.2: 53 cents is between the two prices", 100 / 2 < 53 < 100 / 1.8)
 c.prose(
     "Say that you back Ana with \\$<> at 1.80, and you lay her with a liability of \\$<> at 2.00.",
     1 / 1.8,
@@ -717,8 +721,17 @@ c.holds(
     "11.3: this is the mean of what a dollar brings over what you hold",
     abs(counts[1] - 1.05 / 1.08) < 1e-6 and abs(counts[3] - 1.064 / 1.08) < 1e-6,
 )
-c.prose("Then you hold only \\$<> for every dollar", v_both[1])
-c.prose("On average it counts as just <>.", counts[0], about=True)
+c.prose(
+    "A team wins with the chance <>, and then the dollar counts for only $1/1.08$.",
+    ch[0] + ch[2],
+)
+c.prose(
+    "A draw comes with the chance <>, and then it counts for $1/0.792$, because you hold only \\$<> for every dollar",
+    ch[1],
+    v_both[1],
+)
+c.prose("On average that is $0.78/1.08 + 0.22/0.792 = <>$.", 0.78 / 1.08 + 0.22 / 0.792)
+c.prose("So a dollar in your pocket counts as just <>.", counts[0], about=True)
 c.holds("11.3: a dollar that you keep counts as 1", abs(counts[0] - 1) < 1e-6)
 c.holds("11.3: no bet counts more than 1", counts.max() < 1 + 1e-6)
 for draw, (chances, split, _) in best.items():
@@ -738,25 +751,22 @@ v28 = MENU @ both28
 c.holds("11.3: at 28% you hold the least after an away win", v28.argmin() == 2)
 ratios = [growth(b, MENU, h) / growth(k, MENU[:, :4], h) for h, b, k in best.values()]
 c.prose("between <> and <> times as fast", min(ratios), max(ratios))
+# with a commission of 5%, for the lab of 11.4
 lay_c = 1 + 0.95 / 2.6
-c.prose(
-    "Then a dollar that you put up brings back \\$<>, and not \\$<>.", lay_c, 3.6 / 2.6
-)
 menu_c = MENU.copy()
 menu_c[[0, 2], 5] = lay_c
 both_c = cover(menu_c, ch)
+zero = np.array([0.0, 0.25, 0.25, 0.25, 0, 0, 0.25])
+for _ in range(500):
+    zero = zero * ((ch / (MENU @ zero)) @ MENU)
 c.prose(
-    "Your best share falls from <> to <>, and your growth rate from <> to <>.",
-    both[5],
-    both_c[5],
-    mu_both,
-    growth(both_c, menu_c, ch),
+    "(But a share of 0 stays 0. That is why you start with something on every bet.)"
 )
-c.prose(
-    "The first gambler lays it with <>. The second one can only back, with <> on the home team and <> on the away team.",
-    both[5],
-    backs[1],
-    backs[3],
+c.holds(
+    "11.3: a share of 0 stays 0, and the split misses the best one",
+    zero[0] == zero[4] == zero[5] == 0
+    and abs(zero.sum() - 1) < 1e-9
+    and growth(zero, MENU, ch) < mu_both - 1e-3,
 )
 c.prose(
     "The gambler who lays the draw has $v = (<>, <>, <>)$: they win <> whenever a team wins, and lose the <> when",
@@ -765,7 +775,12 @@ c.prose(
     both[5],
     about=True,
 )
-c.prose("The gambler who backs has $v = (<>, <>, <>)$.", *v_backs)
+c.prose(
+    "The gambler who can only back has <> on the home team and <> on the away team, so $v = (<>, <>, <>)$.",
+    backs[1],
+    backs[3],
+    *v_backs,
+)
 rows = page_table(PAGES[2], "tbl-n")
 mean_both, mean_backs = float(ch @ v_both), float(ch @ v_backs)
 r = np.log(v_both / v_backs)
@@ -802,14 +817,12 @@ c.prose(
     mu_backs,
 )
 c.prose(
-    "After 10 matches the first gambler is ahead of the second with a chance of <>.",
+    "The gambler with both sides lays the draw with <>, and is ahead of the other one with a chance of <>.",
+    both[5],
     math.exp(lead(10)[0]),
 )
-c.prose(
-    "After 100 matches the chance is <>, and after 1,000 it is <>.",
-    math.exp(lead(100)[0]),
-    math.exp(lead(1000)[0]),
-)
+c.prose("and the chance of being ahead is nearly 1.")
+c.holds("11.3: nearly 1 after 1,000 matches", math.exp(lead(1000)[0]) > 0.999)
 
 
 def ahead_with(draws, n=10):
@@ -821,7 +834,7 @@ def ahead_with(draws, n=10):
 
 
 c.prose(
-    "With two draws in the ten matches they are nearly always ahead, and with three they are nearly always behind."
+    "With two draws in the ten matches the gambler with both sides is nearly always ahead, and with three they are nearly always behind."
 )
 c.holds(
     "11.3: two draws in ten matches, and three",
@@ -1017,7 +1030,7 @@ c.prose(
 c.prose("The growth per match falls to +<>.", lab_growth(0, 0.208, 0, D))
 curve_c = np.array([lab_growth(0, d, 0, D) for d in grid])
 c.prose(
-    "the top moves to <>, where the growth is +<>, as on",
+    "the top moves to <>, where the growth is +<>.",
     grid[curve_c.argmax()],
     curve_c.max(),
 )
@@ -1032,7 +1045,20 @@ c.holds(
 
 # the farewell
 farewell = c.raw[c.raw.index("## Eleven parts in eleven sentences") :]
-sentences = farewell[: farewell.index("If you want to go on from here")]
+sentences = farewell[: farewell.index("And if you want to keep only one line")]
+c.holds(
+    "the four roads come before the farewell, and there are four",
+    c.raw.index("## Four good roads from here {#roads}")
+    < c.raw.index("## Eleven parts in eleven sentences")
+    and len(
+        re.findall(
+            r"^- \*\*",
+            c.raw[c.raw.index("{#roads}") : c.raw.index("{#farewell}")],
+            flags=re.M,
+        )
+    )
+    == 4,
+)
 links = re.findall(r"\]\(\.\./(favorable-games-[a-z0-9-]+)/\)", sentences)
 order = re.findall(
     r"^- part: ([\d.]+)\n(?:  .*\n)*?  slug: ([\w-]+)",
@@ -1047,6 +1073,19 @@ c.holds(
 c.holds(
     "the farewell has eleven sentences",
     len(re.findall(r"^\d+\. ", sentences, flags=re.M)) == 11,
+)
+c.prose("twice the stake brings twice the gain but about four times the drag")
+drag = [0.2 * f - mu(f, 0.6, 2) for f in (0.1, 0.2, 0.4)]
+c.holds(
+    "the farewell: twice the stake, about four times the drag",
+    all(3.9 < drag[k + 1] / drag[k] < 4.4 for k in range(2)),
+)
+c.prose("so far enough above the best stake even a good bet makes you poorer.")
+c.holds("the farewell: far above the best stake our coin shrinks", mu(0.5, 0.6, 2) < 0)
+c.prose("nobody saves more than a tiny part of Kelly's time on average.")
+c.holds(
+    "the farewell: on the way to a million, that part is below 2%",
+    math.log(1.2) / math.log(1e6) < 0.02,
 )
 linked = set(
     re.findall(r"\]\(\.\./((?:favorable-games|kelly|gamblers)[a-z0-9-]*)/", c.raw)
