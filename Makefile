@@ -48,6 +48,7 @@ kernels-stub: install
 	          when-umap-limits-blog pope-blog cluster-interpretation-blog deep-clustering-blog \
 	          replearn-blog contrasting-clusters-blog stock-pairs-blog categorical-blog \
 	          binary-classifiers-blog variable-encoding-blog favorable-games-blog \
+	          ripleys-k-blog \
 	          blog-base; do \
 	  if .venv/bin/python -c "import sys;from jupyter_client.kernelspec import KernelSpecManager as K;sys.exit(0 if '$$k' in K().find_kernel_specs() else 1)"; then \
 	    echo "kept     $$k (already registered)"; \
