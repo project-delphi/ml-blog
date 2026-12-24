@@ -3112,8 +3112,8 @@ SPECS["8.1"] = {
     "Ada, Byte and Cobol win with the chances 0.5, 0.3 and 0.2, at odds of 2, 4 and 4. You choose the shares of your money on Ada and on Byte, and Cobol gets what is left; if the two add up to more than 100%, Byte gets what Ada leaves. Top: what a dollar becomes after n races, on a log scale: the mean, and the gambler in the middle, with whom every horse wins its share of the races. Bottom: the chance that you end ahead of the dollar that you started with. The races run on a log scale.",
   n: { label: "Races, n", axis: "races, n", max: 10000, value: 100 },
   params: [
-    { key: "a", label: "Share on Ada, λ₁", min: 0, max: 1, step: 0.01, value: 0.5, fmt: pct },
-    { key: "b", label: "Share on Byte, λ₂", min: 0, max: 1, step: 0.01, value: 0.3, fmt: pct },
+    { key: "a", label: "Your share on Ada", min: 0, max: 1, step: 0.01, value: 0.5, fmt: pct },
+    { key: "b", label: "Your share on Byte", min: 0, max: 1, step: 0.01, value: 0.3, fmt: pct },
   ],
   panels: [
     {
@@ -3420,7 +3420,7 @@ const NAMED83 = { 2: "an hour", 48: "a day", 336: "a week", 1440: "30 days" };
 SPECS["8.3"] = {
   title: "As n grows: stretches of n half-hours",
   note:
-    "Your 100 trees bet 27,263 times against the Market. A stretch is n bets in a row, and the lab looks at every stretch of n bets. Top: what a dollar became in the stretch in the middle, and in the worst stretch, on a log scale. The dashed line grows by the average step, 0.0310, in every bet. Bottom: the share of the stretches in which your money shrank, and what the bell curve says if every step were drawn from a bag, independently of the others. The half-hours run on a log scale.",
+    "Your 100 trees bet 27,263 times against the Market. A stretch is n bets in a row, and the lab looks at every stretch of n bets. Top: what a dollar became in the stretch in the middle, and in the worst stretch, on a log scale. The dashed line grows by the average step, 0.0310, in every bet. Bottom: the share of the stretches in which your money shrank, and what the bell curve says for steps that are independent of each other. The half-hours run on a log scale.",
   n: { label: "Half-hours in a stretch, n", axis: "half-hours in a stretch, n", max: 25000, value: 336, stops: STOPS83, fmt: (n) => n.toLocaleString("en-US") + (NAMED83[n] ? `, ${NAMED83[n]}` : "") },
   params: [],
   panels: [
@@ -3440,7 +3440,7 @@ SPECS["8.3"] = {
       label: "share",
       series: [
         { label: "stretches that shrank", colour: "c1", f: (n) => stretch8(n)[3] },
-        { label: "the bell curve, for a bag", colour: "c3", dash: true, f: (n) => bagShrinks8(n) },
+        { label: "the bell curve, if independent", colour: "c3", dash: true, f: (n) => bagShrinks8(n) },
       ],
     },
   ],
@@ -3449,7 +3449,7 @@ SPECS["8.3"] = {
     { label: "In the worst stretch, $1 became", value: (n) => fmtMoney(stretch8(n)[2]), log: (n) => stretch8(n)[2], hint: () => `from ${STEP8.none.toLocaleString("en-US")} half-hours on, even the worst stretch grows` },
     { label: "Stretches in which your money shrank", value: (n) => pct(stretch8(n)[3]), hint: () => `none from ${STEP8.none.toLocaleString("en-US")} half-hours on` },
     {
-      label: "If every step came from a bag",
+      label: "If the steps were independent",
       value: (n) => fmtShare8(bagShrinks8(n)),
       limit: () => "goes to 0, like the tail of the bell curve",
     },
