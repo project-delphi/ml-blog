@@ -349,7 +349,11 @@ off = abs(before.extra.mean() * YEAR - EDGE_Y) / (
 c.holds("as far off as it usually is", 0.8 < off < 1.1)
 c.prose("which is <> points", 0.93)
 c.holds("the tenth of the edge", round(100 * EDGE_Y / 10, 2) == 0.93)
-c.prose("That is 0.93 if $\\sqrt{n}$ is <>. So $n$ is <> years.", 18.6 / 0.93, 400)
+c.prose(
+    "This goes to 0 as the years go on, but slowly. It is 0.93 if $\\sqrt{n}$ is <>. So $n$ is <> years.",
+    18.6 / 0.93,
+    400,
+)
 c.holds("New York's stock exchange dates from 1792", 2026 - 1792 < 250)
 c.prose(
     "We have 34 years, and they are worth <> tosses.", len(days) / PER_TOSS, about=True
@@ -1112,6 +1116,17 @@ c.prose(
     (1.6449 * lead.std() / lead.mean()) ** 2 / YEAR,
     about=True,
 )
+# what the United States and the whole world produced in 2025 (WORLD_GDP in widgets/nkit.js)
+USA_GDP, WORLD_GDP = 3.1e13, 1.17e14
+c.prose(
+    "With 265% the gambler in the middle grows at <> a year. After about <> years their one dollar would be worth more than everything that the United States produced in 2025, its GDP of about \\$<> trillion. After about <> years it would be worth more than the GDP of the whole world, about \\$<> trillion.",
+    rate(BEST),
+    math.log(USA_GDP) / rate(BEST),
+    USA_GDP / 1e12,
+    math.log(WORLD_GDP) / rate(BEST),
+    WORLD_GDP / 1e12,
+    about=True,
+)
 c.prose(
     "With 265% you gain <> on the holder in a year, on average.", lead.mean() * YEAR
 )
@@ -1870,6 +1885,20 @@ c.prose(
     *BELL1.values(),
     about=True,
 )
+c.prose(
+    "the chance would go to 0 too, but slowly: after 20 years it would still be <>.",
+    BELL1[5040],
+    about=True,
+)
+c.prose(
+    "At <> a year, one dollar in stocks would be worth more than everything that the United States produced in 2025, its GDP of about \\$<> trillion, after about <> years. After about <> years it would be worth more than the GDP of the whole world, about \\$<> trillion.",
+    YEAR * MU,
+    USA_GDP / 1e12,
+    math.log(USA_GDP) / (YEAR * MU),
+    math.log(WORLD_GDP) / (YEAR * MU),
+    WORLD_GDP / 1e12,
+    about=True,
+)
 SHARE1 = {
     n: np.mean(stretches(CG, n) < 0) for n in (1, 21, 252, 1260, 2520, 3024, 3528, 5040)
 }
@@ -2579,6 +2608,18 @@ c.holds(
 c.holds(
     "9.6: about three chances in four after 30 years, nearly one in four behind",
     0.72 <= DRAWN6[7560] <= 0.78,
+)
+found6 = re.search(
+    r"With more years the first share goes to 1, but slowly: after 10 years it is (\d+%), and after 30 years (\d+%)\.",
+    c.text,
+)
+c.holds("9.6: the sentence on the shares after 10 and 30 years", bool(found6))
+if found6:
+    drawn_holds("9.6 open text, after 10 years", 2520, found6[1])
+    drawn_holds("9.6 open text, after 30 years", 7560, found6[2])
+c.holds(
+    "9.6: the share rises with the years",
+    sorted(DRAWN6.values()) == list(DRAWN6.values()),
 )
 c.prose(
     "The follower grew faster in <> of the real stretches and in",

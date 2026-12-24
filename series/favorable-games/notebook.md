@@ -1268,7 +1268,7 @@ money (8.5), the cure (8.6), and five points of advice (8.7).
   8.6 has shown that the two are the same thing.
 - **Not true, so don't write it:** that less than the full bet is always better (half of it earns less with 100 trees, 0.0302 against
   0.0310), or that half of the bet saves every model (ten trees lose at half, too, −0.0187).
-- **The GDP remarks are gone** from Part 8, except the one on 8.3 that says why the number is not a promise.
+- **The GDP comparison** of Part 8 stands on 8.3 (why $10^{367}$ dollars are not a promise), and the lab of 8.6 points to it.
 
 ### Part 9 stays on the left side of the hill (2026-12-24)
 
@@ -1294,7 +1294,11 @@ a fair test (9.7), and five rules (9.8).
   rule makes the ride calmer. Whether it makes you richer, 34 years can't tell.
 - **Not true, so don't write it:** that seven years of the past cost $1/14$ a year (that is the rule, and the program's own number is 0.011
   less than the holder), or that wild months have a larger edge (15%, give or take 12).
-- **The GDP remarks are gone** from Part 9. The labs still draw the line of the world's GDP, as in the other parts.
+- **The GDP comparisons stay on the real-data pages.** Ravi asked for them there above all ("Fortunes no one could pay", 2026-12-20). The lighter
+  pass had dropped them and put them back: on 9.1 (in the box, under the table that says "grows without limit"), 9.7, 10.1 and 10.7 (all
+  three in the open text), and 8.3. The page on 10.7 gives no rate, because exercise 1 asks for it. All money labs still draw the line.
+- **One limit in the open text** for every quantity that a page follows, as the plan promised. The last ones went in with the GDP comparisons:
+  8.5, 8.6, 9.1, 9.3, 9.6, 10.7 and 11.1.
 
 ### Part 10 turns a price into a move (2026-12-24)
 

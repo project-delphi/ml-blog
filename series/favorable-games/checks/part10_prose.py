@@ -1926,6 +1926,19 @@ c.holds(
     round(1000 * P1**18) == 3
     and "of 1,000 gamblers only about three have anything left" in c.text,
 )
+WORLD_GDP = 1.17e14  # what the whole world produced in 2025, as in widgets/nkit.js
+c.prose(
+    r"Go on to <> years, and the average is more than everything that the whole world produced in 2025, its GDP of about \$<> trillion.",
+    math.ceil(math.log(WORLD_GDP) / math.log(EO)),
+    WORLD_GDP / 1e12,
+)
+c.holds(
+    "10.1: after 58 years about 50 of 8 billion hold anything, and nobody could pay them",
+    48 < 8e9 * P1**58 < 53
+    and 8e9 * EO**58 > WORLD_GDP
+    and "If 8 billion people played, about 50 of them would still hold anything"
+    in c.text,
+)
 c.prose(
     r"A January like 2013 multiplies it by $0.5 + 0.5 \times 4.29 = <>$.",
     0.5 + 0.5 * 4.29,
@@ -2656,7 +2669,7 @@ c.prose(
     about=True,
 )
 c.prose(
-    "After 18 years they are ahead with a chance of <>, and it takes about <> years until the chance is 95%. In the April game the lead was smaller. There it takes about <> years.",
+    "After 18 years they are ahead with a chance of <>. The chance goes to 1 as the years go on, but it takes about <> years until it is 95%. In the April game the lead was smaller. There it takes about <> years.",
     bell7(18, 1)[0],
     sure7(1),
     sure7(4),
@@ -2665,6 +2678,12 @@ c.prose(
 c.prose(
     "In 50 years you draw it at least once with a chance of <>.",
     1 - (17 / 18) ** 50,
+    about=True,
+)
+c.prose(
+    "If the believer's money grew as in the January game year after year, then after about <> years one dollar would be worth more than everything that the whole world produced in 2025, its GDP of about \\$<> trillion.",
+    math.log(WORLD_GDP) / np.log(test["believer", 1][0]).mean(),
+    WORLD_GDP / 1e12,
     about=True,
 )
 c.prose(

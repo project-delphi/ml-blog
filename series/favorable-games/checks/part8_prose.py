@@ -2279,6 +2279,15 @@ c.prose(
     caught(10000, 0.5, 0.52)[0],
 )
 c.holds(
+    "8.5: as the group grows, the chance goes to 1",
+    all(
+        caught(b, 0.5, 0.52)[0] > caught(a, 0.5, 0.52)[0]
+        for a, b in ((600, 2_000), (2_000, 10_000), (10_000, 20_000))
+    )
+    and caught(20_000, 0.5, 0.52)[1] < 1e-3
+    and says("As the group grows, the chance goes to 1."),
+)
+c.holds(
     "8.5: at 100 bets the 52% forecaster is caught hardly more often than a calibrated one",
     0 < caught(100, 0.5, 0.52)[0] - caught(100, 0.5, 0.5)[0] < 0.02,
 )
@@ -2368,6 +2377,12 @@ c.prose(
     r"Its top is at $\theta = <>$, where $\mu(\theta; \vec p) = <>$.", top, ten_mu(top)
 )
 c.prose(r"Past the top it falls, through 0 at a brink, $\theta = <>$.", edge)
+c.holds(
+    "8.6: on and on, the full bet goes to nothing, and half of it grows without end",
+    ten_mu(1.0) < 0 < ten_mu(0.5)
+    and "the full bet takes your money down to nothing, and half of it makes your money grow without end."
+    in c.text,
+)
 c.prose(
     "With the full bet it is <> after 10 bets, <> after 100, and $1.6 \\times 10^{-4}$ after 1,000. With half of it, it is <>, $1 - 3.1 \\times 10^{-4}$ and $1 - 1.0 \\times 10^{-27}$.",
     math.exp(r86[1, 10][0]),

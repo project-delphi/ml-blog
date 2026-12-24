@@ -216,6 +216,12 @@ c.holds(
     "11.1: nine won lays for a lost one is the same test as the growth rate",
     all((needed[k] < 9) == (mu(k, 0.9, 8 / 7) > 0) for k in needed),
 )
+c.holds(
+    "11.1: in the long run the first layer grows without end, and the second goes to nothing",
+    mu(0.2, 0.9, 8 / 7) > 0 > mu(0.4, 0.9, 8 / 7)
+    and "your money grows without end. In the second row it is not quite enough, and in the long run your money goes to nothing."
+    in c.text,
+)
 c.prose(
     "after 1,000 lays the gambler in the middle holds about two millionths of a cent of their dollar"
 )
