@@ -6,11 +6,16 @@ up. Decisions and their reasons go in `progress.md`. The plan of record is `next
 
 ## Now
 
-**The lighter pass is done** (approved by Ravi on 2026-12-24) and is PR #352, from the branch
-`feat/favorable-games-lighter`: one commit per part, with five fresh readers over Parts 2 to 11 and their findings
-worked in. Read "The lighter pass" at the end of this file before you edit a page: it has the page shape, the fixed
-words, and the claims that are not true. **Next:** the third job below, the distribution explorer, when Ravi asks for
-it. The series was published on 2026-12-22; the list that follows is how it got there.
+**The Fable round runs tonight** (Ravi, 2026-12-24, 14:17: "improve the hell out of the series … ship to live site in
+the next 8 hours at most"). Its slices, its branches and what each one shipped are under "The Fable round" at the end
+of this file. Each slice is one branch and one pull request, stacked on the one before, and the thread that started the
+round merges them.
+
+**The lighter pass is live** (Ravi on 2026-12-24: "Looks good"). It was PR #352, from the branch
+`feat/favorable-games-lighter`, head `26c1ea37`, reviewed in five rounds, and it was merged to `main` as `6f462ce9` at
+14:38 on 2026-12-24. Its `render` job never got a Mac runner at GitHub, so it went in on Ravi's word for that one
+merge. Read "The lighter pass" at the end of this file before you edit a page: it has the page shape, the fixed words,
+and the claims that are not true. The series was published on 2026-12-22; the list that follows is how it got there.
 
 The clarity pass (decision 18): rewrite Parts 1–6 and the landing page for a second-year
 computer science student at a middle-ranked university. Ravi: "The concepts should be
@@ -1485,3 +1490,27 @@ ever saw them.
   this coin", as on 5.1, 5.2 and 5.3. `check_nlab.mjs` asks this of every tile that turns a gap into tosses.
 - **The lesson.** Both numbers were right on the setting in which the lab opens, and wrong elsewhere. A check of a lab has to go
   over the whole range of its controls.
+
+## The Fable round (2026-12-24)
+
+Ravi, 14:17: "use a Fable 5.2 max agent to improve the hell out of the series until the Fable tokens are exhausted … ship to
+live site in the next 8 hours at most." The rule of the round: a change counts if a reader feels it. Everything is live by
+22:15, or is left on its branch and named.
+
+**How the list was made.** I read the landing page, 1.1 and 1.6 as a reader sees them, with their labs. The entrance reads
+well now (five readers gave 1.1 8/8/8), so it is last on the list. What is missing is what Ravi asked for on 2026-12-20 and
+never got, the "third job". After that, the pages with the lowest scores of the five fresh readers, which nobody has
+measured again. The slices, by what a reader gains for an hour of work:
+
+- [ ] **1. The distribution explorer** (the third job, first half). Branch `feat/favorable-games-explorer`. Pick a random
+      variable ($V$, $W$, $N_n$, $Z_n$, $S_n$, $L_n$, $\overline{W}_n$), set $n$, $p$, $o$ and $f$ with buttons, and see its
+      whole distribution with mean, median, mode, support, quartiles, variance, SD, coefficient of variation, skewness and
+      kurtosis, each with its formula in letters. It stands on the variables page, and 1.6, 2.4 and the landing page link to it.
+- [ ] **2. The skeptic's test** (the third job, second half): how do I notice that my chances are wrong? A skeptic bets
+      against your coin at the odds that you call fair. If you are right, the chance that the skeptic ever holds 20 times
+      their money is at most 1 in 20 (3.2 and 4.2 have the reason). A new page outside the numbers, with a lab.
+- [ ] **3. The three hardest pages, measured again and made lighter:** 7.5 (6/5/5), 10.8 (6/5/6), 5.4 (6/5/7). Fresh readers
+      before and after. Their cuts pay for the words of slice 2.
+- [ ] **4. The next group, the same way,** as far as the clock allows: 1.2, 2.4, 3.5, 5.3, 8.5, 10.6, 11.3 (all 7/5/x).
+- [ ] **5. One picture at a glance** on each page whose open text has none (count them first).
+- [ ] **6. The entrance,** only if a fresh reader finds a stumble on the landing page, 1.1 or 1.2.
