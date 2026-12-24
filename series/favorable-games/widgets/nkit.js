@@ -174,7 +174,7 @@ export const SPECS = {
   "1.1": {
     title: "As n grows: the mean, the middle, and the chances",
     note:
-      "Top: what a dollar becomes after n tosses, on a log scale: the mean, [1 + (p − q)f]^n, and the gambler in the middle, (1 + f)^(pn) × (1 − f)^(qn). The money axis fits the curves up to the n that you choose, so past it they leave through the top. The dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom, in the same colours: the chance that you end ahead of the dollar that you started with, and the chance that you end at or above the mean. The tosses run on a log scale.",
+      "Top: what a dollar becomes after n tosses, on a log scale: the mean, [1 + (p − q)f]^n, and the gambler in the middle, (1 + f)^(pn) × (1 − f)^(qn). The money axis fits the curves up to the n that you choose, so past it they leave through the top. Bottom, in the same colours: the chance that you end ahead of the dollar that you started with, and the chance that you end at or above the mean. The tosses run on a log scale.",
     n: { label: "Tosses, n", max: 10000, value: 100 },
     params: [P_SLIDER, F_SLIDER(0.1)],
     panels: [
@@ -508,7 +508,7 @@ SPECS["1.2"] = {
 SPECS["1.3"] = {
   title: "As n grows: Kelly against your stake, on the same tosses",
   note:
-    "Top: what a dollar becomes for the gambler in the middle, at the best stake f*(p) = p − q and at your stake, on a log scale. The money axis fits the curves up to the n that you choose, and the dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the chance that Kelly is ahead of you after n tosses, when you both bet on the same coin, and the chance that you are ahead of your start. The tosses run on a log scale.",
+    "Top: what a dollar becomes for the gambler in the middle, at the best stake f*(p) = p − q and at your stake, on a log scale. The money axis fits the curves up to the n that you choose. Bottom: the chance that Kelly is ahead of you after n tosses, when you both bet on the same coin, and the chance that you are ahead of your start. The tosses run on a log scale.",
   n: { label: "Tosses, n", max: 10000, value: 100 },
   params: [P_SLIDER, F_SLIDER(0.1, 0.95)],
   panels: [
@@ -553,7 +553,7 @@ SPECS["1.3"] = {
 SPECS["1.4"] = {
   title: "As n grows: growth pulls away from luck",
   note:
-    "Top: the gambler in the middle, e^(nμ), and the band of luck, e^(nμ ± σ√n), which holds about two gamblers in three, on a log scale. The dashed line is the starting dollar. The money axis fits the band up to the n that you choose, and the dotted line, once the band reaches it, is what the whole world produced in 2025. Bottom: the chance that you are behind where you started after n tosses. The tosses run on a log scale.",
+    "Top: the gambler in the middle, e^(nμ), and the band of luck, e^(nμ ± σ√n), which holds about two gamblers in three, on a log scale. The dashed line is the starting dollar. The money axis fits the band up to the n that you choose. Bottom: the chance that you are behind where you started after n tosses. The tosses run on a log scale.",
   n: { label: "Tosses, n", max: 10000, value: 100 },
   params: [P_SLIDER, F_SLIDER(0.2, 0.6)],
   panels: [
@@ -643,7 +643,7 @@ const aheadLimit = (P) =>
 SPECS["2.1"] = {
   title: "As n grows: any chance, any odds",
   note:
-    "Top: what a dollar becomes after n bets, on a log scale: the mean, [1 + (po − 1)f]^n, the gambler in the middle at your stake, e^(nμ(f; p, o)), and, dashed, the gambler in the middle at the best stake, f* = (po − 1)/(o − 1). The money axis fits the curves up to the n that you choose, and the dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the chance that you end ahead of the dollar that you started with, and the chance that you end at or above the mean. The bets run on a log scale.",
+    "Top: what a dollar becomes after n bets, on a log scale: the mean, [1 + (po − 1)f]^n, the gambler in the middle at your stake, e^(nμ(f; p, o)), and, dashed, the gambler in the middle at the best stake, f* = (po − 1)/(o − 1). The money axis fits the curves up to the n that you choose. Bottom: the chance that you end ahead of the dollar that you started with, and the chance that you end at or above the mean. The bets run on a log scale.",
   n: { label: "Bets, n", max: 10000, value: 100 },
   params: [PW_SLIDER, O_SLIDER, F_SLIDER(0.1, 0.95)],
   panels: [
@@ -698,7 +698,7 @@ const withStake = (P) => ({ ...P, f: stakeOf(P) });
 SPECS["2.2"] = {
   title: "As n grows: below the brink, at it, and past it",
   note:
-    "The stake is a multiple m of the best stake: m = 1 is the best stake, and m = 2 is twice it. Top: what a dollar becomes after n bets, on a log scale: the mean, the gambler in the middle at your stake, and, dashed, the gambler in the middle at the best stake. The money axis fits the curves up to the n that you choose, and the dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the chance that you end ahead of the dollar that you started with. The bets run on a log scale.",
+    "The stake is a multiple m of the best stake: m = 1 is the best stake, and m = 2 is twice it. Top: what a dollar becomes after n bets, on a log scale: the mean, the gambler in the middle at your stake, and, dashed, the gambler in the middle at the best stake. The money axis fits the curves up to the n that you choose. Bottom: the chance that you end ahead of the dollar that you started with. The bets run on a log scale.",
   n: { label: "Bets, n", max: 10000, value: 100 },
   params: [
     { ...PW_SLIDER, value: 0.6 },
@@ -815,7 +815,7 @@ const stakeSlider = (i, value) => ({ key: "f" + i, label: `Coin ${i}: stake, f${
 SPECS["2.3"] = {
   title: "As n grows: two coins in turn, a stake for each",
   note:
-    "Coin 1 is tossed first, then coin 2, then coin 1 again, and so on, both at even money. Top: what a dollar becomes after n tosses, on a log scale: the mean, the gambler in the middle at your two stakes, who wins a share p₁ of coin 1's tosses and p₂ of coin 2's, and, dashed, the gambler in the middle at each coin's best stake. The money axis fits the curves up to the n that you choose, and the dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the chance that you end ahead of the dollar that you started with. The tosses run on a log scale.",
+    "Coin 1 is tossed first, then coin 2, then coin 1 again, and so on, both at even money. Top: what a dollar becomes after n tosses, on a log scale: the mean, the gambler in the middle at your two stakes, who wins a share p₁ of coin 1's tosses and p₂ of coin 2's, and, dashed, the gambler in the middle at each coin's best stake. The money axis fits the curves up to the n that you choose. Bottom: the chance that you end ahead of the dollar that you started with. The tosses run on a log scale.",
   n: { label: "Tosses, n", max: 10000, value: 200 },
   params: [coinSlider(1, 0.6), stakeSlider(1, 0.2), coinSlider(2, 0.45), stakeSlider(2, 0)],
   panels: [
@@ -1008,7 +1008,7 @@ function fmtSignedDollars(v) {
 SPECS["3.4"] = {
   title: "As n grows: doubling the bet on credit",
   note:
-    "Every gambler bets $1 on heads at even money, doubles the bet after every loss, and stops at the first win. Top, in dollars on a log scale: what each gambler who is still losing owes, 2^n − 1; those debts shared over the whole crowd, q^n × (2^n − 1); and, dashed, the winnings shared over the whole crowd, 1 − q^n. The mean is the winnings minus the debts. The dotted line, once the debts reach it, is what the whole world produced in 2025. Bottom: the chance of still losing after n tosses, and, dashed, the chance of being $1 ahead. The tosses run on a log scale.",
+    "Every gambler bets $1 on heads at even money, doubles the bet after every loss, and stops at the first win. Top, in dollars on a log scale: what each gambler who is still losing owes, 2^n − 1; those debts shared over the whole crowd, q^n × (2^n − 1); and, dashed, the winnings shared over the whole crowd, 1 − q^n. The mean is the winnings minus the debts. Bottom: the chance of still losing after n tosses, and, dashed, the chance of being $1 ahead. The tosses run on a log scale.",
   n: { label: "Tosses, n", max: 1000, value: 10 },
   params: [{ key: "p", label: "Chance of heads, p", min: 0.3, max: 0.7, step: 0.01, value: 0.5, fmt: two }],
   panels: [
@@ -1146,7 +1146,7 @@ SPECS["3.2"] = {
       limit: (P) => (isKelly(P.f, P.p) ? (P.r <= 1 ? "stays 1" : "stays 0") : "goes to 0"),
     },
     {
-      label: "The most it gets, at any n up to 10,000",
+      label: "Largest chance after any one toss, up to 10,000",
       value: (n, P) => {
         const best = peakChance(P.f, P.p, P.r);
         return best.n ? `${fmtPeak(best.p)} at n = ${best.n.toLocaleString("en-US")}` : "0";
@@ -1868,7 +1868,7 @@ export function helperAt(n, f, p) {
 SPECS["5.6"] = {
   title: "As n grows: the interest, the helper and your ratio",
   note:
-    "You stake f on every toss of a coin at even money, Kelly stakes f*, and the helper stakes halfway between. Top, on a log scale: the three parts of the line in the typical game, the one with the middle number of heads. They are all the interest so far, the helper's ratio to Kelly, squared, and your ratio to Kelly, which is the second divided by the first. Dashed: the interest that is sure to come in, however the coin lands. Bottom: the chance that you are level with Kelly or ahead right after toss n. Dashed: the most that the chance can be that you ever are again, at any later toss. The tosses run on a log scale.",
+    "You stake f on every toss of a coin at even money, Kelly stakes f*, and the helper stakes halfway between. Top, on a log scale: the three parts of the equation in the typical game, the one with the middle number of heads. They are all the interest so far, the helper's ratio to Kelly, squared, and your ratio to Kelly, which is the second divided by the first. Dashed: the interest that is sure to come in, however the coin lands. Bottom: the chance that you are level with Kelly or ahead right after toss n. Dashed: the most that the chance can be that you ever are again, at any later toss. The tosses run on a log scale.",
   n: { label: "Tosses, n", max: N4, value: 1000 },
   params: [P3_SLIDER, F_SLIDER(0.3, 0.95)],
   panels: [
@@ -2305,7 +2305,7 @@ const fmtTosses = (v) => v.toLocaleString("en-US", { minimumFractionDigits: 2, m
 SPECS["6.1"] = {
   title: "As n grows: when Kelly's race is over",
   note:
-    "Kelly races from $1 to the goal. Top, on a log scale: Kelly's money in the middle game, (2p)^N × (2q)^(n − N) with the middle number of heads N, and the mean, [1 + (p − q)^2]^n. The flat dashed line is the goal, and the dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the chance that the race is over by toss n, and the chance that Kelly holds the goal or more at toss n. The first is larger, because a gambler who reached the goal earlier may have fallen back below it. The tosses run on a log scale.",
+    "Kelly races from $1 to the goal. Top, on a log scale: Kelly's money in the middle game, (2p)^N × (2q)^(n − N) with the middle number of heads N, and the mean, [1 + (p − q)^2]^n. The flat dashed line is the goal. Bottom: the chance that the race is over by toss n, and the chance that Kelly holds the goal or more at toss n. The first is larger, because a gambler who reached the goal earlier may have fallen back below it. The tosses run on a log scale.",
   n: { label: "Tosses, n", max: N6, value: 100 },
   params: [P6_SLIDER, GOAL_SLIDER(6)],
   panels: [
@@ -2360,7 +2360,7 @@ SPECS["6.2"] = {
   title: "As n grows: the bill when a referee stops the race",
   note:
     "Your gambler always stakes f on the 60% coin and races from $1 to the goal. A referee stops every race at toss n, whether it is over or not. Top, in tosses: the mean number of tosses that your gambler has made by then; the mean distance covered by then, divided by Kelly's speed μ*, where a race that is over counts with where it landed; and the mean sum of the shortfalls by then, divided by μ*. The first is always the sum of the other two. Bottom: the share of the crowd that is still racing at toss n, for your gambler and for Kelly. The tosses run on a log scale.",
-  n: { label: "The referee stops at toss n", max: N6, value: 500 },
+  n: { label: "The referee stops at toss n", max: N6, value: 10000 },
   params: [{ key: "f", label: "Your gambler always stakes", min: 0.1, max: 0.3, step: 0.01, value: 0.3, fmt: pct }, GOAL_SLIDER(6)],
   panels: [
     {
@@ -2569,7 +2569,7 @@ export function aboveLimit(p) {
 SPECS["6.5"] = {
   title: "As n grows: what looking at the goal can save",
   note:
-    "A race from $1 whose floor is n tosses: its goal is e to the power n μ*. No strategy needs fewer tosses on average than the floor. The solid line is how many tosses Kelly needs on top of it, which is Kelly's mean overshoot divided by μ*, and so the most that any strategy that looks at the goal can save. The dashed line is where it settles when the goal is far away. On the golden coin one tail takes back exactly two heads, and it never settles. The floors run on a log scale.",
+    "A race from $1 whose floor is n tosses: its goal is e to the power n μ*. No strategy needs fewer tosses on average than the floor. The solid line is how many tosses Kelly needs on top of it, which is Kelly's mean overshoot divided by μ*, and so the most that any strategy that looks at the goal can save. The dashed line is where it settles when the goal is far away. (On the coin with 80.9% heads one tail takes back exactly two heads, and it never settles.) The floors run on a log scale.",
   n: { label: "The floor, n tosses", axis: "the floor, n tosses", max: N64, value: 10 },
   params: [{ key: "c", label: "The coin's chance of heads", min: 0, max: COINS6.length - 1, step: 1, value: 1, fmt: (i) => fmtCoin(COINS6[i]) }],
   panels: [
@@ -2869,7 +2869,7 @@ const logTicketsBought = (n, x) => {
 SPECS["7.1"] = {
   title: "As n grows: the best chance before the bell",
   note:
-    "You hold x dollars, the goal is $1,000, and n tosses are left. Top: the best chance to hold $1,000 when the bell rings, which buys the likeliest tickets, those with the fewest tails. Bottom: the most tails that your tickets allow, as a share of the n tosses. The flat dashed line is the share of tails that the coin brings, q. The tosses left run on a log scale.",
+    "You hold x dollars, the goal is $1,000, and n tosses are left. Top: your best chance to hold $1,000 in time. You get it with the likeliest tickets, those with the fewest tails. Bottom: the most tails with which you always win, as a share of the n tosses. The flat dashed line is the share of tails that the coin brings, q. The tosses left run on a log scale.",
   n: { label: "Tosses left, n", axis: "tosses left, n", max: N7, value: 3 },
   params: [P7_SLIDER, X7_SLIDER],
   panels: [
@@ -2878,14 +2878,14 @@ SPECS["7.1"] = {
       kind: "lin",
       label: "share of the tosses",
       hlineOf: (P) => 1 - P.p,
-      series: [{ label: "the tails your tickets allow, ÷ n", colour: "c1", f: (n, P) => { const j = allowance(n, P.x).j; return j < 0 ? NaN : j / n; } }],
+      series: [{ label: "the tails with which you always win, ÷ n", colour: "c1", f: (n, P) => { const j = allowance(n, P.x).j; return j < 0 ? NaN : j / n; } }],
     },
   ],
   tiles: [
     { label: "A ticket costs", value: (n) => fmtCashLog(Math.log(GOAL7) - n * Math.LN2), limit: () => "goes to $0" },
     { label: "Tickets that your money buys", value: (n, P) => fmtCount(logTicketsBought(n, P.x)), limit: () => "grows without limit" },
     {
-      label: "The most tails that your tickets allow",
+      label: "The most tails with which you always win",
       value: (n, P) => fmtTails(allowance(n, P.x).j),
       limit: () => "closes in on half of the tosses",
     },
@@ -3109,7 +3109,7 @@ const raceStill8 = (lam) => raceLogs8(lam).every((x) => x === 0);
 SPECS["8.1"] = {
   title: "As n grows: how you split, race after race",
   note:
-    "Ada, Byte and Cobol win with the chances 0.5, 0.3 and 0.2, at odds of 2, 4 and 4. You choose the shares of your money on Ada and on Byte, and Cobol gets what is left; if the two add up to more than 100%, Byte gets what Ada leaves. Top: what a dollar becomes after n races, on a log scale: the mean, and the gambler in the middle, with whom every horse wins its share of the races. The dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the chance that you end ahead of the dollar that you started with. The races run on a log scale.",
+    "Ada, Byte and Cobol win with the chances 0.5, 0.3 and 0.2, at odds of 2, 4 and 4. You choose the shares of your money on Ada and on Byte, and Cobol gets what is left; if the two add up to more than 100%, Byte gets what Ada leaves. Top: what a dollar becomes after n races, on a log scale: the mean, and the gambler in the middle, with whom every horse wins its share of the races. Bottom: the chance that you end ahead of the dollar that you started with. The races run on a log scale.",
   n: { label: "Races, n", axis: "races, n", max: 10000, value: 100 },
   params: [
     { key: "a", label: "Share on Ada, λ₁", min: 0, max: 1, step: 0.01, value: 0.5, fmt: pct },
@@ -3420,7 +3420,7 @@ const NAMED83 = { 2: "an hour", 48: "a day", 336: "a week", 1440: "30 days" };
 SPECS["8.3"] = {
   title: "As n grows: stretches of n half-hours",
   note:
-    "Your 100 trees bet 27,263 times against the Market. A stretch is n bets in a row, and the lab looks at every stretch of n bets. Top: what a dollar became in the stretch in the middle, and in the worst stretch, on a log scale. The dashed line grows by the average step, 0.0310, in every bet. The dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the share of the stretches in which your money shrank, and what the bell curve says if every step were drawn from a bag, independently of the others. The half-hours run on a log scale.",
+    "Your 100 trees bet 27,263 times against the Market. A stretch is n bets in a row, and the lab looks at every stretch of n bets. Top: what a dollar became in the stretch in the middle, and in the worst stretch, on a log scale. The dashed line grows by the average step, 0.0310, in every bet. Bottom: the share of the stretches in which your money shrank, and what the bell curve says if every step were drawn from a bag, independently of the others. The half-hours run on a log scale.",
   n: { label: "Half-hours in a stretch, n", axis: "half-hours in a stretch, n", max: 25000, value: 336, stops: STOPS83, fmt: (n) => n.toLocaleString("en-US") + (NAMED83[n] ? `, ${NAMED83[n]}` : "") },
   params: [],
   panels: [
@@ -3484,7 +3484,7 @@ const E8_SLIDER = { key: "e", label: "The chance that you give the other side, 1
 SPECS["8.4"] = {
   title: "As n grows: right often, and too sure",
   note:
-    "The Market says 50% before every bet. You are right with the chance p, and you give the side that you believe in the chance g, so the other side gets 1 − g. A bet multiplies your money by 2g when you are right and by 2(1 − g) when you are wrong. Top: what a dollar becomes after n bets, for the gambler in the middle, as you bet (solid) and if you were calibrated, g = p (dashed). The dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the chance that you end ahead, in the same two ways. The bets run on a log scale.",
+    "The Market says 50% before every bet. You are right with the chance p, and you give the side that you believe in the chance g, so the other side gets 1 − g. A bet multiplies your money by 2g when you are right and by 2(1 − g) when you are wrong. Top: what a dollar becomes after n bets, for the gambler in the middle, as you bet (solid) and if you were calibrated, g = p (dashed). Bottom: the chance that you end ahead, in the same two ways. The bets run on a log scale.",
   n: { label: "Bets, n", axis: "bets, n", max: 100000, value: 10 },
   params: [R8_SLIDER, E8_SLIDER],
   panels: [
@@ -3612,7 +3612,7 @@ const T8_SLIDER = { key: "th", label: "Your share of the full bet, θ", min: 0, 
 SPECS["8.6"] = {
   title: "As n grows: the ten bets, with a share of the full bet",
   note:
-    "The ten bets of Part 8.4, played again and again: the Market says 80% for UP, UP comes 80% of the time, and the model gives 99.9% to its side and sees half of the DOWNs coming. You bet the share θ of what the model wants and keep the rest in your pocket. Top: what a dollar becomes after n bets, on a log scale: the mean, and the gambler in the middle, with whom each kind of bet comes its share of the time. The dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the chance that you end ahead. The bets run on a log scale.",
+    "The ten bets of Part 8.4, played again and again: the Market says 80% for UP, UP comes 80% of the time, and the model gives 99.9% to its side and sees half of the DOWNs coming. You bet the share θ of what the model wants and keep the rest in your pocket. Top: what a dollar becomes after n bets, on a log scale: the mean, and the gambler in the middle, with whom each kind of bet comes its share of the time. Bottom: the chance that you end ahead. The bets run on a log scale.",
   n: { label: "Bets, n", axis: "bets, n", max: 10000, value: 10 },
   params: [T8_SLIDER],
   panels: [
@@ -4748,7 +4748,7 @@ const S9_SLIDER = { key: "f", label: "Your stake, f", min: 0, max: 7, step: 0.02
 SPECS["9.7"] = {
   title: "As n grows: any stake against the holder, with days from the bag",
   note:
-    "Every day is drawn from the bag of 8,516 days, so you know your edge. Top: what a dollar becomes for the gambler in the middle, for you, the holder with 100% and the savings account, on a log scale. The dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the chance that you are ahead of the holder, and of the savings account, by the bell curve. The years run on a log scale.",
+    "Every day is drawn from the bag of 8,516 days, so you know your edge. Top: what a dollar becomes for the gambler in the middle, for you, the holder with 100% and the savings account, on a log scale. Bottom: the chance that you are ahead of the holder, and of the savings account, by the bell curve. The years run on a log scale.",
   n: { label: "Years, n", axis: "years, n", max: 1000, value: 34, stops: STOPS97, fmt: yearsFmt9(NAMED97) },
   params: [S9_SLIDER],
   panels: [
@@ -4838,7 +4838,7 @@ const NAMED101 = { 1: "a year", 18: "as many as the real Januaries", 58: "the me
 SPECS["10.1"] = {
   title: "As n grows: all in the option, or all in stocks, year after year",
   note:
-    "Every year is a slip drawn from the bag of the 18 Januaries from 2008 to 2025, independently of the other years, and you put all your money into the option, or all of it into stocks. Top: the mean of what a dollar becomes in the option and in stocks, and the gambler in the middle in stocks, on a log scale. The dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the chance that you still hold anything. The years run on a log scale.",
+    "Every year is a slip drawn from the bag of the 18 Januaries from 2008 to 2025, independently of the other years, and you put all your money into the option, or all of it into stocks. Top: the mean of what a dollar becomes in the option and in stocks, and the gambler in the middle in stocks, on a log scale. Bottom: the chance that you still hold anything. The years run on a log scale.",
   n: { label: "Years, n", axis: "years, n", max: 100, value: 1, stops: STOPS101, fmt: yearsFmt9(NAMED101) },
   params: [],
   panels: [
@@ -4880,7 +4880,7 @@ const fmtKelly10 = (v) => (v <= 0 ? "0%, no edge" : String(Number((v * 100).toPr
 SPECS["10.2"] = {
   title: "As n grows: a long shot, bet again and again",
   note:
-    "Every bet wins with the chance p, and then a dollar that you staked becomes o dollars; if it loses, the dollar is gone. You stake the share f of your money every time. Top: the mean of what a dollar becomes, the gambler in the middle, and the gambler in the middle at Kelly's stake, on a log scale. The dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the chance of being ahead of your starting dollar, and the chance that no bet has won yet. The bets run on a log scale.",
+    "Every bet wins with the chance p, and then a dollar that you staked becomes o dollars; if it loses, the dollar is gone. You stake the share f of your money every time. Top: the mean of what a dollar becomes, the gambler in the middle, and the gambler in the middle at Kelly's stake, on a log scale. Bottom: the chance of being ahead of your starting dollar, and the chance that no bet has won yet. The bets run on a log scale.",
   n: { label: "Bets, n", axis: "bets, n", max: 10000, value: 10 },
   params: [
     { key: "p", label: "Chance of a win, p", min: 0.01, max: 0.5, step: 0.01, value: 0.1, fmt: two },
@@ -5200,7 +5200,7 @@ const STOPS107 = [1, 2, 3, 5, 7, 10, 15, 18, 25, 34, 50, 75, 100, 150, 200, 300,
 SPECS["10.7"] = {
   title: "As n grows: the believer against the holder",
   note:
-    "Every coming year is drawn from the 18 years of the game that you choose, with the believer's split and the holder's result of that year. Top: what a dollar becomes for the believer in the middle and for the holder in the middle, on a log scale. The dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the chance that the believer is ahead of the holder, by the bell curve, and the chance of at least one year in which the believer loses more than half. The years run on a log scale.",
+    "Every coming year is drawn from the 18 years of the game that you choose, with the believer's split and the holder's result of that year. Top: what a dollar becomes for the believer in the middle and for the holder in the middle, on a log scale. Bottom: the chance that the believer is ahead of the holder, by the bell curve, and the chance of at least one year in which the believer loses more than half. The years run on a log scale.",
   n: { label: "Years, n", axis: "years, n", max: 1000, value: 18, stops: STOPS107, fmt: yearsFmt9({ 18: "as long as the test" }) },
   params: [{ key: "g", label: "The game starts in", min: 0, max: 3, step: 1, value: 0, fmt: (i) => GAMES10[i][0] }],
   panels: [
@@ -5248,7 +5248,7 @@ export const noLossYet11 = (n, p) => chanceFromLog(n * Math.log1p(-p));
 SPECS["11.1"] = {
   title: "As n grows: the lay of a long shot, again and again",
   note:
-    "The long shot wins with the chance p. You lay it at the lay odds: a dollar that you put up as liability becomes lay odds / (lay odds − 1) dollars if the long shot loses, and nothing if it wins. You put up the share f of your money every time. Top: the mean of what a dollar becomes, the gambler in the middle, and the gambler in the middle at Kelly's share, on a log scale. The dotted line, once the curves reach it, is what the whole world produced in 2025. Bottom: the chance of being ahead of your starting dollar, and the chance that you have won every lay so far. The bets run on a log scale.",
+    "The long shot wins with the chance p. You lay it at the lay odds: a dollar that you put up as liability becomes lay odds / (lay odds − 1) dollars if the long shot loses, and nothing if it wins. You put up the share f of your money every time. Top: the mean of what a dollar becomes, the gambler in the middle, and the gambler in the middle at Kelly's share, on a log scale. Bottom: the chance of being ahead of your starting dollar, and the chance that you have won every lay so far. The bets run on a log scale.",
   n: { label: "Bets, n", axis: "bets, n", max: 10000, value: 10 },
   params: [
     { key: "p", label: "Chance that the long shot wins, p", min: 0.01, max: 0.5, step: 0.01, value: 0.1, fmt: two },

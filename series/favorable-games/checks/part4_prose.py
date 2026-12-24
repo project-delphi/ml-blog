@@ -152,7 +152,7 @@ c.prose("The tree of a game with fifteen tosses ends in <> boxes", 2**15)
 c.prose(
     r"p \times x\,\frac{1 + f}{2p} + q \times x\,\frac{1 - f}{2q} = x\,\Bigl[\tfrac12 (1 + f) + \tfrac12 (1 - f)\Bigr] = x ."
 )
-c.prose(r"A fold gives $x\,[1 + (p - q)f]$.")
+c.prose(r"A fold gives $x\,[p(1 + f) + q(1 - f)] = x\,[1 + (p - q)f]$.")
 c.holds(
     "4.1: with an edge the stake drops out, and without one a fold never raises the mean",
     all(
@@ -927,7 +927,7 @@ c.prose(
 c.prose("That is about \\$<> each.", 92 / 8)
 c.holds("4.1: \\$11.50 is close to the exact loss", abs(92 / 8 - loss100) < 0.1)
 c.prose(
-    "In a long game of $n$ tosses the chance of no win is about $0.8/\\sqrt n$, so it halves when the game gets four times as long."
+    "In a long game, four times as many tosses cut the chance of no win in half.^[In a long game of $n$ tosses it is about $0.8/\\sqrt n$."
 )
 won55 = quitter(0.55, 100)
 
@@ -1239,6 +1239,14 @@ c.holds(
         rivals["30%"][0][10000][m] - rivals["30%"][0][1000][m] > 0.01
         and rivals["30%"][0][10000][m] > rivals["50%"][0][4000][m]
         for m in (1, 2, 3)
+    ),
+)
+c.holds(
+    "4.3, 4.5: the first purchase is the last in at least half of the games",
+    all(climbs(f, 0.5, 4000)[0][4000][1] <= 0.5 for f in (0.05, 0.1, 0.3, 0.5, 0.8))
+    and all(
+        "at least half of the games" in Checker(slug).raw
+        for slug in ("favorable-games-the-trader", "favorable-games-press-play-4")
     ),
 )
 all_in = climbs(1.0, 0.5, 200)

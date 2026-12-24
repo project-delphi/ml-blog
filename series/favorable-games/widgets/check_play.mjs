@@ -297,16 +297,16 @@ const summary = (p, o, f) => P.betSummary(p, o, f);
 {
   const L = lab("part6", {});
   ok(L.tosses(1, 2).every((x) => x === "a halving") && prints(Math.exp(L.you("S", 2)), "0.25"), "part 6: two halvings, $0.25");
-  ok(L.you("T", 500) === 9 && Number.isNaN(L.you("T", 8)), "part 6: you arrive on play 9");
-  ok(count(L, "T", 1, (v) => !Number.isNaN(v)) === 65 && Math.max(...L.sim.values[3].map((path) => path[500])) === 21, "part 6: 65 on the first play, the last on play 21");
+  ok(L.you("T", 100) === 9 && Number.isNaN(L.you("T", 8)), "part 6: you arrive on play 9");
+  ok(count(L, "T", 1, (v) => !Number.isNaN(v)) === 65 && Math.max(...L.sim.values[3].map((path) => path[100])) === 21, "part 6: 65 on the first play, the last on play 21");
   ok(near(L.theory("T", 1).mean, 3, 1e-9) && near(L.theory("T", 1).variance, 24, 1e-9), "part 6: T(2) has the mean 3 and the variance 24");
   const X = lab("part6", { d: 10 });
-  const all = X.sim.values[3].map((path) => path[500]);
-  ok(Math.min(...all) === 10 && Math.max(...all) === 84 && X.you("T", 500) === 58, "part 6: ten doublings, first on 10, last on 84, you on 58");
-  ok(prints(X.crowd("T", 500).mean, "26.8") && near(X.theory("T", 1).mean, 30, 1e-9) && near(X.theory("T", 1).variance, 240, 1e-9), "part 6: the average 26.8 against 30, variance 240");
-  const d = sweep("part6", "d", "T", 500);
+  const all = X.sim.values[3].map((path) => path[100]);
+  ok(Math.min(...all) === 10 && Math.max(...all) === 84 && X.you("T", 100) === 58, "part 6: ten doublings, first on 10, last on 84, you on 58");
+  ok(prints(X.crowd("T", 100).mean, "26.8") && near(X.theory("T", 1).mean, 30, 1e-9) && near(X.theory("T", 1).variance, 240, 1e-9), "part 6: the average 26.8 against 30, variance 240");
+  const d = sweep("part6", "d", "T", 100);
   ok(d.every((r) => near(r.formula, 3 * r.v, 1e-9)), "part 6, doublings sweep: the mean is 3d");
-  const p = sweep("part6", "p", "T", 500, { d: 10 });
+  const p = sweep("part6", "p", "T", 100, { d: 10 });
   ok(prints(at(p, 0.9).formula, "12.5") && near(at(p, 0.6).formula, 50, 1e-9) && Number.isNaN(at(p, 0.5).formula), "part 6, chance sweep: 12.5, 50, and no mean at 0.5");
 }
 

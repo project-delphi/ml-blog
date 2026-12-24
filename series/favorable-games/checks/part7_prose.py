@@ -288,8 +288,29 @@ c.holds(
 c.prose("**After a head** you hold \\$<>, with two tosses left.", 350)
 c.prose("The nearest one is \\$500, so you bet \\$<>.", 150)
 c.prose(
-    "After a tail you hold \\$<> with one toss left, and that is not enough any more.",
+    "After a tail you hold \\$<> with one toss left. A ticket costs \\$<> now, so the game is lost, and you keep your \\$<>.",
     200,
+    GOAL // 2,
+    200,
+)
+c.holds(
+    "with less than the price of a ticket no bet gets there, and with a ticket's price one does",
+    all(
+        (by_trying(m, n, step=25) > 0) == (m * 2**n >= GOAL)
+        for n in range(1, 4)
+        for m in range(0, GOAL, 25)
+    )
+    and "if your money doesn't pay for a single ticket, no bet can take you to the goal any more"
+    in c.text,
+)
+c.prose(
+    "\\$<> are in the three tickets that begin with a head, and \\$<> are in the one that begins with a tail.",
+    375,
+    125,
+)
+c.holds(
+    "7.2: $375 is half of $750, and $125 is half of $250",
+    2 * 375 == 750 and 2 * 125 == 250 and 375 + 125 == 500,
 )
 c.holds(
     "the bets from $300",
@@ -371,6 +392,17 @@ c.holds(
 c.prose(
     "Its triangles are \\$<>, \\$<> and \\$<> wide",
     *np.diff([0, *map(float, stones(2))]),
+)
+c.prose(
+    "So you pay \\$<> for the one ticket without a tail, \\$<> for the two tickets with one tail, and \\$<> for the one with two.",
+    *(comb(2, t) * GOAL / 4 for t in range(3)),
+)
+c.holds(
+    "from five tosses on every triangle is lower than the tallest with three",
+    all(max(np.diff([0, *map(float, stones(n - 1))])) / 2 < 250 for n in range(4, 40))
+    and max(np.diff([0, *map(float, stones(4))])) / 2 == 187.5
+    and "Now there are five triangles in place of three, and the tallest one is lower."
+    in c.text,
 )
 widths = np.diff([0, *map(float, stones(5))])
 c.holds(
@@ -468,8 +500,15 @@ c.holds(
     ),
 )
 c.prose(
-    r"Up to \$50 your chance is <>, and from \$200 on it is <> again. In between it is only <>.",
-    *(with_bet(300, b) for b in (50, 200, 100)),
+    r"Up to \$50 your chance is <>, with the tickets HHH and THH. In between it is only <>. And from \$200 on it is <> again, because then you own two tickets that begin with a head.",
+    *(with_bet(300, b) for b in (50, 100, 200)),
+)
+c.holds(
+    "the game: from $200 on both tickets begin with a head",
+    all(
+        (300 + b) * 2**2 // GOAL == 2 and (300 - b) * 2**2 // GOAL == 0
+        for b in range(200, 301)
+    ),
 )
 c.holds(
     "the game: from $300, every bet in steps of $10",
@@ -685,6 +724,13 @@ c.holds(
     and "about three times its usual bad luck, and that happens in only about one game out of a thousand."
     in c.text,
 )
+c.prose(
+    "From 100 to 1,000 tosses the cushion goes from <> tails to <>. That is about one more tail for every <> tosses.",
+    race(0.6, 100)[2] - 40,
+    race(0.6, 1000)[2] - 400,
+    900 / (race(0.6, 1000)[2] - 400 - (race(0.6, 100)[2] - 40)),
+    about=True,
+)
 cushion = {n: race(0.6, n)[2] - 0.4 * n for n in (1000, 10_000, 100_000)}
 c.holds(
     "the cushion grows roughly in step with the tosses",
@@ -718,7 +764,7 @@ def for_good(chances, level=0.98):
 
 ON60 = on_curve(0.6, 300)
 ENOUGH = {}
-for row, p in zip(c.table("tbl-enough")[:3], (0.7, 0.6, 0.55), strict=True):
+for row, p in zip(c.table("tbl-three-rules")[:3], (0.7, 0.6, 0.55), strict=True):
     f = 2 * p - 1
     most = round(45 / f**2)
     ENOUGH[p] = [
@@ -727,13 +773,41 @@ for row, p in zip(c.table("tbl-enough")[:3], (0.7, 0.6, 0.55), strict=True):
         for_good(on_curve(p, most)),
     ]
     c.holds(
-        f"tbl-enough {p:.0%}: the coin and Kelly's stake",
+        f"tbl-three-rules {p:.0%}: the coin and Kelly's stake",
         row[:2] == [f"{p:.0%} of the time", f"{f:.0%}"],
     )
-    c.holds(f"tbl-enough {p:.0%}: {ENOUGH[p]}", [num(x) for x in row[2:]] == ENOUGH[p])
+    c.holds(
+        f"tbl-three-rules {p:.0%}: {ENOUGH[p]}",
+        [num(x) for x in row[2:]] == ENOUGH[p],
+    )
 c.holds(
-    "tbl-enough: the rule of thumb",
-    c.table("tbl-enough")[3]
+    "Kelly who plays on needs about twice as many tosses, the best plan less than half as many",
+    all(
+        1.95 < on / stop < 2.25 and best / stop < 0.5
+        for best, stop, on in ENOUGH.values()
+    )
+    and "Kelly who plays on needs about twice as many tosses as Kelly who stops, and the best plan needs less than half as many"
+    in c.text,
+)
+for row, p in zip(c.table("tbl-enough"), (0.7, 0.6, 0.55), strict=True):
+    f = 2 * p - 1
+    c.holds(
+        f"tbl-enough {p:.0%}: the coin, Kelly's stake and the tosses",
+        row[:2] == [f"{p:.0%} of the time", f"{f:.0%}"] and num(row[2]) == ENOUGH[p][1],
+    )
+    square, asks = re.fullmatch(r"\$10/([\d.]+) = ([\d.,{}]+)\$", row[3]).groups()
+    c.holds(
+        f"tbl-enough {p:.0%}: the rule of thumb",
+        abs(float(square) - f**2) < 1e-12
+        and abs(float(asks.replace("{,}", "")) - 10 / f**2) < 1e-9,
+    )
+c.prose(
+    r"For the 60% coin that is $231 \times 0.2^2 = <>$. The other two rows give <> and <>.",
+    *(ENOUGH[p][1] * (2 * p - 1) ** 2 for p in (0.6, 0.7, 0.55)),
+)
+c.holds(
+    "tbl-three-rules: the rule of thumb",
+    c.table("tbl-three-rules")[3]
     == [
         "the rule of thumb",
         "$f^*$",
@@ -743,7 +817,7 @@ c.holds(
     ],
 )
 c.holds(
-    "tbl-enough: from row to row about four times as many tosses",
+    "tbl-three-rules: from row to row about four times as many tosses",
     all(
         abs(b / a - 4) < 0.35
         for p_, q_ in ((0.7, 0.6), (0.6, 0.55))
@@ -763,8 +837,9 @@ for p in (0.51, 0.52, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.9, 0.95):
         all(ask >= for_good(curve) for ask, curve in zip(asks, curves)),
     )
 c.prose(
-    r"so $10/f^{*2}$ is $10/0.04 = <>$ tosses. On the 55% coin it is <>, and on the 51% coin it is <>.",
-    *(round(10 / f**2, 6) for f in (0.2, 0.1, 0.02)),
+    "On the 51% coin Kelly stakes only <>, and the rule asks for <> tosses.",
+    0.02,
+    round(10 / 0.02**2, 6),
 )
 c.prose(
     r"On the 60% coin it takes <> tosses from \$250, and <> from \$100.",
@@ -891,10 +966,11 @@ c.prose(
     about=True,
 )
 c.prose("The likeliest of them is <>, and it has a chance of <>.", 40, pmf[100])
-grown = math.exp(1000 * (0.6 * math.log(1.2) + 0.4 * math.log(0.8)))
-c.holds(
-    f"Kelly's money typically grows more than 500 million times: {grown:.3g}",
-    5e8 < grown < 6e8 and "more than 500 million times" in c.text,
+from_a_dollar = binom.cdf(kelly_allowance(math.log(1000), 1000), 1000, 0.4)
+c.prose(
+    "With 1,000 tosses left a single dollar takes Kelly to the goal in <> games out of 100.",
+    100 * from_a_dollar,
+    about=True,
 )
 c.prose("between the two allowances: <>, then <>, then <>.", *hard.values())
 c.prose("gets much less likely: <>, then <>, then <>.", *pmf.values())
@@ -915,17 +991,25 @@ c.holds(
     "ten and a hundred numbers share most of the chance", min(inside, shared) > 0.66
 )
 c.prose(
-    "To be allowed 4,000 tails as well, Kelly would need <> times as much money.",
-    need[10_000],
+    "A number of 4,000 tails has a chance of <>, so <> of Kelly's money is in the tickets with 4,000 tails.",
+    pmf[10_000],
+    pmf[10_000],
+)
+c.prose(
+    "So Kelly could pay it too with $1/0.0081 \\approx <>$ times as much money as the best plan.",
+    1 / 0.0081,
     about=True,
 )
 c.prose("$1.2/0.8 = <>$", 1.5)
 c.prose(
-    "ten tails less make them $1.5^{10} \\approx <>$ times as rich.",
-    1.5**10,
+    "and <> tails less make them $1.5^{12} \\approx <>$ times as rich. So Kelly's allowance is at most <> tails smaller. (Counted out, it is <>.)",
+    12,
+    1.5**12,
+    12,
+    hard[10_000],
     about=True,
 )
-c.holds("nine would not do", 1.5**9 < need[10_000] < 1.5**10)
+c.holds("nine tails would not do", 1.5**9 < need[10_000] < 1.5**10)
 c.prose(
     r"With 100 tosses from \$500 it is <> tails, where the best plan is allowed <>.",
     race(0.6, 100)[2],
@@ -947,9 +1031,14 @@ worst = max(
     for m in range(50, 5000)
 )
 c.prose(
-    "With 100 tosses the worst start is about \\$<>. There the best plan is allowed <> tails, and sometimes 42. The best chance is <>, and Kelly has <>.",
+    "With 100 tosses it is about \\$<>, where the best plan is allowed <> tails and Kelly <>.",
     worst[1],
     best_from(F(round(10 * worst[1]), 10), 100)[0],
+    kelly_allowance(math.log(1000 / worst[1]), 100),
+    about=True,
+)
+c.prose(
+    "The best chance there is <>, and Kelly has <>.",
     kelly_from(worst[1], 100)
     + dp.sup_gap(0.6, 100),  # at the worst start itself, not 10 cents off
     kelly_from(worst[1], 100),
@@ -994,24 +1083,13 @@ c.prose(
 
 # the second box
 c.prose(
-    "get <> of Kelly's money, because that is the chance of 4,000 tails", pmf[10_000]
-)
-c.prose(
-    "So Kelly needs at most $1/0.0081 \\approx <>$ times as much money as the best plan. (The true number is <>,",
-    1 / 0.0081,
+    "So Kelly needs at most about $\\sqrt n/0.81 = <> \\sqrt n$ times as much money as the best plan. (For 10,000 tosses that is <> times. Counted out, <> times are enough.)",
+    1 / 0.81,
+    100 / 0.81,
     need[10_000],
     about=True,
 )
 c.holds("which is right without rounding too", abs(1 / pmf[10_000] - 123) < 0.5)
-c.prose(
-    "<> tails less make them $1.5^{12} \\approx <>$ times as rich. That is more than <>. So Kelly's allowance is at most <> tails smaller than 4,000. (The true number is <>.)",
-    12,
-    1.5**12,
-    1 / pmf[10_000],
-    12,
-    hard[10_000],
-    about=True,
-)
 c.holds("eleven tails would not do", 1.5**11 < 1 / pmf[10_000] < 1.5**12)
 c.prose("for 10,000 tosses it gives $0.81/100 = <>$", 0.0081)
 c.prose("$\\sqrt n$ gets about <> times as large", math.sqrt(10))
@@ -1099,12 +1177,13 @@ c.prose(
     10 / 0.5**2,
 )
 c.prose(
-    r"Kelly stakes $f^* = 0.65 - 0.35 = <>$. So the rule of thumb asks for $10/0.09 = <>$ tosses. If you play on until the bell rings, it is twice as many, <>. (A program says that <> and <> are enough.)",
+    r"On the 65% coin Kelly stakes $f^* = 0.65 - 0.35 = <>$. So the rule of thumb asks for $10/0.09 = <>$ tosses. On the 52% coin Kelly stakes only <>, and the rule asks for $10/0.0016 = <>$. (A program says that <> and <> are enough.)",
     0.3,
     10 / 0.09,
-    20 / 0.09,
+    0.04,
+    10 / 0.0016,
     for_good(stop_curve(0.65, 500, 400)),
-    for_good(on_curve(0.65, 400)),
+    for_good(stop_curve(0.52, 500, 9000)),
     about=True,
 )
 c.prose(

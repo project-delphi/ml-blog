@@ -137,7 +137,12 @@ function all8(g) {
     const want = b <= 50 || b >= 200 ? "36.0%" : "21.6%";
     ok(percent(G.chanceNow(three, b)) === want, `$300, a bet of $${b}: ${percent(G.chanceNow(three, b))}`);
   }
-  says("Up to \\$50 your chance is 36.0%, and from \\$200 on it is 36.0% again. In between it is only 21.6%.");
+  says("Up to \\$50 your chance is 36.0%, with the tickets HHH and THH. In between it is only 21.6%. And from \\$200 on it is 36.0% again, because then you own two tickets that begin with a head.");
+  for (const b of [200, 250, 300]) {
+    const mine = G.owned(three, b);
+    ok(mine.length === 2 && mine.every((s) => s.startsWith("H")), `$300, a bet of $${b}: ${mine.join(" and ")}`);
+  }
+  for (const b of [0, 50]) ok(G.owned(three, b).sort().join() === "HHH,THH", `$300, a bet of $${b}: HHH and THH`);
   says("You have three tosses to get from \\$500 to \\$1,000.");
 }
 

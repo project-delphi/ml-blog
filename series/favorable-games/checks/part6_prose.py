@@ -1223,7 +1223,8 @@ c.holds(
     and 1 + F(2, 3) * 2 + F(1, 3) * (3 + 5) == 5
     and 28 - F(36 - 28, 2) == 24
     and Rc.hayes_threshold_T(F(14, 36), F(26, 36)) == 5
-    and r"$1 + \frac13 \times 3 = 2$ plays, and \$14 take 5" in c.raw,
+    and r"and that takes 3 plays. So \$28 takes $1 + \frac13 \times 3 = 2$ plays."
+    in c.raw,
 )
 c.holds(
     "6.4: below $12 the bet to the goal is more than you have",
@@ -1549,14 +1550,14 @@ c.holds(
     abs(r20["covered"][500] / mu - r20["sofar"][500]) < 1e-9,
 )
 c.prose(
-    "At toss 500 about three in four gamblers are still racing (<>), and the bill reads $<> = <> + <>$",
-    r30["still"][500],
+    "the referee at toss 500 finds $<> = <> + <>$. (Slide $n$ to 500 in the lab, and you can read it there. About three in four gamblers are still racing then, <>.)",
     r30["sofar"][500],
     r30["covered"][500] / mu,
     r30["shorts"][500] / mu,
+    r30["still"][500],
 )
 c.prose(
-    "Now practically everybody has arrived, and it reads $<> = <> + <>$.",
+    "At 30% the bill reads $<> = <> + <>$: tosses, distance and shortfalls.",
     r30["sofar"][10_000],
     r30["covered"][10_000] / mu,
     r30["shorts"][10_000] / mu,
@@ -1822,9 +1823,10 @@ c.prose(
     1 - fs11[5],
 )
 c.holds(
-    "6.4: from $3 it takes at least four more plays",
-    still11[5] < still11[4] == still11[1]
-    and "from there it takes at least four more plays" in c.text,
+    "6.4: from $3 one more play can't take you to $36, and with the rule it takes four",
+    3 + 2 * 3 < 36
+    and still11[5] < still11[4] == still11[1]
+    and "one more play can't take you to $36" in c.text.replace("\\$", "$"),
 )
 c.prose(
     "It is <> for \\$5, and more for every other bet. With <> and <>, \\$3 and \\$4 beat every threshold rule as well.",
@@ -1914,7 +1916,7 @@ c.prose(
     k100 / (100 + k100),
     k1000 / (1000 + k1000),
 )
-c.prose("The dashed line shows where Kelly settles, at <>.", settle6 / mu)
+c.prose("The dashed line shows where they settle, at <>.", settle6 / mu)
 c.prose(
     "But Kelly's speed is only a quarter of what it was. At a floor of 1,000 tosses Kelly is <> above it.",
     kelly_above(1000, 0.55),

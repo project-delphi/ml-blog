@@ -522,7 +522,7 @@ holds(
 )
 for sentence in (
     "At the best stake, a win grows your money by exactly your edge.",
-    "Doubling the stake doubles the gain and quadruples the drag.",
+    "Doubling the stake doubles the gain and about quadruples the drag.",
     "A strategy's growth rate is the average of the growth rates of its bets.",
 ):
     appears(sentence)
@@ -1199,7 +1199,7 @@ c.prose(
     mu(best(0.6, odds5), 0.6, odds5),
 )
 c.prose(
-    "took about <> tosses to double their money, and now they take about <>.",
+    "That took the gambler in the middle about $0.693/0.0201 = <>$ tosses, and now it takes about <>.",
     ln(2) / mu(0.2, 0.6),
     ln(2) / mu(best(0.6, odds5), 0.6, odds5),
     about=True,
@@ -1239,6 +1239,33 @@ c.holds(
     two_ahead(10000, 0.6, 0.2, 0.45, 0.0) > 0.99
     and two_ahead(10000, 0.6, 0.05, 0.45, 0.05) > 0.99
     and two_ahead(10000, 0.6, 0.2, 0.45, 0.2) < 0.01,
+)
+# the fresh reader's points (notes/reviews-2026-12-24/parts-2-3.md)
+c.prose("Doubling your money adds $\\log 2 = <>$ to its log.", ln(2))
+c.prose(
+    "(The break-even chance of <> is enough only for a tiny stake. The swings of a 10% stake cost you the other <> points.)",
+    1 / 3,
+    100 * (ln(1 / 0.9) / ln(1.2 / 0.9) - 1 / 3),
+)
+c.holds(
+    "... a stake of 1% needs hardly more than that",
+    ln(1 / 0.99) / ln(1.02 / 0.99) < 0.337,
+)
+# the lab of 2.2, step 2: how high the sheet stands over the surface, on the lab's map
+ratio = [
+    (best(p / 100, o / 20), crit(p / 100, o / 20))
+    for p in range(5, 96)
+    for o in range(21, 101)
+    if p / 100 * o / 20 - 1 > 0.01
+]
+c.holds(
+    "where the surface is low, the sheet stands about twice as high",
+    all(1.8 < b / f < 2.2 for f, b in ratio if f < 0.3)
+    and sum(f < 0.3 for f, b in ratio) > 800,
+)
+c.holds(
+    "... and where it is high there is no room for that",
+    all(b / f < 1.65 for f, b in ratio if f > 0.6) and all(b < 1 for f, b in ratio),
 )
 rows.extend(c.results)
 print(f"notation pass and lighter pass: {sum(c.results)}/{len(c.results)}")

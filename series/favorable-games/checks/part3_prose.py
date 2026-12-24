@@ -421,7 +421,8 @@ c.holds(
     0.6 * MU[0.1] + 0.4 * MU[0.4] < MU[0.2],
 )
 c.prose(
-    "At a stake of 50% that is $<> - <> = <>$ a toss, on average.",
+    "A stake of 50% has a growth rate of <>, so that is $<> - <> = <>$ a toss, on average.",
+    0.6 * math.log(1.5) + 0.4 * math.log(0.5),
     0.6 * math.log(1.5) + 0.4 * math.log(0.5),
     0.6 * math.log(1.2) + 0.4 * math.log(0.8),
     0.6 * math.log(1.25) + 0.4 * math.log(0.625),
@@ -770,11 +771,6 @@ c.prose(
     2**5 - 1,
     about=True,
 )
-c.prose(
-    "After one toss they are <> gamblers who owe 1 dollar and <> who are 1 dollar ahead.",
-    500,
-    500,
-)
 c.prose("The ratio is <> or nothing, so nothing is wasted.", 2.5**2)
 c.prose(
     "The rival's system would cost $4 \\times 0.3 = <>$, and the budget is 1.", 4 * 0.3
@@ -928,13 +924,13 @@ c.cell(
     row["The part of the mean that they hold"][2].split()[0],
 )
 c.prose(
-    "After 100 tosses <> of them hold as much as Kelly or more, and those few hold <> of the mean.",
+    "After 100 tosses <> of them hold as much as Kelly or more. Add up the ratios of the whole crowd, and those few have <> of the sum.",
     at_least(100, 0.5),
     at_least(100, 0.5, coin=0.75),
     about=True,
 )
 c.prose(
-    "After 1,000 tosses it is about one gambler in seven million, and still they hold nearly all of it."
+    "After 1,000 tosses it is about one gambler in seven million, and still they have nearly all of it."
 )
 c.holds(
     "3.3: it takes longer when the stake is close to 20%",
@@ -1147,7 +1143,9 @@ c.holds(
 )
 c.holds("3.1 tbl-n: the cells say so", "0.995^n" in cells[2] and "0.947^n" in cells[3])
 c.prose(
-    "The mean of the crowd's money is <> times the mean of Kelly's money.",
+    "Every toss multiplies the mean of the crowd's money by <>, and the mean of Kelly's money by <>. After 100 tosses that makes $(1.10/1.04)^{100} = <>$ times the mean of Kelly's money.",
+    0.6 * 1.5 + 0.4 * 0.5,
+    0.6 * 1.2 + 0.4 * 0.8,
     (1.1 / 1.04) ** 100,
     about=True,
 )
@@ -1163,12 +1161,6 @@ c.holds(
 c.holds(
     "3.1: below Kelly's stake the mean in dollars looks worse than the middle",
     (1.02 / 1.04) ** 100 < math.exp(100 * r10),
-)
-c.prose(
-    "Your mean is ×<> Kelly's mean, the mean of your ratio is 1, and the gambler in the middle holds ×<> Kelly's money.",
-    (1.1 / 1.04) ** 100,
-    math.exp(100 * r50),
-    about=True,
 )
 says_sci("Your mean is now ", (1.1 / 1.04) ** 1000, " times Kelly's")
 says_sci("holds ", math.exp(1000 * r50), " times as much as Kelly")
@@ -1232,7 +1224,7 @@ c.holds(
         "after 10 tosses",
         "after 100 tosses",
         "after 1,000 tosses",
-        "the most it ever gets, and when",
+        "the largest chance after any one toss, and when",
         "as $n$ grows",
     ],
 )
@@ -1286,13 +1278,13 @@ c.holds(
 )
 c.prose("After the fifth toss their ratio is $(5/3)^5 = <>$ or 0", (5 / 3) ** 5)
 c.prose(
-    "The bound is 0.1, and the chance is <>. The most it ever gets is <>, after <> tosses.",
+    "The bound is 0.1, and the chance is <>. Slide $n$, and watch the line climb to its peak of <> after <> tosses, and then fall out of the picture.",
     at_least(100, 0.5, 10),
     *peaks[0.5],
 )
 c.prose("ten heads in a row only make $1.25^{10} = <>$.", 1.25**10)
 c.prose(
-    "After <> tosses it is <>, and that is the most it ever gets. After 100 tosses it is <>, and after 1,000 tosses it is about one in twenty million.",
+    "After <> tosses it is <>, and at no other toss is it larger. After 100 tosses it is <>, and after 1,000 tosses it is about one in twenty million.",
     peaks[0.5][1],
     peaks[0.5][0],
     at_least(100, 0.5, 10),
@@ -1303,18 +1295,45 @@ c.holds(
     all(at_least(n, 0.5, 10) == 0 for n in range(1, 11)) and at_least(11, 0.5, 10) > 0,
 )
 c.holds("3.2 step 1: zero after ten tosses", at_least(10, 0.5, 10) == 0)
-says_sci(
-    "The chance is ", at_least(1000, 0.5, 10), ", and the solid line has left the panel"
+
+
+def ever_at_least(r, f, p=0.6, tosses=4000):
+    """The chance that the ratio is r or more after some toss, followed head by head."""
+    a, b = steps_of(f, p)
+    k = np.arange(tosses + 1)
+    here = np.zeros(tosses + 1)
+    here[0], reached = 1.0, 0.0
+    for n in range(1, tosses + 1):
+        here = (1 - p) * here + p * np.concatenate(([0.0], here[:-1]))
+        over = (k <= n) & (k * a + (n - k) * b >= math.log(r) - 1e-12)
+        reached += here[over].sum()
+        here[over] = 0.0
+    return reached
+
+
+c.prose(
+    "The chance of being ten times ahead at some toss or other is <>.",
+    ever_at_least(10, 0.5),
+    about=True,
+)
+c.holds(
+    "3.2: with a good chance of a lead you risk more than you win",
+    all(
+        chance * (lead - 1) / (1 - chance) > lead - 1
+        for chance in (0.51, 0.6, 0.9)
+        for lead in (1.01, 1 / chance)
+    )
+    and 1 - 0.75 / 0.8 > 1.25 / 1.2 - 1,
 )
 c.prose(
-    "The chance is <>, which is $0.6^5$, and it is also the most it ever gets.", 0.6**5
+    "The chance is <>, which is $0.6^5$, and at no other toss is it larger.", 0.6**5
 )
 curve2 = chance_curve(0.5, 2)
 i2 = int(np.argmax(curve2))
 c.prose(
-    "The most that the chance ever gets is <>, after <> tosses. The bound is <>, so this gambler gets a third of it.",
-    float(curve2[i2]),
+    "The chance is largest after <> tosses, <>. The bound is <>, so this gambler gets a third of it.",
     int(NS[i2]),
+    float(curve2[i2]),
     0.5,
 )
 c.holds(

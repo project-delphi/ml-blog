@@ -8,7 +8,7 @@
 // mean and the variance that the formulas give, and the average and the variance of the
 // hundred gamblers' own values.
 
-import { mulberry32, kellyAtOdds, criticalAtOdds, growthAt, oddsAfterCut, bestBets, bestChance, DEADLINE } from "./favkit.js";
+import { mulberry32, kellyAtOdds, criticalAtOdds, growthAt, oddsAfterCut, stoneBet, bestChance, DEADLINE } from "./favkit.js";
 
 // --- small tools ----------------------------------------------------------------------------
 
@@ -372,6 +372,8 @@ export function snapshot(game, lucky, n) {
 export function crowdOf(col, isLog) {
   const G = col.length;
   for (let g = 0; g < G; g++) if (Number.isNaN(col[g])) return null;
+  // when all of them have the same value there is no rounding to do
+  if (!isLog && col.every((v) => v === col[0])) return { mean: col[0], variance: 0 };
   if (!isLog) {
     let mean = 0;
     for (let g = 0; g < G; g++) mean += col[g] / G;
@@ -797,7 +799,7 @@ export const PLAY = {
       labNote("plays") +
       " In this game your fortune doubles with chance p and halves otherwise, like the Kelly gambler’s in the two-thirds game. T(x) is the number of the play on which your fortune is x or more for the first time, and x is d doublings away. A gambler who has not arrived has no T(x) yet, and the hundred’s average appears when all of them have arrived.",
     roundWord: "play",
-    rounds: 500,
+    rounds: 100,
     newLuckWord: "New luck",
     controls: [
       { key: "p", label: "Chance of a doubling, p", short: "the chance, p", min: 0.5, max: 0.9, step: 1 / 60, value: 2 / 3, fmt: "x3" },
@@ -842,7 +844,7 @@ export const PLAY = {
   // Part 7: a goal, a deadline, and the best bets against Kelly's.
   part7: {
     title: "Play it: a few tosses to reach $1,000",
-    note: "Play moves what you choose under “Play moves”. On the tosses, the picture draws the random variable that you clicked in the table, for each of 100 gamblers: thin lines for the hundred, and the bold green line for you, gambler number 1. On a slider, Play runs that slider over its whole range, and the picture draws the same random variable after n tosses against the slider: a purple dot for the hundred’s average and a green dot for you. The amber line is the mean that the formulas give, and the amber band reaches one standard deviation to either side of it. Here the formulas are sums over every sequence of heads and tails. With the best plan you make the largest of the best bets of this part on every toss. Kelly stakes the fraction 2p − 1 of the money. After the deadline nobody bets. A variance is in squared units, here dollars squared. Moving a slider keeps the coins.",
+    note: "Play moves what you choose under “Play moves”. On the tosses, the picture draws the random variable that you clicked in the table, for each of 100 gamblers: thin lines for the hundred, and the bold green line for you, gambler number 1. On a slider, Play runs that slider over its whole range, and the picture draws the same random variable after n tosses against the slider: a purple dot for the hundred’s average and a green dot for you. The amber line is the mean that the formulas give, and the amber band reaches one standard deviation to either side of it. Here the formulas are sums over every sequence of heads and tails. With the best plan you make Breiman’s bet on every toss: just enough to land on the nearest stepping stone. If your money doesn’t pay for a single ticket any more, you keep it. Kelly stakes the fraction 2p − 1 of the money. After the deadline nobody bets. A variance is in squared units, here dollars squared. Moving a slider keeps the coins.",
     roundWord: "toss",
     rounds: 5,
     sweepRounds: 5,
@@ -874,17 +876,9 @@ export const PLAY = {
     build({ p, m, t }) {
       const deadline = Math.round(t);
       const kelly = 2 * p - 1;
-      const bets = new Map();
-      // the largest of the best bets with `left` tosses to go
-      const betOf = (left, money) => {
-        if (money <= 0 || money >= DEADLINE.goal) return 0;
-        const key = `${left}:${money}`;
-        if (!bets.has(key)) {
-          const ranges = bestBets(p, left, money);
-          bets.set(key, ranges.length ? ranges[ranges.length - 1][1] : 0);
-        }
-        return bets.get(key);
-      };
+      // Breiman's bet with `left` tosses to go, and nothing if the money buys no ticket any more
+      const betOf = (left, money) =>
+        money >= DEADLINE.goal || money < DEADLINE.goal / 2 ** left ? 0 : stoneBet(left, money);
       return smallGame({
         outcomes: two(p),
         track: "B",
