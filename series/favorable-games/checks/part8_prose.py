@@ -2501,7 +2501,7 @@ c.prose(
 
 # 8.7: the fifth thing, and the letters -------------------------------------------------------
 c.prose(
-    r"The mean of $Z_n$ is the mean of $V_k$ to the power $n$, here $<>^n$, and the gambler in the middle holds $e^{n\,\mathbb{E}[W_k]}$, here $e^{<>\,n}$.",
+    r"The mean of $Z_n$ is the mean of $V$ to the power $n$, here $<>^n$, and the gambler in the middle holds $e^{n\,\mathbb{E}[W]}$, here $e^{<>\,n}$.",
     race_mean(CHANCES),
     race_mu(CHANCES),
 )

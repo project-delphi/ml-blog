@@ -137,7 +137,7 @@ c.holds(
     "tbl-rv writes each variable as a function of the toss, then the general case: D = oH,"
     " P(D = o) = p, and the best stake in letters",
     "D = o\\,H" in rv[0][0]
-    and "W_k = H_k \\log(po)" in rv[1][0]
+    and "W = H \\log(po)" in rv[1][0]
     and "P(D = o) = p" in rv[0][1]
     and "f^*(p, o) = (po - 1)/(o - 1)" in rv[1][0],
 )

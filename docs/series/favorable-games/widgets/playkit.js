@@ -63,7 +63,7 @@ export function outcomeOf(u, chances) {
 //
 // A row is { tex, words, unit, kind, values, ... }. `values[i]` is what the row's per-round
 // variable takes when the round lands on outcome i. The kinds:
-//   "round"    the variable of the round itself                    (H_k, V_k, W_k)
+//   "round"    the variable of the round itself                    (H, V, W)
 //   "average"  the average of the first n of them                  (the average step)
 //   "sum"      their sum                                           (the number of heads, L_n)
 //   "product"  their product, kept as a log so that it cannot overflow   (S_n, the ratio)
@@ -611,13 +611,13 @@ export const PLAY = {
         outcomes,
         track: "L",
         rows: [
-          { key: "H", tex: "H_k", words: "this toss as a number: 1 for heads, 0 for tails", kind: "round", values: [1, 0] },
-          { key: "heads", tex: "H_1 + \\cdots + H_n", words: "the number of heads so far", kind: "sum", values: [1, 0] },
-          { key: "V", tex: "V_k", words: "the factor of this toss", kind: "round", values: v },
-          { key: "W", tex: "W_k = \\log V_k", words: "the log factor of this toss", kind: "round", values: w },
+          { key: "H", tex: "H", words: "this toss as a number: 1 for heads, 0 for tails", kind: "round", values: [1, 0] },
+          { key: "heads", tex: "N_n", words: "the number of heads so far", kind: "sum", values: [1, 0] },
+          { key: "V", tex: "V", words: "the factor of this toss", kind: "round", values: v },
+          { key: "W", tex: "W = \\log V", words: "the log factor of this toss", kind: "round", values: w },
           { key: "Wbar", tex: "\\overline{W}_n", words: "the average step so far", kind: "average", values: w },
           { key: "L", tex: "L_n = \\log Z_n", words: "your total growth: the log of your multiple", kind: "sum", values: w, deep: true },
-          { key: "S", tex: "S_n", words: "your fortune, starting from $1", kind: "product", values: v, unit: "$" },
+          { key: "S", tex: "S_n = Z_n", words: "your fortune from $1, which is also your multiple", kind: "product", values: v, unit: "$" },
         ],
       });
     },
@@ -650,9 +650,9 @@ export const PLAY = {
         outcomes,
         track: "L",
         rows: [
-          { key: "D", tex: "D_k", words: "what a dollar on this toss brings back", kind: "round", values: [net, 0], unit: "$" },
-          { key: "V", tex: "V_k", words: "the factor of this toss", kind: "round", values: v },
-          { key: "W", tex: "W_k = \\log V_k", words: "the log factor of this toss", kind: "round", values: w },
+          { key: "D", tex: "D", words: "what a dollar on this toss brings back", kind: "round", values: [net, 0], unit: "$" },
+          { key: "V", tex: "V", words: "the factor of this toss", kind: "round", values: v },
+          { key: "W", tex: "W = \\log V", words: "the log factor of this toss", kind: "round", values: w },
           { key: "Wbar", tex: "\\overline{W}_n", words: "the average of your log factors so far", kind: "average", values: w },
           { key: "L", tex: "L_n", words: "your total growth: the log of your multiple", kind: "sum", values: w, deep: true },
           { key: "S", tex: "S_n", words: "your fortune, starting from $1", kind: "product", values: v, unit: "$" },
@@ -690,7 +690,7 @@ export const PLAY = {
         outcomes: two(p),
         track: "R",
         rows: [
-          { key: "R1", tex: "V_k / V_k^*", words: "what this toss multiplies your ratio by", kind: "round", values: r },
+          { key: "R1", tex: "V / V^*", words: "what this toss multiplies your ratio by", kind: "round", values: r },
           { key: "S", tex: "S_n", words: "your fortune, starting from $1", kind: "product", values: v, unit: "$" },
           { key: "Sk", tex: "S_n^*", words: "Kelly’s fortune, starting from $1", kind: "product", values: vs, unit: "$" },
           { key: "R", tex: "S_n / S_n^*", words: "your ratio to Kelly", kind: "product", values: r },
@@ -736,7 +736,7 @@ export const PLAY = {
         outcomes: two(p),
         track: "R",
         rows: [
-          { key: "R1", tex: "V_k / V_k^*", words: "what this toss multiplies your ratio by", kind: "round", values: ratio },
+          { key: "R1", tex: "V / V^*", words: "what this toss multiplies your ratio by", kind: "round", values: ratio },
           { key: "R", tex: "S_n / S_n^*", words: "your ratio to Kelly", kind: "product", values: ratio },
           { key: "peak", tex: "\\max_{k \\le n} S_k / S_k^*", words: "the largest ratio that you have had so far", kind: "peak", values: ratio, noTheory: true },
           { key: "F", tex: "F_n", words: "the frozen ratio: yours, stopped at r", kind: "frozen", values: ratio, level: r },
@@ -781,8 +781,8 @@ export const PLAY = {
         outcomes: two(p),
         track: "L",
         rows: [
-          { key: "G1", tex: "V_k^* / V_k", words: "what this toss multiplies the gap by", kind: "round", values: gap },
-          { key: "g", tex: "\\log(V_k^* / V_k)", words: "what this toss adds to the log of the gap", kind: "round", values: logs },
+          { key: "G1", tex: "V^* / V", words: "what this toss multiplies the gap by", kind: "round", values: gap },
+          { key: "g", tex: "\\log(V^* / V)", words: "what this toss adds to the log of the gap", kind: "round", values: logs },
           { key: "L", tex: "L_n^* - L_n", words: "the log of the gap: Kelly’s total growth minus yours", kind: "sum", values: logs },
           { key: "Gn", tex: "G_n", words: "the learner’s guess of the chance of heads", kind: "count", fn: guess },
           { key: "stake", tex: "2G_n - 1", words: "the learner’s stake on heads", kind: "count", fn: (h, n) => 2 * guess(h, n) - 1 },
@@ -823,7 +823,7 @@ export const PLAY = {
         outcomes: two(p, ["a doubling", "a halving"]),
         track: "S",
         rows: [
-          { key: "w", tex: "\\log_2 V_k", words: "what this play adds to the number of doublings", kind: "round", values: [1, -1] },
+          { key: "w", tex: "\\log_2 V", words: "what this play adds to the number of doublings", kind: "round", values: [1, -1] },
           { key: "D", tex: "\\log_2 S_n", words: "your doublings so far", kind: "sum", values: [1, -1] },
           { key: "S", tex: "S_n", words: "your fortune, starting from $1", kind: "product", values: [2, 0.5], unit: "$" },
           {
@@ -929,8 +929,8 @@ export const PLAY = {
         track: "L",
         rows: [
           { key: "D", tex: "D_{\\text{Byte}}", words: "what a dollar on Byte brings back", kind: "round", values: [0, RACE.odds[1], 0], unit: "$" },
-          { key: "V", tex: "V_k", words: "your factor in this race", kind: "round", values: v },
-          { key: "W", tex: "W_k = \\log V_k", words: "the log of that factor", kind: "round", values: w },
+          { key: "V", tex: "V", words: "your factor in this race", kind: "round", values: v },
+          { key: "W", tex: "W = \\log V", words: "the log of that factor", kind: "round", values: w },
           { key: "Wbar", tex: "\\overline{W}_n", words: "the average of your log factors so far", kind: "average", values: w },
           { key: "L", tex: "L_n", words: "your total growth: the log of your multiple", kind: "sum", values: w, deep: true },
           { key: "S", tex: "S_n", words: "your fortune, starting from $1", kind: "product", values: v, unit: "$" },
@@ -963,9 +963,9 @@ export const PLAY = {
         uniform: true,
         track: "L",
         rows: [
-          { key: "Y", tex: "Y_k", words: "the extra of this day", kind: "round", values: y },
-          { key: "V", tex: "V_k", words: "the factor of this day: 1 + interest + f × extra", kind: "round", values: v },
-          { key: "W", tex: "\\log V_k", words: "the log factor of this day", kind: "round", values: w },
+          { key: "Y", tex: "Y", words: "the extra of this day", kind: "round", values: y },
+          { key: "V", tex: "V", words: "the factor of this day: 1 + interest + f × extra", kind: "round", values: v },
+          { key: "W", tex: "\\log V", words: "the log factor of this day", kind: "round", values: w },
           { key: "sum", tex: "Y_1 + \\cdots + Y_n", words: "the extras so far, added up", kind: "sum", values: y },
           { key: "L", tex: "L_n", words: "your total growth: the log of your multiple", kind: "sum", values: w, deep: true },
           { key: "S", tex: "S_n", words: "your fortune, starting from $1", kind: "product", values: v, unit: "$" },
@@ -1042,8 +1042,8 @@ export const PLAY = {
           { key: "N", tex: "N_{n,2}", words: "the number of draws so far", kind: "sum", values: [0, 1, 0] },
           { key: "Dd", tex: "D_2^{\\text{lay}}", words: "what $1 that you put up in the lay of the draw becomes", kind: "round", values: MATCH_BETS.draw, unit: "$" },
           { key: "Dh", tex: "D_1", words: "what $1 on the home team becomes", kind: "round", values: MATCH_BETS.home, unit: "$" },
-          { key: "V", tex: "V_k", words: "your factor in this match", kind: "round", values: v },
-          { key: "W", tex: "W_k = \\log V_k", words: "the log of that factor", kind: "round", values: w },
+          { key: "V", tex: "V", words: "your factor in this match", kind: "round", values: v },
+          { key: "W", tex: "W = \\log V", words: "the log of that factor", kind: "round", values: w },
           { key: "L", tex: "L_n", words: "your total growth: the log of your multiple", kind: "sum", values: w, deep: true },
           { key: "S", tex: "S_n", words: "your fortune, starting from $1", kind: "product", values: v, unit: "$" },
         ],
@@ -1078,8 +1078,8 @@ export const PLAY = {
           { key: "N", tex: "N_{\\text{Byte}}", words: "the number of races that Byte has won", kind: "sum", values: [0, 1, 0] },
           { key: "DB", tex: "D_{\\text{Byte}}", words: "what a dollar on Byte brings back", kind: "round", values: [0, 3.8, 0], unit: "$" },
           { key: "DA", tex: "D_{\\text{Ada}}", words: "what a dollar on Ada brings back", kind: "round", values: [1.95, 0, 0], unit: "$" },
-          { key: "V", tex: "V_k", words: "your factor in this race", kind: "round", values: v },
-          { key: "W", tex: "W_k = \\log V_k", words: "the log of that factor", kind: "round", values: w },
+          { key: "V", tex: "V", words: "your factor in this race", kind: "round", values: v },
+          { key: "W", tex: "W = \\log V", words: "the log of that factor", kind: "round", values: w },
           { key: "L", tex: "L_n", words: "your total growth: the log of your multiple", kind: "sum", values: w, deep: true },
           { key: "S", tex: "S_n", words: "your fortune, starting from $1", kind: "product", values: v, unit: "$" },
         ],
@@ -1106,9 +1106,9 @@ export const PLAY = {
         outcomes,
         track: "L",
         rows: [
-          { key: "D", tex: "D_k", words: "what a dollar on heads brings back", kind: "round", values: [o, 0], unit: "$" },
-          { key: "V", tex: "V_k", words: "the factor of this toss", kind: "round", values: v },
-          { key: "W", tex: "W_k", words: "the log factor of this toss", kind: "round", values: w },
+          { key: "D", tex: "D", words: "what a dollar on heads brings back", kind: "round", values: [o, 0], unit: "$" },
+          { key: "V", tex: "V", words: "the factor of this toss", kind: "round", values: v },
+          { key: "W", tex: "W", words: "the log factor of this toss", kind: "round", values: w },
           { key: "Wbar", tex: "\\overline{W}_n", words: "the average of your log factors so far", kind: "average", values: w },
           { key: "L", tex: "L_n", words: "your total growth: the log of your multiple", kind: "sum", values: w, deep: true },
           { key: "S", tex: "S_n", words: "your fortune, starting from $1", kind: "product", values: v, unit: "$" },

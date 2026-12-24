@@ -1928,7 +1928,7 @@ c.holds(
     t[3][6] == f"beat savings from {NONE1:,} days on"
     and t[4][6] == f"0% from {NONE1:,} days on",
 )
-c.prose("$\\mathbb{E}[V_k]$, is <>, and $\\mu$ is <>.", MEAN_FACTOR, MU, about=True)
+c.prose("$\\mathbb{E}[V]$, is <>, and $\\mu$ is <>.", MEAN_FACTOR, MU, about=True)
 c.prose(
     "Over a year stocks lost to savings less often than the bell curve says, <> against <>. Over five years they lost more often, <> against <>.",
     SHARE1[252],

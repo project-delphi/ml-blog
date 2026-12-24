@@ -154,7 +154,8 @@ export function playLab(name, data = null) {
   const playBtn = button("▶ Play", () => (playing ? pause() : play()), true);
   const stepBtn = button("One step", () => {
     pause();
-    midSweep = playVar !== "n" && !advance(1);
+    const ended = advance(1);
+    midSweep = playVar !== "n" && !ended;
   });
   const luckBtn = button(spec.newLuckWord || "New coins", () => {
     pause();

@@ -1818,7 +1818,7 @@ c.holds(
 EO, P1, EV, MU1 = SLIP.mean(), (SLIP > 0).mean(), V.mean(), np.log(V).mean()
 PAID = SLIP[SLIP > 0].mean()
 MID1 = np.median(SLIP)
-c.prose(r"so $\mathbb{E}[Z_n] = \mathbb{E}[O_k]^n = <>^n$.", EO, about=True)
+c.prose(r"so $\mathbb{E}[Z_n] = \mathbb{E}[O]^n = <>^n$.", EO, about=True)
 c.prose("It is 1 with the chance $p = 13/18 = <>$.", 13 / 18, about=True)
 c.prose("P(Z_n > 0) = P(N_n = n) = p^n = <>^n .", P1, about=True)
 c.prose("After 3 years, $(13/18)^3 = <>$.", (13 / 18) ** 3, about=True)
@@ -1838,9 +1838,9 @@ c.prose(
 c.holds("10.1: 0.722 x 2.42 is 1.75 again", round(0.722 * 2.42, 2) == 1.75)
 c.prose("In the worst year, 2008, it was <>.", V.min(), about=True)
 c.holds("10.1: the worst year of stocks is 2008", int(stocks.idxmin()) == 2008)
-c.prose(r"The mean grows like $\mathbb{E}[V_k]^n = <>^n$.", EV, about=True)
+c.prose(r"The mean grows like $\mathbb{E}[V]^n = <>^n$.", EV, about=True)
 c.prose(
-    r"$\mu = \mathbb{E}[\log V_k] = <>$, in every year, so they hold $e^{n\mu} = <>^n$.",
+    r"$\mu = \mathbb{E}[\log V] = <>$, in every year, so they hold $e^{n\mu} = <>^n$.",
     MU1,
     math.exp(MU1),
     about=True,
@@ -1869,7 +1869,7 @@ for j, n in enumerate(NS[0]):
     money_cell(f"10.1 tbl-n stocks middle, n = {n}", n * MU1, t[4][2 + j])
 c.holds("10.1: half hold anything at 2 years, fewer at 3", P1**2 >= 0.5 > P1**3)
 c.prose(
-    r"$\mathbb{E}[O_k] = <>$, $p = 13/18$, $\mathbb{E}[V_k] = <>$ and $\mu = <>$.",
+    r"$\mathbb{E}[O] = <>$, $p = 13/18$, $\mathbb{E}[V] = <>$ and $\mu = <>$.",
     EO,
     EV,
     MU1,

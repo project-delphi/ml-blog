@@ -79,7 +79,10 @@ the number of your part. If your part has no row, the last row before it still h
 **How to read a letter.** A capital letter is random: you don't know it until the coin has
 landed. The same letter written small is a number that you do know. (There are a few
 exceptions: $S_0$, the money at the start, $K$, the number of outcomes, $C_i$, one of the
-outcomes, and the letters of Breiman's paper.) A Greek letter is a fixed number. A bar over a
+outcomes, and the letters of Breiman's paper.) A letter without a number belongs to any one toss,
+because one toss is like another: $V$ is the factor of a toss. A number says which toss is meant, so
+$V_3$ is the factor of the third toss. And a small $n$ says how many tosses there have been: $Z_n$ is
+what every dollar has become after $n$ of them. A Greek letter is a fixed number. A bar over a
 letter marks an average, and an arrow marks a list. A star marks the best stake, and everything
 that belongs to the gambler who makes it. A function shows what goes in before a semicolon, and
 what is held fixed after it. So $\mu(f; p)$ is the growth rate of the stake $f$ on a coin with

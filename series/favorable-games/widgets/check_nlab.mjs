@@ -1314,7 +1314,7 @@ function normalBelow8(z) {
     jan.length === 18 && JAN10.length === 18 && jan.every((r, i) => r[0] === JAN10[i][0] && [1, 2, 3].every((c) => near(r[c], JAN10[i][c], 5e-7))),
   );
   holds(
-    "10.1: BAG10 from the slips: E[O_k] = 1.74968, p = 13/18, E[V_k] = 1.1262, mu = 0.1047",
+    "10.1: BAG10 from the slips: E[O] = 1.74968, p = 13/18, E[V] = 1.1262, mu = 0.1047",
     near(BAG10.option, 1.74968, 5e-6) && near(BAG10.pays, 13 / 18, 1e-12) && near(BAG10.stocks, 1.12617, 5e-6) && near(BAG10.mu, 0.104693, 5e-6),
   );
   {

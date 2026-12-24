@@ -4818,7 +4818,7 @@ export const JAN10 = [
   [2025, 1.867806, 1.182253, 1.04203],
 ];
 const avg10 = (g) => JAN10.reduce((s, r) => s + g(r), 0) / JAN10.length;
-// E[O_k], the chance p that the option pays anything, E[V_k] and mu = E[log V_k]
+// E[O], the chance p that the option pays anything, E[V] and mu = E[log V]
 export const BAG10 = { option: avg10((r) => r[1]), pays: avg10((r) => (r[1] > 0 ? 1 : 0)), stocks: avg10((r) => r[2]), mu: avg10((r) => Math.log(r[2])) };
 // Part 10.1: all in the option every year, a dollar keeps anything only if every option paid,
 // so P(Z_n > 0) = P(N_n = n) = p^n. The gambler in the middle: the middle of all 18^n products

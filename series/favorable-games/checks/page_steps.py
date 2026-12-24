@@ -12,6 +12,9 @@ of each figure and of each lab, at its defaults and with every slider at its far
 Closed boxes stay closed for the first checks, as a reader finds the page. Then every named
 place inside one is reached through its link, which must open the box (`WK.goTo` in
 widget-kit/kit.js), and the widths are measured again with every box open.
+
+The last step is controls.js. It presses every button and moves every slider of every lab, as a
+reader would, and names the ones that change nothing.
 """
 
 import json
@@ -101,5 +104,11 @@ if labs:
         steps.append(
             {"shot": f"#fg-lab-{i}", "file": f"SHOTDIR/{slug}-lab-{i}-far.png"}
         )
+    steps.append(
+        {
+            "label": "every control does something",
+            "eval": (HERE / "controls.js").read_text(),
+        }
+    )
 
 print(json.dumps(steps, indent=1))

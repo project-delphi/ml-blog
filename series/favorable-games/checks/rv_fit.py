@@ -11,7 +11,7 @@ Each column lists its width and the width of its widest formula, which can't wra
 of the variance and SD columns hold those columns at about 114 and 118 px, and every cell has
 34 px of padding, so the widest formulas of the first three columns may add up to about 460 px
 in a column of 799. A longer formula splits into two maths spans at a top-level =, + or x:
-`${V_k = (1 + f)^{H_k}}$ ${{} \times (1 - f)^{1 - H_k}}$`.
+`${V = (1 + f)^{H}}$ ${{} \times (1 - f)^{1 - H}}$`.
 """
 
 import json

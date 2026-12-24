@@ -575,12 +575,12 @@ appears(
 )
 say("Part 1.5: the wait with an edge of 2%", 4 / 0.02**2, 10_000, 1e-6)
 
-# Part 1.6: the table has the seven random variables that its opening counts
+# Part 1.6: the table has the eight random variables that its opening counts
 table_rows = re.findall(
     r"^\| \$[^|]*\| (\$\{|[^|]*P\()", POSTS[5].read_text(), flags=re.M
 )
-say("rows in the table of random variables", len(table_rows), 7, 0)
-appears("The pages of Part 1 brought in seven random variables, one or two at a time")
+say("rows in the table of random variables", len(table_rows), 8, 0)
+appears("The pages of Part 1 brought in eight random variables, one or two at a time")
 for here, following in zip(POSTS, PAGES[1:]):
     holds(
         f"{here.parent.name} links to {following}",
@@ -681,13 +681,29 @@ appears(
     "\\mathbb{E}[Z_n] = \\prod_{k=1}^{n} \\bigl[p_k (1 + f) + q_k (1 - f)\\bigr] = \\prod_{k=1}^{n} \\bigl[1 + (p_k - q_k) f\\bigr]"
 )
 appears(
-    "Z_n = \\frac{S_n}{S_0} = \\prod_{k=1}^{n} (1 + f)^{H_k} (1 - f)^{1 - H_k}"
-    " = (1 + f)^{H_1 + \\cdots + H_n}"
+    "Z_n = \\frac{S_n}{S_0} = V_1 V_2 \\cdots V_n &= \\prod_{k=1}^{n} (1 + f)^{H_k} (1 - f)^{1 - H_k}"
 )
+appears("&= (1 + f)^{H_1 + \\cdots + H_n} \\, (1 - f)^{n - (H_1 + \\cdots + H_n)} .")
 appears("Z_n = z_n(N_n; f) , \\qquad\\text{where}\\qquad z_n(h; f)")
+
+# The factor of a toss, the multiple and the fortune, on a worked example (Ravi, 2026-12-24: "Z and
+# V could be explained a bit more")
+three = 1.2 * 0.8 * 1.2
+say("1.1, 1.6: the multiple after heads, tails, heads at 20%", three, 1.152, 1e-12)
+say("1.1, 1.6: the fortune, from $25", 25 * three, 28.80, 1e-9)
+holds("1.6: tails, heads, heads gives the same", math.isclose(0.8 * 1.2 * 1.2, three))
+appears("every dollar has become $Z_3 = 1.2 \\times 0.8 \\times 1.2 = 1.152$ dollars.")
+appears("a multiple of 1.152 leaves you with $25 \\times 1.152 = 28.80$ dollars.")
+appears("$Z_3 = 1.2 \\times 0.8 \\times 1.2 = 1.152$. So every dollar that you started")
+appears("you now hold $S_3 = S_0 Z_3 = 25 \\times 1.152 = 28.80$ dollars.")
+five = 1.1 * 0.9 * 0.9 * 1.1 * 0.9
+say("1.2: the multiple after the five tosses of the table", five, 0.882, 5e-4)
+say("1.2: the fortune after them, from $25", 25 * five, 22.05, 5e-3)
+appears("$Z_5 = 1.1 \\times 0.9 \\times 0.9 \\times 1.1 \\times 0.9 = 0.882$")
+appears("holds $S_5 = 25 \\times 0.882 = 22.05$ dollars.")
 appears("**Unless a page says otherwise, every toss is the same bet.**")
 appears("$p_k = p$, $o_k = o$ and $f_k = f$")
-appears("V_k &= (1 + f)^{H_k} (1 - f)^{1 - H_k} = 1 - f + 2f H_k")
+appears("V &= (1 + f)^{H} (1 - f)^{1 - H} = 1 - f + 2f H")
 appears("L_n = W_1 + \\cdots + W_n = n \\log(1 - f) + N_n \\log\\frac{1 + f}{1 - f}")
 appears("&= \\bigl[1 + (p - q)f\\bigr]^n .")
 appears("so $\\mathbb{E}[L_n] = np \\log(1 + f) + nq \\log(1 - f) = n\\,\\mu(f; p)$")
@@ -1175,7 +1191,7 @@ for snippet in (
     r"N_n = N(\vec H) = H_1 + H_2 + \cdots + H_n",
     r"z_n(h; f) = (1 + f)^h \, (1 - f)^{n - h}",
     r"\mu(f; p) = p \log(1 + f) + q \log(1 - f)",
-    r"so the growth rate is $\mu(f; p) = \mathbb{E}[W_k]$.",
+    r"so the growth rate is $\mu(f; p) = \mathbb{E}[W]$.",
     r"f^*(p) = p - q",
     r"So the best growth rate is $\mu(f^*; p) = p \log(2p) + q \log(2q)$.",
     r"Write $\mu^* = \mu(f^*; p)$ for the best growth rate",

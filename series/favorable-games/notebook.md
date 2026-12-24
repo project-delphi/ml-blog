@@ -1436,3 +1436,36 @@ sentence that had lost its condition, and a wall at the end.
 - **Hours:** the open prose of all 66 pages is 134,000 words, 11.2 hours at 200 words a minute, about ten minutes a page
   (6 to 15). The published version, counted the same way, has 187,000 words, 15.6 hours. The route "use the rule" is
   15 pages and 2.9 hours.
+
+### One toss has no number (Ravi, 2026-12-24)
+
+Ravi: "Z and V could be explained a bit more. V_k can become V if there's no k dependence."
+
+- **The rule.** Every toss is the same bet, so one toss is like another, and a letter without a number stands for any one of
+  them: $H$, $V$, $W = \log V$, and also $D$, $Q$, $B$, $Y$, $O$ and $H_i$. The number comes back in two cases. A formula has to
+  tell the tosses apart ($N_n = H_1 + \cdots + H_n$, $Z_n = V_1 V_2 \cdots V_n$, sums, records, paths). Or the bet itself changes ($p_k$,
+  $o_k$, $f_k$, $V_k$). This replaces "never drop an index" of the notation pass.
+- **What keeps its $k$ on purpose.** 2.3 and the last row of 2.4, where the bets change. 5.1, 5.5, 7.4 and 9.6. $U_k$. The box of
+  the general case on 1.1. "Let $H_k$ be 1 if year $k$ …; $N_n$ counts them" on 10.2, 10.3, 10.4 and 10.7. The definitions of a
+  sum on 4.1 to 4.3, 4.5, 6.1 to 6.3 and 7.6. All of `gamblers-fortune-three-ways`, where the bets change.
+- **The words, the same on every page.** $V$ is "the factor of a toss, the number by which it multiplies your money". $Z_n$ is
+  "your multiple, what every dollar that you started with has become after $n$ tosses". $S_n = S_0 Z_n$ is "your fortune, the money
+  that you hold". The example is a stake of 20% and heads, tails, heads: $1.2 \times 0.8 \times 1.2 = 1.152$, and \$25 become \$28.80.
+- **Where they are taught.** 1.1 has the anchors `#factor` and `#multiple` in the box `#long-run`. 1.2 has them in `@tbl-names`, next
+  to the columns of a real game. 1.6 explains them again in front of the table, which has eight rows now: $Z_n$ got its own.
+- **Two letters that could collide.** Breiman's bare $W$ is a fixed number, our $\mu^*$. 5.5, 6.3 and the letters of 5.7 and 6.6
+  say so. And the small number beside $H$ counts tosses in most of the series, but outcomes in 8.7, 11.3 and
+  `kelly-many-horses` ($H_i$). Those pages say what it counts.
+- **The lab** (`widgets/playkit.js`) has the same labels. Its last row in Part 1 is $S_n = Z_n$, because everybody starts with \$1.
+
+### A button that did nothing (2026-12-24)
+
+*One step* of the play lab did nothing while Play moved the tosses, which is how all fifteen labs open. Ten pages tell the reader
+to press it first. The line was `midSweep = playVar !== "n" && !advance(1)`: when the first half is false, `advance` never runs.
+It was wrong from the first version of the lab, and it was live from 2026-12-22. No check saw it, because the checks in node and
+`steps-play.json` called `fgPlay.advance` and never the button.
+
+`checks/controls.js` is now the last step of `page_steps.py`. It opens every box, presses every button, takes every choice and moves
+every slider of every lab, and names the ones that change nothing. It fails on the old file and passes on the new one. A new
+kind of control needs nothing special, as long as it sits in a `.widget-container`. A control that may rightly change nothing goes
+into its list `QUIET`.

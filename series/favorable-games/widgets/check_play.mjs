@@ -147,7 +147,7 @@ const firstBelow = (rows, field, level = 0) => {
   const L = lab("part1", {});
   // "Press One step five times. Your tosses land tails, tails, heads, heads, tails."
   ok(L.tosses(1, 5).join(" ") === "tails tails heads heads tails", "part 1: the first five tosses");
-  // "H_k jumps between 0 and 1, V_k between 0.8 and 1.2, and W_k between -0.223 and +0.182"
+  // "H jumps between 0 and 1, V between 0.8 and 1.2, and W between -0.223 and +0.182"
   ok(prints(L.you("V", 1), "0.8") && prints(L.you("V", 3), "1.2"), "part 1: the two factors");
   ok(prints(L.you("W", 1), "-0.223") && prints(L.you("W", 3), "0.182"), "part 1: the two log factors");
   ok(L.theory("H", 1).mean === L.theory("H", 400).mean, "part 1: the mean of a toss does not move");
@@ -203,7 +203,7 @@ const summary = (p, o, f) => P.betSummary(p, o, f);
 // ---- Part 2 ----
 {
   const L = lab("part2", {});
-  // "You lose five times in a row ... one gambler in thirteen. D_k is $0, V_k is 0.9 and W_k is -0.105"
+  // "You lose five times in a row ... one gambler in thirteen. D is $0, V is 0.9 and W is -0.105"
   ok(L.tosses(1, 5).every((x) => x === "a loss"), "part 2: five losses in a row");
   ok(Math.round(1 / 0.6 ** 5) === 13, "part 2: one gambler in thirteen");
   ok(L.you("D", 5) === 0 && prints(L.you("V", 5), "0.9") && prints(L.you("W", 5), "-0.105"), "part 2: your values on a loss");

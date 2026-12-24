@@ -746,7 +746,7 @@ c.holds(
     "the table of Part 3 has four rows",
     len(
         re.findall(
-            r"^\| \$(?:V_k / V_k\^\*\$,|S_n/S_n\^\*\$ (?:for|in) )",
+            r"^\| \$(?:V / V\^\*\$,|S_n/S_n\^\*\$ (?:for|in) )",
             c.posts[4].read_text(),
             flags=re.M,
         )
