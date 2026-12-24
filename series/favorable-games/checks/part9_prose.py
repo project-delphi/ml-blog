@@ -379,6 +379,27 @@ c.holds(
     "at 3% the full stake loses to the savings account, half wins a little",
     above(BEST, 0.03) < 0 < above(BEST / 2, 0.03) < 0.02,
 )
+# the edge at which a stake is level with the savings account: half, and a quarter, of the belief
+level = {}
+for stake in (BEST, BEST / 2):
+    low, high = 0.0, EDGE_Y
+    for _ in range(40):
+        mid = (low + high) / 2
+        low, high = (mid, high) if above(stake, mid) < 0 else (low, mid)
+    level[stake] = high
+c.prose(
+    "with a true edge below <> a year, where you believed <>, the full stake loses to the savings account.",
+    level[BEST],
+    EDGE_Y,
+)
+c.prose(
+    "only when the true edge is a quarter of what you believed, <>.", level[BEST / 2]
+)
+c.holds(
+    "about half of the belief for the full stake, and about a quarter for half of it",
+    abs(level[BEST] / EDGE_Y - 0.5) < 0.01
+    and abs(level[BEST / 2] / EDGE_Y - 0.25) < 0.01,
+)
 c.holds(
     "at 3%, a stake of 100% beats the savings account by a little more than half of 265%",
     above(BEST / 2, 0.03) < above(1, 0.03) < above(BEST / 2, 0.03) + 0.01,
@@ -755,6 +776,118 @@ c.prose(
     about=True,
 )
 c.prose("it was worth <> tosses of a coin", len(after) / PER_TOSS, about=True)
+
+# The same gamblers from the first trading day of every January (fig-starts). Played here again,
+# and compared with the cache that the figure reads.
+CRASH_TOP, CRASH_LOW, SECOND_LOW = "2000-03-24", "2002-10-09", "2009-03-09"
+cached = json.loads((CACHE / "sp500-starts.json").read_text())
+ratio, first_day, lost_in_crash, at_low = {}, {}, {}, {}
+for year in range(1994, 2026):
+    at = days.index.searchsorted(pd.Timestamp(f"{year}-01-01"))
+    first_day[year] = days.index[at]
+    logs = {
+        who: pd.Series(
+            S.play(rules[who][at:], days[at:], S.LOAN, S.TRADE), days.index[at:]
+        )
+        for who in rules
+    }
+    for who in ("The believer", "The doubter", "The careful doubter"):
+        ratio[who, year] = math.exp(logs[who].sum() - logs["The holder"].sum())
+    if year <= 2000:
+        lost_in_crash[year] = -math.expm1(
+            logs["The believer"][CRASH_TOP:CRASH_LOW].iloc[1:].sum()
+        )
+    if year <= 2009:
+        at_low[year] = (
+            logs["The believer"][:SECOND_LOW].sum()
+            - logs["The holder"][:SECOND_LOW].sum()
+        )
+years = range(1994, 2026)
+c.holds(
+    "one start in every January from 1994 to 2025",
+    all(d.year == y and d.month == 1 for y, d in first_day.items()),
+)
+c.holds(
+    "the figure's cache holds the same 32 starts",
+    [row["year"] for row in cached["starts"]] == list(years)
+    and cached["last"] == "2026-11-30"
+    and all(
+        abs(row[who] / row["holder"] / ratio[name, row["year"]] - 1) < 1e-4
+        for row in cached["starts"]
+        for who, name in (
+            ("believer", "The believer"),
+            ("doubter", "The doubter"),
+            ("careful", "The careful doubter"),
+        )
+    ),
+)
+wins = {
+    who: [y for y in years if ratio[who, y] > 1]
+    for who in ("The believer", "The doubter", "The careful doubter")
+}
+c.prose(
+    "From all <> Januaries since 2002 the believer ends ahead, at best with about three times the holder's money.",
+    len(wins["The believer"]),
+)
+c.holds(
+    "the eight Januaries up to 2001 behind, all since 2002 ahead",
+    wins["The believer"] == list(range(2002, 2026)),
+)
+c.holds(
+    "from seven of the eight with less than a third",
+    sum(ratio["The believer", y] < 1 / 3 for y in range(1994, 2002)) == 7,
+)
+c.holds(
+    "at best about three times",
+    2.9 < max(ratio["The believer", y] for y in years) < 3.3,
+)
+c.prose(
+    "The doubter ends ahead from <> of the <>.", len(wins["The doubter"]), len(years)
+)
+c.holds(
+    "the careful doubter from none",
+    not wins["The careful doubter"]
+    and "The careful doubter ends behind the holder from every one of them" in c.text,
+)
+c.prose(
+    "So does the believer win <> games out of <>?",
+    len(wins["The believer"]),
+    len(years),
+)
+c.prose(
+    "From <> Januaries it wins <> times, and that is still one game, seen from <> seats.",
+    len(years),
+    len(wins["The believer"]),
+    len(years),
+)
+c.prose(
+    "A believer who was in the game when it began lost <> of their money in it,",
+    lost_in_crash[2000],
+    about=True,
+)
+c.holds(
+    "and so did everyone who started from 1994 on",
+    len({round(v, 2) for v in lost_in_crash.values()}) == 1,
+)
+c.prose(
+    "all <> believers who had started by then stood behind the holder.", len(at_low)
+)
+c.holds(
+    "behind on March 9, 2009, from every start until then", max(at_low.values()) < 0
+)
+c.prose(
+    "the holder grows at <> a year, and half of Kelly's stake at <>. And from most of the seats",
+    rate(1),
+    rate(HALF),
+)
+c.prose(
+    r"an edge of about <> a year, because $0.6 \times <> = <>$.",
+    0.6 * VARIANCE_Y,
+    VARIANCE_Y,
+    0.6 * 0.0344,
+    about=True,
+)
+c.holds("the bank's advice from the printed inputs", round(0.6 * 0.0344, 4) == 0.0206)
 c.holds(
     "the doubter ends behind the holder both times",
     all(ends["The doubter", s] < ends["The holder", s] for s in ("2000", "2003")),
@@ -1572,7 +1705,18 @@ c.prose(
     about=True,
 )
 c.prose(
-    "In these 34 years none longer than about <> years did", NONE1 / YEAR, about=True
+    "None longer than about <> years did, but 34 years hold only two such stretches",
+    NONE1 / YEAR,
+    about=True,
+)
+c.prose(
+    "Five years in stocks were no safer than one: <> of the stretches lost to the savings account, against <>.",
+    SHARE1[1260],
+    SHARE1[252],
+)
+c.holds(
+    "9.1's heading: one stretch of five years in four",
+    0.22 < SHARE1[1260] < 0.28,
 )
 c.holds(
     "9.1: 34 years hold two 14-year stretches that don't overlap",

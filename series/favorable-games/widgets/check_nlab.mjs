@@ -2706,7 +2706,7 @@ const LIMITS = [
   ["9.7", { f: 0.6 }, 1, "goes to 0", "| goes to 0 | goes to 1 | goes to 1 | goes to 0 |"],
   ["9.7", { f: 2.65 }, 1, "goes to 1", "| goes to 0 | goes to 1 | goes to 1 | goes to 0 |"],
   ["9.7", { f: 4.5 }, 1, "goes to 0", "| goes to 0 | goes to 1 | goes to 1 | goes to 0 |"],
-  ["9.7", { f: 2.65 }, 3, "never below 100%, and never from about 430% on, where you grow more slowly than the holder", "every stake from 100% to about 430% gets ahead of the holder"],
+  ["9.7", { f: 2.65 }, 3, "never below 100%, and never from about 430% on, where you grow more slowly than the holder", "every stake from 100% to about 430% would get ahead of the holder"],
   ["10.1", {}, 0, "grows without limit, like 1.75ⁿ", "All in the option, the mean grows like $1.75^n$"],
   ["10.1", {}, 1, "goes to 0, like (13/18)ⁿ", "| 72% | 38% | 3.9% | 0.29% | goes to 0 |"],
   ["10.1", {}, 2, "$0 from 3 years on, when fewer than half hold anything", "| \\$0 from 3 years on |"],

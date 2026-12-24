@@ -475,6 +475,7 @@ caffeinate -i .venv-favorable-games/bin/python -m favgames.runs.race_best       
 .venv-favorable-games-pipeline/bin/python -m favgames.runs.elec_bets               # Part 8
 .venv-favorable-games-pipeline/bin/python -m favgames.runs.fetch_sp500             # Part 9
 .venv-favorable-games/bin/python -m favgames.runs.sp500_days
+.venv-favorable-games/bin/python -m favgames.runs.sp500_starts
 .venv-favorable-games-pipeline/bin/python -m favgames.runs.fetch_options           # Part 10
 .venv-favorable-games-pipeline/bin/python -m favgames.runs.leaps_years
 ```
