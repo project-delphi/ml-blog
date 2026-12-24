@@ -1,12 +1,15 @@
 // Press every button, choose every option, move every slider and tick every box of every lab on
 // the page. Name the ones that change nothing, and the ones that never came on. page_steps.py runs
-// this in the browser. It has to start from the state in which the page opens: a button can be
-// dead there and work after another click, and a slider at its far end can rightly switch another
-// slider off.
+// this in the browser, on a page that has just been loaded: a slider at its far end can rightly
+// switch another slider off.
 //
 // Why it exists: "One step" of the play lab did nothing for as long as Play moved the tosses,
 // which is how the lab opens. The checks in node call the lab's own functions, so they never
 // pressed the button (2026-12-24).
+//
+// The buttons are pressed one after the other. So only the first button of a lab finds it as the
+// page opens it, and a button that is dead until another one has been pressed can slip through.
+// For "One step" there is a test of its own in steps-play.json, which presses it first.
 //
 // A game switches its buttons off until you have chosen a bet, and again while its tosses run. So
 // the buttons are pressed once at first, and again after the sliders, and after every press the
@@ -103,17 +106,24 @@
     const groups = lab.querySelectorAll(".widget-toggle").length;
     for (let g = 0; g < groups; g++) {
       const options = () => lab.querySelectorAll(".widget-toggle")[g].querySelectorAll("button");
-      const first = [...options()].findIndex((b) => b.getAttribute("aria-pressed") === "true");
-      for (let i = 0; i < options().length; i++) {
+      const on = (b) => b.getAttribute("aria-pressed") === "true";
+      const first = [...options()].findIndex(on);
+      const taken = new Set();
+      const choose = async (i) => {
         const b = options()[i];
-        if (!drawn(b) || b.getAttribute("aria-pressed") === "true") continue;
-        await press(`the choice "${words(b)}"`, () => b.click(), 900);
+        if (!b || !drawn(b) || on(b)) return false;
+        if (taken.has(i)) b.click();
+        else await press(`the choice "${words(b)}"`, () => b.click(), 900);
+        taken.add(i);
         await rest(lab);
+        return true;
+      };
+      for (let i = 0; i < options().length; i++) {
+        if (!(await choose(i))) continue;
         await moveAll(); // some sliders come on with this choice only
-        await pressAll(words(b));
+        await pressAll(words(options()[i]));
       }
-      if (first >= 0 && drawn(options()[first])) options()[first].click();
-      await rest(lab);
+      await choose(first); // back to the option that the lab opened with
     }
     for (const box of lab.querySelectorAll("input[type=checkbox]"))
       if (drawn(box)) await press(`the box "${words(box.closest("label") || lab)}"`, () => box.click(), 700);

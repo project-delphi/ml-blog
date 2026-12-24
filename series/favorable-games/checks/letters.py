@@ -241,11 +241,12 @@ def check():
         holds(
             f"{part} {slug}: {want} link(s) to the page, found {links}", links == want
         )
-    # a symbol without a place has been named already, and the page cannot be built with it
-    holds(
-        "the page with every letter is up to date (run this script with `write`)",
-        placed and PAGE.exists() and PAGE.read_text() == build(),
-    )
+    # with a symbol that has no place the page can't be built, so there is nothing to compare
+    if placed:
+        holds(
+            "the page with every letter is up to date (run this script with `write`)",
+            PAGE.exists() and PAGE.read_text() == build(),
+        )
     print(f"{good}/{good + bad} checks passed, {len(seen)} rows in the eleven boxes")
     return bad
 

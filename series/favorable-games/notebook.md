@@ -1464,10 +1464,12 @@ to press it first. The line was `midSweep = playVar !== "n" && !advance(1)`: whe
 It was wrong from the first version of the lab, and it was live from 2026-12-22. No check saw it, because the checks in node and
 `steps-play.json` called `fgPlay.advance` and never the button.
 
-`checks/controls.js` is now a step of `page_steps.py`, before the step that puts every slider at its far end. It opens every box,
-presses every button, takes every choice and moves every slider of every lab. It names the ones that change nothing, and the ones
-that were switched off all the time. It fails on the old file and passes on the new one. A new kind of control needs nothing
-special, as long as it sits in a `.widget-container`. A control that may rightly change nothing goes into its list `QUIET`.
+`checks/controls.js` is now the last step of `page_steps.py`, which loads the page again for it. It opens every box, presses every
+button, takes every choice and moves every slider of every lab. It names the ones that change nothing, and the ones that were
+switched off all the time. It fails on the old file and passes on the new one. A new kind of control needs nothing special, as
+long as it sits in a `.widget-container`. A control that may rightly change nothing goes into its list `QUIET`. One gap is left:
+the buttons are pressed one after the other, so only the first button of a lab finds it as the page opens it. *One step* has its
+own test in `steps-play.json`.
 
 ### What the review of PR #352 found in the labs (2026-12-24)
 
