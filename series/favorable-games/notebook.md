@@ -1109,6 +1109,7 @@ local commit per step or part. Nothing is pushed until Ravi says so.
 - [x] Part 7 says when to count tickets and when to bet like Kelly (see "Part 7 has a rule of thumb")
 - [x] Part 8 ends with half of the bet (see "Part 8 listens to the Market")
 - [x] Part 9 gives five rules for the stock market (see "Part 9 stays on the left side of the hill")
+- [x] Part 10 says how much of your money belongs in an option (see "Part 10 turns a price into a move")
 - [ ] The other parts, one commit each. Leave the n section open on 8.1, 9.3, 9.5, 9.7, 10.4, 10.7, 11.1 and
       11.2, where it carries a new idea (or bring that idea into the open text)
 - [x] Part 3 in a new order, and its answer comes first: 3.1 `favorable-games-fair-against-kelly`, 3.2 `favorable-games-big-lead`,
@@ -1290,6 +1291,25 @@ a fair test (9.7), and five rules (9.8).
 - **Not true, so don't write it:** that seven years of the past cost $1/14$ a year (that is the rule, and the program's own number is 0.011
   less than the holder), or that wild months have a larger edge (15%, give or take 12).
 - **The GDP remarks are gone** from Part 9. The labs still draw the line of the world's GDP, as in the other parts.
+
+### Part 10 turns a price into a move (2026-12-24)
+
+Slugs, titles and numbers stay. Open prose 15,747 words, from 22,117. The question of the part: how much of your money belongs in an
+option? The rule that ties 10.4, 10.6 and 10.8 together: **the right price is half of the average move**. (Without an edge
+$\mathbb{E}[x - 100] = 0$, so $\mathbb{E}[(x - 100)^+] = \mathbb{E}|x - 100|/2$, for every distribution of the end $x$.) So a price of $c$ pays for a move of $2c$.
+
+- **10.2** has the lab with the real options now (it stood on 10.8), under "Eighteen slips are too few to trust the 48%". Its `nLab` is in the box.
+- **10.4** reads the price as the Market's forecast (`#the-forecast`), and the seller has an open section (`#the-seller`): the seller keeps the price
+  and loses half of the move. Part 11 can lean on that page.
+- **10.6** checks the right price by the average move (\$11.13 in the old bag, half of it is \$5.57). The recipe of the wilder bag is a footnote.
+- **10.7** ends with "Eighteen years can't tell a good gambler from a lucky one". Its advice went to 10.8.
+- **10.8 opens with five rules** (`#what-to-do`) and a table of six splits in the two bags (`#tbl-six-splits`). The table prints growth rates and no
+  dollars, because the lab of 10.6 uses the factor 1.47 where the bag has 1.4724.
+- **The farewell moved to 11.4**: the ten sentences and "If you want to go on from here".
+- **Not true, so don't write it:** that the Market's forecast was too high in the real 18 Januaries. The fund moved \$17.39 on average and the prices
+  paid for \$15.98. Also not "buy an option only if it costs no more than its right price": in the old bag the program still buys some
+  at \$6.50 and \$7, so write "if it costs much more than its right price, leave it alone".
+- **Say** "the move", "half of the move", "right price", "the wilder bag", "the seller", "empty January", "long shot", "the hole".
 
 ### Numbers of the ride (60% coin)
 

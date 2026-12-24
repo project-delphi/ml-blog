@@ -5,7 +5,7 @@
 The bets come from cache/leaps-bets.csv (one row for each option) and the years from
 cache/sp500-days.csv.gz. The dollar prices of single options, the splits of the test and the
 prices of January 2013 come from cache/leaps.json, which favgames.runs.leaps_years writes.
-The numbers under the lab are checked by widgets/check_part10.mjs.
+The numbers under the lab of Part 10.2 are checked by widgets/check_part10.mjs.
 """
 
 import json
@@ -81,10 +81,12 @@ c.prose(
 )
 c.prose("On the last day of that year a piece cost <>.", unlucky.final)
 c.prose("and the <> were gone.", unlucky.ask)
-c.prose("Buy one every January, and five of the <> end at nothing.", len(january))
+c.prose(
+    "a dollar in the January option became <> on average, and that five of the <> options paid nothing.",
+    option.mean(),
+    len(january),
+)
 c.holds("five of them", (option == 0).sum() == 5)
-c.prose("But on average a dollar becomes <>.", option.mean())
-c.prose("gave you only <> for a dollar.", 0.6 * 2)
 c.holds("everything in options: broke after the first year", option[2008] == 0)
 
 # --- what an option pays --------------------------------------------------------------------------
@@ -97,16 +99,7 @@ for k, end in enumerate(ends, 1):
     c.cell(f"tbl-payoff {end}: stocks", end / 100, in_stocks[k])
     c.cell(f"tbl-payoff {end}: options", payoff / PRICE, in_options[k])
 c.holds("$8 is the mean cost for a fund of $100", round(100 * january.cost.mean()) == 8)
-c.prose(
-    "The option of 2013 cost <> for a fund of <>, which is <> for a fund of \\$100.",
-    lucky.ask,
-    lucky.spot,
-    100 * lucky.ask / lucky.spot,
-)
-c.prose(
-    "Counted like this, our <> options cost \\$8 on average.",
-    len(january),
-)
+c.prose("That was also the average price of our <> options.", len(january))
 c.prose("So if the fund ends at <>, your profit is $16 - 8 = <>$ dollars.", 116, 16 - 8)
 c.prose("If the option pays <>, your eighth brings <>.", 16, 16 / 8)
 c.prose(r"The fund has to rise by <> before you have your money back.", PRICE / 100)
@@ -229,7 +222,14 @@ for odds in (1e3, 1e6, 1e9):
     c.holds(f"a prize of {odds:g}: staking 20% grows more slowly than 10%", g[1] < g[0])
     lead = math.log((0.8 + 0.2 * odds) / (0.9 + 0.1 * odds))
     c.holds(f"a prize of {odds:g}: the lead is log 2", abs(lead - math.log(2)) < 0.005)
-c.prose("<> of them were wins, which is <>, and the best stake was <>.", len(won), len(won) / 18, top, about=True)  # fmt: skip
+c.prose(
+    "In <> Januaries it won <> times, which is <>, and the best stake was <>.",
+    len(january),
+    len(won),
+    len(won) / 18,
+    top,
+    about=True,
+)
 
 # --- eighteen slips are not enough --------------------------------------------------------------------
 shares = np.arange(101) / 100
@@ -304,9 +304,18 @@ c.prose(
     100 * january.cost[2018],
 )
 c.prose(
-    "In January <>, in the middle of a great crisis, it cost <>.",
+    "So the Market expected a move of about <>. In January <>, in the middle of a great crisis, the option cost <>, and that is a move of about <>.",
+    2 * 100 * january.cost[2018],
     2009,
     100 * january.cost[2009],
+    2 * 100 * january.cost[2009],
+    about=True,
+)
+c.prose(
+    "(Then the fund moved by <> in 2018, and by <> in 2009. A forecast is not a promise.)",
+    abs(moves[2018]),
+    abs(moves[2009]),
+    about=True,
 )
 c.holds(
     "these are the cheapest and the dearest January",
@@ -344,10 +353,13 @@ c.prose(
     140 - 100,
 )
 c.prose(
-    "After this crash they are <> short, and after this jump they are <> short. After a quiet year <> are left for them.",
-    -seller[50],
-    -seller[140],
-    seller[100],
+    r"If the fund ends at <>, for example, that is $10 - 40/2 = <>$ dollars.",
+    140,
+    seller[140],
+)
+c.holds(
+    "the seller keeps the price and loses half of the move, in every column",
+    all(seller[end] == 10 - abs(end - 100) / 2 for end in seller),
 )
 c.holds(
     "the seller is short in wild years on both sides, and the quiet years pay",
@@ -479,16 +491,34 @@ c.prose(
     "you get back only about <> cents for your dollar.", 100 * means[0][0], about=True
 )
 c.prose(
-    "The option costs <>, but in these years it pays only <> on average. So <> would be the right price, and at <> you pay far too much.",
+    "So the option that costs <> pays back only <> on average. This is its right price in our bag.",
     8,
     8 * means[0][0],
+)
+move = (
+    100 * np.abs(years / years.mean() - 1).mean()
+)  # the average move without the edge
+c.prose(
+    "Without an edge, the years of our bag move the fund by <> on average, and half of that is <>. But <> pays for a move of <>.",
+    move,
     8 * means[0][0],
     8,
+    2 * 8,
+    about=True,
+)
+c.holds(
+    "the right price is half of the average move, in both bags and for every wildness between them",
+    all(
+        math.isclose(
+            np.maximum(b / b.mean() - 1, 0).mean(), np.abs(b / b.mean() - 1).mean() / 2
+        )
+        for b in (years, *(L.wilder(years, k) for k in (1.1, 1.3, 1.47, 1.7)))
+    ),
 )
 c.prose("If you believe in an edge of <>, the mean has to be <>.", 0.02, 1.02)
-c.prose("The row with <> is the one for the doubter of", past / 2)
+c.prose("Now look at the row with <>. This is the doubter.", past / 2)
 c.prose(
-    "Here \\$1 in options becomes <> on average, and \\$1 in stocks only <>.",
+    "For them \\$1 in options becomes <> on average, and \\$1 in stocks only <>.",
     means[0.047][0],
     1.047,
 )
@@ -497,6 +527,12 @@ times = L.times_for_price(years, 1.0, 0.08)
 c.holds(f"about one and a half times as large ({times:.2f})", 1.42 < times < 1.55)
 wild = L.wilder(years, times)
 c.holds("in the wilder bag $8 is the right price", abs(bag(0, wild)[0] - 1) < 1e-3)
+c.prose(
+    "the good years get better, and the bad ones worse, until the average move is <>.",
+    100 * np.abs(wild / wild.mean() - 1).mean(),
+    about=True,
+)
+c.prose("move it <> times as far from the average log as it was.", times, about=True)
 
 
 def rate_in(b, split):
@@ -538,9 +574,8 @@ def answer(b, price, edge=0.047):
 RIGHT = 0.08 * means[0][0]  # the right price in the old bag, for a fund of $1
 at_right = answer(years, RIGHT)
 c.prose(
-    "Let the option cost <>, its right price, and ask the program again, with the same bag and the same edge of <>. Now it puts <> into options, and it leaves the other <> in the savings account.",
+    "Let the option cost <>, and ask the program again, with the same bag and the same edge. Now it puts <> into options, and it leaves the other <> in the savings account.",
     100 * RIGHT,
-    past / 2,
     at_right[2],
     at_right[0],
 )
@@ -981,7 +1016,12 @@ c.holds(
     "2008 to 2025 was a lucky time: the edge was larger than in the whole bag",
     (stocks / savings - 1).mean() > past,
 )
-c.prose("The lab has the prices of all <> options", len(pd.read_csv(L.BETS)))
+c.prose(
+    "It has the prices of <> of them: four starting months, three strikes, and <> years.",
+    len(pd.read_csv(L.BETS)),
+    len(january),
+)
+c.holds("10.2: 4 x 3 x 18", len(pd.read_csv(L.BETS)) == 4 * 3 * 18)
 
 # --- the boxes ------------------------------------------------------------------------------------------
 rng = np.random.default_rng(5)
@@ -1285,8 +1325,25 @@ for end, built, real in ((60, -10, 0), (130, 25, 30)):
         f"the fund ends at ${end}: built {built}, real {real}",
         end / 2 - 40 == built and max(end - 100, 0) == real,
     )
-c.prose("The pair costs $10 - 6 = <>$ dollars.", 4)
-c.prose("The break-even chance is the price divided by the prize, $4/10 = <>$.", 0.4)
+c.prose(
+    "In January <> our option cost <> for a fund of \\$100. How far did the Market expect the fund to move? The fund ended the year <> higher.",
+    2023,
+    100 * january.cost[2023],
+    moves[2023],
+    about=True,
+)
+c.prose(
+    r"so the Market expected about <>. The fund moved by <>, a little further than the price paid for. The seller keeps the price and loses half of the move, $11.42 - 12.40 = <>$ dollars.",
+    2 * 100 * january.cost[2023],
+    100 * 0.248,  # the 24.8% of the exercise
+    11.42 - 12.40,
+    about=True,
+)
+c.holds(
+    "2023: the exact cents too, with the strike of that January",
+    round(100 * january.cost[2023] - 100 * moves[2023] / 2, 2) == -0.98
+    and abs(deals[2023].strike / deals[2023].spot - 1) < 0.001,
+)
 # 10.5
 c.prose(
     "$0.25 \\log 0.75 + 0.20 \\log 1 + 0.55 \\log 1.25 = <> + 0 + <> = <>$.",
@@ -1304,13 +1361,27 @@ c.holds(
     abs(0.25 + 0.20 + 0.55 * 1.125 / 1.375 - 0.9) < 1e-12,
 )
 # 10.6
+cheap = 100 * january.cost[2017]
+c.prose("In January 2017 our option cost <> for a fund of \\$100.", cheap)
 c.prose(
-    "so the \\$8 option pays back $8 \\times 0.70 = <>$ dollars on average.", 8 * 0.70
+    "The move is twice the price, <>. The old bag moves the fund by <> on average, and the wilder one by <>.",
+    2 * 6.04,
+    move,
+    16,
+    about=True,
 )
 c.prose(
-    "With the unrounded mean, <>, it is \\$<>, the right price of this page.",
-    means[0][0],
-    8 * means[0][0],
+    "the option cost about <> more than its right price there.",
+    6.04 / 5.57 - 1,
+    about=True,
+)
+at_604 = answer(years, 0.0604)
+c.prose(
+    "with the old bag and an edge of <> it puts <> into options, <> into stocks, and <> into the savings account.",
+    past / 2,
+    at_604[2],
+    at_604[1],
+    at_604[0],
 )
 c.prose(
     "On average the insurance pays back $300{,}000/500 = <>$ dollars a year,",
@@ -1392,28 +1463,92 @@ for said in (
 # --- the end ------------------------------------------------------------------------------------------------
 links = [part for part in c.raw.split("](../")[1:]]
 slugs = [part.split("/")[0] for part in links if not part.startswith("../series/")]
-edition = REPO / "series/favorable-games/edition/index.qmd"
-c.holds(
-    "the edition is linked, and each of its five sections names the part that unpacks it",
-    "](../../series/favorable-games/edition/)" in c.raw
-    and len(re.findall(r"^## \d\. ", edition.read_text(), flags=re.M))
-    == edition.read_text().count("[Unpacked in [Part")
-    == 5,
-)
-ten = c.raw[c.raw.index("## Ten parts in ten sentences") :].split(
-    "If you want to go on from here"
-)[0]
-ten_slugs = re.findall(r"\]\(\.\./(favorable-games-[a-z0-9-]+)/\)", ten)
-c.holds(
-    f"the ten sentences link the first pages of the nine other parts ({len(ten_slugs)})",
-    len(ten_slugs) == len(set(ten_slugs)) == 9,
-)
 c.holds(
     f"every page that Part 10 links to exists ({len(set(slugs))} pages)",
     all((REPO / "posts" / s / "index.qmd").exists() for s in set(slugs)),
 )
-c.prose("It has only <> pages,", 78 - 65 + 1)
-c.holds("the closer has 10 words", "Bet. What. You. Know. Keep. Enough. To. Play. Again. Tomorrow." in c.text)  # fmt: skip
+CLOSER = "Never. Mind. The. Prize. Ask. What. The. Price. Expects."
+c.holds("the closer has 9 words", CLOSER in c.text and len(CLOSER.split()) == 9)
+
+# --- 10.8: how much of your money belongs in an option ----------------------------------------------------
+c.prose("An option that costs <> for a fund of \\$100 pays for a move of <>.", 8, 2 * 8)
+c.prose("In the years since 1993 the fund moved by about <> on average,", round(move))
+c.holds("the bag of years begins in 1993", days.index[0].year == 1993)
+pays_something = [(b / b.mean() * 1.047 > 1).mean() for b in (years, wild)]
+c.prose(
+    "In the 18 Januaries this chance was <>, and in the two bags of [Part 10.6](../favorable-games-worth-its-price/) it was <> and <>.",
+    len(won) / 18,
+    *pays_something,
+    about=True,
+)
+c.prose(
+    "When the fund moved by <> in a day, an option like ours moved by <> or <>. So <> of your money in options is a bet as large as <> to <> in stocks.",
+    0.01,
+    0.06,
+    0.07,
+    0.20,
+    0.20 * 6,
+    0.20 * 7,
+)
+c.prose("The 18 Januaries said <>. In both bags this stake shrinks your money.", top)
+SIX = {
+    "All in the savings account": np.array([1, 0, 0]),
+    "100% in stocks": np.array([0, 1, 0]),
+    "95% in stocks, 5% in options": np.array([0, 0.95, 0.05]),
+    "10% in options, the rest in savings": np.array([0.90, 0, 0.10]),
+    "20% in options, the rest in savings": np.array([0.80, 0, 0.20]),
+    "48% in options, the rest in savings": np.array([0.52, 0, 0.48]),
+}
+six = {}
+rows = c.table("tbl-six-splits")
+c.holds("tbl-six-splits has these six rows", [row[0] for row in rows] == list(SIX))
+for row in rows:
+    split = SIX[row[0]]
+    for k, b in enumerate((years, wild), 1):
+        six[row[0], k] = rate_in(b, split)
+        c.cell(f"tbl-six-splits {row[0]}: growth {k}", six[row[0], k], row[k])
+    least = []
+    for b in (years, wild):
+        moved = b / b.mean() * 1.047
+        least.append(
+            100 * (np.column_stack([np.ones(len(b)), moved, call_of(b)]) @ split).min()
+        )
+    printed_worst = row[3].split(", or ")
+    if len(printed_worst) == 1:
+        c.holds(
+            f"tbl-six-splits {row[0]}: one worst year for both",
+            abs(least[0] - least[1]) < 1e-9,
+        )
+    for a, b in zip(least, printed_worst):
+        c.cell(f"tbl-six-splits {row[0]}: the worst year", a, b, about=True)
+c.holds(
+    "tbl-six-splits: stocks are the best row in the old bag, 20% in options in the wilder one",
+    max(SIX, key=lambda name: six[name, 1]) == "100% in stocks"
+    and max(SIX, key=lambda name: six[name, 2])
+    == "20% in options, the rest in savings",
+)
+floor = {name: min(six[name, 1], six[name, 2]) for name in SIX}
+c.prose(
+    "With <> in options you are never the best, but you grow at <> a year or more in both bags, and no other split in the table does that.",
+    0.05,
+    floor["95% in stocks, 5% in options"],
+    about=True,
+)
+c.holds(
+    "tbl-six-splits: 5% in options has the best worst case, also as printed",
+    max(floor, key=floor.get) == "95% in stocks, 5% in options"
+    and sorted(round(v, 3) for v in floor.values())[-2] < 0.024,
+)
+c.holds(
+    "tbl-six-splits: 48% shrinks your money in both bags",
+    max(six["48% in options, the rest in savings", k] for k in (1, 2)) < 0,
+)
+c.prose(
+    "After 34 years the gambler in the middle holds <> cents for every dollar of a saver, or <> cents if the years were wilder.",
+    100 * math.exp(34 * six["48% in options, the rest in savings", 1]),
+    100 * math.exp(34 * six["48% in options, the rest in savings", 2]),
+    about=True,
+)
 
 
 # --- tbl-rv: the random variables and their distributions (2026-12-19) ---------------------------
@@ -1537,8 +1672,6 @@ c.holds(
 from scipy.optimize import brentq  # noqa: E402
 from scipy.stats import binom, norm  # noqa: E402
 
-WORLD_GDP = 1.17e14
-LOG_GDP = math.log(WORLD_GDP)
 LOG10 = math.log(10)
 SCI = re.compile(r"(\d+(?:\.\d+)?) \\times 10\^\{?([−-]?\d+)\}?")
 
@@ -1617,7 +1750,7 @@ c.holds("seven tables {#tbl-n}, one on each of 10.1 to 10.7", len(TBL) == 7)
 NS = {0: (1, 3, 10, 18), 1: (10, 30, 100, 1000), 2: (10, 30, 100, 1000)}
 NS |= {3: (1, 10, 100, 1000), 4: (10, 100, 1000, 10000), 5: (10, 34, 100, 1000)}
 NS |= {6: (18, 50, 100, 1000)}
-for k, ns in NS.items():
+for k in NS:
     c.holds(
         f"10.{k + 1} tbl-n has five columns of values", all(len(r) == 7 for r in TBL[k])
     )
@@ -1633,7 +1766,7 @@ EO, P1, EV, MU1 = SLIP.mean(), (SLIP > 0).mean(), V.mean(), np.log(V).mean()
 PAID = SLIP[SLIP > 0].mean()
 MID1 = np.median(SLIP)
 c.prose(r"so $\mathbb{E}[Z_n] = \mathbb{E}[O_k]^n = <>^n$.", EO, about=True)
-c.prose("It is 1 with the chance $p = 13/18 = <>$, because 13", 13 / 18, about=True)
+c.prose("It is 1 with the chance $p = 13/18 = <>$.", 13 / 18, about=True)
 c.prose("P(Z_n > 0) = P(N_n = n) = p^n = <>^n .", P1, about=True)
 c.prose("After 3 years, $(13/18)^3 = <>$.", (13 / 18) ** 3, about=True)
 c.prose(
@@ -1660,7 +1793,7 @@ c.prose(
     about=True,
 )
 c.prose(
-    "After 18 years that is ×<>, exactly what a dollar in stocks became in the 18 real years",
+    "After 18 years that is ×<>, just what a dollar in stocks became in the 18 real years",
     math.exp(18 * MU1),
     about=True,
 )
@@ -1689,49 +1822,63 @@ c.prose(
     MU1,
     about=True,
 )
-c.prose("the mean and the middle slip both happen to be about \\$<>.", EO, about=True)
+c.prose(
+    "In a single year the mean and the middle slip of the option both happen to be about \\$<>.",
+    EO,
+    about=True,
+)
 c.holds("10.1: the middle slip is about 1.75 too", round(MID1, 2) == 1.75)
 c.prose(
-    "about <> trillion, after <> years.",
-    WORLD_GDP / 1e12,
-    first_n(lambda n: n * math.log(EO), LOG_GDP),
-)
-c.prose(
-    r"By then the chance of holding anything is $(13/18)^{58} = <> \times 10^{-9}$.",
-    P1**58 * 1e9,
-    about=True,
-)
-c.holds("10.1: of 8 billion, about 50 hold anything", round(8e9 * P1**58, -1) == 50)
-c.holds(
-    "10.1: each holds 2.42^58, more than 10^22 and more than 100 million world GDPs",
-    min(PAID, 2.42) ** 58 > 1e22 and min(PAID, 2.42) ** 58 / WORLD_GDP > 1e8,
-)
-c.prose(
-    "The gambler in the middle of stocks would pass the world's GDP in about <> years.",
-    LOG_GDP / MU1,
-    about=True,
-)
-c.prose(
-    "All in the option, the mean is ×<>, and <> of the gamblers hold anything. The gambler in the middle holds ×<> too.",
+    "All in the option, a dollar becomes \\$<> on average, and <> of the gamblers hold anything.",
     EO,
     P1,
-    MID1,
     about=True,
 )
 c.prose(
-    "The mean is ×<>, but the chance of holding anything has fallen to <>.",
+    "The average is ×<>, but the chance of holding anything has fallen to <>.",
     EO**3,
     P1**3,
     about=True,
 )
 c.prose(
-    "The mean is ×<>, and the chance of holding anything is <>. All in stocks, the gambler in the middle holds ×<>.",
+    "The average is ×<>, and the chance of holding anything is <>. If you are all in stocks, no slip takes everything, and the gambler in the middle holds ×<>.",
     EO**18,
     P1**18,
     math.exp(18 * MU1),
     about=True,
 )
-c.prose("and the chance of holding anything is <> × 10⁻⁹.", P1**58 * 1e9, about=True)
+c.prose(
+    "Of the <> slips, <> paid something. So a year pays something with a chance of $13/18$, or <>.",
+    len(SLIP),
+    (SLIP > 0).sum(),
+    P1,
+    about=True,
+)
+c.prose(
+    r"After three years the chance of that is $(13/18)^3 = <>$. After ten years it is <>, and after 18 years <>.",
+    P1**3,
+    P1**10,
+    P1**18,
+    about=True,
+)
+c.prose(
+    "After $n$ years it is $<>^n$, so after 18 years a dollar has become <> on average.",
+    EO,
+    EO**18,
+    about=True,
+)
+c.holds(
+    "10.1: of 1,000 gamblers about three have anything left",
+    round(1000 * P1**18) == 3
+    and "of 1,000 gamblers only about three have anything left" in c.text,
+)
+c.prose(
+    r"A January like 2013 multiplies it by $0.5 + 0.5 \times 4.29 = <>$.",
+    0.5 + 0.5 * 4.29,
+)
+c.holds(
+    "10.1: half in the option, an empty January halves the money", 0.5 + 0.5 * 0 == 0.5
+)
 c.prose(
     "After 14 years it is $0.722^{14} = <>$, still above 1%, and after 15 years it is $0.722^{15} = <>$.",
     0.722**14,
@@ -1745,7 +1892,7 @@ c.holds(
     "10.1: 1.75^15 is about $4,400",
     round(EO**15, -2) == 4400 and round(1.75**15, -2) == 4400,
 )
-c.prose("while the chance of holding anything shrinks like $<>^n$.", P1, about=True)
+c.prose("but the chance of holding anything shrinks like $<>^n$.", P1, about=True)
 
 # --- 10.2: the long shot, bet again and again ---
 P2, O2 = 0.1, 100
@@ -1813,19 +1960,14 @@ c.prose(
     1 + (O2 - 1) * 0.5,
     1 + (P2 * O2 - 1) * 0.5,
 )
-c.prose(
-    "It passes the world's GDP for a year after <> bets.",
-    first_n(lambda n: n * math.log1p((P2 * O2 - 1) * 0.5), LOG_GDP),
-)
 c.holds(
     "10.2: after 20 bets the middle at 50% holds less than a cent",
     math.exp(20 * mu2(0.5)) < 0.01,
 )
-c.prose(
-    r"the gambler in the middle grows like $e^{<>\,n}$, and passes the world's GDP in about <> bets.",
-    mu2(0.09),
-    LOG_GDP / mu2(0.09),
-    about=True,
+c.holds(
+    "10.2: at a stake of 50%, the middle holds less than a cent after 20 bets",
+    math.exp(20 * mu2(0.5)) < 0.01
+    and "After 20 bets they hold less than a cent of their dollar." in c.text,
 )
 CEIL2 = brentq(mu2, 0.2, 0.9)
 c.prose("Here, anything up to <>.", CEIL2, about=True)
@@ -1842,12 +1984,6 @@ c.prose(
     math.exp(10 * mu2(0.09)),
     ahead2(10, 0.09)[0],
     Q2**10,
-    about=True,
-)
-c.prose(
-    r"The chance of being ahead is now $1 - <> \times 10^{-13}$, and the chance of no win yet is $<> \times 10^{-46}$.",
-    ahead2(1000, 0.09)[1] * 1e13,
-    10 ** (1000 * math.log10(Q2) + 46),
     about=True,
 )
 c.prose(
@@ -1913,10 +2049,6 @@ c.prose(
     cut3(0.5),
     about=True,
 )
-c.prose(
-    "the gambler in the middle passes the world's GDP for a year after <> years.",
-    first_n(lambda n: n * mu3(0.2, 0.6), LOG_GDP),
-)
 BRINK3 = brentq(lambda f: mu3(f, 0.6), 0.1, 0.9)
 c.prose(
     "at about <> in options, which is about <> in stocks.",
@@ -1941,15 +2073,9 @@ c.prose(
     about=True,
 )
 c.prose(
-    r"The gambler in the middle holds $\times <> \times 10^{8}$, and the chance of being ahead is <>.",
-    math.exp(1000 * mu3(0.2, 0.6)) / 1e8,
-    ahead3(1000, 0.2, 0.6)[0],
-    about=True,
-)
-c.prose(
-    r"the gambler in the middle holds $\times <> \times 10^{-15}$, and the chance of being ahead is <>.",
+    r"That is the same as <> in stocks, and it is too much. The gambler in the middle holds $\times <> \times 10^{-15}$.",
+    5 * 0.5,
     math.exp(1000 * mu3(0.5, 0.6)) * 1e15,
-    ahead3(1000, 0.5, 0.6)[0],
     about=True,
 )
 c.prose(
@@ -2012,24 +2138,37 @@ c.prose(
     "In a single year the seller is ahead with a chance of <>", ahead4(1, 10, 0.4)[0]
 )
 c.prose(
-    r"The fund moves \$<> on average, less than the \$<> that the price paid for. The seller's mean is \$<>, and the chance that they are ahead is <>.",
+    r"The fund moves \$<> on average, less than the \$<> that the price pays for. The seller makes \$<> on average, and is ahead with a chance of <>.",
     17.5,
     20,
     seller4(10, 0.25),
     ahead4(1, 10, 0.25)[0],
 )
 c.prose(
-    r"The seller's mean is \$<>, and the chance that they are ahead is $1 - <> \times 10^{-9}$.",
-    1000 * seller4(10, 0.25),
-    ahead4(1000, 10, 0.25)[1] * 1e9,
+    r"A quiet year moves the fund by <>, up or down, and leaves you $10 - 5 = <>$ dollars. A wild year moves it by <>, and leaves you $10 - 20 = <>$ dollars.",
+    10,
+    seller4(10, 0),
+    40,
+    seller4(10, 1),
+)
+c.holds(
+    "10.4: two quiet years pay for one wild year, and then the fund moves $20 on average",
+    2 * seller4(10, 0) + seller4(10, 1) == 0
+    and abs(seller4(10, 1 / 3)) < 1e-12
+    and math.isclose((2 * 10 + 40) / 3, 20)
+    and "in such years the fund moves by \\$20 on average" in c.text,
+)
+c.prose(
+    "What if two years in five are wild? Then the fund moves by <> on average, and <> is too little. After one year you are ahead with a chance of <> all the same",
+    10 + 30 * 0.4,
+    10,
+    ahead4(1, 10, 0.4)[0],
+)
+c.prose(
+    "After 100 years your chance of being ahead is <>",
+    ahead4(100, 10, 0.4)[0],
     about=True,
 )
-BAND4 = [(5 * 1000 - 15 * binom.ppf(q, 1000, 0.25)) / 1000 for q in (0.975, 0.025)]
-c.holds(
-    f"10.4: the band of the middle 95% after 1,000 years lies above $0 ({BAND4})",
-    0 < BAND4[0] < 1.25 < BAND4[1],
-)
-c.prose("around the mean of \\$<> a year.", seller4(10, 0.25))
 c.prose(
     r"Now the fund moves \$<> on average. The seller's mean is −\$<>, and the chance that they are ahead is $<> \times 10^{-6}$.",
     22,
@@ -2038,14 +2177,13 @@ c.prose(
     about=True,
 )
 c.prose(
-    r"A price of \$<> pays for a move of \$<>, more than the \$<> that comes. The seller's mean turns to \$<>, and the chance that they are ahead is $1 - <> \times 10^{-5}$.",
-    12,
+    r"It pays for a move of \$<>, more than the \$<> that comes. The seller's mean turns to \$<>, and they are ahead almost for sure.",
     24,
     22,
     1000 * seller4(12, 0.4),
-    ahead4(1000, 12, 0.4)[1] * 1e5,
     about=True,
 )
+c.holds("10.4: almost for sure", ahead4(1000, 12, 0.4)[1] < 2e-5)
 c.prose(
     "A quiet year leaves the seller $12 - 5 = <>$ dollars, and a wild year $12 - 20 = <>$ dollars.",
     7,
@@ -2055,12 +2193,6 @@ c.prose(
     r"On average that is $\tfrac23 \times 7 - \tfrac13 \times 8 = <>$ dollars a year, and \$<> in 100 years.",
     seller4(12, 1 / 3),
     100 * seller4(12, 1 / 3),
-    about=True,
-)
-c.prose(
-    "which is when $N_n < 7n/15$, so when fewer than <> of the years are wild. One year in three is <>, below that,",
-    7 / 15,
-    1 / 3,
     about=True,
 )
 c.prose(
@@ -2161,11 +2293,12 @@ c.holds(
     ahead5(4167, P5) < 0.95 <= ahead5(4168, P5)
     and "Only after about 4,200 years" in c.text,
 )
+c.prose("The option's insurance costs only <> a year in logs", M5, about=True)
 c.prose(
-    "Before that, after <> years, the mean of both passes the world's GDP for a year.",
-    first_n(lambda n: n * math.log(P5 @ V5["stocks"]), LOG_GDP),
+    "After 1,000 years, stocks are ahead of options for <> gamblers in 100.",
+    100 * AHEAD5[1000],
+    about=True,
 )
-c.prose("So the option's insurance costs only <> a year in logs", M5, about=True)
 c.prose(
     "The mean is ×<> for both, and the chance that stocks are ahead is <>.",
     (P5 @ V5["stocks"]) ** 10,
@@ -2179,7 +2312,6 @@ c.prose(
     AHEAD5[1000],
     about=True,
 )
-c.prose("The chance is now <>.", AHEAD5[10000], about=True)
 P50 = chances5(0)
 c.prose("The mean stays ×<>.", P50 @ V5["stocks"], about=True)
 c.holds(
@@ -2187,7 +2319,7 @@ c.holds(
     growth5(P50, V5["options"]) < growth5(P50, V5["stocks"]) < 0,
 )
 c.prose("and stocks are ahead with the chance <>.", ahead5(1000, P50), about=True)
-c.prose(r"Its growth rate is $\mu(\vec\lambda; \vec p, o) = <>$.", rate, about=True)
+c.prose("Its growth rate is <>. Starting from", rate, about=True)
 c.prose(
     r"$e^{10 \times 0.0533} = e^{<>} = <>$ dollars.",
     10 * 0.0533,
@@ -2277,14 +2409,6 @@ c.holds(
     abs(math.exp(-34 * F_WILD) - 2 / 3) < 0.01
     and abs(math.exp(-34 * 0.0116) - 2 / 3) < 0.01,
 )
-BEST6 = max(
-    logs6(BAG6, SPLITS6["stocks"]).mean(), logs6(WILD6, SPLITS6["opt20"]).mean()
-)
-c.prose("even the best split grows at only about <> a year.", BEST6, about=True)
-c.holds(
-    "10.6: more than 900 years at that rate",
-    LOG_GDP / BEST6 > 900 and LOG_GDP / 0.035 > 900,
-)
 c.prose("The right price is \\$<>.", price6(BAG6), about=True)
 MU6 = {t6: {k: logs6(L.wilder(BAG6, t6) if t6 != 1 else BAG6, s).mean() for k, s in SPLITS6.items()} for t6 in (1, 1.47, 1.33)}  # fmt: skip
 c.prose(
@@ -2295,24 +2419,25 @@ c.prose(
     about=True,
 )
 c.prose(
-    "The chance that stocks are ahead is now <>.",
-    norm.cdf(M_OLD * math.sqrt(34) / S_OLD),
+    "After 34 years, as long as our data, too many options have left the gambler in the middle <> cents for every dollar of the best split. With the other mistake it is <> cents.",
+    100 * math.exp(-34 * M_OLD),
+    100 * math.exp(-34 * M_WILD),
     about=True,
 )
 M147, S147 = gap6(L.wilder(BAG6, 1.47), "stocks", "opt20")
 c.prose(
-    "The right price is \\$<>, nearly the \\$8 that the option costs. Now the gambler in the middle with options holds ×<> and the one with stocks ×<>, but the chance that stocks are ahead is still <>.",
+    "The right price is \\$<>, nearly the \\$8 that the option costs. Now the gambler in the middle with options holds ×<> and the one with stocks ×<>. But the chance that stocks are ahead is still <>.",
     price6(L.wilder(BAG6, 1.47)),
     math.exp(34 * MU6[1.47]["opt20"]),
     math.exp(34 * MU6[1.47]["stocks"]),
     norm.cdf(M147 * math.sqrt(34) / S147),
     about=True,
 )
-M133, S133 = gap6(L.wilder(BAG6, 1.33), "stocks", "opt20")
 c.prose(
-    "The right price is \\$<>, and the two splits grow at nearly the same rate. So even after 1,000 years the chance that stocks are ahead is only <>.",
+    "The right price is \\$<>, a little less than the \\$8 that you pay. Now the two gamblers in the middle hold nearly the same, ×<> with stocks and ×<> with options.",
     price6(L.wilder(BAG6, 1.33)),
-    norm.cdf(M133 * math.sqrt(1000) / S133),
+    math.exp(34 * MU6[1.33]["stocks"]),
+    math.exp(34 * MU6[1.33]["opt20"]),
     about=True,
 )
 c.prose(
@@ -2413,13 +2538,6 @@ c.prose(
     S7[1],
     about=True,
 )
-GROW7 = np.log(test["believer", 1][0]).mean()
-c.prose(
-    "Then the believer in the middle would grow at <> a year, and pass the world's GDP for a year in about <> years.",
-    GROW7,
-    LOG_GDP / GROW7,
-    about=True,
-)
 c.prose(
     "The believer in the middle holds ×<> for every dollar of the holder, and the chance that the believer is ahead is <>. To be 95% sure takes about <> years.",
     math.exp(18 * M7[1]),
@@ -2428,13 +2546,25 @@ c.prose(
     about=True,
 )
 c.prose(
-    "The chance is now <>, and the believer in the middle holds ×<> for every dollar of the holder.",
-    bell7(50, 1)[0],
-    math.exp(50 * M7[1]),
+    "the believer's lead over the holder now grows by <> a year on average, give or take <>.",
+    M7[1],
+    S7[1],
     about=True,
 )
 c.prose(
-    "The lead is only <> a year, so the believer holds ×<>, the chance is <>, and to be 95% sure takes about <> years.",
+    "After 18 years they are ahead with a chance of <>, and it takes about <> years until the chance is 95%. In the April game the lead was smaller. There it takes about <> years.",
+    bell7(18, 1)[0],
+    sure7(1),
+    sure7(4),
+    about=True,
+)
+c.prose(
+    "In 50 years you draw it at least once with a chance of <>.",
+    1 - (17 / 18) ** 50,
+    about=True,
+)
+c.prose(
+    "The lead is only <> a year, so the believer holds ×<>, and the chance is <>. To be 95% sure takes about <> years.",
     M7[4],
     math.exp(18 * M7[4]),
     bell7(18, 4)[0],
@@ -2442,9 +2572,8 @@ c.prose(
     about=True,
 )
 c.prose(
-    "The lead is <> a year. After 18 years the believer holds ×<>, the chance is <>, and to be 95% sure takes about <> years.",
+    "The lead is <> a year, the chance is <>, and to be 95% sure takes about <> years.",
     M7[10],
-    math.exp(18 * M7[10]),
     bell7(18, 10)[0],
     sure7(10),
     about=True,
@@ -2485,7 +2614,9 @@ c.prose("while the mean grows like $<>^n$", EO, about=True)
 for snippet in (
     "z_n(N_{n,1}, N_{n,2}, N_{n,3}; \\vec\\lambda, o)",
     "$o$ without subscripts stands for all the $o_{ij}$ together, the menu.",
-    "**Who decides what.** Three kinds of things meet here. The classmate *decides* one thing:",
+    "**Who decides what.** You decide one thing: to put all your money into the option",
+    "**Who decides what.** You decide the stake $f$. The bet gives the chance $p$",
+    "**Who decides what.** The seller decides to sell, every year,",
     "**Who decides what.** In the real game the believer chose a new split every January,",
     "These are the counts $N_{n,1}, \\ldots, N_{n,18}$ of",
 ):

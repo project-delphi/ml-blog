@@ -1,4 +1,4 @@
-// Does Part 10's lab show what the post says it shows?
+// Does the lab of Part 10.2, 18 years with options, show what the page says it shows?
 //
 // Runs the lab's own functions over all 12 games, both places for the rest of the money and every
 // share in options, and compares them with the numbers of the Python pipeline. Exits 1 on any failure.
@@ -62,24 +62,23 @@ for (const month of lab.months) {
   }
 }
 
-// what the post says about the lab
+// what the page says about the lab
 const open = look(1, 100, 0.48).tiles;
 holds(`it opens on the top: 48%, $23.68, 5 of 18 (${JSON.stringify(open)})`,
   open.dollar === "$23.68" && open.best === "48%" && open.lost === "5 of 18" && open.growth === "+0.176");
 holds("1. at 90% you have 20 cents left, and at 100% nothing",
   look(1, 100, 0.9).tiles.dollar === "$0.20" && look(1, 100, 1).you.broke === 2008);
-const mixed = look(1, 100, 0.48, "stocks"), plain = look(1, 100, 0.48);
-holds(`2. with the rest in stocks the hill begins much higher, and its top is further left (${mixed.hill.top})`,
-  mixed.hill.top < plain.hill.top - 5 && mixed.hill.rates[0] > plain.hill.rates[0] + 0.08);
-holds("2. in all five bad years stocks did worse than the savings account, or nearly as badly",
-  mixed.game.rows.filter(([o]) => o === 0).every(([, s, b]) => s < b + 0.03));
 const cheap = look(1, 110, 0.43), later = look(4, 110, 0.43);
-holds(`3. a strike of 110% in January: best share 43%, $57.26 (${JSON.stringify(cheap.tiles)})`,
-  cheap.tiles.best === "43%" && near(n(cheap.tiles.dollar), 57.26, 0.02));
-holds("3. in one of the years it brought back more than eight times its price",
-  cheap.game.rows.filter(([o]) => o > 8).length === 1);
-holds(`4. the same in April: the dollar shrinks or hardly grows, and the top is far to the left (${JSON.stringify(later.tiles)})`,
-  n(later.tiles.dollar) < 2 && later.hill.top < 25 && Math.exp(look(4, 110, later.hill.top / 100).you.log) < 3.1);
+holds(`2. a strike of 110% in January: best share 43%, $57.26 (${JSON.stringify(cheap.tiles)})`,
+  cheap.tiles.best === "43%" && cheap.tiles.dollar === "$57.26");
+holds(`3. the same in April: $1.16, and the top is at 19% (${JSON.stringify(later.tiles)})`,
+  later.tiles.dollar === "$1.16" && later.tiles.best === "19%");
+holds("3. the top is at 37% in July, and at 44% in October",
+  look(7, 110, 0.43).tiles.best === "37%" && look(10, 110, 0.43).tiles.best === "44%");
+// the toggle for the rest of the money, which no step uses
+const mixed = look(1, 100, 0.48, "stocks"), plain = look(1, 100, 0.48);
+holds(`with the rest in stocks the hill begins much higher, and its top is further left (${mixed.hill.top})`,
+  mixed.hill.top < plain.hill.top - 5 && mixed.hill.rates[0] > plain.hill.rates[0] + 0.08);
 
 console.log(`${checks - fails}/${checks} checks passed`);
 process.exit(fails ? 1 : 0);
