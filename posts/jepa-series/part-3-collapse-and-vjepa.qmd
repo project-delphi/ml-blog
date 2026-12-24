@@ -1,12 +1,12 @@
 ---
 title: "Representation Collapse, Energy-Based Models & Scaling to V-JEPA"
 subtitle: "JEPA, Part 3 of 3 · A test for useful video predictions"
-description: "Make zero loss fail a simple test, then predict four hidden space-time blocks in a bouncing-dot video."
+description: "Test for collapse, follow two bouncing digits, then compete with a video predictor on real pen strokes."
 author: "Ravi Kalia"
 date: "2026-12-24"
 order: 3
 categories: [machine-learning, jepa, deep-learning]
-image: "./cover.png"
+image: "./traces.png"
 jupyter: jepa-series-blog
 format: html
 code-fold: false
@@ -14,42 +14,44 @@ toc: true
 number-sections: true
 ---
 
-![Three possible disk positions, their pixel average and a centred disk.](./cover.png)
+![Six recorded points of a pen stroke and the same two final points in opposite orders.](./traces.png)
 
 A network that returns zero for every video can predict its own targets perfectly. How can we tell whether a small error means it learned to follow a moving object?
+
+[Break JEPA](#play-collapse) · [Follow digits](#play-flight) · [Finish a stroke](#play-trials)
 
 ## Representation collapse
 
 In a Joint Embedding Predictive Architecture (JEPA), one network encodes the visible input, another supplies target vectors, and a predictor tries to match them. If both sides always output the same constant, the loss is zero. This is **representation collapse**.
 
-Consider four synthetic frames of a dot visiting the corners of a square. An encoder could keep both coordinates, copy the horizontal coordinate twice, or forget the dot. The last two fail to distinguish top from bottom.
+Take four evenly spaced samples of a sine wave and a second wave a quarter cycle ahead. These synthetic signals trace a circle. Keep both coordinates, duplicate the first, or return zeros. Only the first choice distinguishes all four positions.
 
-- **Variance** measures how much a coordinate changes between frames.
+- **Variance** measures how much a coordinate changes between samples.
 - **Covariance** measures whether two coordinates tend to rise or fall together. Copying one coordinate makes both vary, even though we have only one piece of information.
 
 ```{python}
 import numpy as np
 
-corners = np.array([[-1., -1.], [-1., 1.],
-                    [1., -1.], [1., 1.]])              # (4,2)
-copies = corners[:, [0, 0]]                            # (4,2)
-zeros = np.zeros_like(corners)                         # (4,2)
+t = np.arange(4) * np.pi / 2                          # (4,)
+waves = np.stack([np.sin(t), np.cos(t)], axis=1).round(8)  # (4,2)
+copies = waves[:, [0, 0]]                              # (4,2)
+zeros = np.zeros_like(waves)                         # (4,2)
 
 def diagnose(batch):
     centered = batch - batch.mean(axis=0)              # (B,D)
     cov = centered.T @ centered / (len(batch) - 1)     # (D,D)
     return np.diag(cov), cov                           # (D,), (D,D)
 
-for name, batch in [("xy", corners), ("xx", copies), ("zero", zeros)]:
+for name, batch in [("xy", waves), ("xx", copies), ("zero", zeros)]:
     variance, covariance = diagnose(batch)
     print(name, variance.round(2), "\n", covariance.round(2))
 ```
 
 ::: {.callout-note title="Math to code"}
-Subtract the column means, then dot every column with every other column. Dividing by $B-1$ gives the sample covariance matrix. The diagonal holds the variances. Both `xy` and `xx` give $4/3$ on the diagonal. Only `xx` gives $4/3$ off it too.
+Subtract the column means, then dot every column with every other column. Dividing by $B-1$ gives the sample covariance matrix. The diagonal holds the variances. Both `xy` and `xx` give $2/3$ on the diagonal. Only `xx` gives $2/3$ off it too.
 :::
 
-### Two ways to discourage collapse
+### Two safeguards
 
 1. [Image JEPA](part-2-jepa-from-scratch.qmd) stops gradients through the target. The predictor must chase an answer it cannot directly change. An exponential moving average (EMA) slows changes to that answer. These choices can stabilise learning, but a constant solution still exists.
 2. **VICReg** explicitly penalises low standard deviation (the square root of variance) and large squared off-diagonal covariances. It also rewards agreement between two views of an image. The first penalty catches `zero` and the second catches `xx`.
@@ -58,17 +60,19 @@ Subtract the column means, then dot every column with every other column. Dividi
 
 Try two noisy scalar measurements $x,y$ of one signal. Both have mean zero and variance one, and their average product is 0.6. Our context embedding is $wx$, our prediction is $pwx$, and the answer is $vy$.
 
-Expanding the average of $(pwx-vy)^2/2$ gives the loss. The embedding variance follows from scaling $x$ by $w$.
+Expanding the mean of $(pwx-vy)^2/2$ gives the loss. Scaling $x$ by $w$ scales variance by $w^2$.
 
 $$
 L=\tfrac12[(pw)^2-1.2pwv+v^2],\qquad
 \mathrm{Var}(wx)=w^2.
 $$
 
-The simulator reruns gradient descent from $w=v=1,\ p=0.9$ with step size 0.1. It uses the derivatives of this equation.
+Gradient descent starts at $w=v=1,\ p=0.9$ with step size 0.1. It uses the derivatives of this equation.
 
 - With EMA off, the two encoders share one weight. With EMA on, the target keeps 95% of its own updated weight and takes 5% of the new context weight.
 - Stop-gradient switches off the derivative through $v$. Turning it off allows that derivative to update the shared weight or the separate target before averaging.
+
+[]{#play-collapse}
 
 ```{ojs}
 //| echo: false
@@ -137,7 +141,7 @@ Turn both switches off. After 120 updates the loss and variance are both below $
 
 ## Energy and probability
 
-Suppose we have two candidate continuations of a clip. To rank them, we can score how poorly each agrees with a prediction. An **energy-based model** gives compatible pairs low scores. One possible energy is the squared distance between the predicted vector $g(x)$ and the encoded continuation $f(y)$.
+How do we rank two possible endings? An **energy-based model** gives compatible pairs low scores. One possible energy is the squared distance between the predicted vector $g(x)$ and the encoded continuation $f(y)$.
 
 $$
 E(x,y)=\|g(x)-f(y)\|_2^2,\qquad
@@ -146,115 +150,271 @@ $$
 
 For continuous video, the probability density needs a **partition function** $Z(x)=\int \exp[-E(x,u)]\,du$ over possible videos. Even six tiny grayscale frames of $8\times8$ pixels have 384 brightness values to integrate over.
 
-For a fixed context, the denominator is common to both candidates. JEPA trains on embedding error directly, so it avoids this integral. A small error by itself gives no calibrated probability. A collapsed model ties every candidate.
+For a fixed context, the denominator is common to both candidates. JEPA trains on embedding error directly, so it avoids this integral. The score gives no calibrated probability. Collapse ties all candidates.
 
 ## From patches to tubelets
 
-A patch covers a rectangle in one image. A **tubelet** covers that rectangle for several frames. V-JEPA predicts hidden regions of a video using visible regions. Its masks can span the clip. For a forecasting exercise we hide only the end.
+A **tubelet** covers one rectangle for several frames. V-JEPA predicts features of hidden space-time regions. We use a narrower task. Show six frames, then ask which way round the last two belong. Both options contain identical pixels in different orders.
 
-### Synthetic motion
+### Three sources of motion
 
-We generate six frames of a bright dot moving one pixel per axis per step, like a bouncing digit in Moving MNIST. A missed bounce puts the dot on the wrong side of the predicted path. The sequence $0,1,\ldots,7,6,\ldots,1$ repeats every 14 steps, so folding a straight path at 7 implements reflection.
+1. **Bouncing dot.** A synthetic point moves one cell per axis per step. Folding its path at 7 gives $0,1,\ldots,7,6,\ldots,1$ and repeats. This checks the code on predictable motion.
+2. **Bouncing handwriting.** Like Moving MNIST, we move two digits around a $64\times64$ canvas. We use [UCI scans](optdigits.npz) from [Part 2](part-2-jepa-from-scratch.qmd) and generate the paths. The handwriting is real, the bounces simulated.
+3. **Pen strokes.** Alpaydin and Alimoglu recorded tablet coordinates for digit recognition. Their [UCI pen data](pendigits.npz) give eight positions spaced by distance along the stroke. We render one dot per position. The full stroke determined the spacing and scale, so this tests order on processed traces. It cannot measure live writing speed.
+
+Save both files beside your notebook. The two datasets use separate writers for training and testing.
 
 ```{python}
 import copy
 import torch
 from torch import nn
+from torch.nn.functional import avg_pool2d, pixel_shuffle
 
 torch.manual_seed(12)
 torch.set_num_threads(1)
 B, D = 64, 8
 
-def clips():
-    start = torch.randint(8, (B, 2, 1))                # (B,2,1)
-    speed = 2 * torch.randint(2, (B, 2, 1)) - 1        # (B,2,1)
-    path = (start + speed * torch.arange(6)) % 14      # (B,2,6)
-    row, col = (7 - (7 - path).abs()).unbind(1)        # two (B,6)
-    video = torch.zeros(B, 1, 6, 8, 8)                 # (B,C,T,H,W)
-    video[torch.arange(B)[:, None], 0, torch.arange(6), row, col] = 1  # (B,6)
-    return video
+def frames(row, col):
+    n = len(row)
+    dot = torch.zeros(n, 8, 8, 8)                    # (N,T,H,W)
+    dot[torch.arange(n)[:, None], torch.arange(8), row, col] = 1  # (N,8)
+    return dot[:, None]                              # (N,1,8,8,8)
+
+def bounce(n):
+    start = torch.randint(8, (n, 2, 1))              # (N,2,1)
+    speed = 2 * torch.randint(2, (n, 2, 1)) - 1      # (N,2,1)
+    path = (start + speed * torch.arange(8)) % 14    # (N,2,8)
+    row, col = (7 - (7 - path).abs()).unbind(1)      # two (N,8)
+    return frames(row, col)
+
+def pen(rows):
+    xy = torch.tensor(rows[:, :16]).view(-1, 8, 2)    # (N,8,2)
+    x, y = (xy.float() * 7/100).round().long().unbind(2)  # two (N,8)
+    return frames(7-y, x)                             # (N,1,8,8,8)
 ```
 
-### Future prediction
-
-`Conv3d` slides filters over time, height and width. With window and stride $(2,4,4)$, each tubelet becomes an eight-number vector. There are three time blocks and four spatial positions per block.
-
-1. Feed only the first eight tubelets to the context encoder. Flatten them in a fixed order so the predictor can tell which came first.
-2. Predict four vectors in fixed spatial order for the last two frames. The target filter sees only those frames. Its windows never overlap the input frames.
-3. Compare the predictions with matching and shifted targets on a fresh batch. The small set of possible paths can repeat during training.
+One cell in the bouncing grid holds one scan. `avg_pool2d` replaces blocks of pixels by their means. `pixel_shuffle` rearranges $S^2$ numbers into an $S\times S$ tile. With $S=8$ we see the original digits. With $S=2$ the model sees $16\times16$ frames. Intensities add where digits overlap.
 
 ```{python}
-context = nn.Conv3d(1, D, (2, 4, 4), stride=(2, 4, 4), bias=False)
-target = copy.deepcopy(context)
-predictor = nn.Sequential(nn.Linear(8*D, 128), nn.GELU(),
-                          nn.Linear(128, 4*D))
-opt = torch.optim.Adam([*context.parameters(), *predictor.parameters()],
-                       lr=0.005)
+def moving(scans, n, scale=2):
+    ids = torch.randint(len(scans), (2*n,))          # (2N,)
+    ink = torch.tensor(scans[:, :64]).float() / 16   # (M,64)
+    tiles = ink[ids].view(-1, 1, 8, 8)               # (2N,1,8,8)
+    small = avg_pool2d(tiles, 8//scale)              # (2N,1,S,S)
+    pixels = small.view(2*n, scale**2, 1, 1, 1)      # (2N,S²,1,1,1)
+    layers = pixels * bounce(2*n)                    # (2N,S²,8,8,8)
+    both = layers[:n] + layers[n:]                   # (N,S²,8,8,8)
+    clip = pixel_shuffle(both.transpose(1, 2), scale)  # (N,8,1,8S,8S)
+    return clip.transpose(1, 2)                       # (N,1,8,8S,8S)
+```
 
-def task(video):
-    seen = context(video[:, :, :4])                    # (B,D,2,2,2)
-    future = target(video[:, :, 4:]).detach()          # (B,D,1,2,2)
-    guess = predictor(seen.flatten(1))                 # (B,4D)
-    return guess.view_as(future), future               # two (B,D,1,2,2)
+```{python}
+#| echo: false
+#| output: asis
+import json
 
-for step in range(400):
-    guess, future = task(clips())
-    loss = (guess - future).square().mean()            # scalar
-    opt.zero_grad()
-    loss.backward()
-    opt.step()
+def publish(**values):
+    for name, value in values.items():
+        print(f'<script type="application/json" id="jepa-{name}">{json.dumps(value)}</script>')
+
+with torch.random.fork_rng():
+    torch.manual_seed(51)
+    scans = np.load("optdigits.npz")["test"]
+    full = moving(scans, 1, 8)[0, 0]                  # (8,64,64)
+    small = avg_pool2d(full, 4)                       # (8,16,16)
+    torch.manual_seed(51)
+    assert torch.allclose(small, moving(scans, 1)[0, 0])
+    def sparse(clip):
+        return [[[x, y, float(frame[y, x])] for y, x in frame.nonzero().tolist()]
+                for frame in clip]
+    publish(flight=[sparse(full), sparse(small)])
+```
+
+[]{#play-flight}
+
+```{ojs}
+//| echo: false
+{
+  const {frame,el,slider,toggle,svg,h}=window.WK
+  const flight=window.WK.data("jepa-flight")
+  const f=frame({title:"Follow a pair of digits",
+    note:"One quadrant in both panels forms one tubelet. Frames 7 and 8 are hidden during prediction. Scrub forward to inspect the answers."})
+  const step=slider({label:"First frame of pair",min:1,max:7,step:2,value:1,oninput:draw})
+  const scale=toggle({label:"Resolution",value:0,onchange:draw,
+    options:[{value:0,label:"64 × 64"},{value:1,label:"16 × 16"}]})
+  f.controls.append(step.root,scale.root)
+  function draw(){
+    const i=step.get()-1, s=scale.get(), n=s?16:64
+    const strip=el("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:".75rem",textAlign:"center"}})
+    f.body.replaceChildren(strip)
+    for (const t of [i,i+1]){
+      const label=(i<6?"Context ":"Target ")+(t+1)
+      const g=svg(n,n,{"aria-label":label,"shape-rendering":"crispEdges"})
+      g.append(h("rect",{width:n,height:n,fill:"paper"}))
+      for(const [x,y,v] of flight[s][t])g.append(h("rect",{x,y,width:1,height:1,
+        fill:i<6?"c2":"c3",opacity:Math.min(1,v)}))
+      g.append(h("path",{d:"M0 "+n/2+"H"+n+" M"+n/2+" 0V"+n,
+        stroke:"muted","stroke-width":n/180,fill:"none"}))
+      strip.append(el("div",{},el("strong",{text:label}),g))
+    }
+  }
+  draw()
+  return f.root
+}
+```
+
+### Prediction and scoring
+
+A `Conv3d` filter spans two frames and half the height and width. Four quadrants times three visible pairs give 12 vectors. The predictor maps them to four vectors for the final pair.
+
+Train separate models. Score both endings with the target filter. Lower error wins, ties earn half a point.
+
+```{python}
+def experiment(train, test):
+    patch = (2, train.size(-1)//2, train.size(-1)//2)
+    context = nn.Conv3d(1, D, patch, stride=patch, bias=False)
+    target = copy.deepcopy(context)
+    predictor = nn.Sequential(nn.Linear(12*D, 128), nn.GELU(),
+                              nn.Linear(128, 4*D))
+    opt = torch.optim.Adam([*context.parameters(), *predictor.parameters()],
+                           lr=0.005)
+
+    def predict(past):
+        tokens = context(past)                        # (B,D,3,2,2)
+        return predictor(tokens.flatten(1))           # (B,4D)
+
+    for step in range(240):
+        video = train[torch.randint(len(train), (B,))]  # (B,1,8,H,W)
+        guess = predict(video[:, :, :6])              # (B,4D)
+        goal = target(video[:, :, 6:]).flatten(1).detach()  # (B,4D)
+        loss = (guess - goal).square().mean()         # scalar
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+        with torch.no_grad():
+            target.weight.mul_(0.99).add_(context.weight, alpha=0.01)
+
     with torch.no_grad():
-        target.weight.mul_(0.99).add_(context.weight, alpha=0.01)  # (D,1,2,4,4)
+        guess = predict(test[:, :, :6])               # (N,4D)
+        end = test[:, :, 6:]                          # (N,1,2,H,W)
+        goal = target(end).flatten(1)                 # (N,4D)
+        swapped = target(end.flip(2)).flatten(1)      # (N,4D)
+        error = (guess - goal).square().mean(1)       # (N,)
+        other = (guess - swapped).square().mean(1)    # (N,)
+        print("Mean target variance", goal.var(0).mean().item())  # scalar
+        return error, other
 
-with torch.no_grad():
-    video = clips()                                    # (B,1,6,8,8)
-    guess, future = task(video)                        # two (B,D,1,2,2)
-    example = video[0, 0].clone()                      # (6,8,8)
-    video[:, :, :4] = video[:, :, :4].flip(2)          # (B,1,4,8,8)
-    reverse, _ = task(video)                           # (B,D,1,2,2)
-    backwards = (reverse - future).square().mean()     # scalar
-    print(f"Reversed {backwards:.5f}")
-    error = (guess - future).square().mean()           # scalar
-    wrong = (guess - future.roll(1, 0)).square().mean()  # scalar
-    spread = future.flatten(1).var(0).mean()           # scalar
-    print(f"Matched {error:.5f}, shuffled {wrong:.5f}, variance {spread:.5f}")
+def score(a, b):
+    return ((a < b).float() + 0.5*(a == b)).mean().item()  # scalar
+
+images = np.load("optdigits.npz")
+strokes = np.load("pendigits.npz")
+dots = experiment(bounce(4096), bounce(512))
+digits = experiment(moving(images["train"], 4096), moving(images["test"], 512))
+test = pen(strokes["test"])                          # (3498,1,8,8,8)
+written = experiment(pen(strokes["train"]), test)
+for left, right in (dots, digits, written):
+    print(f"{score(left, right):.1%}")
 ```
 
-The matched error is about 0.0013, against 0.0874 for shifted targets. The target variance is about 0.046. The model distinguishes clips in this small world.
+The model orders all 512 test pairs correctly on each bouncing task. Paths can repeat. On 3,498 pen traces from 14 unseen writers it gets 89.0%. Can a shorter rule do better?
 
-::: {.callout-warning title="What the test misses"}
-A background that identifies the video could also beat shuffled targets. Here every background is black. Reversing just the four visible frames preserves their contents and changes their order. The error rises to 0.0886, evidence that the predictor uses time order.
-:::
+## A shortcut worth testing
 
-The grid divides each frame into four patches. Trace one quadrant through a pair of frames to find one tubelet. The last two frames supply the answers during training.
+Try the endpoint nearer to point six first. A smooth stroke usually travels further in two steps than one. A tight turn can break the rule.
 
 ```{python}
-#| fig-alt: "Six frames of one trajectory split into four quadrants. Frames one to four supply context and frames five and six are held out."
-import matplotlib.pyplot as plt
-
-fig, axes = plt.subplots(1, 6, figsize=(9, 1.8), layout="constrained")
-for t, ax in enumerate(axes):
-    role = "Seen" if t < 4 else "Hidden"
-    ax.imshow(example[t], cmap="Blues" if t < 4 else "Oranges",
-              interpolation="nearest", vmin=0, vmax=1)  # (8,8)
-    ax.axhline(3.5, color="0.6", lw=0.8)
-    ax.axvline(3.5, color="0.6", lw=0.8)
-    ax.set(xticks=[], yticks=[], title=f"{role} {t+1}")
-plt.show()
+cells = test[:, 0].flatten(2).argmax(2)              # (3498,8)
+xy = torch.stack([cells % 8, cells // 8], dim=2)     # (3498,8,2)
+delta = xy[:, 6:] - xy[:, 5:6]                       # (3498,2,2)
+distance = delta.square().sum(2)                      # (3498,2)
+print(f"Nearer first {score(distance[:, 0], distance[:, 1]):.1%}")
 ```
+
+```{python}
+#| echo: false
+#| output: asis
+rng = np.random.default_rng(7)
+cases = [[xy[i].tolist(), float(written[0][i]), float(written[1][i]),
+              distance[i].tolist(), int(rng.integers(2))] for i in range(32)]
+publish(penTrials=cases)
+```
+
+[]{#play-trials}
+
+```{ojs}
+//| echo: false
+{
+  const {frame,slider,el,svg,h}=window.WK
+  const penTrials=window.WK.data("jepa-penTrials")
+  const f=frame({title:"Which point comes next?",
+    note:"First 32 test strokes. The line connects sampled positions. A and B are the two possible next points. The model scores both complete endings."})
+  const pick=slider({label:"Test stroke",min:1,max:penTrials.length,step:1,value:1,oninput:draw})
+  f.controls.append(pick.root)
+  const box=el("div",{style:{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,215px),1fr))",
+    alignItems:"center",gap:"1rem"}})
+  f.body.append(box)
+  function draw(){
+    const [points,real,swap,dist,side]=penTrials[pick.get()-1]
+    const g=svg(256,256,{"aria-label":"Six visible pen positions, followed by two candidate points"})
+    const panel=el("div",{}), answer=el("p",{"aria-live":"polite",text:"Follow points 1 to 6. Choose the order of the two remaining points."})
+    box.replaceChildren(g,panel)
+    const pos=([x,y])=>[23+30*x,23+30*y]
+    const mark=(i,label,color,offset=0)=>{
+      const [x,y]=pos(points[i])
+      g.append(h("circle",{cx:x+offset,cy:y,r:11,fill:color}),
+        h("text",{x:x+offset,y:y+4,"text-anchor":"middle",fill:"surface","font-size":13,"font-weight":700,text:label}))
+    }
+    for(let i=0;i<64;i++)g.append(h("circle",{cx:23+30*(i%8),cy:23+30*Math.floor(i/8),r:2,fill:"rule"}))
+    const path=n=>points.slice(0,n).map(q=>pos(q).join(",")).join(" ")
+    const line=h("polyline",{points:path(6),stroke:"muted",fill:"none","stroke-width":2})
+    g.append(line)
+    const seen={}
+    const letters=["A","B"]
+    points.forEach((p,i)=>{
+      const key=p.join(",")
+      const count=points.filter(q=>q.join(",")===key).length
+      const k=seen[key]||0
+      seen[key]=k+1
+      mark(i,i<6?i+1:letters[(i-6+side)%2],i<6?"c2":"c1",count>1?(k-.5)*15:0)
+    })
+    const options=el("div",{style:{display:"flex",gap:".4rem",flexWrap:"wrap",marginBottom:".8rem"}})
+    const result=el("div",{style:{fontSize:".93rem"}})
+    panel.append(options,answer,result)
+    function verdict(a,b){return a===b?"Tie":letters[a<b?side:1-side]+" first"}
+    function choose(choice){
+      line.setAttribute("points",path(8))
+      answer.textContent=(choice===side?"Correct. ":"Look at the last turn. ")+letters[side]+" came first."
+      result.replaceChildren(el("p",{text:"JEPA · "+verdict(real,swap)}),
+        el("p",{text:"Nearer point · "+verdict(...dist)}),
+        el("div",{text:"Error for A → B / B → A"}),el("strong",{text:(side?[swap,real]:[real,swap]).map(v=>v.toFixed(5)).join(" / ")}))
+    }
+    for(let j=0;j<2;j++) options.append(el("button",{type:"button",class:"btn btn-outline-primary btn-sm",style:{border:"1px solid var(--w-accent)",color:"var(--w-ink)",background:"var(--w-paper)",padding:".4rem .8rem"},
+      text:letters[j]+" → "+letters[1-j],onclick:()=>choose(j)}))
+    panel.append(el("button",{type:"button",class:"btn btn-link btn-sm",text:"Next stroke →",
+      onclick:()=>pick.set(pick.get()%penTrials.length+1)}))
+  }
+  draw()
+  return f.root
+}
+```
+
+::: {.callout-warning title="What does a high score establish?"}
+Nearer first gets 96.1%. Even perfect ordering on bouncing clips does not establish that the network understands handwriting. The test rewards local continuity. A harder test would offer two endings whose first points are equally distant.
+:::
 
 ## Action-conditioned prediction
 
-The same camera view can precede two different outcomes if a robot moves its gripper left or right. **V-JEPA 2-AC** also takes proposed actions as input. Such a predictor of how the scene changes is called a **world model**.
+The same view can precede different outcomes if a robot moves its gripper left or right. **V-JEPA 2-AC** takes proposed actions as input. A planner can compare predicted outcomes with the vector of a goal image.
 
-A planner can try sequences of actions, compare the predicted final vectors with a goal image's vector and take the first action of a promising sequence. A constant embedding would rank every plan equally.
+[Try planning in Two Rooms](part-4-two-rooms.qmd). [Part 1](part-1-intuition.qmd) explains why the features used to measure progress matter.
 
-[Part 1](part-1-intuition.qmd) asks which changes an embedding should ignore. [Part 2](part-2-jepa-from-scratch.qmd) builds the image model.
-
-Loss. Falls. Check. Variance. Shuffle. Targets. Test. Motion.
+Loss. Falls. Check. Variance. Swap. Frames. Test. Shortcuts.
 
 ## References
 
+- Alpaydin and Alimoglu (1996), [Pen-Based Recognition of Handwritten Digits](https://doi.org/10.24432/C5MG6K), UCI. Original splits repacked as NumPy arrays under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- Alpaydin and Kaynak (1998), [Optical Recognition of Handwritten Digits](https://doi.org/10.24432/C50P49), UCI. Original splits repacked as NumPy arrays under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - Bardes, Ponce and LeCun (2022), [VICReg](https://arxiv.org/abs/2105.04906).
 - Bardes et al. (2024), [Revisiting Feature Prediction for Learning Visual Representations from Video](https://arxiv.org/abs/2404.08471).
 - Assran et al. (2025), [V-JEPA 2](https://arxiv.org/abs/2506.09985).

@@ -494,11 +494,20 @@ caffeinate -i .venv-favorable-games/bin/python -m favgames.runs.race_best       
 - **The R tabs run real R** (R 4.5, base R only) through `favgames.rbridge`. The tests
   also need `jsonlite` and `testthat`, which `R/environment.yml` installs.
 
-## The three JEPA lessons share a directory and a kernel
+## The JEPA lessons and Two Rooms lab share a directory and a kernel
 
 The named files in `posts/jepa-series/` share `requirements.txt`. Each runs
-independently on CPU with synthetic inputs. Part 1 uses NumPy. Parts 2 and 3
-also use PyTorch and Matplotlib. The Observable cells use the site's widget kit.
+independently on CPU. The first lesson and the bonus lab use NumPy. Parts 2 and 3
+also use PyTorch. Part 2 plots with Matplotlib. The Observable cells use the site's
+widget kit. The build requires no dataset downloads.
+
+The two committed NumPy archives retain UCI's training and test rows, with the
+digit label last. The [optical scans](https://doi.org/10.24432/C50P49) and
+[pen strokes](https://doi.org/10.24432/C5MG6K) both use CC BY 4.0. Each lesson
+links to its inputs. To verify and repack the raw files and rebuild the new cover
+plots, run `.venv-jepa-series/bin/python posts/jepa-series/src/prepare.py --download`.
+Omit `--download` to redraw from local data. A data change needs a fresh execution
+of the affected pages, since Quarto only hashes the source text.
 
 ```bash
 uv venv .venv-jepa-series --python 3.12
@@ -512,9 +521,16 @@ done
 make render
 ```
 
-The loop refreshes the three separate freeze records. For a single edit, render
+The loop refreshes the four separate freeze records. For a single edit, render
 just that file with the pinned binary before rebuilding the site. The usual
 `make render-post` and `make freeze-realign` targets look for `index.qmd`.
+
+For a browser check, run `make serve`. With Playwright and its Chromium browser
+installed, run `node posts/jepa-series/src/check-labs.cjs` in a second terminal.
+The optional argument is the site's base URL with a trailing slash. The check
+exercises all nine widgets, including every mask position and every pen trial.
+It also checks the maths and phone layouts. Playwright stays out of the Python
+environment and the published pages.
 
 ## The tabular foundation models post runs its benchmark outside the render
 

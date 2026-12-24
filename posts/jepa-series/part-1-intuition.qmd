@@ -1,7 +1,7 @@
 ---
 title: "Why Predict Pixels When You Can Predict Meaning?"
 subtitle: "JEPA, Part 1 of 3 · The choice of target"
-description: "A noisy disk moves four pixels. Measure what changed, then mask its position and compare two predictions."
+description: "A moved disk keeps its shape. A handwritten zero and eight get the same vector. When should an encoder ignore a difference?"
 author: "Ravi Kalia"
 date: "2026-12-24"
 order: 1
@@ -17,6 +17,8 @@ number-sections: true
 ![Three possible disk positions, their pixel average and a centred disk.](./cover.png)
 
 If a ball moves four pixels between photographs, how can we measure whether its shape changed? Subtracting the images counts both the edge that disappeared and the edge that appeared.
+
+[Predict pixels](#play-pixels) · [Compare two scans](#play-scans) · [Two Rooms lab](part-4-two-rooms.qmd)
 
 ## Training targets
 
@@ -94,6 +96,8 @@ A strip of ten slots tells us where the disk will land. One slot carries a marke
 
 The background brightness varies uniformly from zero to the noise setting. The pixel predictor averages over positions and noise. The latent predictor reports the radius. We draw that radius at a fixed centre to make it visible.
 
+[]{#play-pixels}
+
 ```{ojs}
 //| echo: false
 {
@@ -163,6 +167,83 @@ The background brightness varies uniformly from zero to the noise setting. The p
 Set noise to zero and move the mask from 0% to 100%. The brightest mean pixel falls from 1 to 0.5. The radius stays at 6. Raise the noise and the background brightens. Which prediction could help a goalkeeper choose where to dive?
 :::
 
+## Two digits, one vector
+
+A bank reading a handwritten amount cannot afford to confuse 0 and 8. Can our disk encoder tell them apart?
+
+Alpaydin and Kaynak collected handwriting for digit recognition. In their UCI optical digits, each $8\times8$ scan stores ink counts from 0 to 16. Save [the scans](optdigits.npz) beside your notebook. We use two training examples chosen because the encoder gives them the same answer.
+
+```{python}
+rows = np.load("optdigits.npz")["train"]             # (3823,65)
+pair = rows[[0, 281], :64].reshape(2, 8, 8)          # (2,8,8)
+for digit in pair:
+    print(embed(digit / 16))                         # (3,)
+```
+
+```{python}
+#| echo: false
+#| output: asis
+import json
+
+def publish(**values):
+    for name, value in values.items():
+        print(f'<script type="application/json" id="jepa-{name}">{json.dumps(value)}</script>')
+
+publish(scans=pair.reshape(2, 64).tolist())
+```
+
+[]{#play-scans}
+
+```{ojs}
+//| echo: false
+{
+  const {frame, slider, el, h, svg, stat} = window.WK
+  const scans=window.WK.data("jepa-scans")
+  const f = frame({title:"Can the encoder tell them apart?",
+    note:"The first row shows measured ink. The second keeps cells strictly above the cutoff. Each vector gives width, height and area."})
+  const cut = slider({label:"Ink cutoff", min:0, max:14, step:1, value:8, oninput:draw})
+  f.controls.append(cut.root)
+  const grid = el("div", {style:{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",
+    gap:"0.9rem",textAlign:"center",maxWidth:"29rem",margin:"auto"}})
+  f.body.append(grid)
+  const tiles = scans.map((values,i) => {
+    const chart = svg(80,174,{"aria-label":i?"Handwritten eight and its mask":"Handwritten zero and its mask"})
+    grid.append(el("div",{},el("strong",{text:i?"Eight":"Zero"}), chart))
+    const numbers = stat({label:i?"Eight · features":"Zero · features"})
+    f.stats.append(numbers.root)
+    return {chart, numbers, values}
+  })
+  const result = el("strong",{"aria-live":"polite",style:{display:"block", textAlign:"center",marginTop:"0.7rem"}})
+  f.body.append(result)
+  function draw() {
+    const keys = tiles.map(({chart,values,numbers})=>{
+      chart.replaceChildren()
+      const xs=[], ys=[]
+      values.forEach((v,k)=>{
+        const x=k%8,y=Math.floor(k/8),on=v>cut.get()
+        if(on){xs.push(x);ys.push(y)}
+        for(const dy of [0,94]){
+          const box={x:x*10,y:y*10+dy,width:9.6,height:9.6,rx:0.8}
+          chart.append(h("rect",{...box,fill:"paper"}),h("rect",{...box,
+            fill:dy?"c2":"ink", opacity:dy?Number(on):v/16}))
+        }
+      })
+      const size = a=>a.length ? Math.max(...a)-Math.min(...a)+1 : 0
+      const key=[size(xs),size(ys),xs.length].join(", ")
+      numbers.set("("+key+")")
+      return key
+    })
+    result.textContent=keys[0]===keys[1]?"Same vector · different digits":"Different vectors"
+  }
+  draw()
+  return f.root
+}
+```
+
+::: {.callout-tip title="Intuition check"}
+Move the cutoff from 8 to 6. At 8 both vectors are $(4,8,15)$. At 6 their widths differ. Neither vector says where the holes are. A classifier given identical vectors must give the same prediction for both.
+:::
+
 ## Learned targets
 
 A **Joint Embedding Predictive Architecture** (JEPA) learns the encoder too. “Joint” means the prediction from the visible region and the encoding of the hidden region meet in a shared vector space. The training target distinguishes the following tasks.
@@ -178,6 +259,7 @@ Pixels. Move. Distances. Grow. Shape. Persists. Position. Matters. Too.
 
 ## References
 
+- Alpaydin and Kaynak (1998), [Optical Recognition of Handwritten Digits](https://doi.org/10.24432/C50P49), UCI. Original splits repacked as NumPy arrays under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - He et al. (2022), [Masked Autoencoders Are Scalable Vision Learners](https://arxiv.org/abs/2111.06377).
 - Ho et al. (2020), [Denoising Diffusion Probabilistic Models](https://arxiv.org/abs/2006.11239).
 - Assran et al. (2023), [Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture](https://arxiv.org/abs/2301.08243).
