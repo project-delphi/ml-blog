@@ -3649,6 +3649,1574 @@ five trees: [28.8 86.4]</code></pre>
   <media:content url="https://project-delphi.github.io/ml-blog/posts/ripleys-k-from-first-principles/cover.png" medium="image" type="image/png" height="76" width="144"/>
 </item>
 <item>
+  <title>Tabular Foundation Models: How They Learn and When They Fail</title>
+  <dc:creator>Ravi Kalia</dc:creator>
+  <link>https://project-delphi.github.io/ml-blog/posts/tabular-foundation-models/</link>
+  <description><![CDATA[ 
+
+
+
+
+
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://project-delphi.github.io/ml-blog/posts/tabular-foundation-models/cover.png" class="img-fluid figure-img"></p>
+<figcaption>Tabular Foundation Models: How They Learn and When They Fail</figcaption>
+</figure>
+</div>
+<p>Call <code>fit</code> on CatBoost and it grows a thousand trees for your data. Call <code>fit</code> on a <strong>tabular foundation model</strong> such as TabPFN and no weight changes: the model keeps your table, and <code>predict_proba</code> reads it the way a chatbot reads a prompt.</p>
+<p>Its learning happened earlier, on other tables.</p>
+<section id="one-synthetic-table" class="level2" data-number="1">
+<h2 data-number="1" class="anchored" data-anchor-id="one-synthetic-table"><span class="header-section-number">1</span> One synthetic table</h2>
+<p>A <strong>structural causal model</strong> is a recipe that computes each column from its causes, plus chance. This one stands in for a heart clinic:</p>
+<ul>
+<li><strong>Disease</strong>, the label, is a fair coin.</li>
+<li><strong>Angina</strong> (chest pain) copies disease, but each patient has a one-in-four chance of being flipped.</li>
+</ul>
+<div id="eight-patients" class="cell" data-execution_count="2">
+<div class="sourceCode cell-code" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1">rng <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.random.default_rng(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">117</span>)  <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># a seed picked for round counts</span></span>
+<span id="cb1-2">disease <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> rng.integers(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, size<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">8</span>)</span>
+<span id="cb1-3">flipped <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> rng.random(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">8</span>) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&lt;</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4</span></span>
+<span id="cb1-4">angina <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.where(flipped, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> disease, disease)</span></code></pre></div>
+</div>
+<div class="cell" data-execution_count="3">
+<div id="tbl-eight" class="cell quarto-float quarto-figure quarto-figure-center anchored" data-execution_count="3">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-eight-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;1: Eight synthetic patients. The model never sees the last two labels.
+</figcaption>
+<div aria-describedby="tbl-eight-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<div class="cell-output cell-output-display cell-output-markdown" data-execution_count="3">
+<table class="do-not-create-environment cell caption-top table table-sm table-striped small">
+<thead>
+<tr class="header">
+<th style="text-align: left;"></th>
+<th style="text-align: center;">1</th>
+<th style="text-align: center;">2</th>
+<th style="text-align: center;">3</th>
+<th style="text-align: center;">4</th>
+<th style="text-align: center;">5</th>
+<th style="text-align: center;">6</th>
+<th style="text-align: center;">7</th>
+<th style="text-align: center;">8</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><strong>angina</strong></td>
+<td style="text-align: center;">no</td>
+<td style="text-align: center;">yes</td>
+<td style="text-align: center;">no</td>
+<td style="text-align: center;">no</td>
+<td style="text-align: center;">yes</td>
+<td style="text-align: center;">yes</td>
+<td style="text-align: center;">yes</td>
+<td style="text-align: center;">no</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><strong>disease</strong></td>
+<td style="text-align: center;">no</td>
+<td style="text-align: center;">yes</td>
+<td style="text-align: center;">no</td>
+<td style="text-align: center;">no</td>
+<td style="text-align: center;">no</td>
+<td style="text-align: center;">yes</td>
+<td style="text-align: center;">?</td>
+<td style="text-align: center;">?</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</figure>
+</div>
+</div>
+</section>
+<section id="one-loss-by-hand" class="level2" data-number="2">
+<h2 data-number="2" class="anchored" data-anchor-id="one-loss-by-hand"><span class="header-section-number">2</span> One loss by hand</h2>
+<p>To predict a hidden label, look at the revealed patients with the same angina value. Add two imaginary ones, one sick and one healthy, so that a few rows never give certainty.</p>
+<ul>
+<li><strong>Patient 7</strong>, angina: 2 of 3 are sick, so <img src="https://latex.codecogs.com/png.latex?(2+1)/(3+2)%20=%200.6">.</li>
+<li><strong>Patient 8</strong>, no angina: 0 of 3 are sick, so <img src="https://latex.codecogs.com/png.latex?(0+1)/(3+2)%20=%200.2">.</li>
+</ul>
+<p>Patient 7 turns out sick and patient 8 healthy. Cross-entropy, or <a href="../calibration-and-proper-scoring-rules/">log loss</a>, averages <img src="https://latex.codecogs.com/png.latex?-%5Cln"> of the probability given to what happened:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cfrac%7B-%5Cln%200.6%20-%20%5Cln%200.8%7D%7B2%7D%20=%20%5Cfrac%7B0.511%20+%200.223%7D%7B2%7D%20=%200.367%0A"></p>
+<p>A coin flip scores <img src="https://latex.codecogs.com/png.latex?%5Cln%202%20=%200.693">.</p>
+</section>
+<section id="where-backpropagation-happens" class="level2" data-number="3">
+<h2 data-number="3" class="anchored" data-anchor-id="where-backpropagation-happens"><span class="header-section-number">3</span> Where backpropagation happens</h2>
+<p>Pretraining repeats that exercise on synthetic tables, each from a newly drawn causal model. Backpropagation adjusts the network’s weights to lower the loss.</p>
+<p>Three weights are enough to learn this rule:</p>
+<ul>
+<li>how much a patient with the other angina value counts;</li>
+<li>how many imaginary patients to add;</li>
+<li>what share of those are sick.</li>
+</ul>
+<div id="pretrain" class="cell" data-execution_count="4">
+<div class="sourceCode cell-code" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> draw_tables(n, rng, disease_first<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">True</span>):</span>
+<span id="cb2-2">    <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">"""Draw n tables of 8 patients, each from its own causal model."""</span></span>
+<span id="cb2-3">    cause_rate <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> rng.beta(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, (n, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>))</span>
+<span id="cb2-4">    effect_rate <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> rng.random((n, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>))</span>
+<span id="cb2-5">    cause <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> rng.random((n, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">8</span>)) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&lt;</span> cause_rate</span>
+<span id="cb2-6">    rate <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.where(cause, effect_rate[:, :<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>], effect_rate[:, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>:])</span>
+<span id="cb2-7">    effect <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> rng.random((n, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">8</span>)) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&lt;</span> rate</span>
+<span id="cb2-8">    angina, disease <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> (effect, cause) <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">if</span> disease_first <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">else</span> (cause, effect)</span>
+<span id="cb2-9">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> torch.tensor(angina), torch.tensor(disease).<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">float</span>()</span>
+<span id="cb2-10"></span>
+<span id="cb2-11"></span>
+<span id="cb2-12"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> network(w, angina, disease, new_angina):</span>
+<span id="cb2-13">    <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">"""Average the revealed labels, weighted by similarity to each new patient."""</span></span>
+<span id="cb2-14">    same <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> new_angina[:, :, <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">None</span>] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> angina[:, <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">None</span>, :]</span>
+<span id="cb2-15">    count <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> torch.where(same, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.0</span>, w[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>].exp())</span>
+<span id="cb2-16">    imaginary, share_sick <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> w[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>].exp(), w[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>].sigmoid()</span>
+<span id="cb2-17">    sick <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> (count <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> disease[:, <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">None</span>, :]).<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">sum</span>(<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> imaginary <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> share_sick</span>
+<span id="cb2-18">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> sick <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> (count.<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">sum</span>(<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> imaginary)</span>
+<span id="cb2-19"></span>
+<span id="cb2-20"></span>
+<span id="cb2-21"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> pretrain(disease_first<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">True</span>, steps<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3000</span>):</span>
+<span id="cb2-22">    rng <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.random.default_rng(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>)</span>
+<span id="cb2-23">    w <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> torch.zeros(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>, requires_grad<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">True</span>)</span>
+<span id="cb2-24">    optimizer <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> torch.optim.Adam([w], lr<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.05</span>)</span>
+<span id="cb2-25">    schedule <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> torch.optim.lr_scheduler.LinearLR(optimizer, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.0</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.01</span>, steps)</span>
+<span id="cb2-26">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> _ <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">range</span>(steps):</span>
+<span id="cb2-27">        angina, disease <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> draw_tables(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1024</span>, rng, disease_first)</span>
+<span id="cb2-28">        p <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> network(w, angina[:, :<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6</span>], disease[:, :<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6</span>], angina[:, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6</span>:])</span>
+<span id="cb2-29">        loss <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> binary_cross_entropy(p, disease[:, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6</span>:])  <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># hidden labels only</span></span>
+<span id="cb2-30">        optimizer.zero_grad()</span>
+<span id="cb2-31">        loss.backward()  <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># backpropagation: here, and only here</span></span>
+<span id="cb2-32">        optimizer.step()  <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># the weights move</span></span>
+<span id="cb2-33">        schedule.step()</span>
+<span id="cb2-34">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> w.detach()  <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># frozen from now on</span></span>
+<span id="cb2-35"></span>
+<span id="cb2-36"></span>
+<span id="cb2-37">weights <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> pretrain()</span></code></pre></div>
+</div>
+<p>Nobody told the network the rule. It settles on 2.0 imaginary patients, 50% of them sick, and all but ignores the other angina group.</p>
+<div id="fig-phases" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-phases-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<svg class="phases" viewbox="0 0 760 262" aria-label="Two lanes. In pretraining, synthetic tables pass through the weights to a loss, and backpropagation returns from the loss to change the weights. The weights are then frozen. On your table, fit stores the rows and predict_proba passes them once through the frozen weights; nothing returns.">
+  <defs>
+    <marker id="phases-flow" viewbox="0 0 8 8" refx="7" refy="4" markerwidth="7" markerheight="7" orient="auto"><path class="flow-tip" d="M0 0 L8 4 L0 8 z"></path></marker>
+    <marker id="phases-back" viewbox="0 0 8 8" refx="7" refy="4" markerwidth="5.5" markerheight="5.5" orient="auto"><path class="back-tip" d="M0 0 L8 4 L0 8 z"></path></marker>
+    <marker id="phases-copy" viewbox="0 0 8 8" refx="7" refy="4" markerwidth="7" markerheight="7" orient="auto"><path class="copy-tip" d="M0 0 L8 4 L0 8 z"></path></marker>
+  </defs>
+  <text class="lane" x="4" y="16">Pretraining: once, by the model's makers</text>
+  <rect class="box" x="4" y="28" width="208" height="56" rx="7"></rect>
+  <text class="name" x="108" y="52" text-anchor="middle">synthetic tables</text>
+  <text class="note" x="108" y="71" text-anchor="middle">some labels hidden</text>
+  <path class="flow" d="M212 56 H288" marker-end="url(#phases-flow)"></path>
+  <rect class="box moving" x="292" y="28" width="176" height="56" rx="7"></rect>
+  <text class="name" x="380" y="52" text-anchor="middle">weights</text>
+  <text class="note" x="380" y="71" text-anchor="middle">changing</text>
+  <path class="flow" d="M468 56 H544" marker-end="url(#phases-flow)"></path>
+  <rect class="box" x="548" y="28" width="208" height="56" rx="7"></rect>
+  <text class="name" x="652" y="52" text-anchor="middle">loss</text>
+  <text class="note" x="652" y="71" text-anchor="middle">on the hidden labels</text>
+  <path class="back" d="M652 84 V118 H412 V89" marker-end="url(#phases-back)"></path>
+  <text class="back-label" x="532" y="137" text-anchor="middle">backpropagation</text>
+  <path class="copy" d="M346 84 V200" marker-end="url(#phases-copy)"></path>
+  <text class="copy-label" x="336" y="146" text-anchor="end">frozen</text>
+  <text class="lane" x="4" y="192">Your table: every call</text>
+  <rect class="box" x="4" y="204" width="208" height="56" rx="7"></rect>
+  <text class="name code" x="108" y="228" text-anchor="middle">fit(X, y)</text>
+  <text class="note" x="108" y="247" text-anchor="middle">stores your rows</text>
+  <path class="flow" d="M212 232 H288" marker-end="url(#phases-flow)"></path>
+  <rect class="box frozen" x="292" y="204" width="176" height="56" rx="7"></rect>
+  <text class="name" x="380" y="228" text-anchor="middle">weights</text>
+  <text class="note" x="380" y="247" text-anchor="middle">the same numbers</text>
+  <path class="flow" d="M468 232 H544" marker-end="url(#phases-flow)"></path>
+  <rect class="box" x="548" y="204" width="208" height="56" rx="7"></rect>
+  <text class="name code" x="652" y="228" text-anchor="middle">predict_proba(X_new)</text>
+  <text class="note" x="652" y="247" text-anchor="middle">one forward pass</text>
+</svg>
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-phases-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;1: Backpropagation runs in the first lane only.
+</figcaption>
+</figure>
+</div>
+<p>Then the weights freeze. <code>fit</code> stores the revealed rows, called the <strong>context</strong>. <code>predict_proba</code> makes a forward pass: no loss, no backpropagation.</p>
+<div id="cell-frozen" class="cell" data-execution_count="6">
+<div class="sourceCode cell-code" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">class</span> TinyPFN:</span>
+<span id="cb3-2">    <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">__init__</span>(<span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">self</span>, weights):</span>
+<span id="cb3-3">        <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">self</span>.weights <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> weights  <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># frozen</span></span>
+<span id="cb3-4"></span>
+<span id="cb3-5">    <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> fit(<span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">self</span>, X, y):</span>
+<span id="cb3-6">        <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">self</span>.context <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> torch.tensor(X)[<span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">None</span>], torch.tensor(y)[<span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">None</span>]  <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># stored</span></span>
+<span id="cb3-7">        <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">self</span></span>
+<span id="cb3-8"></span>
+<span id="cb3-9">    <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> predict_proba(<span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">self</span>, X):</span>
+<span id="cb3-10">        p <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> network(<span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">self</span>.weights, <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">self</span>.context, torch.tensor(X)[<span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">None</span>])[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>]</span>
+<span id="cb3-11">        <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> torch.stack([<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> p, p], dim<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>).numpy()</span>
+<span id="cb3-12"></span>
+<span id="cb3-13"></span>
+<span id="cb3-14">model <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> TinyPFN(weights).fit(angina[:<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6</span>], disease[:<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6</span>])</span>
+<span id="cb3-15">model.predict_proba(angina[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6</span>:]).<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">round</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>)</span></code></pre></div>
+<div id="frozen" class="cell-output cell-output-display" data-execution_count="6">
+<pre><code>array([[0.4, 0.6],
+       [0.8, 0.2]], dtype=float32)</code></pre>
+</div>
+</div>
+<p>The second column repeats the hand calculation. The real networks hold 7 to 275 million weights. I hashed them after every <code>fit</code> and <code>predict_proba</code> on two tables: none changed. Their answers for patient 8 run from 0.01 to 0.39, because each learnt its own rule.</p>
+</section>
+<section id="causal-graphs-and-interventions" class="level2" data-number="4">
+<h2 data-number="4" class="anchored" data-anchor-id="causal-graphs-and-interventions"><span class="header-section-number">4</span> Causal graphs and interventions</h2>
+<p>Suppose a painkiller removes every patient’s angina. Does heart disease become rarer? Two recipes make the same tables and disagree:</p>
+<div id="tbl-arrows" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-arrows-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;2: The same table, two effects of the same drug.
+</figcaption>
+<div aria-describedby="tbl-arrows-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Recipe</th>
+<th style="text-align: center;">Sick, among patients without angina</th>
+<th style="text-align: center;">Sick, once the painkiller removes angina</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">disease → angina</td>
+<td style="text-align: center;">1/4</td>
+<td style="text-align: center;">1/2</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">angina → disease</td>
+<td style="text-align: center;">1/4</td>
+<td style="text-align: center;">1/4</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<ul>
+<li>Both recipes make any given table equally often. Pretrained on the reversed arrow, the network answers 0.60 and 0.20 again.</li>
+<li><code>predict_proba</code> estimates the first column. The second depends on the arrow, which neither your table nor the synthetic graphs reveal. That takes an experiment, or <a href="../practical-causal-inference/">causal assumptions</a> you can defend.</li>
+<li>The first TabPFN paper says so: “we do not perform causal reasoning”.</li>
+</ul>
+</section>
+<section id="four-models" class="level2" data-number="5">
+<h2 data-number="5" class="anchored" data-anchor-id="four-models"><span class="header-section-number">5</span> Four models</h2>
+<div id="tbl-models" class="quarto-float quarto-figure quarto-figure-center anchored" data-tbl-colwidths="[11,32,24,20,13]">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-models-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;3: The synthetic tables all come from structural causal models.
+</figcaption>
+<div aria-describedby="tbl-models-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 11%">
+<col style="width: 32%">
+<col style="width: 24%">
+<col style="width: 20%">
+<col style="width: 13%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Model</th>
+<th style="text-align: left;">Key researchers</th>
+<th style="text-align: left;">Pretrained on</th>
+<th style="text-align: left;">Python class</th>
+<th style="text-align: left;">Weights</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">TabPFN</td>
+<td style="text-align: left;">Noah Hollmann, Samuel Müller, Frank Hutter (University of Freiburg, Prior Labs)</td>
+<td style="text-align: left;">synthetic tables</td>
+<td style="text-align: left;"><code>tabpfn.TabPFNClassifier</code></td>
+<td style="text-align: left;">version 2 open, 3.5 non-commercial</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">TabICL</td>
+<td style="text-align: left;">Jingang Qu, David Holzmüller, Gaël Varoquaux, Marine Le Morvan (Inria)</td>
+<td style="text-align: left;">35 million synthetic tables</td>
+<td style="text-align: left;"><code>tabicl.TabICLClassifier</code></td>
+<td style="text-align: left;">open</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">TabDPT</td>
+<td style="text-align: left;">Junwei Ma, Valentin Thomas, Anthony Caterini, Maksims Volkovs (Layer 6 AI)</td>
+<td style="text-align: left;">real tables; version 1 used 123</td>
+<td style="text-align: left;"><code>tabdpt.TabDPTClassifier</code></td>
+<td style="text-align: left;">open</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Causilo</td>
+<td style="text-align: left;">Minho Jeong, Dooho Lee, Jinmo Lee, Jaemin Yoo (Nums AI)</td>
+<td style="text-align: left;">82 million synthetic tables</td>
+<td style="text-align: left;"><code>causilo.CausiloClassifier</code></td>
+<td style="text-align: left;">non-commercial</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>All four follow scikit-learn:</p>
+<div class="sourceCode" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">from</span> tabicl <span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">import</span> TabICLClassifier</span>
+<span id="cb5-2"></span>
+<span id="cb5-3">model <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> TabICLClassifier()        <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># loads the pretrained weights at the first fit</span></span>
+<span id="cb5-4">model.fit(X_train, y_train)       <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># stores the context</span></span>
+<span id="cb5-5">p <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> model.predict_proba(X_test)</span></code></pre></div>
+<ul>
+<li>TabDPT’s <code>predict_proba</code> makes one pass. The benchmark averages eight with <code>ensemble_predict_proba</code>.</li>
+<li>TabPFN and TabICL also ship fine-tuning classes, which do change weights.</li>
+</ul>
+</section>
+<section id="random-split-versus-new-site" class="level2" data-number="6">
+<h2 data-number="6" class="anchored" data-anchor-id="random-split-versus-new-site"><span class="header-section-number">6</span> Random split versus new site</h2>
+<p>The counting rule assumes that new patients follow the recipe behind the revealed ones. A new hospital breaks that assumption.</p>
+<p>The UCI heart-disease data holds 920 patients sent for coronary angiography in the 1980s, in Cleveland, Budapest, Long Beach and Switzerland. The task is to predict a narrowed artery from 13 clinical measurements.</p>
+<ul>
+<li><strong>Random split</strong>: shuffle all patients into four folds.</li>
+<li><strong>New site</strong>: train on three sites and predict the fourth, as a deployed model must.</li>
+</ul>
+<p>Both designs use the same fold sizes and ten repeats. <a href="../evaluating-binary-classifiers/">AUROC</a> compares sick and healthy patients within a site, so recognising the site earns nothing.</p>
+<div id="score" class="cell" data-execution_count="9">
+<details class="code-fold">
+<summary>Score the cached predictions</summary>
+<div class="sourceCode cell-code" id="cb6" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1">MODELS <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> {  <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># label: (cache file, latency entry)</span></span>
+<span id="cb6-2">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"CatBoost"</span>: (<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"catboost"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"CatBoost"</span>),</span>
+<span id="cb6-3">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"CatBoost, tuned"</span>: (<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"catboost-tuned"</span>, <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">None</span>),</span>
+<span id="cb6-4">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"TabPFN-2"</span>: (<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"tabpfn-2"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"TabPFN-2"</span>),</span>
+<span id="cb6-5">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"TabICLv2"</span>: (<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"tabicl"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"TabICL"</span>),</span>
+<span id="cb6-6">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"TabDPT 1.3"</span>: (<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"tabdpt"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"TabDPT"</span>),</span>
+<span id="cb6-7">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Causilo 1.5"</span>: (<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"causilo"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Causilo"</span>),</span>
+<span id="cb6-8">}</span>
+<span id="cb6-9">SITES <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> [<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Budapest"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Cleveland"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Long Beach"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Switzerland"</span>]</span>
+<span id="cb6-10">patients <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> load()</span>
+<span id="cb6-11">y, site <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> patients.sick.to_numpy(), patients.hospital.to_numpy()</span>
+<span id="cb6-12"></span>
+<span id="cb6-13"></span>
+<span id="cb6-14"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> log_loss(p):</span>
+<span id="cb6-15">    <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">"""Return each patient's log loss, averaged over the ten repeats."""</span></span>
+<span id="cb6-16">    p <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.clip(p, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1e-6</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1e-6</span>)</span>
+<span id="cb6-17">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>np.where(y[:, <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">None</span>] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, np.log(p), np.log1p(<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>p)).mean(axis<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>)</span>
+<span id="cb6-18"></span>
+<span id="cb6-19"></span>
+<span id="cb6-20"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> auroc_within_sites(p):</span>
+<span id="cb6-21">    <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">"""Return the share of same-site sick-healthy pairs ranked the right way round."""</span></span>
+<span id="cb6-22">    pairs <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> {s: y[site <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> s].<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">sum</span>() <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> (<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> y[site <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> s]).<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">sum</span>() <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> s <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> SITES}</span>
+<span id="cb6-23">    right <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">sum</span>(n <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> roc_auc_score(y[site <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> s], p[site <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> s]) <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> s, n <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> pairs.items())</span>
+<span id="cb6-24">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> right <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">sum</span>(pairs.values())</span>
+<span id="cb6-25"></span>
+<span id="cb6-26"></span>
+<span id="cb6-27">risk, loss, auroc <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> {}, {}, {}  <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># keyed by (model, design)</span></span>
+<span id="cb6-28"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> name, (stem, _) <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> MODELS.items():</span>
+<span id="cb6-29">    cached <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> pd.read_csv(<span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"cache/predictions-</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>stem<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">.csv.gz"</span>)</span>
+<span id="cb6-30">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> design, part <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> cached.groupby(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"design"</span>):</span>
+<span id="cb6-31">        p <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> part.pivot(index<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"patient"</span>, columns<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"repeat"</span>, values<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"p"</span>).to_numpy()</span>
+<span id="cb6-32">        <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">assert</span> p.shape <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> (<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">920</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">10</span>) <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">and</span> np.isfinite(p).<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">all</span>()</span>
+<span id="cb6-33">        risk[name, design], loss[name, design] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> p, log_loss(p)</span>
+<span id="cb6-34">        auroc[name, design] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.mean([auroc_within_sites(column) <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> column <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> p.T])</span></code></pre></div>
+</details>
+</div>
+<div class="cell" data-execution_count="10">
+<details class="code-fold">
+<summary>Build the table</summary>
+<div class="sourceCode cell-code" id="cb7" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb7-1">speed <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> json.loads(Path(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"cache/latency.json"</span>).read_text())</span>
+<span id="cb7-2"></span>
+<span id="cb7-3"></span>
+<span id="cb7-4"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> fastest(entry, task, cached<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">""</span>):</span>
+<span id="cb7-5">    device <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"cpu"</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">if</span> entry <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"CatBoost"</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">else</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"mps"</span></span>
+<span id="cb7-6">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> speed[entry][device <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> cached][task][<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"min"</span>]</span>
+<span id="cb7-7"></span>
+<span id="cb7-8"></span>
+<span id="cb7-9"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> clock(ms):</span>
+<span id="cb7-10">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">if</span> ms <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;=</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1000</span>:</span>
+<span id="cb7-11">        <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> <span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>ms <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1000</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">:.1f}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;"> s"</span></span>
+<span id="cb7-12">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> <span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>ms<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">:.0f}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;"> ms"</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">if</span> ms <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;=</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">10</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">else</span> <span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>ms<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">:.2f}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;"> ms"</span></span>
+<span id="cb7-13"></span>
+<span id="cb7-14"></span>
+<span id="cb7-15">rows <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> [</span>
+<span id="cb7-16">    [</span>
+<span id="cb7-17">        name,</span>
+<span id="cb7-18">        <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span>(<span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>loss[name, d]<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">.</span>mean()<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">:.3f}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> d <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> (<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"random"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"new site"</span>)),</span>
+<span id="cb7-19">        <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span>(<span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>auroc[name, d]<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">:.3f}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> d <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> (<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"random"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"new site"</span>)),</span>
+<span id="cb7-20">        <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span>(clock(fastest(entry, t)) <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">if</span> entry <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">else</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"–"</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> t <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> (<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"one_ms"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"all_ms"</span>)),</span>
+<span id="cb7-21">    ]</span>
+<span id="cb7-22">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> name, (_, entry) <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> MODELS.items()</span>
+<span id="cb7-23">]</span>
+<span id="cb7-24">columns <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> [</span>
+<span id="cb7-25">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Model"</span>,</span>
+<span id="cb7-26">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Log loss, random"</span>,</span>
+<span id="cb7-27">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Log loss, new site"</span>,</span>
+<span id="cb7-28">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"AUROC, random"</span>,</span>
+<span id="cb7-29">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"AUROC, new site"</span>,</span>
+<span id="cb7-30">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Score 1 patient"</span>,</span>
+<span id="cb7-31">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Score 303"</span>,</span>
+<span id="cb7-32">]</span>
+<span id="cb7-33">table(pd.DataFrame(rows, columns<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>columns), index<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">False</span>, colalign<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"left"</span>] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> [<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"right"</span>] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6</span>)</span></code></pre></div>
+</details>
+<div id="tbl-results" class="cell quarto-float quarto-figure quarto-figure-center anchored" data-execution_count="10">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-results-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;4: Means over ten repeats. Latency: fastest of 20 calls, CatBoost on the CPU, the others on the GPU.
+</figcaption>
+<div aria-describedby="tbl-results-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<div class="cell-output cell-output-display cell-output-markdown" data-execution_count="10">
+<table class="do-not-create-environment cell caption-top table table-sm table-striped small">
+<colgroup>
+<col style="width: 13%">
+<col style="width: 15%">
+<col style="width: 17%">
+<col style="width: 13%">
+<col style="width: 14%">
+<col style="width: 14%">
+<col style="width: 10%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Model</th>
+<th style="text-align: right;">Log loss, random</th>
+<th style="text-align: right;">Log loss, new site</th>
+<th style="text-align: right;">AUROC, random</th>
+<th style="text-align: right;">AUROC, new site</th>
+<th style="text-align: right;">Score 1 patient</th>
+<th style="text-align: right;">Score 303</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">CatBoost</td>
+<td style="text-align: right;">0.408</td>
+<td style="text-align: right;">0.502</td>
+<td style="text-align: right;">0.868</td>
+<td style="text-align: right;">0.851</td>
+<td style="text-align: right;">0.07 ms</td>
+<td style="text-align: right;">0.51 ms</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">CatBoost, tuned</td>
+<td style="text-align: right;">0.411</td>
+<td style="text-align: right;">0.501</td>
+<td style="text-align: right;">0.869</td>
+<td style="text-align: right;">0.849</td>
+<td style="text-align: right;">–</td>
+<td style="text-align: right;">–</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">TabPFN-2</td>
+<td style="text-align: right;">0.393</td>
+<td style="text-align: right;">0.516</td>
+<td style="text-align: right;">0.878</td>
+<td style="text-align: right;">0.865</td>
+<td style="text-align: right;">865 ms</td>
+<td style="text-align: right;">1.2 s</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">TabICLv2</td>
+<td style="text-align: right;">0.389</td>
+<td style="text-align: right;">0.484</td>
+<td style="text-align: right;">0.878</td>
+<td style="text-align: right;">0.866</td>
+<td style="text-align: right;">672 ms</td>
+<td style="text-align: right;">811 ms</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">TabDPT 1.3</td>
+<td style="text-align: right;">0.389</td>
+<td style="text-align: right;">0.494</td>
+<td style="text-align: right;">0.878</td>
+<td style="text-align: right;">0.868</td>
+<td style="text-align: right;">966 ms</td>
+<td style="text-align: right;">930 ms</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Causilo 1.5</td>
+<td style="text-align: right;">0.387</td>
+<td style="text-align: right;">0.467</td>
+<td style="text-align: right;">0.876</td>
+<td style="text-align: right;">0.868</td>
+<td style="text-align: right;">1.4 s</td>
+<td style="text-align: right;">2.0 s</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</figure>
+</div>
+</div>
+<div id="cell-machine" class="cell" data-execution_count="11">
+<div id="machine" class="cell-output cell-output-display cell-output-markdown" data-execution_count="11">
+<p><em>Apple M1 Pro, 10 cores, 16 GB, macOS 27.2.1, Python 3.12.13: tabpfn 10.5.0, tabicl 2.2.1, tabdpt 1.3.2, causilo 1.5.1, catboost 1.2.10, torch 2.16.0, scikit-learn 1.10.0, numpy 2.5.5.</em></p>
+</div>
+</div>
+<div id="cell-fig-results" class="cell" data-execution_count="12">
+<details class="code-fold">
+<summary>Draw the figure</summary>
+<div class="sourceCode cell-code" id="cb8" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1">fig, (left, right) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> plt.subplots(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, figsize<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>(<span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">8.4</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4.41</span>), gridspec_kw<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>{<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"wspace"</span>: <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.42</span>})</span>
+<span id="cb8-2">hollow <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> {<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"facecolor"</span>: <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"white"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"edgecolor"</span>: MUTED, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"zorder"</span>: <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>}</span>
+<span id="cb8-3">order <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">sorted</span>(MODELS, key<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">lambda</span> name: <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>loss[name, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"new site"</span>].mean())</span>
+<span id="cb8-4"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> row, name <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">enumerate</span>(order):</span>
+<span id="cb8-5">    ends <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> [loss[name, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"random"</span>].mean(), loss[name, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"new site"</span>].mean()]</span>
+<span id="cb8-6">    left.plot(ends, [row, row], color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#C9CDD6"</span>, lw<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>, zorder<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>)</span>
+<span id="cb8-7">    left.scatter(ends[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>], row, s<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">70</span>, lw<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.8</span>, <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">**</span>hollow)</span>
+<span id="cb8-8">    left.scatter(ends[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>], row, s<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">70</span>, color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>PURPLE, zorder<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>)</span>
+<span id="cb8-9"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> x, text, colour <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">zip</span>(ends, [<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"random split"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"new site"</span>], [MUTED, PURPLE]):</span>
+<span id="cb8-10">    left.annotate(</span>
+<span id="cb8-11">        text, (x, row), (<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">11</span>), textcoords<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"offset points"</span>, ha<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"center"</span>, color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>colour</span>
+<span id="cb8-12">    )</span>
+<span id="cb8-13">left.set_yticks(<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">range</span>(<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">len</span>(order)), order)</span>
+<span id="cb8-14">left.set_xticks([<span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.40</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.45</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.50</span>])</span>
+<span id="cb8-15">left.set_ylim(<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.6</span>, <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">len</span>(order) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.3</span>)</span>
+<span id="cb8-16">left.set_xlabel(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"log loss (lower is better)"</span>)</span>
+<span id="cb8-17"></span>
+<span id="cb8-18"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> row, s <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">enumerate</span>(SITES):</span>
+<span id="cb8-19">    here <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> site <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> s</span>
+<span id="cb8-20">    rate <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">100</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> y[here].mean()</span>
+<span id="cb8-21">    right.plot([rate, rate], [row <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.33</span>, row <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.33</span>], color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>INK, lw<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2.5</span>, zorder<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>)</span>
+<span id="cb8-22">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> name <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> MODELS:</span>
+<span id="cb8-23">        dots <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> [<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">100</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> risk[name, d][here].mean() <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> d <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> (<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"random"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"new site"</span>)]</span>
+<span id="cb8-24">        right.scatter(dots[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>], row <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.17</span>, s<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">45</span>, lw<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.5</span>, <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">**</span>hollow)</span>
+<span id="cb8-25">        right.scatter(dots[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>], row <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.17</span>, s<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">45</span>, color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>PURPLE, alpha<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.75</span>, lw<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, zorder<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>)</span>
+<span id="cb8-26">right.annotate(</span>
+<span id="cb8-27">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"true rate"</span>, (rate, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3.33</span>), (<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4</span>), textcoords<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"offset points"</span>, ha<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"center"</span>, color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>INK</span>
+<span id="cb8-28">)</span>
+<span id="cb8-29">right.set_yticks(<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">range</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4</span>), SITES)</span>
+<span id="cb8-30">right.set_xlim(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">20</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">100</span>)</span>
+<span id="cb8-31">right.set_ylim(<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.6</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3.7</span>)</span>
+<span id="cb8-32">right.set_xlabel(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"average predicted risk, one dot per model (%)"</span>)</span>
+<span id="cb8-33">plt.show()</span></code></pre></div>
+</details>
+<div class="cell-output cell-output-display">
+<div id="fig-results" class="quarto-float quarto-figure quarto-figure-center anchored" alt="Two dot plots. Left, log loss for six models: all move right, to higher loss, from the random split to the new site. Right, average predicted risk at four sites with true disease rates of 36, 46, 75 and 93 percent: random-split dots sit near the true rates, new-site dots are too high in Budapest and Cleveland and too low in Long Beach and Switzerland.">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-results-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="https://project-delphi.github.io/ml-blog/posts/tabular-foundation-models/index_files/figure-html/fig-results-output-1.png" class="img-fluid figure-img" alt="Two dot plots. Left, log loss for six models: all move right, to higher loss, from the random split to the new site. Right, average predicted risk at four sites with true disease rates of 36, 46, 75 and 93 percent: random-split dots sit near the true rates, new-site dots are too high in Budapest and Cleveland and too low in Long Beach and Switzerland.">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-results-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;2: Left: log loss by model. Right: at a new site, average predicted risk drifts from the true rate towards the middle.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<ul>
+<li><strong>The split matters more than the model.</strong> At a new site, log loss rises 21% to 31%, more than the gap between best and worst model.</li>
+<li><strong>A random split can mislead.</strong> It puts TabPFN-2 ahead of CatBoost; at a new site TabPFN-2 comes last. Causilo leads both times, by more at the new site.</li>
+<li><strong>Rankings travel; probabilities do not.</strong> AUROC falls by 0.02 at most.</li>
+<li><strong>Why.</strong> Disease rates run from 36% in Budapest to 93% in Switzerland. The pattern of missing tests gives away the site for 85% of patients, so a random split lets a model look up the local rate. At a new site, every model overestimates Budapest’s risk, by 11 to 22 points. A model built in Cleveland did the same in 1989, by 10.</li>
+<li><strong>A partial repair.</strong> Shifting predictions to the new site’s own disease rate closes over half the gap.</li>
+<li><strong>Latency.</strong> CatBoost scores a patient in 0.07 ms. The others reread the training patients at every call, taking 0.7 to 1.4 s. All but TabDPT can cache them at <code>fit</code>, and then take 0.09 to 0.16 s.</li>
+</ul>
+</section>
+<section id="limitations" class="level2" data-number="7">
+<h2 data-number="7" class="anchored" data-anchor-id="limitations"><span class="header-section-number">7</span> Limitations</h2>
+<ul>
+<li>Four sites from the 1980s say little about a fifth.</li>
+<li>Foundation models ran at their defaults. Latency comes from one laptop, which was also running other jobs.</li>
+<li>TabPFN-2 was scored on the CPU: the Mac GPU moved its probabilities by up to 0.05.</li>
+<li>Model makers may have seen this data: three sites are in the BeyondArena benchmark, and I found no list of TabDPT 1.3’s training tables.</li>
+<li>TabPFN-3.5 and the API-only TabPFN-4 were not run.</li>
+</ul>
+<p>Pretraining. Learns. Fitting. Remembers. Rankings. Travel. Probabilities. Don’t.</p>
+</section>
+<section id="references" class="level2" data-number="8">
+<h2 data-number="8" class="anchored" data-anchor-id="references"><span class="header-section-number">8</span> References</h2>
+<ul>
+<li>Detrano, R. et al.&nbsp;(1989). <a href="https://doi.org/10.1016/0002-9149(89)90524-9">International application of a new probability algorithm for the diagnosis of coronary artery disease</a>. <em>American Journal of Cardiology</em> 64(5), 304–310.</li>
+<li>Hollmann, N., Müller, S., Eggensperger, K. &amp; Hutter, F. (2023). <a href="https://arxiv.org/abs/2207.01848">TabPFN: A Transformer That Solves Small Tabular Classification Problems in a Second</a>. <em>ICLR</em>.</li>
+<li>Hollmann, N. et al.&nbsp;(2025). <a href="https://doi.org/10.1038/s41586-024-08328-6">Accurate predictions on small data with a tabular foundation model</a>. <em>Nature</em> 637, 319–326.</li>
+<li>Jäger, B. et al.&nbsp;(2026). <a href="https://arxiv.org/abs/2609.17895">TabPFN-3.5: Technical Report</a>.</li>
+<li>Janosi, A., Steinbrunn, W., Pfisterer, M. &amp; Detrano, R. (1989). <a href="https://doi.org/10.24432/C52P4X">Heart Disease</a> [dataset, CC BY 4.0]. UCI Machine Learning Repository. Principal investigators: Andras Janosi (Hungarian Institute of Cardiology, Budapest), William Steinbrunn (University Hospital, Zurich), Matthias Pfisterer (University Hospital, Basel) and Robert Detrano (V.A. Medical Center, Long Beach, and Cleveland Clinic Foundation).</li>
+<li>Jeong, M. et al.&nbsp;(2026). <a href="https://arxiv.org/abs/2612.08668">Causilo 1.5 Technical Report</a>. Code: <a href="https://github.com/nums-ai/causilo">nums-ai/causilo</a>.</li>
+<li>Ma, J. et al.&nbsp;(2025). <a href="https://arxiv.org/abs/2410.18164">TabDPT: Scaling Tabular Foundation Models on Real Data</a>. <em>NeurIPS</em>. Code: <a href="https://github.com/layer6ai-labs/TabDPT-inference">layer6ai-labs/TabDPT-inference</a>.</li>
+<li>Müller, S. et al.&nbsp;(2022). <a href="https://arxiv.org/abs/2112.10510">Transformers Can Do Bayesian Inference</a>. <em>ICLR</em>.</li>
+<li>Prokhorenkova, L. et al.&nbsp;(2018). <a href="https://arxiv.org/abs/1706.09516">CatBoost: unbiased boosting with categorical features</a>. <em>NeurIPS</em>.</li>
+<li>Purucker, L. et al.&nbsp;(2026). <a href="https://arxiv.org/abs/2606.30410">Beyond IID: How General Are Tabular Foundation Models, Really?</a> <em>NeurIPS</em>.</li>
+<li>Qu, J., Holzmüller, D., Varoquaux, G. &amp; Le Morvan, M. (2026). <a href="https://arxiv.org/abs/2602.11139">TabICLv2: A better, faster, scalable, and open tabular foundation model</a>. <em>ICML</em>. Code: <a href="https://github.com/soda-inria/tabicl">soda-inria/tabicl</a>.</li>
+</ul>
+
+
+</section>
+
+ ]]></description>
+  <category>Machine Learning</category>
+  <category>Deep Learning</category>
+  <category>Causality</category>
+  <guid>https://project-delphi.github.io/ml-blog/posts/tabular-foundation-models/</guid>
+  <pubDate>Thu, 24 Dec 2026 05:00:00 GMT</pubDate>
+  <media:content url="https://project-delphi.github.io/ml-blog/posts/tabular-foundation-models/cover.png" medium="image" type="image/png" height="76" width="144"/>
+</item>
+<item>
   <title>Favorable Games</title>
   <dc:creator>Ravi Kalia</dc:creator>
   <link>https://project-delphi.github.io/ml-blog/series/favorable-games/</link>
@@ -35461,832 +37029,6 @@ Kingma, Diederik P., and Jimmy Ba. 2015. <span>“Adam: A Method for Stochastic 
   <guid>https://project-delphi.github.io/ml-blog/posts/variable-encoding-regression-targets/</guid>
   <pubDate>Sun, 13 Dec 2026 05:00:00 GMT</pubDate>
   <media:content url="https://project-delphi.github.io/ml-blog/posts/variable-encoding-regression-targets/cover.png" medium="image" type="image/png" height="76" width="144"/>
-</item>
-<item>
-  <title>Variable Encoding, Part 8: Head to Head</title>
-  <dc:creator>Ravi Kalia</dc:creator>
-  <link>https://project-delphi.github.io/ml-blog/posts/variable-encoding-head-to-head/</link>
-  <description><![CDATA[ 
-
-
-
-
-
-<div class="quarto-figure quarto-figure-center">
-<figure class="figure">
-<p><img src="https://project-delphi.github.io/ml-blog/posts/variable-encoding-head-to-head/cover.png" class="img-fluid figure-img"></p>
-<figcaption>Head to Head</figcaption>
-</figure>
-</div>
-<div class="series-nav series-nav-top">
-<p><em>Part 8 of 8 in <a href="../../series/variable-encoding/">Variable Encoding</a></em></p>
-</div>
-<p>Each part of this series changed one thing and held everything else still: the categories in Part 2, the numbers in Part 4, the answer in Parts 5 to 7. That is the only way to see what one choice does. It is not how a model gets built. In practice every choice is made at once, and most of them are made by default, by whatever the first function called happens to do.</p>
-<p>So this last part makes all the choices at once, on the census data from Part 2, and asks how much the advice adds up to, and for which models. Then it puts every rule from the series in one table, and every toolkit’s name for each encoding in another.</p>
-<section id="the-same-census-data-four-ways" class="level2">
-<h2 class="anchored" data-anchor-id="the-same-census-data-four-ways">The same census data, four ways</h2>
-<p>The task is Part 2’s: predict whether a person earns over $50,000 a year from the 1994 US census <span class="citation" data-cites="kohavi1996">(Kohavi 1996)</span>, 30,162 people, 24.9% of whom do. The inputs are seven categories (work class, education, marital status, occupation, relationship, race, sex) and four numbers (age, hours worked a week, capital gains and capital losses).</p>
-<div class="cell" data-execution_count="2">
-<details class="code-fold">
-<summary>Code</summary>
-<div class="sourceCode cell-code" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1">cols <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> scores.groupby(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"encoding"</span>).columns.first()</span>
-<span id="cb1-2">R.md(pd.DataFrame({</span>
-<span id="cb1-3">    <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"categories"</span>: [<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"integer codes from 0, alphabetical"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"one-hot"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"one-hot"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"one-hot"</span>],</span>
-<span id="cb1-4">    <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"numbers"</span>: [<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"raw"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"standardised"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"cubic splines"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"cubic splines"</span>],</span>
-<span id="cb1-5">    <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"threshold"</span>: [<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"0.5"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"0.5"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"0.5"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"chosen on the validation rows for F1"</span>],</span>
-<span id="cb1-6">    <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"columns"</span>: [<span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">{</span><span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">int</span>(cols[p])<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">}</span><span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> p <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> PIPELINES],</span>
-<span id="cb1-7">}, index<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>[NAMES[p] <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> p <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> PIPELINES]))</span></code></pre></div>
-</details>
-<div id="tbl-pipelines" class="cell quarto-float quarto-figure quarto-figure-center anchored" data-execution_count="2">
-<figure class="quarto-float quarto-float-tbl figure">
-<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-pipelines-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;1: The four pipelines. Each is fitted on the training rows of each seed’s split.
-</figcaption>
-<div aria-describedby="tbl-pipelines-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-<div class="cell-output cell-output-display cell-output-markdown" data-execution_count="2">
-<table class="do-not-create-environment cell caption-top table table-sm table-striped small">
-<colgroup>
-<col style="width: 25%">
-<col style="width: 26%">
-<col style="width: 11%">
-<col style="width: 28%">
-<col style="width: 8%">
-</colgroup>
-<thead>
-<tr class="header">
-<th style="text-align: left;"></th>
-<th style="text-align: left;">categories</th>
-<th style="text-align: left;">numbers</th>
-<th style="text-align: left;">threshold</th>
-<th style="text-align: left;">columns</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td style="text-align: left;">integer codes, raw numbers</td>
-<td style="text-align: left;">integer codes from 0, alphabetical</td>
-<td style="text-align: left;">raw</td>
-<td style="text-align: left;">0.5</td>
-<td style="text-align: left;">11</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">one-hot, standardised</td>
-<td style="text-align: left;">one-hot</td>
-<td style="text-align: left;">standardised</td>
-<td style="text-align: left;">0.5</td>
-<td style="text-align: left;">61</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">one-hot, splines</td>
-<td style="text-align: left;">one-hot</td>
-<td style="text-align: left;">cubic splines</td>
-<td style="text-align: left;">0.5</td>
-<td style="text-align: left;">89</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">one-hot, splines, threshold tuned</td>
-<td style="text-align: left;">one-hot</td>
-<td style="text-align: left;">cubic splines</td>
-<td style="text-align: left;">chosen on the validation rows for F1</td>
-<td style="text-align: left;">89</td>
-</tr>
-</tbody>
-</table>
-</div>
-</div>
-</figure>
-</div>
-</div>
-<ul>
-<li><strong>Integer codes, raw numbers</strong> is what a model gets when nobody chooses: the codes scikit-learn’s <code>OrdinalEncoder</code> hands out, 0 upwards in alphabetical order and unscaled, and the numbers as they come. R’s <code>as.integer(factor(x))</code> gives the same order, counting from 1. Part 2 showed what the codes do to a linear model, and Part 4 what raw capital gains do to training with Adam.</li>
-<li><strong>One-hot, standardised</strong> is the usual default, the first thing most tutorials do.</li>
-<li><strong>One-hot, splines</strong> adds Part 4’s best-scoring encoding for numbers, which lets a straight line bend. It splines all four numbers as they come, and on the two capital columns, as Part 4 showed, the quantile knots collapse onto 0, so each becomes one cubic curve across its whole range. Part 4’s other advice, to log what is skewed, is left out: there the log changed what the model believed about large capital gains, not its F1.</li>
-<li><strong>Threshold tuned</strong> keeps that model and changes only the decision: instead of saying yes at a probability of 0.5, it says yes at whichever threshold gave the best F1 on the validation rows, as in Part 6.</li>
-</ul>
-<p>The models are the same three as throughout, on the same five seeds: logistic regression and an MLP (hidden layers of 64 and 32) trained with Adam for 30 epochs, and gradient-boosted trees, 200 rounds.</p>
-</section>
-<section id="the-advice-is-worth-most-to-the-linear-model" class="level2">
-<h2 class="anchored" data-anchor-id="the-advice-is-worth-most-to-the-linear-model">The advice is worth most to the linear model</h2>
-<div id="cell-fig-ladder" class="cell" data-execution_count="3">
-<details class="code-fold">
-<summary>Code</summary>
-<div class="sourceCode cell-code" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1">fig, ax <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> plt.subplots(figsize<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10</span>, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3.8</span>))</span>
-<span id="cb2-2">width <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.2</span></span>
-<span id="cb2-3"><span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> k, pipe <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">enumerate</span>(PIPELINES):</span>
-<span id="cb2-4">    s <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> scores[scores.encoding <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> pipe].groupby(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"model"</span>).f1</span>
-<span id="cb2-5">    x <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> np.arange(<span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">len</span>(MODELS)) <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> (k <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1.5</span>) <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> width</span>
-<span id="cb2-6">    ax.bar(x, s.mean()[MODELS], width, color<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>R.PIPELINE_COLOURS[pipe], label<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>NAMES[pipe])</span>
-<span id="cb2-7">    ax.vlines(x, s.<span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">min</span>()[MODELS], s.<span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">max</span>()[MODELS], color<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>ve.plot.INK, lw<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>)</span>
-<span id="cb2-8">ax.set_xticks(np.arange(<span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">len</span>(MODELS)), [R.LABELS[mdl] <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> mdl <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> MODELS])</span>
-<span id="cb2-9">ax.set_ylabel(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"F1"</span>)</span>
-<span id="cb2-10">ax.set_ylim(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.8</span>)</span>
-<span id="cb2-11">fig.legend(<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span>ax.get_legend_handles_labels(), loc<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"lower center"</span>, ncol<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">4</span>, frameon<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">False</span>, fontsize<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">9</span>)</span>
-<span id="cb2-12">fig.tight_layout(rect<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.08</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>))</span>
-<span id="cb2-13">plt.show()</span></code></pre></div>
-</details>
-<div class="cell-output cell-output-display">
-<div id="fig-ladder" class="quarto-float quarto-figure quarto-figure-center anchored">
-<figure class="quarto-float quarto-float-fig figure">
-<div aria-describedby="fig-ladder-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-<img src="https://project-delphi.github.io/ml-blog/posts/variable-encoding-head-to-head/index_files/figure-html/fig-ladder-output-1.png" class="img-fluid figure-img">
-</div>
-<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-ladder-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;1: F1 on the test rows for each pipeline and model; mean over five seeds, whiskers from the lowest to the highest seed.
-</figcaption>
-</figure>
-</div>
-</div>
-</div>
-<p>Scores on the test rows, mean over five seeds, with the lowest and highest seed in brackets. The threshold column is the mean over the seeds.</p>
-<div class="tabset-margin-container"></div><div class="panel-tabset">
-<ul class="nav nav-tabs"><li class="nav-item"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" aria-controls="tabset-1-1" aria-selected="true">Logistic regression</a></li><li class="nav-item"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" aria-controls="tabset-1-2" aria-selected="false">MLP</a></li><li class="nav-item"><a class="nav-link" id="tabset-1-3-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-3" aria-controls="tabset-1-3" aria-selected="false">Boosted trees</a></li></ul>
-<div class="tab-content">
-<div id="tabset-1-1" class="tab-pane active" aria-labelledby="tabset-1-1-tab">
-<div id="e6f2e2fe" class="cell" data-execution_count="5">
-<details class="code-fold">
-<summary>Code</summary>
-<div class="sourceCode cell-code" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1">table(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"logistic"</span>)</span></code></pre></div>
-</details>
-<div class="cell-output cell-output-display cell-output-markdown" data-execution_count="5">
-<table class="caption-top table table-sm table-striped small">
-<colgroup>
-<col style="width: 26%">
-<col style="width: 15%">
-<col style="width: 15%">
-<col style="width: 15%">
-<col style="width: 15%">
-<col style="width: 9%">
-</colgroup>
-<thead>
-<tr class="header">
-<th style="text-align: left;">encoding</th>
-<th style="text-align: left;">accuracy</th>
-<th style="text-align: left;">precision</th>
-<th style="text-align: left;">recall</th>
-<th style="text-align: left;">F1</th>
-<th style="text-align: left;">threshold</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td style="text-align: left;">integer codes, raw numbers</td>
-<td style="text-align: left;">0.774 (0.769–0.779)</td>
-<td style="text-align: left;">0.580 (0.534–0.614)</td>
-<td style="text-align: left;">0.366 (0.299–0.571)</td>
-<td style="text-align: left;">0.439 (0.396–0.552)</td>
-<td style="text-align: left;">0.50</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">one-hot, standardised</td>
-<td style="text-align: left;">0.845 (0.841–0.848)</td>
-<td style="text-align: left;">0.728 (0.716–0.738)</td>
-<td style="text-align: left;">0.603 (0.579–0.635)</td>
-<td style="text-align: left;">0.659 (0.648–0.673)</td>
-<td style="text-align: left;">0.50</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">one-hot, splines</td>
-<td style="text-align: left;">0.850 (0.847–0.854)</td>
-<td style="text-align: left;">0.739 (0.719–0.760)</td>
-<td style="text-align: left;">0.615 (0.579–0.662)</td>
-<td style="text-align: left;">0.671 (0.657–0.689)</td>
-<td style="text-align: left;">0.50</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">one-hot, splines, threshold tuned</td>
-<td style="text-align: left;">0.834 (0.825–0.840)</td>
-<td style="text-align: left;">0.641 (0.611–0.665)</td>
-<td style="text-align: left;">0.767 (0.721–0.815)</td>
-<td style="text-align: left;">0.697 (0.692–0.701)</td>
-<td style="text-align: left;">0.34</td>
-</tr>
-</tbody>
-</table>
-</div>
-</div>
-</div>
-<div id="tabset-1-2" class="tab-pane" aria-labelledby="tabset-1-2-tab">
-<div id="d505ca73" class="cell" data-execution_count="6">
-<details class="code-fold">
-<summary>Code</summary>
-<div class="sourceCode cell-code" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1">table(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"mlp"</span>)</span></code></pre></div>
-</details>
-<div class="cell-output cell-output-display cell-output-markdown" data-execution_count="6">
-<table class="caption-top table table-sm table-striped small">
-<colgroup>
-<col style="width: 26%">
-<col style="width: 15%">
-<col style="width: 15%">
-<col style="width: 15%">
-<col style="width: 15%">
-<col style="width: 9%">
-</colgroup>
-<thead>
-<tr class="header">
-<th style="text-align: left;">encoding</th>
-<th style="text-align: left;">accuracy</th>
-<th style="text-align: left;">precision</th>
-<th style="text-align: left;">recall</th>
-<th style="text-align: left;">F1</th>
-<th style="text-align: left;">threshold</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td style="text-align: left;">integer codes, raw numbers</td>
-<td style="text-align: left;">0.806 (0.797–0.814)</td>
-<td style="text-align: left;">0.644 (0.586–0.699)</td>
-<td style="text-align: left;">0.517 (0.409–0.660)</td>
-<td style="text-align: left;">0.565 (0.516–0.621)</td>
-<td style="text-align: left;">0.50</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">one-hot, standardised</td>
-<td style="text-align: left;">0.848 (0.845–0.853)</td>
-<td style="text-align: left;">0.716 (0.697–0.739)</td>
-<td style="text-align: left;">0.648 (0.595–0.691)</td>
-<td style="text-align: left;">0.679 (0.659–0.700)</td>
-<td style="text-align: left;">0.50</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">one-hot, splines</td>
-<td style="text-align: left;">0.848 (0.843–0.852)</td>
-<td style="text-align: left;">0.713 (0.680–0.726)</td>
-<td style="text-align: left;">0.654 (0.628–0.697)</td>
-<td style="text-align: left;">0.682 (0.674–0.689)</td>
-<td style="text-align: left;">0.50</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">one-hot, splines, threshold tuned</td>
-<td style="text-align: left;">0.837 (0.826–0.845)</td>
-<td style="text-align: left;">0.650 (0.620–0.676)</td>
-<td style="text-align: left;">0.752 (0.724–0.779)</td>
-<td style="text-align: left;">0.696 (0.690–0.699)</td>
-<td style="text-align: left;">0.39</td>
-</tr>
-</tbody>
-</table>
-</div>
-</div>
-</div>
-<div id="tabset-1-3" class="tab-pane" aria-labelledby="tabset-1-3-tab">
-<div id="7f42f3b4" class="cell" data-execution_count="7">
-<details class="code-fold">
-<summary>Code</summary>
-<div class="sourceCode cell-code" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1">table(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"gbdt"</span>)</span></code></pre></div>
-</details>
-<div class="cell-output cell-output-display cell-output-markdown" data-execution_count="7">
-<table class="caption-top table table-sm table-striped small">
-<colgroup>
-<col style="width: 26%">
-<col style="width: 15%">
-<col style="width: 15%">
-<col style="width: 15%">
-<col style="width: 15%">
-<col style="width: 9%">
-</colgroup>
-<thead>
-<tr class="header">
-<th style="text-align: left;">encoding</th>
-<th style="text-align: left;">accuracy</th>
-<th style="text-align: left;">precision</th>
-<th style="text-align: left;">recall</th>
-<th style="text-align: left;">F1</th>
-<th style="text-align: left;">threshold</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td style="text-align: left;">integer codes, raw numbers</td>
-<td style="text-align: left;">0.867 (0.864–0.870)</td>
-<td style="text-align: left;">0.773 (0.764–0.780)</td>
-<td style="text-align: left;">0.662 (0.648–0.675)</td>
-<td style="text-align: left;">0.713 (0.705–0.720)</td>
-<td style="text-align: left;">0.50</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">one-hot, standardised</td>
-<td style="text-align: left;">0.868 (0.864–0.871)</td>
-<td style="text-align: left;">0.771 (0.762–0.780)</td>
-<td style="text-align: left;">0.667 (0.644–0.688)</td>
-<td style="text-align: left;">0.715 (0.702–0.726)</td>
-<td style="text-align: left;">0.50</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">one-hot, splines</td>
-<td style="text-align: left;">0.867 (0.862–0.871)</td>
-<td style="text-align: left;">0.769 (0.755–0.774)</td>
-<td style="text-align: left;">0.663 (0.636–0.687)</td>
-<td style="text-align: left;">0.712 (0.697–0.727)</td>
-<td style="text-align: left;">0.50</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">one-hot, splines, threshold tuned</td>
-<td style="text-align: left;">0.858 (0.848–0.867)</td>
-<td style="text-align: left;">0.700 (0.663–0.739)</td>
-<td style="text-align: left;">0.758 (0.718–0.790)</td>
-<td style="text-align: left;">0.727 (0.721–0.730)</td>
-<td style="text-align: left;">0.38</td>
-</tr>
-</tbody>
-</table>
-</div>
-</div>
-</div>
-</div>
-</div>
-<ul>
-<li><strong>Logistic regression gains the most.</strong> Its F1 rises from 0.439 to 0.697, by 0.26. Most of that comes from the first step, one-hot and standardised numbers, which fix two problems at once: integer codes that pretend the alphabet is a scale, and raw capital gains in the tens of thousands that make Adam’s steps lurch. The naive F1 also varies the most between seeds, from 0.396 to 0.552.</li>
-<li><strong>Splines add a little, on every seed</strong> (0.659 to 0.671), since age and hours worked don’t affect income in a straight line.</li>
-<li><strong>The MLP gains less</strong>, from 0.565 to 0.696. Its hidden layers can undo some of the damage of integer codes, as in Part 2, but raw numbers still slow it down.</li>
-<li><strong>Boosted trees barely notice the encoding.</strong> All three input pipelines land within a point and a half of each other on every seed: trees split on the order of a column’s values, and none of these encodings changes much about which splits are possible. That matches Parts 2 and 4.</li>
-</ul>
-<section id="the-threshold-is-the-last-encoding-and-it-helps-every-model" class="level3">
-<h3 class="anchored" data-anchor-id="the-threshold-is-the-last-encoding-and-it-helps-every-model">The threshold is the last encoding, and it helps every model</h3>
-<p>The one step that lifts all three models is the threshold. Tuning it raised F1 on every seed for every model, the trees included (0.712 to 0.727). The tuned thresholds came out between 0.28 and 0.43, all below 0.5. At 0.5, the careful models miss a third or more of the high earners (recall 0.61 to 0.66), and F1 counts a miss as heavily as a false alarm, so its best threshold sits lower: as in Part 6, close to half the best F1 a model can reach <span class="citation" data-cites="lipton2014">(Lipton, Elkan, and Narayanaswamy 2014)</span>, about 0.35 here.</p>
-<p>The cost, as in Parts 5 and 6, is accuracy. The tuned models say yes more often, find more of the high earners and raise more false alarms, and accuracy falls on every seed (0.850 to 0.834 for logistic regression). F1 and accuracy disagree about what good looks like, so the threshold is a decision about which one matters, not a detail of training.</p>
-</section>
-</section>
-<section id="the-widget-adds-the-advice-one-step-at-a-time" class="level2">
-<h2 class="anchored" data-anchor-id="the-widget-adds-the-advice-one-step-at-a-time">The widget adds the advice one step at a time</h2>
-<p>Pick a model and a pipeline. The matrix counts, for an average test set, how many people were predicted to earn over $50,000 against how many do; the bars compare the four pipelines’ F1. Three things to try:</p>
-<ul>
-<li><strong>Logistic regression, integer codes and raw numbers.</strong> The “found” corner is small: the model misses most of the high earners.</li>
-<li><strong>Step through to one-hot, splines.</strong> The found corner grows from 550 people to 924, while false alarms fall from 411 to 328.</li>
-<li><strong>Boosted trees, integer codes then one-hot.</strong> Almost nothing changes until the threshold is tuned.</li>
-</ul>
-<div id="widget-h2h">
-
-</div>
-<script src="../../series/variable-encoding/widgets/vekit.js"></script>
-<script src="widget-data/data.js"></script>
-<script src="widgets.js"></script>
-</section>
-<section id="every-rule-in-one-table" class="level2">
-<h2 class="anchored" data-anchor-id="every-rule-in-one-table">Every rule in one table</h2>
-<div class="cell" data-execution_count="9">
-<details class="code-fold">
-<summary>Code</summary>
-<div class="sourceCode cell-code" id="cb6" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1">R.md(RULES, index<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">False</span>)</span></code></pre></div>
-</details>
-<div id="tbl-rules" class="cell quarto-float quarto-figure quarto-figure-center anchored" data-execution_count="9">
-<figure class="quarto-float quarto-float-tbl figure">
-<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-rules-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;2: Every rule in the series, with one number from the part that tested it. All numbers are means over five seeds.
-</figcaption>
-<div aria-describedby="tbl-rules-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-<div class="cell-output cell-output-display cell-output-markdown" data-execution_count="9">
-<table class="cell caption-top table table-sm table-striped small">
-<thead>
-<tr class="header">
-<th style="text-align: left;">when you encode</th>
-<th style="text-align: left;">for a linear model or network</th>
-<th style="text-align: left;">for boosted trees</th>
-<th style="text-align: left;">what it changed in this series</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td style="text-align: left;"><a href="../variable-encoding-categorical-inputs/">a category with a few levels</a></td>
-<td style="text-align: left;">one-hot</td>
-<td style="text-align: left;">integer codes are fine</td>
-<td style="text-align: left;">logistic F1 0.442 with integer codes, 0.659 one-hot; trees 0.713 and 0.715</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;"><a href="../variable-encoding-many-levels/">a category with hundreds of levels</a></td>
-<td style="text-align: left;">one-hot, or an embedding; target encoding only if cross-fitted</td>
-<td style="text-align: left;">target encoding, cross-fitted</td>
-<td style="text-align: left;">target encoding with each row’s own label in: logistic F1 0.907 on training rows, 0.440 on test rows</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;"><a href="../variable-encoding-numeric-inputs/">a number</a></td>
-<td style="text-align: left;">standardise; log what is skewed; splines to let a line bend</td>
-<td style="text-align: left;">nothing</td>
-<td style="text-align: left;">logistic F1 0.353 raw, 0.507 standardised, 0.549 splines; trees 0.596 either way</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;"><a href="../variable-encoding-class-targets/">one label from several</a></td>
-<td style="text-align: left;">one-hot with a softmax; weights only to trade accuracy for rare classes</td>
-<td style="text-align: left;">the same</td>
-<td style="text-align: left;">weighting rare grades: logistic accuracy 0.590 to 0.404</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;"><a href="../variable-encoding-multilabel-targets/">several labels at once</a></td>
-<td style="text-align: left;">a sigmoid per label, and a chosen threshold</td>
-<td style="text-align: left;">a model per label, and a chosen threshold</td>
-<td style="text-align: left;">MLP macro F1 0.384 at 0.5, 0.464 with tuned thresholds</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;"><a href="../variable-encoding-regression-targets/">a number to predict</a></td>
-<td style="text-align: left;">standardise for Adam; log for percentages; smear for totals</td>
-<td style="text-align: left;">log for percentages</td>
-<td style="text-align: left;">linear regression trained with Adam: R² -5.575 on raw dollars; within 10% 55% standardised, 64% logged</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">the decision</td>
-<td style="text-align: left;">a threshold chosen on validation rows</td>
-<td style="text-align: left;">the same</td>
-<td style="text-align: left;">logistic F1 0.671 at 0.5, 0.697 tuned (this part)</td>
-</tr>
-</tbody>
-</table>
-</div>
-</div>
-</figure>
-</div>
-</div>
-<p>The pattern across the table is that the encoding matters in proportion to how much the model has to take its inputs at face value. A linear model treats every column as a quantity to multiply, so it needs categories split into columns and numbers on a sensible scale and shape. A network can partly repair a poor encoding but trains slower for it. Trees only ask which side of a split a value falls on, so for inputs they need almost nothing. The answer is different: every model has to be told what to predict, and what threshold turns a probability into a decision, and no model makes those choices for you.</p>
-</section>
-<section id="every-name-in-one-table" class="level2">
-<h2 class="anchored" data-anchor-id="every-name-in-one-table">Every name in one table</h2>
-<p>The same ideas go by different names in each toolkit, and the defaults differ more than the names. These are the names the earlier parts checked against scikit-learn 1.10, PyTorch 2.15, Keras 3.16, R 4.5 and the tidymodels packages.</p>
-<section id="inputs" class="level3">
-<h3 class="anchored" data-anchor-id="inputs">Inputs</h3>
-<div class="table-responsive">
-<table class="caption-top table">
-<colgroup>
-<col style="width: 16%">
-<col style="width: 16%">
-<col style="width: 16%">
-<col style="width: 16%">
-<col style="width: 16%">
-<col style="width: 16%">
-</colgroup>
-<thead>
-<tr class="header">
-<th></th>
-<th>scikit-learn</th>
-<th>PyTorch</th>
-<th>Keras</th>
-<th>base R</th>
-<th>tidymodels</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>integer codes</td>
-<td><code>OrdinalEncoder</code> (alphabetical)</td>
-<td>by hand</td>
-<td><code>StringLookup()</code> (by frequency)</td>
-<td><code>as.integer(factor(x))</code> (alphabetical)</td>
-<td><code>step_integer()</code></td>
-</tr>
-<tr class="even">
-<td>one-hot</td>
-<td><code>OneHotEncoder()</code></td>
-<td><code>F.one_hot(codes)</code>, codes you build</td>
-<td><code>StringLookup(output_mode="one_hot")</code></td>
-<td><code>model.matrix(~ x - 1)</code>, first factor only</td>
-<td><code>step_dummy(one_hot = TRUE)</code></td>
-</tr>
-<tr class="odd">
-<td>dummy (drop a level)</td>
-<td><code>OneHotEncoder(drop="first")</code></td>
-<td>by hand</td>
-<td>no built-in option</td>
-<td><code>model.matrix(~ x)</code>, the default</td>
-<td><code>step_dummy()</code>, the default</td>
-</tr>
-<tr class="even">
-<td>target encoding</td>
-<td><code>TargetEncoder</code> (cross-fits in <code>fit_transform</code>)</td>
-<td>none</td>
-<td>none</td>
-<td>by hand</td>
-<td><code>embed::step_lencode_glm</code>, <code>_mixed</code>, <code>_bayes</code> (never cross-fitted)</td>
-</tr>
-<tr class="odd">
-<td>hashing</td>
-<td><code>FeatureHasher</code></td>
-<td>none</td>
-<td><code>Hashing(num_bins)</code></td>
-<td>none</td>
-<td><code>textrecipes::step_dummy_hash</code></td>
-</tr>
-<tr class="even">
-<td>embedding</td>
-<td>none</td>
-<td><code>nn.Embedding</code></td>
-<td><code>Embedding</code>, after <code>StringLookup</code></td>
-<td>none</td>
-<td><code>embed::step_embed</code></td>
-</tr>
-<tr class="odd">
-<td>standardise</td>
-<td><code>StandardScaler</code></td>
-<td>by hand</td>
-<td><code>Normalization</code>, <code>adapt</code> on training data</td>
-<td><code>scale()</code></td>
-<td><code>step_normalize</code></td>
-</tr>
-<tr class="even">
-<td>log</td>
-<td><code>FunctionTransformer(np.log1p)</code></td>
-<td><code>torch.log1p</code></td>
-<td><code>keras.ops.log1p</code></td>
-<td><code>log1p()</code></td>
-<td><code>step_log(offset = 1)</code></td>
-</tr>
-<tr class="odd">
-<td>quantile bins</td>
-<td><code>KBinsDiscretizer</code></td>
-<td>none</td>
-<td><code>Discretization(num_bins=...)</code></td>
-<td><code>cut()</code> with <code>quantile()</code> breaks</td>
-<td><code>step_discretize</code></td>
-</tr>
-<tr class="even">
-<td>splines</td>
-<td><code>SplineTransformer</code></td>
-<td>none</td>
-<td>none</td>
-<td><code>splines::ns()</code>, <code>bs()</code></td>
-<td><code>step_spline_natural</code>, <code>step_spline_b</code></td>
-</tr>
-</tbody>
-</table>
-</div>
-</section>
-<section id="answers" class="level3">
-<h3 class="anchored" data-anchor-id="answers">Answers</h3>
-<div class="table-responsive">
-<table class="caption-top table">
-<colgroup>
-<col style="width: 16%">
-<col style="width: 16%">
-<col style="width: 16%">
-<col style="width: 16%">
-<col style="width: 16%">
-<col style="width: 16%">
-</colgroup>
-<thead>
-<tr class="header">
-<th></th>
-<th>scikit-learn</th>
-<th>PyTorch</th>
-<th>Keras</th>
-<th>base R</th>
-<th>tidymodels</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>classes</td>
-<td>any labels, used as given</td>
-<td>class numbers 0 to K − 1</td>
-<td>class numbers 0 to K − 1</td>
-<td>a <code>factor</code></td>
-<td>a <code>factor</code>, or the fit stops</td>
-</tr>
-<tr class="even">
-<td>label smoothing</td>
-<td>none</td>
-<td><code>CrossEntropyLoss(label_smoothing=...)</code></td>
-<td><code>label_smoothing=</code> on the cross-entropy losses</td>
-<td>none</td>
-<td>none</td>
-</tr>
-<tr class="odd">
-<td>class weights</td>
-<td><code>class_weight="balanced"</code></td>
-<td><code>CrossEntropyLoss(weight=...)</code></td>
-<td><code>fit(class_weight={...})</code>, single-label only</td>
-<td><code>weights=</code></td>
-<td>case weights</td>
-</tr>
-<tr class="even">
-<td>ordered classes</td>
-<td>none</td>
-<td>by hand</td>
-<td>by hand</td>
-<td><code>MASS::polr</code></td>
-<td><code>ordinal_reg()</code></td>
-</tr>
-<tr class="odd">
-<td>several labels</td>
-<td><code>MultiLabelBinarizer</code>, <code>OneVsRestClassifier</code></td>
-<td><code>BCEWithLogitsLoss(pos_weight=...)</code></td>
-<td><code>Dense(k, activation="sigmoid")</code> with <code>binary_crossentropy</code></td>
-<td>a <code>glm</code> per label</td>
-<td>a model per label</td>
-</tr>
-<tr class="even">
-<td>a threshold other than 0.5</td>
-<td><code>TunedThresholdClassifierCV</code>, one label only</td>
-<td>by hand</td>
-<td>by hand</td>
-<td>by hand</td>
-<td>by hand</td>
-</tr>
-<tr class="odd">
-<td>a transformed number to predict</td>
-<td><code>TransformedTargetRegressor</code></td>
-<td>by hand</td>
-<td><code>Normalization(invert=True)</code> to undo</td>
-<td><code>lm(log(y) ~ ...)</code>, then <code>exp()</code></td>
-<td>log before the recipe, then <code>exp()</code></td>
-</tr>
-</tbody>
-</table>
-</div>
-</section>
-</section>
-<section id="encode-on-purpose" class="level2">
-<h2 class="anchored" data-anchor-id="encode-on-purpose">Encode on purpose</h2>
-<ul>
-<li><strong>For a linear model, every encoding is a modelling decision.</strong> One-hot the categories, scale and shape the numbers, and the same model’s F1 rises by half.</li>
-<li><strong>For a network, encoding is mostly about training.</strong> Poor encodings cost it speed and stability more than they cap what it can learn.</li>
-<li><strong>For trees, leave the inputs alone</strong> and spend the effort on the answer and the threshold.</li>
-<li><strong>Choose the answer’s encoding for what you’ll do with the prediction</strong>: a probability you’ll threshold, a set of labels, a typical value or an average.</li>
-<li><strong>Check every toolkit’s default against the encoding you meant.</strong> The same name can number levels in a different order, keep or drop a column, or hand back a prediction in logs.</li>
-</ul>
-<p>Every. Encoding. Is. A. Choice. Make. It.</p>
-</section>
-<section id="references" class="level2">
-<h2 class="anchored" data-anchor-id="references">References</h2>
-<div id="refs" class="references csl-bib-body hanging-indent" data-entry-spacing="0">
-<div id="ref-kohavi1996" class="csl-entry">
-Kohavi, Ron. 1996. <span>“Scaling up the Accuracy of Naive-Bayes Classifiers: A Decision-Tree Hybrid.”</span> In <em>Proceedings of the Second International Conference on Knowledge Discovery and Data Mining</em>, 202–7.
-</div>
-<div id="ref-lipton2014" class="csl-entry">
-Lipton, Zachary C., Charles Elkan, and Balakrishnan Narayanaswamy. 2014. <span>“Optimal Thresholding of Classifiers to Maximize <span>F1</span> Measure.”</span> In <em>Machine Learning and Knowledge Discovery in Databases (ECML PKDD 2014)</em>, 8725:225–39. Lecture Notes in Computer Science. <a href="https://doi.org/10.1007/978-3-662-44851-9_15">https://doi.org/10.1007/978-3-662-44851-9_15</a>.
-</div>
-</div>
-
-
-</section>
-
- ]]></description>
-  <category>Variable Encoding</category>
-  <category>Machine Learning</category>
-  <category>Statistics</category>
-  <guid>https://project-delphi.github.io/ml-blog/posts/variable-encoding-head-to-head/</guid>
-  <pubDate>Sun, 13 Dec 2026 05:00:00 GMT</pubDate>
-  <media:content url="https://project-delphi.github.io/ml-blog/posts/variable-encoding-head-to-head/cover.png" medium="image" type="image/png" height="76" width="144"/>
 </item>
 </channel>
 </rss>
