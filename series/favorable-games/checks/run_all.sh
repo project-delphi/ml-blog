@@ -30,6 +30,10 @@ done) &
   echo $? >"$LOGS/play.code"
   nice -n 10 "$PY" $F/checks/rv_tables.py >"$LOGS/tables.log" 2>&1
   echo $? >"$LOGS/tables.code"
+  nice -n 10 "$PY" $F/checks/letters.py >"$LOGS/letters.log" 2>&1
+  echo $? >"$LOGS/letters.code"
+  nice -n 10 "$PY" $F/checks/reading_time.py >"$LOGS/reading.log" 2>&1
+  echo $? >"$LOGS/reading.code"
   nice -n 10 node $F/widgets/check_nlab.mjs >"$LOGS/nlab.log" 2>&1
   echo $? >"$LOGS/nlab.code"
   nice -n 10 node $F/widgets/check_betgame.mjs >"$LOGS/betgame.log" 2>&1
@@ -54,6 +58,8 @@ done
 report "tests" pytest
 report "play labs" play
 report "tables of random variables" tables
+report "table of letters" letters
+report "reading time and boxes" reading
 report "labs over the tosses" nlab
 report "betting game" betgame
 report "ride lab" ridelab

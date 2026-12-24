@@ -4,7 +4,9 @@ Counts the prose words that stand open on a page (``scripts/wordcount.py`` says 
 word is) and divides by 200 a minute, Quarto's own speed. A closed box does not count: a
 reader opens it on purpose. Labs and exercises do not count either, and the landing page
 says so. Two of its claims are checked here: the number of pages on each of its three
-routes, and "ten to fifteen minutes" for a page.
+routes, and "about ten minutes" for a page. The script also checks that the boxes of a
+page open and close in pairs. A box that never closes swallows the rest of its page, and
+nothing else complains.
 
     .venv-favorable-games/bin/python series/favorable-games/checks/reading_time.py          # parts and routes
     .venv-favorable-games/bin/python series/favorable-games/checks/reading_time.py --pages  # every page too
@@ -61,6 +63,23 @@ def open_text(text: str) -> str:
     return "\n".join(out)
 
 
+def unpaired(text: str) -> bool:
+    """Whether some box of the page is opened and never closed, or closed twice."""
+    depth, fence = 0, None
+    for line in text.splitlines():
+        m = wordcount.FENCE.match(line)
+        if fence:
+            if m and line.strip() == fence:
+                fence = None
+        elif m:
+            fence = m.group(1)
+        elif d := wordcount.DIV.match(line):
+            depth += 1 if d.group(2) else -1
+            if depth < 0:
+                return True
+    return depth != 0
+
+
 def open_words(slug: str) -> int:
     path = ROOT / "posts" / slug / "index.qmd"
     return wordcount.count_text(open_text(path.read_text()), path.parent).total
@@ -77,6 +96,14 @@ def expand(route: str, numbers: list[str]) -> list[str]:
 
 def main(argv: list[str]) -> int:
     slugs = pages()
+    broken = [
+        number
+        for number, slug in slugs.items()
+        if unpaired((ROOT / "posts" / slug / "index.qmd").read_text())
+    ]
+    if broken:
+        print("FAIL a box that never closes, or closes twice, on", ", ".join(broken))
+        return 1
     words = {number: open_words(slug) for number, slug in slugs.items()}
     if "--pages" in argv:
         for number, slug in slugs.items():
@@ -104,8 +131,8 @@ def main(argv: list[str]) -> int:
         )
     mean = sum(words.values()) / len(words) / SPEED
     fair = (
-        "ten to fifteen minutes" in landing.replace("\n", " ")
-        and 10 <= mean <= 15
+        "about ten minutes" in landing.replace("\n", " ")
+        and 9 <= mean <= 11.5
         and max(words.values()) / SPEED < 15.5
     )
     wrong += not fair

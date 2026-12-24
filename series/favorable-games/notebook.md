@@ -6,8 +6,11 @@ up. Decisions and their reasons go in `progress.md`. The plan of record is `next
 
 ## Now
 
-**The current job is the lighter pass** (Ravi, 2026-12-24): see "The lighter pass" at the end of this file.
-The series was published on 2026-12-22; the list that follows is how it got there.
+**The lighter pass is done** (approved by Ravi on 2026-12-24), on the branch
+`feat/favorable-games-lighter`, one commit per part, with five fresh readers over Parts 2 to 11 and their findings
+worked in. Read "The lighter pass" at the end of this file before you edit a page: it has the page shape, the fixed
+words, and the claims that are not true. **Next:** push and merge at Ravi's word, and then the third job below, the
+distribution explorer. The series was published on 2026-12-22; the list that follows is how it got there.
 
 The clarity pass (decision 18): rewrite Parts 1–6 and the landing page for a second-year
 computer science student at a middle-ranked university. Ravi: "The concepts should be
@@ -1114,6 +1117,8 @@ local commit per step or part. Nothing is pushed until Ravi says so.
 - [x] Part 3 in a new order, and its answer comes first: 3.1 `favorable-games-fair-against-kelly`, 3.2 `favorable-games-big-lead`,
       3.3 `favorable-games-fatou`, 3.4 `favorable-games-no-debt`, 3.5 the lab page (see "Part 3 in its new order")
 - [x] The farewell moved from 10.8 to 11.4
+- [x] Five fresh readers for Parts 2 to 11, and their findings worked in (see "What the five readers of Parts 2 to 11
+      found"). One table of all the letters replaces up to ten links on every page
 
 ### The shape of a page now
 
@@ -1147,8 +1152,8 @@ Slugs stay, numbers move: old 3.3 → 3.1, old 3.4 → 3.2, old 3.1 → 3.3, old
 - **What a change of order touches:** YAML titles and `order:`, `parts.yml`, the `nLab("N.M")` calls, the keys of `SPECS` in `nkit.js`, the
   map and the rows of `check_nlab.mjs`, `partN_prose.py`, every "Part N.M" in the later posts, the landing page and this file, the
   line at the end of each page and the opening of the next. Then compare the number in each link's text with its slug.
-- **Not changed:** `edition/index.qmd` and `edition/breiman-1961.qmd` link "Part 3" to `favorable-games-fatou`, which is now page
-  3.3. Point them at `favorable-games-fair-against-kelly` when the edition is rendered again.
+- **The edition's link to "Part 3"** goes to 3.1 now (`favorable-games-fair-against-kelly`). It stands in `edition/index.qmd`, and
+  `make edition-downloads` writes `breiman-1961.qmd` and the PDF from that file.
 
 ### Part 4 is about timing (2026-12-24)
 
@@ -1397,3 +1402,33 @@ its own as an argument: every exercise and all seven new problems could be done 
   5. *The rule before its reason.* 1.4's "4 divided by the square of your edge" stands right after the example, and the reason is a footnote.
 - **Say "grows about three quarters as fast"**, and never "keeps three quarters of the growth". Say "in a long game" with the
   brink and with the best stake, and "at even money" with the two ceilings $x$ and $x^3$.
+
+### What the five readers of Parts 2 to 11 found, and what follows (2026-12-24)
+
+Five fresh readers took two parts each (reports `parts-2-3.md` to `parts-10-11.md`, briefs beside them). Every exercise and every
+new problem could be solved from the open text, and no printed number was wrong. What failed was the same on every part: a bold
+sentence that had lost its condition, and a wall at the end.
+
+- **The table of random variables is closed on the last pages of Parts 2 to 11**
+  (`::: {#random-variables .callout-note collapse="true"}`). All five said that the student stops there. The table is
+  the same, one click away, and on 1.6 it stays open, because Part 1 teaches how to read it. Its lead-in: "The closed box has a
+  table with a row for each. This is where the rows came from:". **Close the box with `:::` after the caption**: on 4.5 it
+  was missing, and the closed box swallowed the lab and the end of the page. `reading_time.py` checks the pairs now, and
+  `run_all.sh` runs it.
+- **One table of all the letters**, `letters/index.qmd`, written by `checks/letters.py` from the eleven `#letters` boxes. Edit a box, then run
+  `letters.py write`. Every page of Parts 2 to 11 links to it once, in place of up to ten links. A row of a box must
+  stand on its own ("their average" means nothing in a table sorted by letter), and no two parts may have the same row.
+- **Every claim carries its condition:** "on average" with every "nobody is faster than Kelly", "in a very long game" with
+  "Kelly nearly keeps up", "far enough above the best stake" with "even a good bet makes you poorer", "where one year in
+  five is quiet" with the small world of 10.5, "would have" with the start in 2000. When a conclusion changes, grep the subtitle, the
+  description, `parts.yml`, `part-answer`, the landing page, the three sentences, the part's last page and the farewell.
+- **A lab shows something that the text has not printed.** Steps that only repeat a number of the text are gone.
+- **What moved or is new:** 6.5 reordered. 7.4 has the rule of thumb first, and three ways to bet in the closed box
+  `#three-rules`. The lab of 7.6 makes Breiman's bet. 8.5 has the Brier score in the closed box `#brier`. 9.3 has a second row for a
+  true edge of 6% (`runs/sp500_short_pasts.py`): the program needs about nine years if the edge is 9.3%, and about fifty if it is 6%.
+  9.5's lab compares a look-back's penalty with the month's. 9.7 gives its answer before the section on patience. 10.6 answers "why
+  not sell the option?" and says at which wildness its two mistakes change places. 11.2 has the prediction market in a
+  closed box. 11.4 has the four roads before the farewell.
+- **Hours:** the open prose of all 66 pages is 134,000 words, 11.2 hours at 200 words a minute, about ten minutes a page
+  (6 to 15). The published version, counted the same way, has 187,000 words, 15.6 hours. The route "use the rule" is
+  15 pages and 2.9 hours.
