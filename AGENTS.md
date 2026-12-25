@@ -39,7 +39,11 @@ numbers intact; it is not the point of the repo.
 ## Rules that break the site
 
 - **Never commit to `main`.** Every change — new post, edit, one-line typo — goes:
-  feature branch → commit → push → PR with a real description → review → merge.
+  feature branch in its own worktree → commit → push → PR with a real description →
+  review → merge.
+- **Work in a git worktree, never in the main checkout.** Several sessions run at once
+  here, and a branch switch or a project render in a shared checkout tramples the others'
+  work. See [Worktrees](#worktrees).
 - **Never run `python`, `python3`, or `pip` bare.** That resolves to Homebrew's
   interpreter, not this repo's. Use `.venv/bin/python`, `.venv-<slug>/bin/python`, or
   `uv run --no-project`, including for throwaway one-liners and `-m http.server`. Plain
@@ -64,6 +68,29 @@ numbers intact; it is not the point of the repo.
 
 The first two are enforced by `PreToolUse` hooks on `Bash` (`.claude/hooks/`).
 
+## Worktrees
+
+One branch, one worktree, placed **beside** the repo. A worktree inside the repo becomes
+part of the main checkout's Quarto project and gets rendered with it.
+
+```bash
+# from the main checkout
+git fetch origin
+git worktree add -b <branch> ../ml-blog-wt-<name> origin/main
+ln -s "$PWD/.venv" ../ml-blog-wt-<name>/.venv    # the make targets need it
+```
+
+- **Build a new post's `.venv-<slug>` in the main checkout** and symlink it into the
+  worktree the same way. A kernel stores an absolute path, so a venv that lives in the
+  worktree breaks its kernel when the worktree goes.
+- **Don't run `make install`, `make kernels-stub` or `uv sync` in a worktree.** Through
+  the symlink they prune the shared `.venv` and point it at the worktree.
+- **Fetch and merge `origin/main` just before the last `make render`.** Every branch
+  rewrites the home page, search index and sitemap under `docs/`, so a stale base means
+  conflicts there. Settle those by rendering again, never by hand.
+- **Leave other worktrees alone**: `git worktree list` shows them, and each may belong to
+  a running session. Once your own branch has merged, `git worktree remove` it.
+
 ## Editing a post
 
 1. **Find its tier.** Read its `jupyter:` field and check whether
@@ -80,6 +107,8 @@ The first two are enforced by `PreToolUse` hooks on `Bash` (`.claude/hooks/`).
 5. **Ship** on a branch with `docs/` in the same commit.
 
 ## Adding a post
+
+Start in a [worktree](#worktrees).
 
 1. `posts/<slug>/index.qmd` with the frontmatter in `.claude/rules/posts.md`; the body
    opens with `![Title](./cover.png)`.
