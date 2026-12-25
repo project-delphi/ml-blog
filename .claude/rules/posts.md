@@ -54,8 +54,10 @@ hash-only realign republishes the old prose under a valid-looking record.
 - no post's frozen output has drifted from its source;
 - every non-draft post appears in `docs/listings.json`, or is a part of a series whose
   landing page appears there and links to it;
-- every post's `categories:` come from `scripts/categories.txt`, spelled as that file
-  spells them.
+- the `categories:` of every post and series landing page come from
+  `scripts/categories.txt`, spelled as that file spells them;
+- that file holds each name in one spelling: `LLMs` beside `LLM`, or `machine-learning`
+  beside `Machine Learning`, fails.
 
 The home page's facets are built from those category strings, so the list is a closed
 vocabulary: add a name to the file in the same commit that first uses it.
