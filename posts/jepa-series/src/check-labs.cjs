@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
 
 const base = process.argv[2] || "http://localhost:8000/";
-const pages = ["part-1-intuition", "part-2-jepa-from-scratch",
+const pages = ["index", "part-1-intuition", "part-2-jepa-from-scratch",
                "part-3-collapse-and-vjepa", "part-4-two-rooms"];
 const button = (box, name) => box.getByRole("button", { name, exact: true });
 const stats = box => box.locator(".widget-stat-value").allTextContents();
@@ -13,6 +13,29 @@ function slide(box, name, value) {
     input.value = v;
     input.dispatchEvent(new Event("input", { bubbles: true }));
   }, value);
+}
+
+async function guide([pictures, loss]) {
+  assert.deepEqual(await stats(pictures), ["1.41", "2.00"]);
+  await slide(pictures, "Position weight", 0);
+  assert.deepEqual(await stats(pictures), ["1.41", "0.00"]);
+  await button(pictures, "Centre / dark").click();
+  assert.deepEqual(await stats(pictures), ["1.00", "1.00"]);
+  await button(pictures, "Centre / split").click();
+  for (const a of [0, 0.5, 1]) {
+    await slide(pictures, "Position weight", a);
+    assert.deepEqual(await stats(pictures), ["1.22", "0.00"]);
+  }
+  for (const [x, y, squared, absolute] of [[3, 1, 5, 3], [3, 0, 4, 2],
+    [2, 1, 2, 2], [1, 0, 0, 0], [0.5, -1, 1.25, 1.5]]) {
+    await slide(loss, "first coordinate", x);
+    await slide(loss, "second coordinate", y);
+    for (const [model, value] of [["I-JEPA", squared], ["V-JEPA", absolute],
+      ["V-JEPA 2", absolute], ["2-AC", 3 * absolute]]) {
+      await button(loss, model).click();
+      assert.deepEqual(await stats(loss), [`(${x-1}, ${y})`, String(value), String(squared/2)]);
+    }
+  }
 }
 
 async function intuition([pixels, scans]) {
@@ -39,7 +62,10 @@ async function images([ema, mask, neighbours]) {
     for (let k = 0; k < 9; k++) {
       await slide(mask, "Block position", k + 1);
       const mean = errors[k][d].reduce((a, b) => a + b, 0) / 4;
-      assert.equal((await stats(mask))[1], mean.toFixed(3));
+      const start = 4 * Math.floor(k / 3) + k % 3;
+      assert.deepEqual(await stats(mask), [
+        [0, 1, 4, 5].map(n => start + n).join(" · "), mean.toFixed(3)
+      ]);
     }
   }
   for (const [mode, count] of [["JEPA only", 14], ["Pixels only", 26]]) {
@@ -89,6 +115,13 @@ async function rooms([world]) {
   await run();
   assert.match(await world.innerText(), /Goal reached in 11 moves/);
   await button(world, "Reset").click();
+  await slide(world, "Look ahead", 4);
+  await run();
+  assert.deepEqual(await stats(world), ["2", "0", "Row 2"]);
+  await slide(world, "Look ahead", 5);
+  await run();
+  assert.match(await world.innerText(), /Goal reached in 11 moves/);
+  await button(world, "Reset").click();
   await slide(world, "Look ahead", 12);
   await slide(world, "Actual opening", 5);
   await run();
@@ -102,21 +135,37 @@ async function check(browser, i) {
   const page = await browser.newPage();
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
-  const response = await page.goto(new URL("posts/jepa-series/" + pages[i] + ".html", base).href);
+  const series = new URL("posts/jepa-series/", base);
+  const response = await page.goto(new URL(i ? pages[i] + ".html" : "", series).href);
   assert(response.ok());
+  const links = await page.locator("main a[href]").evaluateAll(list => list.map(a => a.href));
+  if (i === 0) {
+    for (const name of pages.slice(1)) assert(links.includes(new URL(name + ".html", series).href));
+  } else {
+    assert(links.some(url => url === series.href || url === series.href + "index.html"));
+  }
   const widgets = page.locator(".widget-container");
-  const count = [2, 3, 3, 1][i];
+  const count = [2, 2, 3, 3, 1][i];
   await widgets.nth(count - 1).waitFor();
+  assert.equal(await widgets.count(), count);
   await page.evaluate(() => window.MathJax.startup.promise);
   assert.equal(await page.locator("main .math mjx-container").count(),
                await page.locator("main .math").count());
   assert.equal(await page.locator("mjx-merror, .observablehq--error").count(), 0);
-  await [intuition, images, video, rooms][i](await widgets.all());
-  await page.locator(".quarto-color-scheme-toggle").first().evaluate(b => b.click());
-  for (const width of [375, 320]) {
-    await page.setViewportSize({ width, height: 900 });
-    assert(await widgets.evaluateAll(list => list.every(w => w.scrollWidth <= w.clientWidth + 1)));
-    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  await [guide, intuition, images, video, rooms][i](await widgets.all());
+  for (const switchTheme of [false, true]) {
+    if (switchTheme) await page.locator(".quarto-color-scheme-toggle").first().evaluate(b => b.click());
+    for (const width of [1200, 375, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert(await widgets.evaluateAll(list => list.every(w => w.scrollWidth <= w.clientWidth + 1)));
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+      if (i === 0) {
+        const rows = page.locator(".jepa-models tbody tr");
+        assert.equal(await rows.count(), 4);
+        assert.equal(await rows.first().evaluate(row => getComputedStyle(row).display),
+                     width === 1200 ? "table-row" : "block");
+      }
+    }
   }
   assert.deepEqual(errors, []);
   await page.close();

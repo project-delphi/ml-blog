@@ -115,7 +115,9 @@ def test_categories_check_runs_by_default_and_no_categories_skips_it(
     assert cp.main(["--no-categories"]) == 0
 
 
-def test_named_parts_need_separate_listings_and_freezes(tmp_path, monkeypatch, capsys):
+def test_named_parts_share_one_listing_but_keep_separate_freezes(
+    tmp_path, monkeypatch, capsys
+):
     post, canon, listings = _fixture_repo(tmp_path, "Machine Learning")
     folder = post.parent / "jepa-series"
     folder.mkdir()
@@ -131,13 +133,35 @@ def test_named_parts_need_separate_listings_and_freezes(tmp_path, monkeypatch, c
     monkeypatch.setattr(cp, "FREEZE", freeze)
     monkeypatch.setattr(cp, "CATEGORIES", canon)
     monkeypatch.setattr(cp, "LISTINGS", listings)
-    urls = ["/posts/slug/index.html", "/posts/jepa-series/part-1-demo.html"]
+    (folder / "index.qmd").write_text(source.read_text())
+    # The fixture puts listings.json at the root, so put built pages in the
+    # corresponding posts/ directory next to it.
+    landing = folder / "index.html"
+    landing.write_text('<a href="part-1-demo.html">One</a>')
+    source.with_suffix(".html").touch()
+    other.with_suffix(".html").touch()
+    urls = ["/posts/slug/index.html", "/posts/jepa-series/index.html"]
     listings.write_text(json.dumps([{"items": urls}]))
+    assert cp.main(["--no-listing"]) == 0
     assert cp.main([]) != 0
     assert "part-2-demo.html" in capsys.readouterr().out
-    urls.append("/posts/jepa-series/part-2-demo.html")
-    listings.write_text(json.dumps([{"items": urls}]))
+    landing.write_text(
+        landing.read_text()
+        + '<a href="../../posts/jepa-series/part-2-demo.html#start">Two</a>'
+    )
     assert cp.main([]) == 0
+    listings.write_text(
+        json.dumps([{"items": urls + ["/posts/jepa-series/part-1-demo.html"]}])
+    )
+    assert cp.main([]) != 0
+    assert "List only" in capsys.readouterr().out
+    listings.write_text(json.dumps([{"items": urls[:1]}]))
+    assert cp.main([]) != 0
+    assert "posts/jepa-series/" in capsys.readouterr().out
+    listings.write_text(json.dumps([{"items": urls}]))
+    other.with_suffix(".html").unlink()
+    assert cp.main([]) != 0
+    assert "part-2-demo.html" in capsys.readouterr().out
     other.write_text(other.read_text() + "An edit.\n")
     assert cp.main(["--no-listing"]) != 0
     assert "frozen output is stale" in capsys.readouterr().out

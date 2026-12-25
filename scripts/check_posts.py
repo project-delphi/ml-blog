@@ -258,23 +258,36 @@ def listed_slugs() -> set[str] | None:
 
 
 def check_listed(slugs: list[str]) -> dict[str, list[str]]:
-    """Require every post to appear in the site index a project render writes."""
+    """Require one listing per post, with named lessons linked from its index."""
     listed = listed_slugs()
     if listed is None:
         return {}
-    return {
-        (f"posts/{slug}" if slug.endswith(".html") else f"posts/{slug}/"): [
-            "is missing from docs/listings.json (and from the landing page of any "
-            "series listed there), so it is published at its own "
-            "URL but absent from the home page and site search. Only a project "
-            "render writes the site index -- a single-document `quarto render "
-            "posts/<slug>/index.qmd` never touches it. Run "
-            '`QUARTO_PYTHON="$(pwd)/.venv/bin/python" quarto render .` and '
-            "commit docs/.",
-        ]
-        for slug in slugs
-        if slug not in listed
-    }
+    failures = {}
+    for slug in slugs:
+        folder, _, page = slug.partition("/")
+        if not page:
+            if slug not in listed:
+                failures[f"posts/{slug}/"] = [
+                    "is missing from docs/listings.json and any listed series. "
+                    "Run `make render` and commit docs/."
+                ]
+            continue
+        directory = LISTINGS.parent / "posts" / folder
+        index = directory / "index.html"
+        prefix = re.escape(f"../../posts/{folder}/")
+        link = rf"""href=["'](?:\./|{prefix})?{re.escape(page)}(?:#[^"']*)?["']"""
+        if slug in listed:
+            failures[f"posts/{slug}"] = [f"List only posts/{folder}/ on the home page."]
+        elif (
+            folder not in listed
+            or not index.is_file()
+            or not (directory / page).is_file()
+            or not re.search(link, index.read_text())
+        ):
+            failures[f"posts/{slug}"] = [
+                f"Link this lesson from posts/{folder}/index.qmd and run `make render`."
+            ]
+    return failures
 
 
 def stubbed_kernels() -> set[str]:
@@ -317,8 +330,7 @@ def main(argv: list[str] | None = None) -> int:
             notebook_frontmatter(notebook)
         ):
             slugs.append(notebook.parent.name)
-    # Match the home listing. Named parts share a directory and environment,
-    # but each has its own listing URL and frozen execution record.
+    # Named lessons share a listing and environment, with separate freeze records.
     sources = [*POSTS.glob("*/index.qmd"), *POSTS.glob("jepa-series/part-*.qmd")]
     for source in sorted(sources):
         post_dir = source.parent
