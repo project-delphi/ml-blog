@@ -557,9 +557,9 @@ pages.
 
 ## The Going Bayesian posts render light and compute heavy
 
-The four parts (`does-going-bayesian-pay`, `going-bayesian-r-and-python`,
-`going-bayesian-one-more-term`, `going-bayesian-on-big-data`) pin the kernel
-**`bayes-pays-blog`** over `.venv-bayes-pays`. A render only reads each post's committed
+The five parts (`does-going-bayesian-pay`, `going-bayesian-r-and-python`,
+`going-bayesian-one-more-term`, `going-bayesian-on-big-data`, `going-bayesian-on-images`)
+pin the kernel **`bayes-pays-blog`** over `.venv-bayes-pays`. A render only reads each post's committed
 `cache/`, so that venv has no Stan and no R in it.
 
 ```bash
@@ -588,7 +588,22 @@ caffeinate -i ../../.venv-going-bayesian/bin/python src/run_benchmark.py
 caffeinate -i ../../.venv-going-bayesian/bin/python src/run_stan.py
 ```
 
-Five things are not obvious:
+Part 5 needs PyTorch and a GPU instead. The benchmark took about four hours on an M1 Pro
+and resumes where it stopped:
+
+```bash
+uv venv .venv-going-bayesian-images --python 3.12
+uv pip install --python .venv-going-bayesian-images/bin/python \
+  -r series/going-bayesian/python/requirements-images.txt
+cd posts/going-bayesian-on-images
+../../.venv-going-bayesian-images/bin/python src/fetch_data.py                # 42 MB
+caffeinate -i ../../.venv-going-bayesian-images/bin/python src/run_benchmark.py
+caffeinate -i ../../.venv-going-bayesian-images/bin/python src/run_sharpen.py
+caffeinate -i ../../.venv-going-bayesian-images/bin/python src/run_checks.py  # timings: run it alone
+../../.venv-going-bayesian-images/bin/python src/collect.py
+```
+
+Five things are not obvious about Parts 2 to 4:
 
 - **PyStan may stop at `'sstream' file not found` on a Mac.** Command Line Tools can hold a
   partial copy of the C++ headers that hides the SDK's. The scripts point
