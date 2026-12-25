@@ -6,11 +6,16 @@ up. Decisions and their reasons go in `progress.md`. The plan of record is `next
 
 ## Now
 
-**The lighter pass is done** (approved by Ravi on 2026-12-24) and is PR #352, from the branch
-`feat/favorable-games-lighter`: one commit per part, with five fresh readers over Parts 2 to 11 and their findings
-worked in. Read "The lighter pass" at the end of this file before you edit a page: it has the page shape, the fixed
-words, and the claims that are not true. **Next:** the third job below, the distribution explorer, when Ravi asks for
-it. The series was published on 2026-12-22; the list that follows is how it got there.
+**The Fable round runs tonight** (Ravi, 2026-12-24, 14:17: "improve the hell out of the series … ship to live site in
+the next 8 hours at most"). Its slices, its branches and what each one shipped are under "The Fable round" at the end
+of this file. Each slice is one branch and one pull request, stacked on the one before, and the thread that started the
+round merges them.
+
+**The lighter pass is live** (Ravi on 2026-12-24: "Looks good"). It was PR #352, from the branch
+`feat/favorable-games-lighter`, head `26c1ea37`, reviewed in five rounds, and it was merged to `main` as `6f462ce9` at
+14:38 on 2026-12-24. Its `render` job never got a Mac runner at GitHub, so it went in on Ravi's word for that one
+merge. Read "The lighter pass" at the end of this file before you edit a page: it has the page shape, the fixed words,
+and the claims that are not true. The series was published on 2026-12-22; the list that follows is how it got there.
 
 The clarity pass (decision 18): rewrite Parts 1–6 and the landing page for a second-year
 computer science student at a middle-ranked university. Ravi: "The concepts should be
@@ -1485,3 +1490,53 @@ ever saw them.
   this coin", as on 5.1, 5.2 and 5.3. `check_nlab.mjs` asks this of every tile that turns a gap into tosses.
 - **The lesson.** Both numbers were right on the setting in which the lab opens, and wrong elsewhere. A check of a lab has to go
   over the whole range of its controls.
+
+## The Fable round (2026-12-24)
+
+Ravi, 14:17: "use a Fable 5.2 max agent to improve the hell out of the series until the Fable tokens are exhausted … ship to
+live site in the next 8 hours at most." The rule of the round: a change counts if a reader feels it. Everything is live by
+22:15, or is left on its branch and named.
+
+**How the list was made.** I read the landing page, 1.1 and 1.6 as a reader sees them, with their labs. The entrance reads
+well now (five readers gave 1.1 8/8/8), so it is last on the list. What is missing is what Ravi asked for on 2026-12-20 and
+never got, the "third job". After that, the pages with the lowest scores of the five fresh readers, which nobody has
+measured again. The slices, by what a reader gains for an hour of work:
+
+- [x] **1. The distribution explorer** (the third job, first half). Branch `feat/favorable-games-explorer`. Pick a random
+      variable ($H$, $N_n$, $V$, $W$, $\overline{W}_n$, $L_n$, $Z_n$, $S_n$), set $n$, $p$, $o$ and $f$ with buttons, and see its
+      whole distribution with mean, median, mode, support, quartiles, variance, SD, coefficient of variation, skewness and
+      kurtosis, each with its formula in letters. It stands on the variables page, and 1.6, 2.4 and the landing page link to it.
+- [ ] **2. Count the heads** (the third job, second half): how do I notice that my chances are wrong? The test is already in
+      the series, in three pieces. If your chance is right, you are the Kelly gambler. The learner of 5.3 holds
+      $1/((n+1)\operatorname{binom}(n, h, p))$ times your money after $h$ heads in $n$ tosses. And nobody has more than a 1 in 20
+      chance of ever holding 20 times Kelly's money (4.2). So stop believing $p$ when the learner is 20 times ahead. A new
+      page outside the numbers, with a lab, and the "count the heads" of 1.5 links to it.
+- [ ] **3. The three hardest pages, measured again and made lighter:** 7.5 (6/5/5), 10.8 (6/5/6), 5.4 (6/5/7). Fresh readers
+      before and after. Their cuts pay for the words of slice 2.
+- [ ] **4. The next group, the same way,** as far as the clock allows: 1.2, 2.4, 3.5, 5.3, 8.5, 10.6, 11.3 (all 7/5/x).
+- [ ] **5. One picture at a glance** on each page whose open text has none (count them first).
+- [ ] **6. The entrance,** only if a fresh reader finds a stumble on the landing page, 1.1 or 1.2.
+
+### Slice 1: the distribution lab
+
+- **Where.** `variables/index.qmd`, the section "See one random variable whole" (`#whole-distribution`), at the end of the
+  page's head and before the tables. The page is written by `checks/rv_tables.py write`, so the section's text is in that
+  script's `HEAD`. Never edit the page by hand.
+- **Files.** `widgets/distkit.js` is the model, `distlab.js` the drawing, `check_distlab.mjs` the check. The check goes
+  over all 15,680 settings of the buttons (8 variables, 10 numbers of tosses, 7 coins, 4 odds, 7 stakes): a plain count
+  for games of up to 20 tosses, sums in logs for money, and every number and comparing sentence of the five steps.
+  `checks/run_all.sh` runs it.
+- **Money is drawn on a log scale, and there is no switch to a plain one.** On a plain scale the picture of $Z_{100}$ is one
+  bar at the left edge. What shows the lopsided money is the mean far to the right of the median, the row "the chance of
+  the mean or more", the skewness and the kurtosis.
+- **A sentence that the picture contradicted.** The first draft of step 2 said that a click on $L_n$ turns "the lopsided
+  fortune" into "a bell". The bars do not move at all, because $Z_n$ is on a log scale already. What moves is the mean.
+  The step now says that, and the check holds it: the same bars, the same chances.
+- **A sentence that was true only on part of the buttons.** "The longer the game, the less the mean says about your own
+  game." The chance of the mean or more does not fall from every $n$ to the next: with few tosses it jumps about (0.34
+  after 5 tosses, 0.42 after 20). From 20 tosses on it falls. The step now compares 100 tosses with 1,000, and the check
+  holds the fall from 20 on.
+- **Words.** The 66 pages have 134,685 words, one fewer than before. The two link sentences on 1.6 and 2.4 are paid for on
+  those pages. The variables page is outside the count; its new section has about 540 words.
+- **`checks/page_steps.py` takes a page that is no post,** named by its folder: `page_steps.py series/favorable-games/variables`.
+  The address for `page_shots.sh` is then `http://localhost:8766/series/favorable-games/variables/`.

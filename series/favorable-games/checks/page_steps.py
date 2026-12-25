@@ -3,6 +3,9 @@
     .venv/bin/python series/favorable-games/checks/page_steps.py <slug> > steps.json
     SHOTS=<folder> series/favorable-games/checks/page_shots.sh steps.json http://localhost:8765/posts/<slug>/
 
+A page that is no post is named by its folder: `page_steps.py series/favorable-games/variables`,
+with the address http://localhost:8765/series/favorable-games/variables/.
+
 steps-play.json checks a page that holds a table of random variables and a play lab. A story
 page has neither, so this script reads which figures, tables and labs the page does have. The
 steps check the maths, the cross-references, the width of every table and formula, the two
@@ -26,7 +29,12 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 
 slug = sys.argv[1]
-source = (REPO / "posts" / slug / "index.qmd").read_text()
+page = REPO / "posts" / slug / "index.qmd"
+if not page.exists():
+    # a page of the series folder, named by its folder
+    page = REPO / slug / "index.qmd"
+    slug = slug.strip("/").replace("/", "-")
+source = page.read_text()
 shared = {
     step.get("label"): step
     for step in json.loads((HERE / "steps-play.json").read_text())
@@ -84,8 +92,9 @@ steps = [
         "return {closed: boxes.length, places: inside.length, problems}; })())",
     },
     {**shared["wide"], "label": "wide, with every box open"},
-    {"shot": "main img", "file": f"SHOTDIR/{slug}-cover.png"},
 ]
+if "(./cover.png)" in source:
+    steps.append({"shot": "main img", "file": f"SHOTDIR/{slug}-cover.png"})
 for figure in dict.fromkeys(figures):
     steps.append({"shot": f"#{figure}", "file": f"SHOTDIR/{slug}-{figure}.png"})
 for i in range(labs):
