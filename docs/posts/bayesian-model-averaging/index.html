@@ -289,13 +289,15 @@ window.Quarto = {
     <h2 id="toc-title">On this page</h2>
    
   <ul>
-  <li><a href="#two-candidates-one-flower" id="toc-two-candidates-one-flower" class="nav-link active" data-scroll-target="#two-candidates-one-flower"><span class="header-section-number">1</span> Two candidates, one flower</a></li>
-  <li><a href="#the-rule" id="toc-the-rule" class="nav-link" data-scroll-target="#the-rule"><span class="header-section-number">2</span> The rule</a></li>
-  <li><a href="#hyperparameters-are-candidates-too" id="toc-hyperparameters-are-candidates-too" class="nav-link" data-scroll-target="#hyperparameters-are-candidates-too"><span class="header-section-number">3</span> Hyperparameters are candidates too</a></li>
-  <li><a href="#hyperpriors" id="toc-hyperpriors" class="nav-link" data-scroll-target="#hyperpriors"><span class="header-section-number">4</span> Hyperpriors</a></li>
-  <li><a href="#ensembles-and-blending" id="toc-ensembles-and-blending" class="nav-link" data-scroll-target="#ensembles-and-blending"><span class="header-section-number">5</span> Ensembles and blending</a></li>
-  <li><a href="#when-the-choice-matters-mnist" id="toc-when-the-choice-matters-mnist" class="nav-link" data-scroll-target="#when-the-choice-matters-mnist"><span class="header-section-number">6</span> When the choice matters: MNIST</a></li>
-  <li><a href="#references" id="toc-references" class="nav-link" data-scroll-target="#references"><span class="header-section-number">7</span> References</a></li>
+  <li><a href="#the-idea-by-hand" id="toc-the-idea-by-hand" class="nav-link active" data-scroll-target="#the-idea-by-hand"><span class="header-section-number">1</span> The idea, by hand</a></li>
+  <li><a href="#averaging-over-models" id="toc-averaging-over-models" class="nav-link" data-scroll-target="#averaging-over-models"><span class="header-section-number">2</span> Averaging over models</a></li>
+  <li><a href="#averaging-over-hyperparameters" id="toc-averaging-over-hyperparameters" class="nav-link" data-scroll-target="#averaging-over-hyperparameters"><span class="header-section-number">3</span> Averaging over hyperparameters</a></li>
+  <li><a href="#averaging-over-both" id="toc-averaging-over-both" class="nav-link" data-scroll-target="#averaging-over-both"><span class="header-section-number">4</span> Averaging over both</a></li>
+  <li><a href="#the-rule-in-symbols" id="toc-the-rule-in-symbols" class="nav-link" data-scroll-target="#the-rule-in-symbols"><span class="header-section-number">5</span> The rule in symbols</a></li>
+  <li><a href="#where-hyperpriors-fit" id="toc-where-hyperpriors-fit" class="nav-link" data-scroll-target="#where-hyperpriors-fit"><span class="header-section-number">6</span> Where hyperpriors fit</a></li>
+  <li><a href="#ensembles-and-blending" id="toc-ensembles-and-blending" class="nav-link" data-scroll-target="#ensembles-and-blending"><span class="header-section-number">7</span> Ensembles and blending</a></li>
+  <li><a href="#when-the-weights-matter" id="toc-when-the-weights-matter" class="nav-link" data-scroll-target="#when-the-weights-matter"><span class="header-section-number">8</span> When the weights matter</a></li>
+  <li><a href="#references" id="toc-references" class="nav-link" data-scroll-target="#references"><span class="header-section-number">9</span> References</a></li>
   </ul>
 <div class="toc-actions"><ul><li><a href="https://github.com/project-delphi/ml-blog/edit/main/posts/bayesian-model-averaging/index.qmd" class="toc-action"><i class="bi bi-github"></i>Edit this page</a></li></ul></div></nav>
     </div>
@@ -312,159 +314,292 @@ window.Quarto = {
 <figcaption>Bayesian Model Averaging: Models and Hyperparameters Are One List</figcaption>
 </figure>
 </div>
-<p>You can’t decide between two models, or between two settings of one model. The usual fix is to pick the best and drop the other. Going Bayesian means keeping both and averaging their predictions, and the averaging works the same way in either case.</p>
-<section id="two-candidates-one-flower" class="level2" data-number="1">
-<h2 data-number="1" class="anchored" data-anchor-id="two-candidates-one-flower"><span class="header-section-number">1</span> Two candidates, one flower</h2>
-<p>Edgar Anderson measured irises to study how species differ. We take two species that overlap, versicolor and virginica, hold out flower 84, and ask for its chance of being virginica. A mistake costs one wrong label.</p>
-<p>Two models disagree. Each is a logistic regression on one measurement:</p>
-<div id="candidates" class="cell" data-execution_count="1">
-<details class="code-fold">
-<summary>Code</summary>
-<div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
-<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> scipy.optimize <span class="im">import</span> minimize</span>
-<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> scipy.special <span class="im">import</span> expit, logsumexp, softmax</span>
-<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> sklearn.datasets <span class="im">import</span> load_iris</span>
-<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>iris <span class="op">=</span> load_iris()</span>
-<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>flower <span class="op">=</span> <span class="dv">83</span>  <span class="co"># flower 84, counting from 1</span></span>
-<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>train <span class="op">=</span> (iris.target <span class="op">&gt;</span> <span class="dv">0</span>) <span class="op">&amp;</span> (np.arange(<span class="dv">150</span>) <span class="op">!=</span> flower)</span>
-<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>y <span class="op">=</span> iris.target[train] <span class="op">==</span> <span class="dv">2</span>  <span class="co"># True for virginica</span></span>
-<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>mean, sd <span class="op">=</span> iris.data[train].mean(<span class="dv">0</span>), iris.data[train].std(<span class="dv">0</span>)</span>
-<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>Z, z <span class="op">=</span> (iris.data[train] <span class="op">-</span> mean) <span class="op">/</span> sd, (iris.data[flower] <span class="op">-</span> mean) <span class="op">/</span> sd</span>
-<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>models <span class="op">=</span> [<span class="st">"sepal length"</span>, <span class="st">"sepal width"</span>, <span class="st">"petal length"</span>, <span class="st">"petal width"</span>]</span>
-<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>slope_sds <span class="op">=</span> [<span class="dv">1</span>, <span class="dv">2</span>, <span class="dv">4</span>, <span class="dv">8</span>, <span class="dv">16</span>]</span>
-<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a><span class="co"># A fine grid over intercept and slope replaces the integrals with sums.</span></span>
-<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a>a <span class="op">=</span> np.arange(<span class="op">-</span><span class="dv">40</span>, <span class="fl">40.05</span>, <span class="fl">0.1</span>)[:, <span class="va">None</span>]</span>
-<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a>b <span class="op">=</span> np.arange(<span class="op">-</span><span class="dv">80</span>, <span class="fl">80.05</span>, <span class="fl">0.1</span>)[<span class="va">None</span>, :]</span>
-<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a>log_evidence <span class="op">=</span> np.zeros((<span class="dv">4</span>, <span class="dv">5</span>))</span>
-<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a>prediction <span class="op">=</span> np.zeros((<span class="dv">4</span>, <span class="dv">5</span>))</span>
-<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a>left_out <span class="op">=</span> np.zeros((<span class="dv">4</span>, <span class="dv">5</span>, train.<span class="bu">sum</span>()))  <span class="co"># chance given to each flower's true label</span></span>
-<span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> j <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">4</span>):</span>
-<span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a>    log_lik <span class="op">=</span> [<span class="op">-</span>np.logaddexp(<span class="dv">0</span>, (<span class="op">-</span><span class="dv">1</span> <span class="cf">if</span> t <span class="cf">else</span> <span class="dv">1</span>) <span class="op">*</span> (a <span class="op">+</span> b <span class="op">*</span> v)) <span class="cf">for</span> v, t <span class="kw">in</span> <span class="bu">zip</span>(Z[:, j], y)]</span>
-<span id="cb1-25"><a href="#cb1-25" aria-hidden="true" tabindex="-1"></a>    total <span class="op">=</span> <span class="bu">sum</span>(log_lik)</span>
-<span id="cb1-26"><a href="#cb1-26" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> k, s <span class="kw">in</span> <span class="bu">enumerate</span>(slope_sds):</span>
-<span id="cb1-27"><a href="#cb1-27" aria-hidden="true" tabindex="-1"></a>        log_prior <span class="op">=</span> <span class="op">-</span>(a<span class="op">**</span><span class="dv">2</span>) <span class="op">/</span> (<span class="dv">2</span> <span class="op">*</span> <span class="dv">5</span><span class="op">**</span><span class="dv">2</span>) <span class="op">-</span> b<span class="op">**</span><span class="dv">2</span> <span class="op">/</span> (<span class="dv">2</span> <span class="op">*</span> s<span class="op">**</span><span class="dv">2</span>)</span>
-<span id="cb1-28"><a href="#cb1-28" aria-hidden="true" tabindex="-1"></a>        log_prior <span class="op">=</span> log_prior <span class="op">-</span> logsumexp(log_prior)</span>
-<span id="cb1-29"><a href="#cb1-29" aria-hidden="true" tabindex="-1"></a>        log_evidence[j, k] <span class="op">=</span> logsumexp(log_prior <span class="op">+</span> total)</span>
-<span id="cb1-30"><a href="#cb1-30" aria-hidden="true" tabindex="-1"></a>        posterior <span class="op">=</span> np.exp(log_prior <span class="op">+</span> total <span class="op">-</span> log_evidence[j, k])</span>
-<span id="cb1-31"><a href="#cb1-31" aria-hidden="true" tabindex="-1"></a>        prediction[j, k] <span class="op">=</span> (posterior <span class="op">*</span> expit(a <span class="op">+</span> b <span class="op">*</span> z[j])).<span class="bu">sum</span>()</span>
-<span id="cb1-32"><a href="#cb1-32" aria-hidden="true" tabindex="-1"></a>        <span class="co"># Exact leave-one-out: 1 / E[1 / likelihood of that flower]</span></span>
-<span id="cb1-33"><a href="#cb1-33" aria-hidden="true" tabindex="-1"></a>        left_out[j, k] <span class="op">=</span> [<span class="dv">1</span> <span class="op">/</span> (posterior <span class="op">*</span> np.exp(<span class="op">-</span>l)).<span class="bu">sum</span>() <span class="cf">for</span> l <span class="kw">in</span> log_lik]</span>
-<span id="cb1-34"><a href="#cb1-34" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-35"><a href="#cb1-35" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-36"><a href="#cb1-36" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> average(log_ev, pred):</span>
-<span id="cb1-37"><a href="#cb1-37" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""The one rule: weight by evidence, then average. Equal priors."""</span></span>
-<span id="cb1-38"><a href="#cb1-38" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> softmax(log_ev) <span class="op">@</span> pred</span>
-<span id="cb1-39"><a href="#cb1-39" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-40"><a href="#cb1-40" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-41"><a href="#cb1-41" aria-hidden="true" tabindex="-1"></a><span class="co"># The two-model example: petal length against petal width, slope prior width 4.</span></span>
-<span id="cb1-42"><a href="#cb1-42" aria-hidden="true" tabindex="-1"></a>pair <span class="op">=</span> softmax(log_evidence[<span class="dv">2</span>:, <span class="dv">2</span>])</span>
-<span id="cb1-43"><a href="#cb1-43" aria-hidden="true" tabindex="-1"></a>odds <span class="op">=</span> pair[<span class="dv">0</span>] <span class="op">/</span> pair[<span class="dv">1</span>]</span>
-<span id="cb1-44"><a href="#cb1-44" aria-hidden="true" tabindex="-1"></a><span class="cf">assert</span> np.isclose(pair <span class="op">@</span> prediction[<span class="dv">2</span>:, <span class="dv">2</span>], <span class="fl">0.80</span>, atol<span class="op">=</span><span class="fl">0.005</span>)</span>
-<span id="cb1-45"><a href="#cb1-45" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-46"><a href="#cb1-46" aria-hidden="true" tabindex="-1"></a>over_hyper <span class="op">=</span> average(log_evidence[<span class="dv">2</span>], prediction[<span class="dv">2</span>])</span>
-<span id="cb1-47"><a href="#cb1-47" aria-hidden="true" tabindex="-1"></a>over_models <span class="op">=</span> average(log_evidence[:, <span class="dv">2</span>], prediction[:, <span class="dv">2</span>])</span>
-<span id="cb1-48"><a href="#cb1-48" aria-hidden="true" tabindex="-1"></a>over_all <span class="op">=</span> average(log_evidence.ravel(), prediction.ravel())</span>
-<span id="cb1-49"><a href="#cb1-49" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-50"><a href="#cb1-50" aria-hidden="true" tabindex="-1"></a><span class="co"># Nested: hyperparameters inside each model, then models; and the reverse.</span></span>
-<span id="cb1-51"><a href="#cb1-51" aria-hidden="true" tabindex="-1"></a>rows <span class="op">=</span> [average(e, p) <span class="cf">for</span> e, p <span class="kw">in</span> <span class="bu">zip</span>(log_evidence, prediction)]</span>
-<span id="cb1-52"><a href="#cb1-52" aria-hidden="true" tabindex="-1"></a>cols <span class="op">=</span> [average(e, p) <span class="cf">for</span> e, p <span class="kw">in</span> <span class="bu">zip</span>(log_evidence.T, prediction.T)]</span>
-<span id="cb1-53"><a href="#cb1-53" aria-hidden="true" tabindex="-1"></a>rows_first <span class="op">=</span> average(logsumexp(log_evidence, axis<span class="op">=</span><span class="dv">1</span>), np.array(rows))</span>
-<span id="cb1-54"><a href="#cb1-54" aria-hidden="true" tabindex="-1"></a>cols_first <span class="op">=</span> average(logsumexp(log_evidence, axis<span class="op">=</span><span class="dv">0</span>), np.array(cols))</span>
-<span id="cb1-55"><a href="#cb1-55" aria-hidden="true" tabindex="-1"></a><span class="cf">assert</span> np.allclose([rows_first, cols_first], over_all)</span>
-<span id="cb1-56"><a href="#cb1-56" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-57"><a href="#cb1-57" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-58"><a href="#cb1-58" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> show(v):</span>
-<span id="cb1-59"><a href="#cb1-59" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="ss">f"</span><span class="sc">{</span><span class="bu">float</span>(v)<span class="sc">:.2f}</span><span class="ss">"</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
-</details>
-</div>
-<div id="tbl-pair" class="quarto-float quarto-figure quarto-figure-center anchored">
+<p>Two friends forecast tomorrow’s rain. One says 90%, the other 40%. You don’t have to pick a friend. You can listen to both, and listen harder to the one who has been right more often.</p>
+<p>That is Bayesian model averaging. The “friends” can be two different models, or one model with two different settings. This post shows that the calculation is the same either way.</p>
+<section id="the-idea-by-hand" class="level2" data-number="1">
+<h2 data-number="1" class="anchored" data-anchor-id="the-idea-by-hand"><span class="header-section-number">1</span> The idea, by hand</h2>
+<p>Here are three past days, with invented numbers. For each day, write down the chance each friend gave to what really happened.</p>
+<div id="tbl-friends" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
-<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-pair-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;1: Two models, their predictions for flower 84, and how much each one counts.
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-friends-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;1: The chance each friend gave to the weather that then happened.
 </figcaption>
-<div aria-describedby="tbl-pair-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<div aria-describedby="tbl-friends-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
 <thead>
 <tr class="header">
-<th>Candidate</th>
-<th>Chance of virginica</th>
-<th>Weight</th>
+<th></th>
+<th>Day 1</th>
+<th>Day 2</th>
+<th>Day 3</th>
+<th>Multiplied together</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td>Petal length model</td>
-<td>0.89</td>
-<td>0.80</td>
+<td>Ann</td>
+<td>0.8</td>
+<td>0.9</td>
+<td>0.5</td>
+<td>0.36</td>
 </tr>
 <tr class="even">
-<td>Petal width model</td>
-<td>0.42</td>
-<td>0.20</td>
+<td>Bob</td>
+<td>0.6</td>
+<td>0.5</td>
+<td>0.4</td>
+<td>0.12</td>
 </tr>
 </tbody>
 </table>
 </div>
 </figure>
 </div>
-<p>The Bayesian answer multiplies each prediction by its weight and adds:</p>
+<p>The last column is a <strong>track record</strong>. It is high for a friend who kept giving good chances to the truth. Ann’s is three times Bob’s.</p>
+<p>Suppose you trusted them equally at the start. Now Ann deserves three times Bob’s say. Shares must add to 1, so Ann gets 0.75 and Bob gets 0.25.</p>
+<p>Tomorrow Ann says 90% and Bob says 40%. Your forecast is</p>
+<p><span class="math display">\[
+0.75 \times 0.90 + 0.25 \times 0.40 = 0.775.
+\]</span></p>
+<p>The whole method is those two steps:</p>
+<ol type="1">
+<li><strong>Weigh</strong> each forecaster by starting trust times track record.</li>
+<li><strong>Average</strong> their forecasts using those weights.</li>
+</ol>
+</section>
+<section id="averaging-over-models" class="level2" data-number="2">
+<h2 data-number="2" class="anchored" data-anchor-id="averaging-over-models"><span class="header-section-number">2</span> Averaging over models</h2>
+<p>Now swap friends for models. Edgar Anderson measured iris flowers to study how species differ. Two of his species, versicolor and virginica, look alike. We hide the species of flower 84 and ask for the chance that it is virginica. The other 99 flowers of these two species are the past days. A mistake here costs only a wrong label.</p>
+<div id="candidates" class="cell" data-execution_count="1">
+<details class="code-fold">
+<summary>Code</summary>
+<div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> scipy.special <span class="im">import</span> expit, logsumexp, softmax</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> sklearn.datasets <span class="im">import</span> load_iris</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>iris <span class="op">=</span> load_iris()</span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>flower <span class="op">=</span> <span class="dv">83</span>  <span class="co"># flower 84, counting from 1</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>train <span class="op">=</span> (iris.target <span class="op">&gt;</span> <span class="dv">0</span>) <span class="op">&amp;</span> (np.arange(<span class="dv">150</span>) <span class="op">!=</span> flower)</span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>y <span class="op">=</span> iris.target[train] <span class="op">==</span> <span class="dv">2</span>  <span class="co"># True for virginica</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>mean, sd <span class="op">=</span> iris.data[train].mean(<span class="dv">0</span>), iris.data[train].std(<span class="dv">0</span>)</span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>Z, z <span class="op">=</span> (iris.data[train] <span class="op">-</span> mean) <span class="op">/</span> sd, (iris.data[flower] <span class="op">-</span> mean) <span class="op">/</span> sd</span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>models <span class="op">=</span> [<span class="st">"sepal length"</span>, <span class="st">"sepal width"</span>, <span class="st">"petal length"</span>, <span class="st">"petal width"</span>]</span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>slope_sds <span class="op">=</span> [<span class="dv">1</span>, <span class="dv">2</span>, <span class="dv">4</span>, <span class="dv">8</span>, <span class="dv">16</span>]</span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a><span class="co"># A fine grid over intercept and slope replaces the integrals with sums.</span></span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>a <span class="op">=</span> np.arange(<span class="op">-</span><span class="dv">40</span>, <span class="fl">40.05</span>, <span class="fl">0.1</span>)[:, <span class="va">None</span>]</span>
+<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a>b <span class="op">=</span> np.arange(<span class="op">-</span><span class="dv">80</span>, <span class="fl">80.05</span>, <span class="fl">0.1</span>)[<span class="va">None</span>, :]</span>
+<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a>log_evidence <span class="op">=</span> np.zeros((<span class="dv">4</span>, <span class="dv">5</span>))</span>
+<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a>prediction <span class="op">=</span> np.zeros((<span class="dv">4</span>, <span class="dv">5</span>))</span>
+<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> j <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">4</span>):</span>
+<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a>    log_lik <span class="op">=</span> [<span class="op">-</span>np.logaddexp(<span class="dv">0</span>, (<span class="op">-</span><span class="dv">1</span> <span class="cf">if</span> t <span class="cf">else</span> <span class="dv">1</span>) <span class="op">*</span> (a <span class="op">+</span> b <span class="op">*</span> v)) <span class="cf">for</span> v, t <span class="kw">in</span> <span class="bu">zip</span>(Z[:, j], y)]</span>
+<span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a>    total <span class="op">=</span> <span class="bu">sum</span>(log_lik)</span>
+<span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> k, s <span class="kw">in</span> <span class="bu">enumerate</span>(slope_sds):</span>
+<span id="cb1-25"><a href="#cb1-25" aria-hidden="true" tabindex="-1"></a>        log_prior <span class="op">=</span> <span class="op">-</span>(a<span class="op">**</span><span class="dv">2</span>) <span class="op">/</span> (<span class="dv">2</span> <span class="op">*</span> <span class="dv">5</span><span class="op">**</span><span class="dv">2</span>) <span class="op">-</span> b<span class="op">**</span><span class="dv">2</span> <span class="op">/</span> (<span class="dv">2</span> <span class="op">*</span> s<span class="op">**</span><span class="dv">2</span>)</span>
+<span id="cb1-26"><a href="#cb1-26" aria-hidden="true" tabindex="-1"></a>        log_prior <span class="op">=</span> log_prior <span class="op">-</span> logsumexp(log_prior)</span>
+<span id="cb1-27"><a href="#cb1-27" aria-hidden="true" tabindex="-1"></a>        log_evidence[j, k] <span class="op">=</span> logsumexp(log_prior <span class="op">+</span> total)</span>
+<span id="cb1-28"><a href="#cb1-28" aria-hidden="true" tabindex="-1"></a>        posterior <span class="op">=</span> np.exp(log_prior <span class="op">+</span> total <span class="op">-</span> log_evidence[j, k])</span>
+<span id="cb1-29"><a href="#cb1-29" aria-hidden="true" tabindex="-1"></a>        prediction[j, k] <span class="op">=</span> (posterior <span class="op">*</span> expit(a <span class="op">+</span> b <span class="op">*</span> z[j])).<span class="bu">sum</span>()</span>
+<span id="cb1-30"><a href="#cb1-30" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-31"><a href="#cb1-31" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-32"><a href="#cb1-32" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> average(log_ev, pred):</span>
+<span id="cb1-33"><a href="#cb1-33" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""The one rule: weight by evidence, then average. Equal priors."""</span></span>
+<span id="cb1-34"><a href="#cb1-34" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> softmax(log_ev) <span class="op">@</span> pred</span>
+<span id="cb1-35"><a href="#cb1-35" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-36"><a href="#cb1-36" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-37"><a href="#cb1-37" aria-hidden="true" tabindex="-1"></a><span class="co"># The two-model example: petal length against petal width, slope prior width 4.</span></span>
+<span id="cb1-38"><a href="#cb1-38" aria-hidden="true" tabindex="-1"></a>pair <span class="op">=</span> softmax(log_evidence[<span class="dv">2</span>:, <span class="dv">2</span>])</span>
+<span id="cb1-39"><a href="#cb1-39" aria-hidden="true" tabindex="-1"></a>odds <span class="op">=</span> pair[<span class="dv">0</span>] <span class="op">/</span> pair[<span class="dv">1</span>]</span>
+<span id="cb1-40"><a href="#cb1-40" aria-hidden="true" tabindex="-1"></a><span class="cf">assert</span> np.isclose(pair <span class="op">@</span> prediction[<span class="dv">2</span>:, <span class="dv">2</span>], <span class="fl">0.80</span>, atol<span class="op">=</span><span class="fl">0.005</span>)</span>
+<span id="cb1-41"><a href="#cb1-41" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-42"><a href="#cb1-42" aria-hidden="true" tabindex="-1"></a>width_weight <span class="op">=</span> softmax(log_evidence[<span class="dv">2</span>])</span>
+<span id="cb1-43"><a href="#cb1-43" aria-hidden="true" tabindex="-1"></a>over_hyper <span class="op">=</span> average(log_evidence[<span class="dv">2</span>], prediction[<span class="dv">2</span>])</span>
+<span id="cb1-44"><a href="#cb1-44" aria-hidden="true" tabindex="-1"></a>over_models <span class="op">=</span> average(log_evidence[:, <span class="dv">2</span>], prediction[:, <span class="dv">2</span>])</span>
+<span id="cb1-45"><a href="#cb1-45" aria-hidden="true" tabindex="-1"></a>over_all <span class="op">=</span> average(log_evidence.ravel(), prediction.ravel())</span>
+<span id="cb1-46"><a href="#cb1-46" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-47"><a href="#cb1-47" aria-hidden="true" tabindex="-1"></a><span class="co"># Nested: hyperparameters inside each model, then models; and the reverse.</span></span>
+<span id="cb1-48"><a href="#cb1-48" aria-hidden="true" tabindex="-1"></a>rows <span class="op">=</span> [average(e, p) <span class="cf">for</span> e, p <span class="kw">in</span> <span class="bu">zip</span>(log_evidence, prediction)]</span>
+<span id="cb1-49"><a href="#cb1-49" aria-hidden="true" tabindex="-1"></a>cols <span class="op">=</span> [average(e, p) <span class="cf">for</span> e, p <span class="kw">in</span> <span class="bu">zip</span>(log_evidence.T, prediction.T)]</span>
+<span id="cb1-50"><a href="#cb1-50" aria-hidden="true" tabindex="-1"></a>rows_first <span class="op">=</span> average(logsumexp(log_evidence, axis<span class="op">=</span><span class="dv">1</span>), np.array(rows))</span>
+<span id="cb1-51"><a href="#cb1-51" aria-hidden="true" tabindex="-1"></a>cols_first <span class="op">=</span> average(logsumexp(log_evidence, axis<span class="op">=</span><span class="dv">0</span>), np.array(cols))</span>
+<span id="cb1-52"><a href="#cb1-52" aria-hidden="true" tabindex="-1"></a><span class="cf">assert</span> np.allclose([rows_first, cols_first], over_all)</span>
+<span id="cb1-53"><a href="#cb1-53" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-54"><a href="#cb1-54" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-55"><a href="#cb1-55" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> show(v):</span>
+<span id="cb1-56"><a href="#cb1-56" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="ss">f"</span><span class="sc">{</span><span class="bu">float</span>(v)<span class="sc">:.2f}</span><span class="ss">"</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</details>
+</div>
+<p>Our two forecasters are both logistic regressions, which turn a measurement into a chance:</p>
+<ul>
+<li>One looks only at <strong>petal length</strong>. For flower 84 it says 0.89.</li>
+<li>One looks only at <strong>petal width</strong>. It says 0.42.</li>
+</ul>
+<p>(Both use a setting called prior width, fixed at 4 for now. The next section explains it.)</p>
+<p>They disagree, so we need their track records. Show both models the 99 flowers one at a time. Each model states a chance, sees the true species, learns from it, and moves to the next flower. Multiply the chances it gave to the truth, just as for Ann and Bob.</p>
+<p>Petal length finishes with a track record 3.9 times as good. That makes the weights 0.80 and 0.20, and the average</p>
 <p><span class="math display">\[
 0.80 \times 0.89 + 0.20 \times 0.42 \approx 0.80.
 \]</span></p>
-<p>The weights come from the <strong>evidence</strong>: how probable the training labels were under each model, before it was fitted to them. Petal length has 3.9 times the evidence of petal width, so it gets 3.9 times the weight.</p>
 </section>
-<section id="the-rule" class="level2" data-number="2">
-<h2 data-number="2" class="anchored" data-anchor-id="the-rule"><span class="header-section-number">2</span> The rule</h2>
-<p>Call each candidate <span class="math inline">\(h\)</span>. For training data <span class="math inline">\(D\)</span> and a new input <span class="math inline">\(x\)</span>, the chance of label <span class="math inline">\(y\)</span> is</p>
-<p><span class="math display">\[
-p(y \mid x, D) = \sum_h \underbrace{p(h \mid D)}_{\text{weight}}\; \underbrace{p(y \mid x, h, D)}_{\text{prediction}},
-\qquad
-\underbrace{p(h \mid D)}_{\text{weight}} \propto \underbrace{p(h)}_{\text{prior}}\; \underbrace{p(D \mid h)}_{\text{evidence}}.
-\]</span></p>
-<p>The prior <span class="math inline">\(p(h)\)</span> is how much you trusted <span class="math inline">\(h\)</span> before seeing data. We trust all candidates equally. Nothing in the rule says that <span class="math inline">\(h\)</span> must be a model.</p>
-</section>
-<section id="hyperparameters-are-candidates-too" class="level2" data-number="3">
-<h2 data-number="3" class="anchored" data-anchor-id="hyperparameters-are-candidates-too"><span class="header-section-number">3</span> Hyperparameters are candidates too</h2>
-<p>Each logistic regression has a slope, and the slope has a prior: a normal curve centred on zero. The width of that curve is a <strong>hyperparameter</strong>, a number we must choose before fitting. The two models above used width 4.</p>
-<p>So take four models, one per measurement, and five widths. That makes 20 candidates.</p>
-<div id="cell-fig-grid" class="cell" data-execution_count="2">
+<section id="averaging-over-hyperparameters" class="level2" data-number="3">
+<h2 data-number="3" class="anchored" data-anchor-id="averaging-over-hyperparameters"><span class="header-section-number">3</span> Averaging over hyperparameters</h2>
+<p>This time there is one model, petal length, with a setting we are unsure of.</p>
+<p>A Bayesian model starts with a guess about its own slope: how sharply the chance of virginica rises as petals get longer. The guess is a bell curve centred on zero, called a <strong>prior</strong>. Its width is our setting. A narrow curve expects a gentle slope and needs a lot of data to believe a steep one. A wide curve is open to steep slopes from the start.</p>
+<p>A number like this width, which describes the prior, is a <strong>hyperparameter</strong>. We don’t know the best width, so we try five. Each one gives us a separate forecaster:</p>
+<div id="tbl-widths" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-widths-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;2: One model, five prior widths. Weights come from track records on the 99 flowers.
+</figcaption>
+<div aria-describedby="tbl-widths-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Prior width</th>
+<th>Chance of virginica</th>
+<th>Weight</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td>0.74</td>
+<td>0.00</td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td>0.83</td>
+<td>0.01</td>
+</tr>
+<tr class="odd">
+<td>4</td>
+<td>0.89</td>
+<td>0.17</td>
+</tr>
+<tr class="even">
+<td>8</td>
+<td>0.92</td>
+<td>0.44</td>
+</tr>
+<tr class="odd">
+<td>16</td>
+<td>0.93</td>
+<td>0.38</td>
+</tr>
+<tr class="even">
+<td><strong>Weighted average</strong></td>
+<td><strong>0.92</strong></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>We used the same two steps. The first forecasters were different models and these are different settings, but the arithmetic never noticed.</p>
+<p><a href="#fig-track" class="quarto-xref">Figure&nbsp;1</a> shows the weights forming in both cases. Everyone starts equal. Each new flower moves weight toward whoever predicted it better. The big jumps are surprising flowers that one forecaster handled far better than another.</p>
+<div id="cell-fig-track" class="cell" data-execution_count="2">
 <details class="code-fold">
 <summary>Code</summary>
 <div class="sourceCode cell-code" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> matplotlib.pyplot <span class="im">as</span> plt</span>
-<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> matplotlib.colors <span class="im">import</span> LinearSegmentedColormap</span>
-<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>INK, MUTED <span class="op">=</span> <span class="st">"#1F2430"</span>, <span class="st">"#5F6672"</span></span>
-<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>weight <span class="op">=</span> softmax(log_evidence)</span>
-<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>blues <span class="op">=</span> LinearSegmentedColormap.from_list(<span class="st">"blues"</span>, [<span class="st">"#F1F5FB"</span>, <span class="st">"#2A66B8"</span>])</span>
-<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>fig, ax <span class="op">=</span> plt.subplots(figsize<span class="op">=</span>(<span class="dv">8</span>, <span class="fl">4.2</span>), dpi<span class="op">=</span><span class="dv">140</span>, facecolor<span class="op">=</span><span class="st">"white"</span>)</span>
-<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>ax.pcolormesh(np.arange(<span class="dv">6</span>), np.arange(<span class="dv">5</span>), weight, cmap<span class="op">=</span>blues, edgecolor<span class="op">=</span><span class="st">"white"</span>, linewidth<span class="op">=</span><span class="dv">2</span>)</span>
-<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> j <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">4</span>):</span>
-<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> k <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">5</span>):</span>
-<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>        ink <span class="op">=</span> <span class="st">"white"</span> <span class="cf">if</span> weight[j, k] <span class="op">&gt;</span> <span class="fl">0.25</span> <span class="cf">else</span> INK</span>
-<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>        w <span class="op">=</span> weight[j, k]</span>
-<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a>        share <span class="op">=</span> <span class="st">"&lt;0.1%"</span> <span class="cf">if</span> w <span class="op">&lt;</span> <span class="fl">0.001</span> <span class="cf">else</span> <span class="ss">f"</span><span class="sc">{</span>w<span class="sc">:.1%}</span><span class="ss">"</span></span>
-<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>        ax.text(k <span class="op">+</span> <span class="fl">0.5</span>, j <span class="op">+</span> <span class="fl">0.42</span>, show(prediction[j, k]), ha<span class="op">=</span><span class="st">"center"</span>, va<span class="op">=</span><span class="st">"center"</span>, color<span class="op">=</span>ink, fontsize<span class="op">=</span><span class="dv">12</span>)</span>
-<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a>        ax.text(k <span class="op">+</span> <span class="fl">0.5</span>, j <span class="op">+</span> <span class="fl">0.74</span>, share, ha<span class="op">=</span><span class="st">"center"</span>, va<span class="op">=</span><span class="st">"center"</span>, color<span class="op">=</span>ink, fontsize<span class="op">=</span><span class="dv">8</span>)</span>
-<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>    ax.text(<span class="fl">5.55</span>, j <span class="op">+</span> <span class="fl">0.5</span>, show(rows[j]), ha<span class="op">=</span><span class="st">"center"</span>, va<span class="op">=</span><span class="st">"center"</span>, color<span class="op">=</span>INK, fontsize<span class="op">=</span><span class="dv">12</span>)</span>
-<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> k <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">5</span>):</span>
-<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a>    ax.text(k <span class="op">+</span> <span class="fl">0.5</span>, <span class="fl">4.4</span>, show(cols[k]), ha<span class="op">=</span><span class="st">"center"</span>, va<span class="op">=</span><span class="st">"center"</span>, color<span class="op">=</span>INK, fontsize<span class="op">=</span><span class="dv">12</span>)</span>
-<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a>ax.text(<span class="fl">5.55</span>, <span class="fl">4.4</span>, show(over_all), ha<span class="op">=</span><span class="st">"center"</span>, va<span class="op">=</span><span class="st">"center"</span>, color<span class="op">=</span>INK, fontsize<span class="op">=</span><span class="dv">14</span>, weight<span class="op">=</span><span class="st">"bold"</span>)</span>
-<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a>ax.text(<span class="fl">5.55</span>, <span class="op">-</span><span class="fl">0.22</span>, <span class="st">"average"</span>, ha<span class="op">=</span><span class="st">"center"</span>, va<span class="op">=</span><span class="st">"center"</span>, color<span class="op">=</span>MUTED, fontsize<span class="op">=</span><span class="dv">9</span>)</span>
-<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>ax.<span class="bu">set</span>(xlim<span class="op">=</span>(<span class="dv">0</span>, <span class="fl">6.1</span>), ylim<span class="op">=</span>(<span class="fl">4.8</span>, <span class="op">-</span><span class="fl">0.4</span>))</span>
-<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a>ax.set_xticks(np.arange(<span class="dv">5</span>) <span class="op">+</span> <span class="fl">0.5</span>, slope_sds)</span>
-<span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a>ax.set_yticks([<span class="fl">0.5</span>, <span class="fl">1.5</span>, <span class="fl">2.5</span>, <span class="fl">3.5</span>, <span class="fl">4.4</span>], [<span class="op">*</span>models, <span class="st">"average"</span>])</span>
-<span id="cb2-24"><a href="#cb2-24" aria-hidden="true" tabindex="-1"></a>ax.xaxis.tick_top()</span>
-<span id="cb2-25"><a href="#cb2-25" aria-hidden="true" tabindex="-1"></a>ax.xaxis.set_label_position(<span class="st">"top"</span>)</span>
-<span id="cb2-26"><a href="#cb2-26" aria-hidden="true" tabindex="-1"></a>ax.set_xlabel(<span class="st">"Hyperparameter: width of the slope's prior (standard deviation)"</span>, color<span class="op">=</span>MUTED, x<span class="op">=</span><span class="fl">0.41</span>)</span>
-<span id="cb2-27"><a href="#cb2-27" aria-hidden="true" tabindex="-1"></a>ax.set_ylabel(<span class="st">"Model"</span>, color<span class="op">=</span>MUTED)</span>
-<span id="cb2-28"><a href="#cb2-28" aria-hidden="true" tabindex="-1"></a>ax.tick_params(length<span class="op">=</span><span class="dv">0</span>, colors<span class="op">=</span>INK)</span>
-<span id="cb2-29"><a href="#cb2-29" aria-hidden="true" tabindex="-1"></a>ax.spines[:].set_visible(<span class="va">False</span>)</span>
-<span id="cb2-30"><a href="#cb2-30" aria-hidden="true" tabindex="-1"></a>fig.tight_layout()</span>
-<span id="cb2-31"><a href="#cb2-31" aria-hidden="true" tabindex="-1"></a>plt.show()</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>INK, MUTED <span class="op">=</span> <span class="st">"#1F2430"</span>, <span class="st">"#5F6672"</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>order <span class="op">=</span> np.random.default_rng(<span class="dv">1</span>).permutation(<span class="bu">len</span>(y))</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>a2, b2 <span class="op">=</span> a[::<span class="dv">2</span>], b[:, ::<span class="dv">2</span>]  <span class="co"># a coarser grid is accurate enough here</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> running_evidence(j, s):</span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Log evidence after 0, 1, ..., 99 flowers."""</span></span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>    log_post <span class="op">=</span> <span class="op">-</span>(a2<span class="op">**</span><span class="dv">2</span>) <span class="op">/</span> (<span class="dv">2</span> <span class="op">*</span> <span class="dv">5</span><span class="op">**</span><span class="dv">2</span>) <span class="op">-</span> b2<span class="op">**</span><span class="dv">2</span> <span class="op">/</span> (<span class="dv">2</span> <span class="op">*</span> s<span class="op">**</span><span class="dv">2</span>)</span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>    log_post <span class="op">=</span> log_post <span class="op">-</span> logsumexp(log_post)</span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>    out <span class="op">=</span> [<span class="fl">0.0</span>]</span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> i <span class="kw">in</span> order:</span>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>        log_post <span class="op">=</span> log_post <span class="op">-</span> np.logaddexp(<span class="dv">0</span>, (<span class="op">-</span><span class="dv">1</span> <span class="cf">if</span> y[i] <span class="cf">else</span> <span class="dv">1</span>) <span class="op">*</span> (a2 <span class="op">+</span> b2 <span class="op">*</span> Z[i, j]))</span>
+<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a>        out.append(logsumexp(log_post))</span>
+<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> np.array(out)</span>
+<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a>by_width <span class="op">=</span> np.array([running_evidence(<span class="dv">2</span>, s) <span class="cf">for</span> s <span class="kw">in</span> slope_sds])</span>
+<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a>by_model <span class="op">=</span> np.array([by_width[<span class="dv">2</span>], running_evidence(<span class="dv">3</span>, <span class="dv">4</span>)])</span>
+<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>left_weights, right_weights <span class="op">=</span> softmax(by_model, axis<span class="op">=</span><span class="dv">0</span>), softmax(by_width, axis<span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a><span class="cf">assert</span> np.allclose(left_weights[:, <span class="op">-</span><span class="dv">1</span>], pair, atol<span class="op">=</span><span class="fl">1e-3</span>)</span>
+<span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a><span class="cf">assert</span> np.allclose(right_weights[:, <span class="op">-</span><span class="dv">1</span>], width_weight, atol<span class="op">=</span><span class="fl">1e-3</span>)</span>
+<span id="cb2-24"><a href="#cb2-24" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-25"><a href="#cb2-25" aria-hidden="true" tabindex="-1"></a>fig, axes <span class="op">=</span> plt.subplots(<span class="dv">1</span>, <span class="dv">2</span>, figsize<span class="op">=</span>(<span class="fl">8.4</span>, <span class="fl">3.4</span>), dpi<span class="op">=</span><span class="dv">140</span>, facecolor<span class="op">=</span><span class="st">"white"</span>, sharey<span class="op">=</span><span class="va">True</span>)</span>
+<span id="cb2-26"><a href="#cb2-26" aria-hidden="true" tabindex="-1"></a>panels <span class="op">=</span> [</span>
+<span id="cb2-27"><a href="#cb2-27" aria-hidden="true" tabindex="-1"></a>    (left_weights, [<span class="st">"petal length"</span>, <span class="st">"petal width"</span>], [<span class="st">"#2A66B8"</span>, <span class="st">"#C2571A"</span>], <span class="st">"Two models"</span>),</span>
+<span id="cb2-28"><a href="#cb2-28" aria-hidden="true" tabindex="-1"></a>    (right_weights, [<span class="st">"1"</span>, <span class="st">"2"</span>, <span class="st">"4"</span>, <span class="st">"8"</span>, <span class="st">"16"</span>],</span>
+<span id="cb2-29"><a href="#cb2-29" aria-hidden="true" tabindex="-1"></a>     [<span class="st">"#A9C4E8"</span>, <span class="st">"#7FA8DC"</span>, <span class="st">"#4F86CC"</span>, <span class="st">"#2A66B8"</span>, <span class="st">"#123C78"</span>], <span class="st">"Five prior widths"</span>),</span>
+<span id="cb2-30"><a href="#cb2-30" aria-hidden="true" tabindex="-1"></a>]</span>
+<span id="cb2-31"><a href="#cb2-31" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> ax, (lines, names, colors, title) <span class="kw">in</span> <span class="bu">zip</span>(axes, panels):</span>
+<span id="cb2-32"><a href="#cb2-32" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> line, name, color <span class="kw">in</span> <span class="bu">zip</span>(lines, names, colors):</span>
+<span id="cb2-33"><a href="#cb2-33" aria-hidden="true" tabindex="-1"></a>        ax.plot(line, color<span class="op">=</span>color, lw<span class="op">=</span><span class="dv">2</span>)</span>
+<span id="cb2-34"><a href="#cb2-34" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> name <span class="kw">not</span> <span class="kw">in</span> (<span class="st">"1"</span>, <span class="st">"2"</span>):</span>
+<span id="cb2-35"><a href="#cb2-35" aria-hidden="true" tabindex="-1"></a>            ax.text(<span class="dv">101</span>, line[<span class="op">-</span><span class="dv">1</span>], name <span class="cf">if</span> <span class="bu">len</span>(names) <span class="op">==</span> <span class="dv">2</span> <span class="cf">else</span> <span class="ss">f"width </span><span class="sc">{</span>name<span class="sc">}</span><span class="ss">"</span>, color<span class="op">=</span>INK, va<span class="op">=</span><span class="st">"center"</span>, fontsize<span class="op">=</span><span class="dv">9</span>)</span>
+<span id="cb2-36"><a href="#cb2-36" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="bu">len</span>(names) <span class="op">==</span> <span class="dv">5</span>:</span>
+<span id="cb2-37"><a href="#cb2-37" aria-hidden="true" tabindex="-1"></a>        ax.text(<span class="dv">101</span>, <span class="fl">0.005</span>, <span class="st">"widths 1, 2"</span>, color<span class="op">=</span>INK, va<span class="op">=</span><span class="st">"center"</span>, fontsize<span class="op">=</span><span class="dv">9</span>)</span>
+<span id="cb2-38"><a href="#cb2-38" aria-hidden="true" tabindex="-1"></a>    ax.set_title(title, loc<span class="op">=</span><span class="st">"left"</span>, fontsize<span class="op">=</span><span class="dv">10</span>, color<span class="op">=</span>INK)</span>
+<span id="cb2-39"><a href="#cb2-39" aria-hidden="true" tabindex="-1"></a>    ax.<span class="bu">set</span>(xlim<span class="op">=</span>(<span class="dv">0</span>, <span class="dv">99</span>), ylim<span class="op">=</span>(<span class="op">-</span><span class="fl">0.02</span>, <span class="fl">1.02</span>))</span>
+<span id="cb2-40"><a href="#cb2-40" aria-hidden="true" tabindex="-1"></a>    ax.set_xlabel(<span class="st">"Flowers seen"</span>, color<span class="op">=</span>MUTED)</span>
+<span id="cb2-41"><a href="#cb2-41" aria-hidden="true" tabindex="-1"></a>    ax.tick_params(colors<span class="op">=</span>MUTED, length<span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb2-42"><a href="#cb2-42" aria-hidden="true" tabindex="-1"></a>    ax.grid(axis<span class="op">=</span><span class="st">"y"</span>, color<span class="op">=</span><span class="st">"#E6E8ED"</span>, lw<span class="op">=</span><span class="fl">0.8</span>)</span>
+<span id="cb2-43"><a href="#cb2-43" aria-hidden="true" tabindex="-1"></a>    ax.set_axisbelow(<span class="va">True</span>)</span>
+<span id="cb2-44"><a href="#cb2-44" aria-hidden="true" tabindex="-1"></a>    ax.spines[[<span class="st">"top"</span>, <span class="st">"right"</span>, <span class="st">"left"</span>]].set_visible(<span class="va">False</span>)</span>
+<span id="cb2-45"><a href="#cb2-45" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">0</span>].set_ylabel(<span class="st">"Weight"</span>, color<span class="op">=</span>MUTED)</span>
+<span id="cb2-46"><a href="#cb2-46" aria-hidden="true" tabindex="-1"></a>fig.tight_layout(w_pad<span class="op">=</span><span class="dv">2</span>)</span>
+<span id="cb2-47"><a href="#cb2-47" aria-hidden="true" tabindex="-1"></a>plt.show()</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</details>
+<div class="cell-output cell-output-display">
+<div id="fig-track" class="quarto-float quarto-figure quarto-figure-center anchored" alt="Two line charts. Left, petal length and petal width start at 0.5 each, trade places along the way, and end near 0.80 and 0.20. Right, five prior widths start at 0.2 each; widths 8 and 16 end highest, width 4 lower, and widths 1 and 2 near zero.">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-track-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="index_files/figure-html/fig-track-output-1.png" class="img-fluid figure-img" alt="Two line charts. Left, petal length and petal width start at 0.5 each, trade places along the way, and end near 0.80 and 0.20. Right, five prior widths start at 0.2 each; widths 8 and 16 end highest, width 4 lower, and widths 1 and 2 near zero.">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-track-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;1: Weights as the 99 flowers arrive in a random order. Left: two models. Right: five prior widths for the petal length model. The path depends on the order; the end point does not.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+</section>
+<section id="averaging-over-both" class="level2" data-number="4">
+<h2 data-number="4" class="anchored" data-anchor-id="averaging-over-both"><span class="header-section-number">4</span> Averaging over both</h2>
+<p>Nothing stops us from being unsure of both at once. Take all four measurements and all five widths, and you have 20 forecasters. <a href="#fig-grid" class="quarto-xref">Figure&nbsp;2</a> puts them in a grid.</p>
+<div id="cell-fig-grid" class="cell" data-execution_count="3">
+<details class="code-fold">
+<summary>Code</summary>
+<div class="sourceCode cell-code" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> matplotlib.colors <span class="im">import</span> LinearSegmentedColormap</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>weight <span class="op">=</span> softmax(log_evidence)</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>blues <span class="op">=</span> LinearSegmentedColormap.from_list(<span class="st">"blues"</span>, [<span class="st">"#F1F5FB"</span>, <span class="st">"#2A66B8"</span>])</span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>fig, ax <span class="op">=</span> plt.subplots(figsize<span class="op">=</span>(<span class="dv">8</span>, <span class="fl">4.2</span>), dpi<span class="op">=</span><span class="dv">140</span>, facecolor<span class="op">=</span><span class="st">"white"</span>)</span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>ax.pcolormesh(np.arange(<span class="dv">6</span>), np.arange(<span class="dv">5</span>), weight, cmap<span class="op">=</span>blues, edgecolor<span class="op">=</span><span class="st">"white"</span>, linewidth<span class="op">=</span><span class="dv">2</span>)</span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> j <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">4</span>):</span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> k <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">5</span>):</span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>        ink <span class="op">=</span> <span class="st">"white"</span> <span class="cf">if</span> weight[j, k] <span class="op">&gt;</span> <span class="fl">0.25</span> <span class="cf">else</span> INK</span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>        w <span class="op">=</span> weight[j, k]</span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>        share <span class="op">=</span> <span class="st">"&lt;0.1%"</span> <span class="cf">if</span> w <span class="op">&lt;</span> <span class="fl">0.001</span> <span class="cf">else</span> <span class="ss">f"</span><span class="sc">{</span>w<span class="sc">:.1%}</span><span class="ss">"</span></span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>        ax.text(k <span class="op">+</span> <span class="fl">0.5</span>, j <span class="op">+</span> <span class="fl">0.42</span>, show(prediction[j, k]), ha<span class="op">=</span><span class="st">"center"</span>, va<span class="op">=</span><span class="st">"center"</span>, color<span class="op">=</span>ink, fontsize<span class="op">=</span><span class="dv">12</span>)</span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>        ax.text(k <span class="op">+</span> <span class="fl">0.5</span>, j <span class="op">+</span> <span class="fl">0.74</span>, share, ha<span class="op">=</span><span class="st">"center"</span>, va<span class="op">=</span><span class="st">"center"</span>, color<span class="op">=</span>ink, fontsize<span class="op">=</span><span class="dv">8</span>)</span>
+<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a>    ax.text(<span class="fl">5.55</span>, j <span class="op">+</span> <span class="fl">0.5</span>, show(rows[j]), ha<span class="op">=</span><span class="st">"center"</span>, va<span class="op">=</span><span class="st">"center"</span>, color<span class="op">=</span>INK, fontsize<span class="op">=</span><span class="dv">12</span>)</span>
+<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> k <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">5</span>):</span>
+<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a>    ax.text(k <span class="op">+</span> <span class="fl">0.5</span>, <span class="fl">4.4</span>, show(cols[k]), ha<span class="op">=</span><span class="st">"center"</span>, va<span class="op">=</span><span class="st">"center"</span>, color<span class="op">=</span>INK, fontsize<span class="op">=</span><span class="dv">12</span>)</span>
+<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a>ax.text(<span class="fl">5.55</span>, <span class="fl">4.4</span>, show(over_all), ha<span class="op">=</span><span class="st">"center"</span>, va<span class="op">=</span><span class="st">"center"</span>, color<span class="op">=</span>INK, fontsize<span class="op">=</span><span class="dv">14</span>, weight<span class="op">=</span><span class="st">"bold"</span>)</span>
+<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a>ax.text(<span class="fl">5.55</span>, <span class="op">-</span><span class="fl">0.22</span>, <span class="st">"average"</span>, ha<span class="op">=</span><span class="st">"center"</span>, va<span class="op">=</span><span class="st">"center"</span>, color<span class="op">=</span>MUTED, fontsize<span class="op">=</span><span class="dv">9</span>)</span>
+<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a>ax.<span class="bu">set</span>(xlim<span class="op">=</span>(<span class="dv">0</span>, <span class="fl">6.1</span>), ylim<span class="op">=</span>(<span class="fl">4.8</span>, <span class="op">-</span><span class="fl">0.4</span>))</span>
+<span id="cb3-20"><a href="#cb3-20" aria-hidden="true" tabindex="-1"></a>ax.set_xticks(np.arange(<span class="dv">5</span>) <span class="op">+</span> <span class="fl">0.5</span>, slope_sds)</span>
+<span id="cb3-21"><a href="#cb3-21" aria-hidden="true" tabindex="-1"></a>ax.set_yticks([<span class="fl">0.5</span>, <span class="fl">1.5</span>, <span class="fl">2.5</span>, <span class="fl">3.5</span>, <span class="fl">4.4</span>], [<span class="op">*</span>models, <span class="st">"average"</span>])</span>
+<span id="cb3-22"><a href="#cb3-22" aria-hidden="true" tabindex="-1"></a>ax.xaxis.tick_top()</span>
+<span id="cb3-23"><a href="#cb3-23" aria-hidden="true" tabindex="-1"></a>ax.xaxis.set_label_position(<span class="st">"top"</span>)</span>
+<span id="cb3-24"><a href="#cb3-24" aria-hidden="true" tabindex="-1"></a>ax.set_xlabel(<span class="st">"Hyperparameter: width of the slope's prior (standard deviation)"</span>, color<span class="op">=</span>MUTED, x<span class="op">=</span><span class="fl">0.41</span>)</span>
+<span id="cb3-25"><a href="#cb3-25" aria-hidden="true" tabindex="-1"></a>ax.set_ylabel(<span class="st">"Model"</span>, color<span class="op">=</span>MUTED)</span>
+<span id="cb3-26"><a href="#cb3-26" aria-hidden="true" tabindex="-1"></a>ax.tick_params(length<span class="op">=</span><span class="dv">0</span>, colors<span class="op">=</span>INK)</span>
+<span id="cb3-27"><a href="#cb3-27" aria-hidden="true" tabindex="-1"></a>ax.spines[:].set_visible(<span class="va">False</span>)</span>
+<span id="cb3-28"><a href="#cb3-28" aria-hidden="true" tabindex="-1"></a>fig.tight_layout()</span>
+<span id="cb3-29"><a href="#cb3-29" aria-hidden="true" tabindex="-1"></a>plt.show()</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
 </details>
 <div class="cell-output cell-output-display">
 <div id="fig-grid" class="quarto-float quarto-figure quarto-figure-center anchored" alt="A four by five grid of models against slope prior standard deviations. Petal length cells with wide priors hold most of the weight and predict about 0.9; petal width cells predict about 0.42. Sepal cells hold almost none.">
@@ -473,161 +608,64 @@ p(y \mid x, D) = \sum_h \underbrace{p(h \mid D)}_{\text{weight}}\; \underbrace{p
 <img src="index_files/figure-html/fig-grid-output-1.png" class="img-fluid figure-img" alt="A four by five grid of models against slope prior standard deviations. Petal length cells with wide priors hold most of the weight and predict about 0.9; petal width cells predict about 0.42. Sepal cells hold almost none.">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-grid-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;1: Twenty candidates for flower 84. Large: chance of virginica. Small: share of the weight, also shown by the shading. Margins: weighted averages.
+Figure&nbsp;2: Twenty forecasters for flower 84. The large number is the chance of virginica. The small number, and the shading, is that forecaster’s weight. The outer row and column are weighted averages.
 </figcaption>
 </figure>
 </div>
 </div>
 </div>
-<p>Three ways to read <a href="#fig-grid" class="quarto-xref">Figure&nbsp;1</a>:</p>
 <ul>
-<li><strong>Average over hyperparameters:</strong> stay in one row. Petal length gives 0.92.</li>
-<li><strong>Average over models:</strong> stay in one column. Width 4 gives 0.80, as before, because the sepal models get almost no weight.</li>
-<li><strong>Average over both:</strong> use all 20 cells. The answer is 0.86, whether you go by rows, by columns or all at once.</li>
+<li><strong>Stay in one row</strong> and you average over hyperparameters.</li>
+<li><strong>Stay in one column</strong> and you average over models.</li>
+<li><strong>Use every cell</strong> and you average over both, which gives 0.86.</li>
 </ul>
-<p>The answers differ because the lists differ, not the rule. Flower 84 is a versicolor, so 0.86 leans the wrong way. Averaging cannot promise a correct answer.</p>
+<p>A row and a column give different numbers because they hold different forecasters. For the full grid, order doesn’t matter: averaging the row averages, by the weight in each row, also gives 0.86.</p>
+<p>Flower 84 is in fact a versicolor, so 0.86 leans the wrong way. The petal is unusually long for its species. Averaging uses what the forecasters know, and cannot fix what they all miss.</p>
 </section>
-<section id="hyperpriors" class="level2" data-number="4">
-<h2 data-number="4" class="anchored" data-anchor-id="hyperpriors"><span class="header-section-number">4</span> Hyperpriors</h2>
-<p>A <strong>hyperprior</strong> is a prior on a hyperparameter. We have already used one: trusting the five widths equally. It is the <span class="math inline">\(p(h)\)</span> in the rule.</p>
-<p>Usually a hyperprior covers every width <span class="math inline">\(\tau\)</span>, not only five, so the sum becomes an integral:</p>
+<section id="the-rule-in-symbols" class="level2" data-number="5">
+<h2 data-number="5" class="anchored" data-anchor-id="the-rule-in-symbols"><span class="header-section-number">5</span> The rule in symbols</h2>
+<p>Call a forecaster <span class="math inline">\(h\)</span>, the past data <span class="math inline">\(D\)</span>, the new measurement <span class="math inline">\(x\)</span> and its label <span class="math inline">\(y\)</span>. The two steps become</p>
 <p><span class="math display">\[
-p(y \mid x, D) = \int p(\tau \mid D)\, p(y \mid x, \tau, D)\, d\tau.
+\underbrace{p(h \mid D)}_{\text{weight}} \propto \underbrace{p(h)}_{\text{starting trust}} \times \underbrace{p(D \mid h)}_{\text{track record}},
 \]</span></p>
-<p>So a model with a hyperprior <em>is</em> a Bayesian model average, over one candidate per width.</p>
-<div id="blended-prior" class="cell" data-execution_count="3">
+<p><span class="math display">\[
+p(y \mid x, D) = \sum_h \underbrace{p(h \mid D)}_{\text{weight}} \times \underbrace{p(y \mid x, h, D)}_{\text{forecast}}.
+\]</span></p>
+<p>The usual name for the track record is the <strong>evidence</strong>, or marginal likelihood. The letter <span class="math inline">\(h\)</span> can stand for a model, a hyperparameter value, or one of each.</p>
+</section>
+<section id="where-hyperpriors-fit" class="level2" data-number="6">
+<h2 data-number="6" class="anchored" data-anchor-id="where-hyperpriors-fit"><span class="header-section-number">6</span> Where hyperpriors fit</h2>
+<p>A <strong>hyperprior</strong> is your starting trust in each value of a hyperparameter. It sounds like an extra layer, but we have already used one: we trusted all five widths equally.</p>
+<p>In practice, people usually spread that trust over every possible width, not just five. There are then infinitely many forecasters, so the sum becomes an integral. The idea is unchanged. A model with a hyperprior <em>is</em> a Bayesian average over models, one for each width.</p>
+<div id="blended-prior" class="cell" data-execution_count="4">
 <details class="code-fold">
 <summary>Code</summary>
-<div class="sourceCode cell-code" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Petal length again: blend the five slope priors into one, then fit a single model.</span></span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>log_lik <span class="op">=</span> <span class="bu">sum</span>(<span class="op">-</span>np.logaddexp(<span class="dv">0</span>, (<span class="op">-</span><span class="dv">1</span> <span class="cf">if</span> t <span class="cf">else</span> <span class="dv">1</span>) <span class="op">*</span> (a <span class="op">+</span> b <span class="op">*</span> v)) <span class="cf">for</span> v, t <span class="kw">in</span> <span class="bu">zip</span>(Z[:, <span class="dv">2</span>], y))</span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>priors <span class="op">=</span> [<span class="op">-</span>(a<span class="op">**</span><span class="dv">2</span>) <span class="op">/</span> (<span class="dv">2</span> <span class="op">*</span> <span class="dv">5</span><span class="op">**</span><span class="dv">2</span>) <span class="op">-</span> b<span class="op">**</span><span class="dv">2</span> <span class="op">/</span> (<span class="dv">2</span> <span class="op">*</span> s<span class="op">**</span><span class="dv">2</span>) <span class="cf">for</span> s <span class="kw">in</span> slope_sds]</span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>blended <span class="op">=</span> logsumexp([p <span class="op">-</span> logsumexp(p) <span class="op">-</span> np.log(<span class="dv">5</span>) <span class="cf">for</span> p <span class="kw">in</span> priors], axis<span class="op">=</span><span class="dv">0</span>)</span>
-<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>one_model <span class="op">=</span> (softmax(blended <span class="op">+</span> log_lik) <span class="op">*</span> expit(a <span class="op">+</span> b <span class="op">*</span> z[<span class="dv">2</span>])).<span class="bu">sum</span>()</span>
-<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="cf">assert</span> np.isclose(one_model, over_hyper)</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<div class="sourceCode cell-code" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Petal length again: blend the five slope priors into one, then fit a single model.</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>log_lik <span class="op">=</span> <span class="bu">sum</span>(<span class="op">-</span>np.logaddexp(<span class="dv">0</span>, (<span class="op">-</span><span class="dv">1</span> <span class="cf">if</span> t <span class="cf">else</span> <span class="dv">1</span>) <span class="op">*</span> (a <span class="op">+</span> b <span class="op">*</span> v)) <span class="cf">for</span> v, t <span class="kw">in</span> <span class="bu">zip</span>(Z[:, <span class="dv">2</span>], y))</span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>priors <span class="op">=</span> [<span class="op">-</span>(a<span class="op">**</span><span class="dv">2</span>) <span class="op">/</span> (<span class="dv">2</span> <span class="op">*</span> <span class="dv">5</span><span class="op">**</span><span class="dv">2</span>) <span class="op">-</span> b<span class="op">**</span><span class="dv">2</span> <span class="op">/</span> (<span class="dv">2</span> <span class="op">*</span> s<span class="op">**</span><span class="dv">2</span>) <span class="cf">for</span> s <span class="kw">in</span> slope_sds]</span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>blended <span class="op">=</span> logsumexp([p <span class="op">-</span> logsumexp(p) <span class="op">-</span> np.log(<span class="dv">5</span>) <span class="cf">for</span> p <span class="kw">in</span> priors], axis<span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>one_model <span class="op">=</span> (softmax(blended <span class="op">+</span> log_lik) <span class="op">*</span> expit(a <span class="op">+</span> b <span class="op">*</span> z[<span class="dv">2</span>])).<span class="bu">sum</span>()</span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a><span class="cf">assert</span> np.isclose(one_model, over_hyper)</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
 </details>
 </div>
-<p>It also works in the other order. Average the five prior curves into one, fit the petal length model once, and you get 0.92, the same as its row.</p>
+<p>You can check this from the other side. Average the five bell curves into one prior and fit petal length once. The answer is 0.92, the same as in <a href="#tbl-widths" class="quarto-xref">Table&nbsp;2</a>.</p>
 </section>
-<section id="ensembles-and-blending" class="level2" data-number="5">
-<h2 data-number="5" class="anchored" data-anchor-id="ensembles-and-blending"><span class="header-section-number">5</span> Ensembles and blending</h2>
-<p>An ensemble averages predictions too, but with other weights. Here are the width 4 models weighted three ways:</p>
-<div id="stacking" class="cell" data-execution_count="4">
-<details class="code-fold">
-<summary>Code</summary>
-<div class="sourceCode cell-code" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> stacking_loss(u):</span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="op">-</span>np.log(softmax(u) <span class="op">@</span> left_out[:, <span class="dv">2</span>]).mean()</span>
-<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>starts <span class="op">=</span> np.random.default_rng(<span class="dv">0</span>).normal(size<span class="op">=</span>(<span class="dv">6</span>, <span class="dv">4</span>))</span>
-<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>options <span class="op">=</span> {<span class="st">"maxiter"</span>: <span class="dv">20000</span>, <span class="st">"maxfev"</span>: <span class="dv">20000</span>, <span class="st">"xatol"</span>: <span class="fl">1e-8</span>, <span class="st">"fatol"</span>: <span class="fl">1e-12</span>}</span>
-<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>fits <span class="op">=</span> [minimize(stacking_loss, u, method<span class="op">=</span><span class="st">"Nelder-Mead"</span>, options<span class="op">=</span>options) <span class="cf">for</span> u <span class="kw">in</span> starts]</span>
-<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>stack <span class="op">=</span> softmax(<span class="bu">min</span>(fits, key<span class="op">=</span><span class="kw">lambda</span> f: f.fun).x)</span>
-<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>bma <span class="op">=</span> softmax(log_evidence[:, <span class="dv">2</span>])</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
-</details>
-</div>
-<div id="tbl-weights" class="quarto-float quarto-figure quarto-figure-center anchored">
-<figure class="quarto-float quarto-float-tbl figure">
-<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-weights-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;2: The same four models under three sets of weights. Sepal models hold any weight not shown.
-</figcaption>
-<div aria-describedby="tbl-weights-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-<table class="caption-top table">
-<colgroup>
-<col style="width: 20%">
-<col style="width: 20%">
-<col style="width: 20%">
-<col style="width: 20%">
-<col style="width: 20%">
-</colgroup>
-<thead>
-<tr class="header">
-<th>Method</th>
-<th>How the weights are set</th>
-<th>Petal length weight</th>
-<th>Petal width weight</th>
-<th>Chance of virginica</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>Simple ensemble</td>
-<td>equal shares</td>
-<td>0.25</td>
-<td>0.25</td>
-<td>0.53</td>
-</tr>
-<tr class="even">
-<td>Bayesian averaging</td>
-<td>evidence</td>
-<td>0.80</td>
-<td>0.20</td>
-<td>0.80</td>
-</tr>
-<tr class="odd">
-<td>Stacking</td>
-<td>fit to left-out flowers</td>
-<td>0.55</td>
-<td>0.45</td>
-<td>0.68</td>
-</tr>
-</tbody>
-</table>
-</div>
-</figure>
-</div>
-<p><strong>Blending</strong> is stacking with one held-out set in place of cross-validation.</p>
-<p>So is averaging over hyperparameters Bayesian? Only when the weights are:</p>
-<div id="tbl-names" class="quarto-float quarto-figure quarto-figure-center anchored">
-<figure class="quarto-float quarto-float-tbl figure">
-<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-names-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;3: The weights, not the thing averaged, decide the name.
-</figcaption>
-<div aria-describedby="tbl-names-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-<table class="caption-top table">
-<colgroup>
-<col style="width: 33%">
-<col style="width: 33%">
-<col style="width: 33%">
-</colgroup>
-<thead>
-<tr class="header">
-<th>You average over</th>
-<th>Weighted by</th>
-<th>That is</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>Prior widths</td>
-<td>prior × evidence</td>
-<td>Bayesian model averaging</td>
-</tr>
-<tr class="even">
-<td>Models</td>
-<td>prior × evidence</td>
-<td>Bayesian model averaging</td>
-</tr>
-<tr class="odd">
-<td>Prior widths or models</td>
-<td>equal shares, or held-out error</td>
-<td>an ensemble</td>
-</tr>
-<tr class="even">
-<td>Learning rates</td>
-<td>equal shares, or held-out error</td>
-<td>an ensemble</td>
-</tr>
-</tbody>
-</table>
-</div>
-</figure>
-</div>
-<p>Learning rates describe how you search for a fit, not how the data arose, so they normally have no evidence to weight by.</p>
+<section id="ensembles-and-blending" class="level2" data-number="7">
+<h2 data-number="7" class="anchored" data-anchor-id="ensembles-and-blending"><span class="header-section-number">7</span> Ensembles and blending</h2>
+<p>People often train one model at several settings and average the results. Is that Bayesian model averaging? It depends on the weights:</p>
+<ul>
+<li><strong>Bayesian averaging</strong> sets weights by starting trust times track record.</li>
+<li><strong>A simple ensemble</strong> gives everyone an equal say.</li>
+<li><strong>Stacking</strong> tries out mixtures and keeps the one that best predicts data the models were not trained on.</li>
+<li><strong>Blending</strong> is stacking with one held-out set in place of repeated splits.</li>
+</ul>
+<p>All four average predictions. Only the first is Bayesian model averaging.</p>
+<p>Some settings can’t have a Bayesian weight at all. A learning rate says how to search for a good fit. It makes no claim about flowers, so it normally has no track record of its own. Averaging over learning rates gives you an ensemble.</p>
 </section>
-<section id="when-the-choice-matters-mnist" class="level2" data-number="6">
-<h2 data-number="6" class="anchored" data-anchor-id="when-the-choice-matters-mnist"><span class="header-section-number">6</span> When the choice matters: MNIST</h2>
-<p>Evidence asks which <em>one</em> candidate produced the data. Stacking asks which <em>mixture</em> predicts best. They part ways when every candidate is missing something.</p>
-<p>MNIST holds digits handwritten by US census staff and students, collected to test digit readers. We separate 4s from 9s with 1,600 images shrunk to 14 × 14. Each model sees only <strong>half</strong> of the digit: top, bottom, left or right. Five prior widths each make 20 candidates again, with evidence from a Laplace approximation.</p>
+<section id="when-the-weights-matter" class="level2" data-number="8">
+<h2 data-number="8" class="anchored" data-anchor-id="when-the-weights-matter"><span class="header-section-number">8</span> When the weights matter</h2>
+<p>Bayesian weights ask, “Which <em>one</em> of these forecasters is right?” As data piles up, they usually settle on one. That is a problem if every forecaster is missing something.</p>
+<p>To see it, we build forecasters with blind spots. MNIST is a collection of digits handwritten by US census staff and students, gathered to test digit readers. We ask whether an image is a 4 or a 9, but each model sees only half of it: top, bottom, left or right. With five prior widths, that is 20 forecasters again. They learn from 1,600 images and are scored on 1,991 new ones. Their track records are approximated here (Laplace’s method).</p>
 <div id="mnist" class="cell" data-execution_count="5">
 <details class="code-fold">
 <summary>Code</summary>
@@ -697,90 +735,46 @@ Table&nbsp;3: The weights, not the thing averaged, decide the name.
 <span id="cb5-64"><a href="#cb5-64" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb5-65"><a href="#cb5-65" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb5-66"><a href="#cb5-66" aria-hidden="true" tabindex="-1"></a>halves <span class="op">=</span> [<span class="st">"top"</span>, <span class="st">"bottom"</span>, <span class="st">"left"</span>, <span class="st">"right"</span>]</span>
-<span id="cb5-67"><a href="#cb5-67" aria-hidden="true" tabindex="-1"></a>few, many, with_whole <span class="op">=</span> compare(halves, <span class="dv">50</span>), compare(halves, <span class="dv">1600</span>), compare(<span class="bu">list</span>(views), <span class="dv">1600</span>)</span>
+<span id="cb5-67"><a href="#cb5-67" aria-hidden="true" tabindex="-1"></a>many, with_whole <span class="op">=</span> compare(halves, <span class="dv">1600</span>), compare(<span class="bu">list</span>(views), <span class="dv">1600</span>)</span>
 <span id="cb5-68"><a href="#cb5-68" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb5-69"><a href="#cb5-69" aria-hidden="true" tabindex="-1"></a><span class="co"># The claims the text makes.</span></span>
-<span id="cb5-70"><a href="#cb5-70" aria-hidden="true" tabindex="-1"></a><span class="cf">assert</span> (few[<span class="st">"bayes"</span>][<span class="st">"weights"</span>] <span class="op">&gt;</span> <span class="fl">0.1</span>).<span class="bu">sum</span>() <span class="op">==</span> <span class="dv">3</span></span>
-<span id="cb5-71"><a href="#cb5-71" aria-hidden="true" tabindex="-1"></a><span class="cf">assert</span> many[<span class="st">"bayes"</span>][<span class="st">"weights"</span>][<span class="dv">0</span>] <span class="op">&gt;</span> <span class="fl">0.999</span></span>
-<span id="cb5-72"><a href="#cb5-72" aria-hidden="true" tabindex="-1"></a><span class="cf">assert</span> (many[<span class="st">"stack"</span>][<span class="st">"weights"</span>] <span class="op">&gt;</span> <span class="fl">0.05</span>).<span class="bu">sum</span>() <span class="op">==</span> <span class="dv">3</span></span>
-<span id="cb5-73"><a href="#cb5-73" aria-hidden="true" tabindex="-1"></a><span class="cf">assert</span> <span class="bu">min</span>(with_whole[m][<span class="st">"weights"</span>][<span class="dv">4</span>] <span class="cf">for</span> m <span class="kw">in</span> (<span class="st">"bayes"</span>, <span class="st">"stack"</span>)) <span class="op">&gt;</span> <span class="fl">0.99</span></span>
-<span id="cb5-74"><a href="#cb5-74" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-75"><a href="#cb5-75" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-76"><a href="#cb5-76" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> share(method, view):</span>
-<span id="cb5-77"><a href="#cb5-77" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> show(many[method][<span class="st">"weights"</span>][halves.index(view)])</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<span id="cb5-70"><a href="#cb5-70" aria-hidden="true" tabindex="-1"></a><span class="cf">assert</span> many[<span class="st">"bayes"</span>][<span class="st">"weights"</span>][<span class="dv">0</span>] <span class="op">&gt;</span> <span class="fl">0.999</span></span>
+<span id="cb5-71"><a href="#cb5-71" aria-hidden="true" tabindex="-1"></a>top, bottom, left, right <span class="op">=</span> many[<span class="st">"stack"</span>][<span class="st">"weights"</span>]</span>
+<span id="cb5-72"><a href="#cb5-72" aria-hidden="true" tabindex="-1"></a><span class="cf">assert</span> <span class="bu">min</span>(top, right) <span class="op">&gt;</span> <span class="fl">0.4</span> <span class="kw">and</span> <span class="fl">0.05</span> <span class="op">&lt;</span> left <span class="op">&lt;</span> <span class="fl">0.15</span> <span class="kw">and</span> bottom <span class="op">&lt;</span> <span class="fl">0.01</span></span>
+<span id="cb5-73"><a href="#cb5-73" aria-hidden="true" tabindex="-1"></a><span class="cf">assert</span> <span class="bu">min</span>(with_whole[m][<span class="st">"weights"</span>][<span class="dv">4</span>] <span class="cf">for</span> m <span class="kw">in</span> (<span class="st">"bayes"</span>, <span class="st">"stack"</span>)) <span class="op">&gt;</span> <span class="fl">0.99</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
 </details>
 </div>
-<div id="tbl-mnist-weights" class="quarto-float quarto-figure quarto-figure-center anchored">
+<div id="tbl-mnist" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
-<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-mnist-weights-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;4: Share of the weight given to each half of the digit. Rows add to 1.
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-mnist-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;3: Scores on new images; lower is better. Log loss measures how good the stated chances are.
 </figcaption>
-<div aria-describedby="tbl-mnist-weights-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<div aria-describedby="tbl-mnist-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
 <thead>
 <tr class="header">
 <th>Method</th>
-<th>Top</th>
-<th>Bottom</th>
-<th>Left</th>
-<th>Right</th>
+<th>Which halves it listens to</th>
+<th>Log loss</th>
+<th>Wrong labels</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
 <td>Simple ensemble</td>
-<td>0.25</td>
-<td>0.25</td>
-<td>0.25</td>
-<td>0.25</td>
-</tr>
-<tr class="even">
-<td>Bayesian averaging</td>
-<td>1.00</td>
-<td>0.00</td>
-<td>0.00</td>
-<td>0.00</td>
-</tr>
-<tr class="odd">
-<td>Stacking</td>
-<td>0.49</td>
-<td>0.00</td>
-<td>0.10</td>
-<td>0.41</td>
-</tr>
-</tbody>
-</table>
-</div>
-</figure>
-</div>
-<p>Bayesian averaging bets everything on the top half. Stacking combines three halves, and it pays on 1,991 test images:</p>
-<div id="tbl-mnist-scores" class="quarto-float quarto-figure quarto-figure-center anchored">
-<figure class="quarto-float quarto-float-tbl figure">
-<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-mnist-scores-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;5: Test scores; lower is better. Log loss punishes confident mistakes.
-</figcaption>
-<div aria-describedby="tbl-mnist-scores-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-<table class="caption-top table">
-<thead>
-<tr class="header">
-<th>Method</th>
-<th>Log loss ↓</th>
-<th>Wrong labels ↓</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>Simple ensemble</td>
+<td>all four equally</td>
 <td>0.218</td>
 <td>4.9%</td>
 </tr>
 <tr class="even">
 <td>Bayesian averaging</td>
+<td>top only</td>
 <td>0.199</td>
 <td>7.4%</td>
 </tr>
 <tr class="odd">
 <td>Stacking</td>
+<td>top and right, a little left</td>
 <td>0.163</td>
 <td>6.1%</td>
 </tr>
@@ -789,11 +783,13 @@ Table&nbsp;5: Test scores; lower is better. Log loss punishes confident mistakes
 </div>
 </figure>
 </div>
-<p>Stacking gives the best probabilities. Equal shares give the fewest wrong labels but the worst probabilities. Add models that see the whole digit, and Bayesian averaging and stacking both choose those.</p>
+<p>Bayesian averaging settled on one half and ignored the others. Stacking noticed that different halves catch different mistakes, and gave better chances. Equal shares got the most labels right, though their chances were the poorest.</p>
+<p>Now add models that see the whole digit. Bayesian averaging and stacking both give them nearly all the weight, and the disagreement disappears.</p>
+<p>So average over models, over hyperparameters, or over both: it is one rule. Use Bayesian weights when you believe one of your candidates is about right. Use stacking when you suspect they are all partly wrong.</p>
 <p>Models. Are. Hyperparameters. Weigh. Everything. Average. Once. Blending. Changes. Weights.</p>
 </section>
-<section id="references" class="level2" data-number="7">
-<h2 data-number="7" class="anchored" data-anchor-id="references"><span class="header-section-number">7</span> References</h2>
+<section id="references" class="level2" data-number="9">
+<h2 data-number="9" class="anchored" data-anchor-id="references"><span class="header-section-number">9</span> References</h2>
 <ul>
 <li>Fisher, R. A. (1936). The use of multiple measurements in taxonomic problems. <em>Annals of Eugenics</em>, 7(2), 179–188. <a href="https://doi.org/10.1111/j.1469-1809.1936.tb02137.x">doi:10.1111/j.1469-1809.1936.tb02137.x</a>. Data: <a href="https://archive.ics.uci.edu/dataset/53/iris">UCI Iris</a>.</li>
 <li>Hoeting, J. A., Madigan, D., Raftery, A. E., &amp; Volinsky, C. T. (1999). Bayesian model averaging: a tutorial. <em>Statistical Science</em>, 14(4), 382–417. <a href="https://doi.org/10.1214/ss/1009212519">doi:10.1214/ss/1009212519</a></li>
