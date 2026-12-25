@@ -223,7 +223,7 @@ def options() -> list[dict[str, Any]]:
             "short": "Piper",
             "kind": "a small neural model; runs on the device",
             "who": "an open project, built for a home assistant",
-            "caveat": "Timed here on a laptop. On a Raspberry Pi its makers report 1.6 seconds of speech for each second of work.",
+            "caveat": "Timed here on a laptop. On a Raspberry Pi its makers report 1.6 seconds of speech for each second of work, with medium-quality voices; this voice is a high-quality one.",
             "facts": {
                 "offline": _fact(
                     True,
@@ -355,11 +355,16 @@ def options() -> list[dict[str, Any]]:
                     "try it on the machine you have and time one sentence",
                 ),
                 "wait": _fact(
-                    101,
-                    "sourced",
-                    "101 ms to the first audio for one listener, 333 ms for six at once: its authors' figures, hardware not named",
+                    None,
+                    "unverified",
+                    "its authors report 101 ms to a first packet of audio, on hardware they do not name, and the released package does not stream",
+                    "time one sentence on your own server",
                 ),
-                "space": _fact(3800, "sourced", "3.8 GB of weights"),
+                "space": _fact(
+                    4500,
+                    "sourced",
+                    "about 4.5 GB: 3.8 GB of weights and a 0.7 GB tokenizer",
+                ),
                 "language": {
                     "en": _fact(True, "sourced", "one of its 10 languages"),
                     "es": _fact(True, "sourced", "one of its 10 languages"),

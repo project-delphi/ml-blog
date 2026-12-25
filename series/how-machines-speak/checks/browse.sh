@@ -17,19 +17,26 @@ THEME=${4:-light}
 HEIGHT=1000
 [ "$WIDTH" -lt 600 ] && HEIGHT=844
 SHOTS=${SHOTS:-${TMPDIR:-/tmp}/hmspeak/shots}
-PORT=${PORT:-9341}
-WEB=${WEB:-8766}
+# Ports of this series' own, so a check of another series on the same machine cannot
+# steer this Chrome or answer for this server.
+PORT=${PORT:-9477}
+WEB=${WEB:-8877}
 SITE="http://127.0.0.1:$WEB/ml-blog/"
 mkdir -p "$SHOTS"
 
 SERVER=
-if ! curl -s -o /dev/null "$SITE"; then
+if ! curl -sf -o /dev/null "$SITE"; then
   "$REPO/.venv/bin/python" "$HERE/serve_prefix.py" "$REPO/docs" "$WEB" >/dev/null 2>&1 &
   SERVER=$!
   for _ in $(seq 50); do
-    curl -s -o /dev/null "$SITE" && break
+    curl -sf -o /dev/null "$SITE" && break
     sleep 0.1
   done
+fi
+if ! curl -sf -o /dev/null "$SITE"; then
+  echo "THE PAGE HAS PROBLEMS: nothing serves $SITE (is port $WEB taken by another server?)"
+  kill $SERVER 2>/dev/null
+  exit 2
 fi
 
 PROFILE=$(mktemp -d "${TMPDIR:-/tmp}/hmspeak-chrome.XXXXXX")

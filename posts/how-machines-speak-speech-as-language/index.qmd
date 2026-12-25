@@ -65,7 +65,7 @@ The idea comes from text. A language model works on a sequence of whole numbers,
 
 A **neural codec** has three parts. An encoder turns each short frame of the wave into a list of numbers, a point in space. A **quantiser** replaces that point by the closest entry of a fixed table, the **codebook**, and keeps only the entry's position in the table. That position is the **code**. A decoder turns codes back into a wave.
 
-Here is one frame, with two numbers instead of hundreds, and a made-up codebook of four entries. The point is $z = (0.4,\ 0.7)$. The closest entry is number 3, at $(0.6,\ 0.4)$. So this frame is stored as the whole number 3, and rebuilt as $(0.6, 0.4)$. What the code misses is
+Here is one frame, with two numbers instead of hundreds, and a made-up codebook of four entries. The point is $z = (0.4,\ 0.7)$. The closest entry is number 3, written $e_3 = (0.6,\ 0.4)$. So this frame is stored as the whole number 3, and rebuilt as $(0.6, 0.4)$. What the code misses is
 
 $$
 z - e_3 = (0.4,\ 0.7) - (0.6,\ 0.4) = (-0.2,\ 0.3),
@@ -73,7 +73,7 @@ $$
 
 a distance of 0.36. That is a large miss, and a bigger table is not a way out: good sound would need a table of about $10^{24}$ entries (the callout below has the count).
 
-The fix is to code what is left over. A second, smaller codebook holds corrections. The closest correction to $(-0.2, 0.3)$ is number 2, at $(-0.15, 0.25)$. Now the frame is stored as two whole numbers, 3 and 2, and rebuilt as
+The fix is to code what is left over. A second codebook, with as many entries, holds small corrections. The closest correction to $(-0.2, 0.3)$ is number 2, at $(-0.15, 0.25)$. Now the frame is stored as two whole numbers, 3 and 2, and rebuilt as
 
 $$
 (0.6,\ 0.4) + (-0.15,\ 0.25) = (0.45,\ 0.65),
@@ -87,7 +87,7 @@ A whole clip becomes a grid of codes, written $c[l, q]$ in this series: a row fo
 
 In words: the bits in a second of codes are the frames in a second, times the codebooks for each frame, times the bits that one code takes. A codebook with 2,048 entries needs 11 bits, since $2^{11} = 2{,}048$.
 
-The tokenizer of Qwen3-TTS, a system released in January 2026, makes 12.5 frames a second, with 16 codebooks of 2,048 entries each [@hu2026qwen3tts]. That works out to
+The codec of Qwen3-TTS, a system released in January 2026 (its makers call the codec a tokenizer), makes 12.5 frames a second, with 16 codebooks of 2,048 entries each [@hu2026qwen3tts]. That works out to
 
 $$
 12.5 \times 16 \times 11 = 2{,}200 \text{ bits a second.}
@@ -107,7 +107,7 @@ $$
 \frac{e^{2}}{e^{2} + e^{1} + e^{0.1}} = \frac{7.39}{7.39 + 2.72 + 1.11} = 0.659 .
 $$
 
-The three probabilities are 0.659, 0.242 and 0.099. The **loss** for this prediction is minus the logarithm of the probability given to the code that really came next. If that was code 0, the loss is $-\ln 0.659 = 0.417$. If it was code 2, the loss is $-\ln 0.099 = 2.317$. Training lowers the average loss over billions of such predictions.
+The three probabilities are 0.659, 0.242 and 0.099. The **loss** for this prediction is minus the logarithm of the probability given to the code that really came next. If that was code 0, the loss is $-\ln 0.659 = 0.417$. If it was code 2, whose probability is 0.0986 before rounding, the loss is $-\ln 0.0986 = 2.317$. Training lowers the average loss over billions of such predictions.
 
 When the model speaks, it draws each code from its probabilities. A **temperature** $\tau$ changes how boldly: divide every score by $\tau$ first. At $\tau = 0.5$ the first probability rises to 0.864. At $\tau = 2$ it falls to 0.502.
 
@@ -131,7 +131,7 @@ Try three things.
 
 1. **Move the point**, by dragging in the square or with the two sliders. The codes change only when the point crosses into another region, so many different sounds get the same codes. Then put it at (0.60, 0.45). The first code is nearly perfect, and the second makes it worse, from 0.05 to 0.25: what was left over was smaller than every correction. On average the second codebook helps a great deal; on a single frame it can hurt.
 2. **Press the two presets** in the bit-rate part. The Qwen3-TTS tokenizer gives 2,200 bits a second and the codec VALL-E used gives 6,000. Then slide the codebooks down to 1 and watch what a single column of codes costs.
-3. **Change the code that really came next to code 2.** The loss jumps from 0.417 to 2.317: the model is charged for being confident and wrong. Then move the temperature. The draws change. The loss does not, because temperature is used only when speaking.
+3. **Change the code that really came next to code 2.** The loss jumps from 0.417 to 2.317: the model is charged for being confident and wrong. A model that gave each code a third would pay $\ln 3 = 1.099$ either way, which settles the second guess. Then move the temperature. The draws change. The loss does not, because temperature is used only when speaking.
 
 ```{python}
 #| label: fig-rvq
@@ -165,7 +165,7 @@ Newer codecs push meaning into one place on purpose. In the Qwen3-TTS tokenizer 
 
 ## Two systems, three years apart
 
-| | VALL-E (2023) | Qwen3-TTS, 12 Hz, 1.7B (2026) |
+| | VALL-E (2023) | Qwen3-TTS (2026) |
 |---|---|---|
 | **Codec** | 75 frames a second, 8 codebooks of 1,024 | 12.5 frames a second, 16 codebooks of 2,048 |
 | **Bits a second** | 6,000 | 2,200 (worked out here) |
@@ -173,7 +173,7 @@ Newer codecs push meaning into one place on purpose. In the Qwen3-TTS tokenizer 
 | **Other codebooks** | a second model fills each column for all frames at once: seven passes | a small predictor writes the other 15 codes of a frame before moving on |
 | **Codes for one second** | $75 \times 8 = 600$ | $12.5 \times 16 = 200$ |
 
-: Two codec language models. From the papers [@wang2023valle; @hu2026qwen3tts]. {#tbl-two}
+: Two codec language models. From the papers [@wang2023valle; @hu2026qwen3tts]. The Qwen3-TTS column is its version with 12.5 frames a second. {#tbl-two .table-responsive}
 
 The slower frame rate is the main change. A model that writes one frame at a time needs 75 steps for a second of speech in the first system and 12.5 in the second. And because the second finishes all 16 codes of a frame before the next, its decoder can start making sound after the first frame.
 

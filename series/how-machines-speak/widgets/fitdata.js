@@ -195,7 +195,7 @@ export const FIT = {
    "short": "Piper",
    "kind": "a small neural model; runs on the device",
    "who": "an open project, built for a home assistant",
-   "caveat": "Timed here on a laptop. On a Raspberry Pi its makers report 1.6 seconds of speech for each second of work.",
+   "caveat": "Timed here on a laptop. On a Raspberry Pi its makers report 1.6 seconds of speech for each second of work, with medium-quality voices; this voice is a high-quality one.",
    "facts": {
     "offline": {
      "v": true,
@@ -396,15 +396,15 @@ export const FIT = {
      "ask": "try it on the machine you have and time one sentence"
     },
     "wait": {
-     "v": 101,
-     "how": "sourced",
-     "say": "101 ms to the first audio for one listener, 333 ms for six at once: its authors' figures, hardware not named",
-     "ask": ""
+     "v": null,
+     "how": "unverified",
+     "say": "its authors report 101 ms to a first packet of audio, on hardware they do not name, and the released package does not stream",
+     "ask": "time one sentence on your own server"
     },
     "space": {
-     "v": 3800,
+     "v": 4500,
      "how": "sourced",
-     "say": "3.8 GB of weights",
+     "say": "about 4.5 GB: 3.8 GB of weights and a 0.7 GB tokenizer",
      "ask": ""
     },
     "language": {

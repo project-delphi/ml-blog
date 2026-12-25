@@ -63,9 +63,9 @@ ok(verdicts(needs({ space: ks })).kokoro === "match" && verdicts(needs({ space: 
 // room for nothing: only the service, which stores nothing, passes
 const zero = verdicts(needs({ space: 0 }));
 ok(zero.polly === "match" && Object.entries(zero).every(([id, v]) => id === "polly" || v === "excluded"), "a store of 0 MB leaves only the hosted service");
-// a wait of zero: nothing measured or reported is that fast; the two untimed options stay unverified
+// a wait of zero: nothing measured here is that fast; the three options with no verified wait stay unverified
 const w0 = F.explore(needs({ wait: 0 }));
-ok(w0.counts.match === 0 && w0.counts.unverified === 2 && w0.counts.excluded === 4, "a wait of 0 ms: no match, two untimed options unverified, four excluded");
+ok(w0.counts.match === 0 && w0.counts.unverified === 3 && w0.counts.excluded === 3, "a wait of 0 ms: no match, three options with no verified wait unverified, three excluded");
 // an unverified fact neither passes nor fails
 ok(F.check(F.option("polly"), "wait", needs({ wait: 1 })).state === "unknown" && F.check(F.option("polly"), "wait", needs({ wait: 1e9 })).state === "unknown", "an untimed option is unknown at any wait budget, however generous");
 ok(F.check(F.option("polly"), "wait", needs()).state === "off", "a requirement that is switched off is neither passed nor failed");
@@ -87,8 +87,8 @@ const got = (id) => by[id].rows.filter((r) => r.verdict === "match").map((r) => 
 ok(got("screen") === "espeak" && by.screen.rows.find((r) => r.id === "polly").verdict === "excluded", "screen reader: only the rule-based program is a verified match; the service is excluded");
 ok(got("narrate") === "espeak,kokoro" && by.narrate.rows.find((r) => r.id === "mms").verdict === "excluded", "narration: two verified matches; the research licence is excluded");
 ok(got("dub") === "espeak,kokoro,polly" && by.dub.rows.find((r) => r.id === "qwen").verdict === "excluded", "Hindi lecture: the service is among three matches; the model without Hindi is excluded");
-ok(got("agent") === "espeak,qwen" && by.agent.rows.find((r) => r.id === "polly").verdict === "unverified", "phone agent: two matches; the untimed service cannot be verified");
-ok(got("home") === "espeak,piper,kokoro" && by.home.rows.find((r) => r.id === "qwen").verdict === "excluded", "home device: three local matches; 3.8 GB does not fit 500 MB");
+ok(got("agent") === "espeak" && ["qwen", "polly"].every((id) => by.agent.rows.find((r) => r.id === id).verdict === "unverified"), "phone agent: one match; the two options with no verified wait cannot be verified");
+ok(got("home") === "espeak,piper,kokoro" && by.home.rows.find((r) => r.id === "qwen").verdict === "excluded", "home device: three local matches; 4.5 GB does not fit 500 MB");
 ok(got("asr") === "espeak,piper,kokoro,qwen,polly,mms", "recogniser test data: nothing is excluded, so the filter cannot choose");
 
 // --- soft preferences only reorder -------------------------------------------------------------
@@ -101,8 +101,8 @@ for (const w of D.workloads) {
     ok(r.every((x, k) => k === 0 || r[k - 1] <= x), `${w.id}: "${o.name}" keeps matches first and excluded last`);
   }
 }
-ok(ids(needs(), "space").join() === "polly,espeak,piper,mms,kokoro,qwen", "smallest download first: 0, 24, 114, 145, 354, 3,800 MB");
-ok(ids(needs(), "wait").join() === "espeak,qwen,piper,kokoro,polly,mms", "shortest wait first, with the untimed last in listed order");
+ok(ids(needs(), "space").join() === "polly,espeak,piper,mms,kokoro,qwen", "smallest download first: 0, 24, 114, 145, 354, 4,500 MB");
+ok(ids(needs(), "wait").join() === "espeak,piper,kokoro,qwen,polly,mms", "shortest wait first, with the untimed last in listed order");
 ok(ids(needs(), "evidence").slice(0, 3).join() === "espeak,piper,kokoro", "most measured first: the three that ran here");
 ok(ids(needs(), "listed").join() === D.options.map((o) => o.id).join(), "as listed keeps the table's order");
 
@@ -116,8 +116,9 @@ ok(F.nextStep(F.option("piper"), rp, F.workload("agent"), n400) === null, "an ex
 const rq = F.judge(F.option("polly"), n400);
 const nx = F.nextStep(F.option("polly"), rq, F.workload("agent"), n400);
 ok(rq.verdict === "unverified" && nx.first.length === 2 && nx.first.every((a) => a.length > 10) && nx.then === F.workload("agent").next && nx.link === "cost", "an unverified option's next step starts with what to settle");
-const rm = F.judge(F.option("qwen"), n400);
-ok(F.nextStep(F.option("qwen"), rm, F.workload("agent"), n400).first.length === 0 && F.nextStep(F.option("qwen"), rm, F.workload("agent"), n400).caveat.includes("Not run"), "a match goes straight to the experiment, with its caveat");
+const rm = F.judge(F.option("espeak"), n400);
+ok(rm.verdict === "match" && F.nextStep(F.option("espeak"), rm, F.workload("agent"), n400).first.length === 0 && F.nextStep(F.option("espeak"), rm, F.workload("agent"), n400).caveat === F.option("espeak").caveat, "a match goes straight to the experiment, with its caveat");
+ok(F.judge(F.option("qwen"), n400).verdict === "unverified" && F.option("qwen").caveat.includes("Not run"), "an authors' latency on unnamed hardware does not pass a wait requirement");
 ok(F.requirement("space", needs({ space: 1500 })).includes("1,500 MB") && F.requirement("language", needs({ language: "yo" })) === "speaks Yoruba", "requirements are written with their number or language");
 ok(F.edited(F.workload("home").needs, F.workload("home")).length === 0 && F.edited({ ...F.workload("home").needs, wait: 999, fix: true }, F.workload("home")).join() === "wait,fix", "edits to a workload's requirements are listed");
 

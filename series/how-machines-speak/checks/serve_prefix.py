@@ -1,6 +1,6 @@
 """Serve the rendered site the way GitHub Pages does: under the /ml-blog/ prefix.
 
-    .venv/bin/python series/how-machines-speak/checks/serve_prefix.py docs 8766
+    .venv/bin/python series/how-machines-speak/checks/serve_prefix.py docs 8877
 
 A request outside the prefix gets a 404, so a link or an asset that forgets the prefix
 fails here as it would in production. The request queue is long because a page asks for

@@ -1,7 +1,7 @@
 // speclab.js: the lab of Part 2, "From a waveform to a picture". One real recording, cut into
 // overlapping frames; the picture that the frames make (a spectrogram), and the spectrum of
 // the one frame the reader points at. The reader changes the length of the frame, the step
-// between frames, and whether the columns are FFT bins or 80 mel bands. The arithmetic is in
+// between frames, and whether the frequency axis is FFT bins or 80 mel bands. The arithmetic is in
 // speckit.js and speakmath.js, which check_spec.mjs checks.
 //
 //   import {specLab} from "../../series/how-machines-speak/widgets/speclab.js"
@@ -66,7 +66,7 @@ export function specLab({ wav } = {}) {
       onchange: (v) => { div = v; recompute(); },
     });
     const bandT = WK.toggle({
-      label: "Columns of the picture",
+      label: "Frequency axis of the picture",
       value: bands,
       options: [
         { value: "linear", label: "Every FFT bin" },
