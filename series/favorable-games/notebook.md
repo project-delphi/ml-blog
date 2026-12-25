@@ -1506,7 +1506,7 @@ measured again. The slices, by what a reader gains for an hour of work:
       variable ($H$, $N_n$, $V$, $W$, $\overline{W}_n$, $L_n$, $Z_n$, $S_n$), set $n$, $p$, $o$ and $f$ with buttons, and see its
       whole distribution with mean, median, mode, support, quartiles, variance, SD, coefficient of variation, skewness and
       kurtosis, each with its formula in letters. It stands on the variables page, and 1.6, 2.4 and the landing page link to it.
-- [ ] **2. Count the heads** (the third job, second half): how do I notice that my chances are wrong? The test is already in
+- [x] **2. Count the heads** (the third job, second half), PR #360: how do I notice that my chances are wrong? The test is already in
       the series, in three pieces. If your chance is right, you are the Kelly gambler. The learner of 5.3 holds
       $1/((n+1)\operatorname{binom}(n, h, p))$ times your money after $h$ heads in $n$ tosses. And nobody has more than a 1 in 20
       chance of ever holding 20 times Kelly's money (4.2). So stop believing $p$ when the learner is 20 times ahead. A new
@@ -1540,3 +1540,31 @@ measured again. The slices, by what a reader gains for an hour of work:
   those pages. The variables page is outside the count; its new section has about 540 words.
 - **`checks/page_steps.py` takes a page that is no post,** named by its folder: `page_steps.py series/favorable-games/variables`.
   The address for `page_shots.sh` is then `http://localhost:8766/series/favorable-games/variables/`.
+
+### Slice 2: Count the Heads
+
+- **Where.** `count-the-heads/index.qmd`, a page outside the numbers, like the variables page. The words "count the heads"
+  on 1.5 link to it, and so do the closed box `#exact-gap` on 5.3 and a paragraph on the landing page. Its lab is
+  `widgets/headslab.js` on `headskit.js`. `check_headslab.mjs` holds the model over all 54 settings and every number and
+  comparing sentence of the page. `checks/heads_page.py` runs the page's Python block. `run_all.sh` runs both.
+- **The letters of the page.** $g$ is the chance of heads that you believe in, and $p$ is the coin's chance in truth, as
+  in Part 8, where $g$ is the chance that a forecaster names. In the box on 5.3 the letter $g$ is the learner's guess; the
+  page says so at its link, and writes the learner's guess as the fraction $(h + 1)/(n + 2)$, without a letter.
+- **The rule has a condition, and the first draft lost it.** "If the learner ever holds 20 times your money, stop
+  believing your number" is right only when "your money" is the money of Kelly's full stake for $g$. The page also sends
+  an unsure reader to half of that stake. A gambler who is right about the 60% coin and stakes 10% sees the learner hold
+  20 times their own money in 52 games in 100 within 1,000 tosses. The review found it. The page now says it under the
+  rule, with that number, and the subtitle, the three sentences and the limits carry the condition.
+- **Sentences that are not true, so don't write them.** "The rule of two standard deviations stops 5 games in 100": only
+  for one look after a number of tosses that was fixed before the game. Looked at after every toss it stops 34 in 100
+  within 100 tosses and 50 in 100 within 1,000, on the coin that you believe in. "The test is the same whatever you
+  stake": the arithmetic is, but the comparison is with a gambler on paper who stakes the whole of Kelly's stake.
+  "A small mistake costs little": on a 55% coin a stake of 20% is twice Kelly's, and the gambler in the middle no
+  longer grows.
+- **A step that the picture contradicted.** Step 4 said that a small mistake is hard to see, while the reader's own game,
+  the green line, was the first of the hundred to be stopped (toss 19; the next at toss 45). The step now names it.
+- **None of it is Breiman's.** The page says so, and cites Ville 1939 and Shafer 2021 ("testing by betting").
+- **Words.** The page is outside the count of `reading_time.py`, like the variables page. Its open text has about 1,700
+  words. The link on 1.5 adds no word, and the sentence on 5.3 is in a closed box.
+- **In the browser.** `page_steps.py series/favorable-games/count-the-heads` makes the generic steps. The page's own four
+  steps were pressed on the real buttons, from the opening state, in light and dark.
