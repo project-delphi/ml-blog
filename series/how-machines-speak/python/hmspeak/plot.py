@@ -71,8 +71,18 @@ def save_cover(
 
     No ``bbox_inches="tight"``: it crops the canvas, and the cover must be the full
     1200x630 that the Open Graph card expects. The figure is closed, so it does not
-    also appear on the page.
+    also appear on the page. The file is then reduced to 256 colours.
     """
     fig.set_size_inches(width, height)
-    fig.savefig(Path(post_dir) / "cover.png", dpi=140, facecolor="white")
+    out = Path(post_dir) / "cover.png"
+    fig.savefig(out, dpi=140, facecolor="white")
     plt.close(fig)
+    # A spectrogram is noisy, and noise is what PNG compresses worst: 256 colours
+    # are enough for a card and keep the file to a third of the size.
+    from PIL import Image
+
+    with Image.open(out) as im:
+        small = im.convert("RGB").quantize(
+            colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE
+        )
+    small.save(out, optimize=True)

@@ -124,3 +124,26 @@ def f0_autocorrelation(
         # the best match sits on the edge of the search range: no cycle was found
         return 0.0, 0.0
     return fs / lag, float(ac[lag] / ac[0])
+
+
+def frame_near(at: int, win: int, hop: int, count: int) -> int:
+    """The index of the frame whose middle is nearest to sample ``at``."""
+    return int(np.clip(np.floor((at - win / 2) / hop + 0.5), 0, max(0, count - 1)))
+
+
+def mel_twin(power: np.ndarray, bank: np.ndarray) -> np.ndarray:
+    """A different, non-negative power spectrum with the same mel values.
+
+    Solves ``bank @ q = bank @ power`` for ``q >= 0`` by non-negative least squares.
+    The answer has at most ``n_mels`` bins that are not zero, so it looks nothing like
+    the spectrum it was made from, yet the filter bank cannot tell the two apart.
+    """
+    from scipy.optimize import nnls
+
+    twin, _ = nnls(bank, bank @ power, maxiter=20 * bank.shape[1])
+    return twin
+
+
+def band_weights(bank: np.ndarray, band: int) -> list[tuple[int, float]]:
+    """The bins that one mel filter listens to, with their weights."""
+    return [(int(k), float(bank[band, k])) for k in np.flatnonzero(bank[band])]

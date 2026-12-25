@@ -114,10 +114,126 @@ def stft_reference() -> dict:
     }
 
 
+def spec_lab_reference() -> dict:
+    """Part 2's lab: frame counts at every setting, and three frames at the default."""
+    wav = A.read_wav(paths.CLIP)
+    y = A.pcm_to_float(wav.pcm)
+    fs, total = wav.fs, wav.samples
+    counts = [
+        {"win": w, "div": d, "frames": S.frame_count(total, w, w // d)}
+        for w in (128, 256, 512, 1024, 2048)
+        for d in (8, 4, 2, 1)
+    ]
+    win, hop = 512, 128
+    power = S.power_spectrogram(y, win, hop)
+    bank = S.mel_filterbank(80, win, fs)
+    mel = S.mel_spectrogram(power, bank)
+    places = {}
+    for name in ("vowel", "hiss", "pause"):
+        a, b = LANDMARKS[name].samples(fs)
+        frame = S.frame_near((a + b) // 2, win, hop, len(power))
+        places[name] = {
+            "middle": (a + b) // 2,
+            "frame": frame,
+            "loudest_bin": int(power[frame].argmax()),
+            "loudest_bin_power": float(power[frame].max()),
+            "loudest_band": int(mel[frame].argmax()),
+            "loudest_band_power": float(mel[frame].max()),
+            "share_above_4khz": float(
+                power[frame][S.bin_hz(win, fs) >= 4000].sum() / power[frame].sum()
+            ),
+        }
+    twin = S.mel_twin(power[places["vowel"]["frame"]], bank)
+    return {
+        "counts": counts,
+        "default": {
+            "win": win,
+            "hop": hop,
+            "frames": len(power),
+            "bins": power.shape[1],
+        },
+        "max_power": float(power.max()),
+        "max_mel": float(mel.max()),
+        "places": places,
+        "mel_centres": S.mel_to_hz(
+            np.linspace(S.hz_to_mel(0.0), S.hz_to_mel(fs / 2), 82)
+        )[1:-1].tolist(),
+        "twin_nonzero": int(np.count_nonzero(twin)),
+        "twin_mel_error": float(
+            np.abs(bank @ twin - mel[places["vowel"]["frame"]]).max()
+            / mel[places["vowel"]["frame"]].max()
+        ),
+    }
+
+
+def neighbour_leak(seed: int = 7, test_share: float = 0.05) -> dict:
+    """Split LJ Speech at random by clip and count test clips with a neighbour in training.
+
+    Two clips are neighbours when their IDs differ by one inside the same reading
+    (``LJ020-0103`` and ``LJ020-0104``): they are consecutive sentences of one book.
+    """
+    import csv
+    import gzip
+
+    with gzip.open(paths.CACHE / "ljspeech-stats.csv.gz", "rt", encoding="utf-8") as f:
+        ids = [r["id"] for r in csv.DictReader(f)]
+    rng = np.random.default_rng(seed)
+    test = set(
+        rng.choice(len(ids), size=round(test_share * len(ids)), replace=False).tolist()
+    )
+    index = {clip_id: i for i, clip_id in enumerate(ids)}
+    leaked = 0
+    for i in test:
+        group, number = ids[i].split("-")
+        near = [f"{group}-{int(number) + step:04d}" for step in (-1, 1)]
+        leaked += any(n in index and index[n] not in test for n in near)
+    return {
+        "seed": seed,
+        "clips": len(ids),
+        "test": len(test),
+        "with_neighbour_in_training": leaked,
+    }
+
+
+def data_lab_reference() -> dict:
+    """Part 3's lab: the ten rows, what three pairs of limits keep, and the corpus."""
+    from hmspeak import rows as R
+
+    table = R.load()
+    corpus = R.corpus_silence_table()
+
+    def kept_under(limit: float) -> dict:
+        keep = [(c, t) for s, c, t in corpus if s <= limit + 1e-9]
+        return {
+            "limit": limit,
+            "clips": sum(c for c, _ in keep),
+            "hours": sum(t for _, t in keep) / 3600,
+        }
+
+    return {
+        "rows": [
+            {
+                "id": r["id"],
+                "wer": r["wer"],
+                "seconds": r["seconds"],
+                "silence": r["silence"],
+                "sha": r["sha"],
+            }
+            for r in table
+        ],
+        "corpus": [kept_under(x) for x in (0.3, 0.5, 0.7, 1.0, 1.5, 3.0)],
+        "corpus_clips": sum(c for _, c, _ in corpus),
+        "corpus_hours": sum(t for _, _, t in corpus) / 3600,
+        "leak": neighbour_leak(),
+    }
+
+
 def main() -> None:
     """Write every reference file."""
     _write("pcm.json", pcm_reference())
     _write("stft.json", stft_reference())
+    _write("speclab.json", spec_lab_reference())
+    _write("data.json", data_lab_reference())
 
 
 if __name__ == "__main__":

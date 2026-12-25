@@ -1,0 +1,286 @@
+---
+title: "How Machines Learn to Speak, Part 3: Where Do the Labels Come From?"
+subtitle: "A model learns to speak from pairs of text and sound, and nobody hands the pairs over clean. The filter that catches a wrong label also throws out right ones."
+description: "Follow one recording into a training set: cutting, transcribing, spelling out numbers, turning letters into sounds, filtering and splitting. Ten rows, six real and four broken on purpose, show that a filter built on a speech recogniser rejects a correct row and a wrong one with the same score. Measured on all 13,100 clips of LJ Speech, with a lab and a worked word error rate."
+author: "Ravi Kalia"
+date: "2026-12-24"
+order: 3
+categories: [Voice, Deep Learning, Machine Learning]
+image: "./cover.png"
+tags: [text-to-speech, datasets, text-normalisation, word-error-rate, data-leakage, lj-speech]
+jupyter: how-machines-speak-blog
+series-dir: ../../series/how-machines-speak
+bibliography: ../../series/how-machines-speak/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![Where Do the Labels Come From?](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import csv
+import gzip
+import json
+
+import matplotlib.pyplot as plt
+import numpy as np
+from IPython.display import Markdown
+
+from hmspeak import paths
+from hmspeak import plot as hp
+from hmspeak import rows as R
+from hmspeak.runs.refs import neighbour_leak
+
+hp.setup()
+
+
+def n(x: float) -> str:
+    """A whole number with thousands separators."""
+    return f"{round(x):,}"
+
+
+with gzip.open(paths.CACHE / "ljspeech-stats.csv.gz", "rt", encoding="utf-8") as f:
+    corpus = list(csv.DictReader(f))
+seconds = np.array([int(r["samples"]) / 22050 for r in corpus])
+inner = np.array([float(r["inner_s"]) for r in corpus])
+differs = sum(int(r["differs"]) for r in corpus)
+hours = seconds.sum() / 3600
+kept_half = inner <= 0.5
+hours_half = seconds[kept_half].sum() / 3600
+
+rows = {r["id"]: r for r in R.load()}
+ours = rows["LJ020-0104"]
+year = rows["LJ002-0020"]
+wrong = rows["BROKEN-number"]
+dollars = rows["LJ037-0206"]
+vein = rows["LJ013-0230"]
+clipped = rows["BROKEN-clipped"]
+leak = neighbour_leak()
+synth = json.loads((paths.CACHE / "synth.json").read_text(encoding="utf-8"))
+said = {f["file"].split("/")[-1].removesuffix(".wav"): f for f in synth["files"]}
+
+assert len(corpus) == 13_100 and differs == 1_505
+assert abs(year["wer"] - 2 / 3) < 1e-9 and abs(wrong["wer"] - 3 / 4) < 1e-9
+assert R.wer("In eighteen thirty-two", wrong["heard"]) == wrong["wer"], "right and wrong year score alike"
+assert said["piper-read"]["phonemes"].count("ɹˈiːd") == 2 and said["kokoro-read"]["phonemes"].count("ɹˈiːd") == 2
+assert said["piper-master-1"]["phonemes"] != said["kokoro-master"]["phonemes"]
+```
+
+A model learns to speak from examples, thousands of pairs of a sentence and its sound. Nobody hands those pairs over clean, and by the end of this page you can look at a row of a training set and say what could be wrong with it.
+
+[Part 2](../how-machines-speak-waveform-to-image/index.qmd) ended with a picture that a model can learn to draw. To learn, it needs the text that goes with each picture. That text is called the **label**, and this page follows it from a book and a microphone to a row in a file.
+
+## One row
+
+The recording this series follows is one row of the LJ Speech Dataset [@ito2017ljspeech]. Here is everything the dataset says about it, with two measurements of ours added.
+
+| Field | Value | Where it comes from |
+|---|---|---|
+| Clip ID | `LJ020-0104` | the dataset |
+| Source | *Marion Harland's Cookery for Beginners* (1893), read for LibriVox | the dataset's notes |
+| Text as printed | Master these, and do not let them master you. | the dataset |
+| Text as spoken | Master these, and do not let them master you. | the dataset |
+| Speaker | Linda Johnson, the only speaker | the dataset's notes |
+| Sampling rate | 22,050 samples a second | the file |
+| Length | `{python} f"{ours['seconds']:.3f}"` s | measured |
+| Longest silence inside | `{python} f"{ours['silence']:.2f}"` s | measured |
+| Split | none | the dataset has no split: each paper makes its own |
+
+: One row of a training set, the clip this series follows. {#tbl-row .table-responsive}
+
+For this row the two texts agree. For `{python} n(differs)` of the `{python} n(len(corpus))` rows they do not, because the book printed something that nobody says aloud. The book prints *In 1813*. The reader says *in eighteen thirteen*. A model that is given the printed text has to learn, from sound alone, that the four characters "1813" make five syllables.
+
+## From a recording to rows
+
+LJ Speech was made with care: one person read the books aloud, and the text was matched to the sound by hand. Larger sets cannot afford that. Emilia [@he2024emilia], with over 100,000 hours of speech gathered from the internet, was built entirely by programs. Whichever way it is done, the steps are the same.
+
+1. **Decode.** Turn every file into plain samples, as in [Part 1](../how-machines-speak-numbers-in-a-word/index.qmd).
+2. **Resample** to one sampling rate. Going down, say from 22,050 to 16,000 samples a second, everything above 8,000 Hz has to be filtered out first. If it is not, it folds back into the lower frequencies as a noise that was never in the room.
+3. **Find the speech.** Mark where somebody is talking and where there is silence, music or noise.
+4. **Separate the speakers.** In a conversation, mark who speaks when, so that one clip holds one voice.
+5. **Cut into clips** of a few seconds, at silences. LJ Speech was cut this way, and its clips run from `{python} f"{seconds.min():.1f}"` to `{python} f"{seconds.max():.1f}"` seconds.
+6. **Transcribe.** Write down the words, by hand or with a speech recogniser.
+7. **Normalise the text.** Rewrite what was printed as what is said: numbers, money, abbreviations.
+8. **Turn letters into sounds.** Many systems go one step further and replace the letters with **phonemes**, the units of sound of a language.
+9. **Filter.** Throw out rows that look wrong.
+10. **Split** the rows into a set to learn from and a set to test on.
+
+Steps 6, 7, 9 and 10 are where the labels go wrong, and the lab is about them.
+
+**Before you open it, a guess.** The lab has ten rows, six real and four broken on purpose. One broken row has a label with the wrong year in it. A common filter asks a speech recogniser to write down each clip, and rejects a row when the recogniser and the label disagree too much. Will that filter catch the wrong year? And will it leave the correct rows alone?
+
+```{ojs}
+//| echo: false
+import {dataLab} from "../../series/how-machines-speak/widgets/datalab.js"
+```
+
+```{ojs}
+//| echo: false
+dataLab({audio: {
+  "LJ020-0104.wav": await FileAttachment("../../series/how-machines-speak/audio/LJ020-0104.wav").url(),
+  "rows/LJ002-0020.wav": await FileAttachment("../../series/how-machines-speak/audio/rows/LJ002-0020.wav").url(),
+  "rows/LJ008-0198.wav": await FileAttachment("../../series/how-machines-speak/audio/rows/LJ008-0198.wav").url(),
+  "rows/LJ015-0293.wav": await FileAttachment("../../series/how-machines-speak/audio/rows/LJ015-0293.wav").url(),
+  "rows/LJ009-0160.wav": await FileAttachment("../../series/how-machines-speak/audio/rows/LJ009-0160.wav").url()
+}})
+```
+
+```{=html}
+<noscript><p><em>The lab needs JavaScript. Its ten rows and their scores are in the table under "The filter cannot read numbers" below.</em></p></noscript>
+```
+
+Try three things.
+
+1. **Read the verdicts as the lab opens.** All four broken rows are caught. So are two correct ones. The real row *In eighteen thirteen* is rejected with a disagreement of `{python} f"{100 * year['wer']:.0f}"`%, because the recogniser wrote *in 1813*.
+2. **Lower the silence limit to 0.5 s.** A third correct row goes: it holds two sentences with a pause of `{python} f"{vein['silence']:.2f}"` s between them. The tile for the whole corpus shows what that limit would cost: `{python} n((~kept_half).sum())` clips, and `{python} f"{hours - hours_half:.1f}"` of the `{python} f"{hours:.1f}"` hours.
+3. **Lower the recogniser limit to 10%, and watch the six made-up speakers.** Speaker S6 disappears, and the accent that the recogniser hears badly falls from a third of the clips to 4%. Then press *Draw again* a few times: nearly every random test set has speakers who are also in the training set.
+
+## The filter cannot read numbers
+
+Here are the scores the lab works from. The last column is the **word error rate**, which is the usual way to compare two transcripts: count the fewest words you would have to replace, delete or insert to turn one into the other, and divide by the number of words in the first [@jurafsky_slp3].
+
+```{python}
+#| label: tbl-rows
+#| tbl-cap: "The ten rows of the lab. Six are real LJ Speech rows; four were broken on purpose. The recogniser is faster-whisper, model base.en. Measured."
+#| echo: false
+lines = ["| Row | The label | What the recogniser heard | Word error rate |", "|---|---|---|---:|"]
+for r in rows.values():
+    name = r["id"] if r["kind"] == "real" else r["id"].replace("BROKEN-", "broken: ")
+    lines.append(f"| {name} | {r['spoken']} | {r['heard']} | {100 * r['wer']:.0f}% |")
+Markdown("\n".join(lines))
+```
+
+Take the real row *In eighteen thirteen*. The recogniser heard it perfectly and wrote *in 1813*. After lower-casing and removing punctuation, the label has three words, *in · eighteen · thirteen*, and the recogniser's version has two, *in · 1813*. The first word matches. To get from the label to the other, replace *eighteen* by *1813* and delete *thirteen*: two errors in three words.
+
+$$
+\text{WER} = \frac{\text{replaced} + \text{deleted} + \text{inserted}}{\text{words in the label}} = \frac{1 + 1 + 0}{3} = 67\% .
+$$
+
+Now the broken row. The reader says *eighteen thirty-two*, and the label was changed to *In eighteen thirty-three*. The recogniser wrote *in 1832*, and the score is `{python} f"{100 * wrong['wer']:.0f}"`%. With the correct label, *In eighteen thirty-two*, the score would be `{python} f"{100 * R.wer('In eighteen thirty-two', wrong['heard']):.0f}"`% as well. The filter cannot tell the right year from the wrong one, because it never compares years. It compares spellings.
+
+So the answer to the guess is yes and no. The filter catches the wrong year, and it throws out correct rows with it, for the same reason. The cure is to write both sides the same way before comparing them, which is step 7 again. It is ordinary practice: the makers of the Whisper recogniser normalise text before scoring because the word error rate "penalizes all differences between the model's output and the reference transcript including innocuous differences in transcript style" [@radford22_whisper].
+
+Two more rows deserve a look. The recogniser wrote *vane* where the reader said *vein*. The two words sound the same, and only the meaning tells them apart. If a recogniser had written this label, the model would have learned from a wrong word that sounds right. And the row with two seconds of silence added scores 0%: the recogniser does not mind silence, so that fault needs a rule of its own.
+
+## Text is not yet sound
+
+A label still has to become something a model can pronounce. Systems do this in a **front end**, a program that runs before the model, and it makes decisions the model never sees.
+
+We asked the front ends of two real systems for their phonemes for our sentence. One answered `{python} said["piper-master-1"]["phonemes"]`. The other answered `{python} said["kokoro-master"]["phonemes"]`. They disagree on the first vowel of *Master* and on the *r* at its end: one is working towards a British reading and the other an American one. That choice was made before any sound was produced.
+
+::: {.callout-note collapse="true"}
+## Four small texts that a front end can get wrong
+
+We gave the same two front ends two more sentences. These are their actual answers.
+
+**"I read it yesterday, and I read every day."** The first *read* rhymes with *red* and the second with *reed*. Only the word *yesterday* says which is which. Both front ends chose *reed* twice:
+
+- `{python} said["piper-read"]["phonemes"]`
+- `{python} said["kokoro-read"]["phonemes"]`
+
+A recogniser that listens to the result writes "read" both times, so a word error rate of 0% would hide the mistake. [Part 9](../how-machines-speak-which-system-spoke/index.qmd) lets you hear it.
+
+**"Dr. Lee paid £3.50 at 10 St. James St."** Three traps: *Dr.* is *Doctor*, *£3.50* is *three pounds fifty*, and the two *St.* are *Saint* and then *Street*.
+
+- `{python} said["piper-price"]["phonemes"]`
+- `{python} said["kokoro-price"]["phonemes"]`
+
+Both read the price as *pound three point five zero*, and both read the two *St.* the same way. An abbreviation whose meaning depends on its neighbours is the hardest kind, because the front end has to understand the sentence a little to get it right.
+:::
+
+Not every system uses phonemes. Some give the model plain letters and let it work out the sounds from examples, which needs more data and copes better with new names. Either way the model has one more thing to learn: *which* stretch of sound belongs to which letter or phoneme. That matching is called **alignment**. It can be computed beforehand by a separate program, a **forced aligner**, or learned by the model itself as it trains. [Part 5](../how-machines-speak-wavenet-tacotron-fastspeech/index.qmd) shows both.
+
+## A filter has a point of view
+
+Step 3 of the lab used made-up speakers, and the effect it shows is documented in real systems. A study of five commercial speech recognisers found "an average word error rate (WER) of 0.35 for black speakers compared with 0.19 for white speakers" [@koenecke20_pnas]. A filter that rejects rows the recogniser disagrees with will, with such a recogniser, reject more of some people's speech than of others'. Nothing in the filter mentions an accent. The training set that comes out of it still holds less of one, and the model trained on it will speak that way less well.
+
+Large collections filter hard. In the sample that the makers of Emilia report, their pipeline kept 29.43% of the raw audio [@he2024emilia]. What the other 70% sounded like decides whose voices the model hears.
+
+## Split to match the question
+
+The last step holds some rows back, to test the model on speech it has not seen. How you hold them back decides what "not seen" means.
+
+LJ Speech has one speaker reading seven books, cut at sentence breaks. Hold out 5% of its clips at random, and `{python} n(leak["with_neighbour_in_training"])` of the `{python} n(leak["test"])` test clips have a neighbouring sentence from the same page in the training set (measured with one seeded draw). The model has heard that voice, in that room, on that topic, a second earlier.
+
+Whether that matters depends on the question. If the system will read new sentences in a voice it was trained on, a random split asks the right thing. If it will be asked to copy a voice it has never heard, the test set has to hold whole speakers, as the lab's second setting does. And if the claim is about a new kind of text, hold out whole books.
+
+```{python}
+#| label: fig-corpus
+#| fig-cap: "All 13,100 clips of LJ Speech, measured. Left: how long each clip is. Right: the longest silence inside each clip, with the two limits that the lab's second step compares."
+#| fig-alt: "Two histograms. Clip lengths rise steadily from one second to a peak near nine seconds and stop at ten. The longest silence inside a clip is mostly between 0.2 and 0.6 seconds; a line at 0.5 seconds cuts off a visible tail, and a line at 1.5 seconds cuts off nothing."
+fig, axes = plt.subplots(1, 2, figsize=(7.6, 2.8))
+axes[0].hist(seconds, bins=np.arange(1, 10.6, 0.25), color=hp.INK)
+axes[0].set_xlabel("length of a clip (s)")
+axes[0].set_ylabel("clips")
+axes[0].set_title(f"{len(corpus):,} clips, {hours:.1f} hours")
+axes[1].hist(inner, bins=np.arange(0, 1.1, 0.02), color=hp.FEATURE)
+for limit, style in [(0.5, "--"), (1.5, ":")]:
+    axes[1].axvline(min(limit, 1.08), color=hp.PREDICTED, ls=style, lw=1.3)
+axes[1].text(0.52, axes[1].get_ylim()[1] * 0.9, f"0.5 s limit:\n{(~kept_half).sum():,} clips lost", fontsize=7, color=hp.PREDICTED, va="top")
+axes[1].text(1.06, axes[1].get_ylim()[1] * 0.55, "1.5 s limit:\nnone lost", fontsize=7, color=hp.PREDICTED, va="top", ha="right")
+axes[1].set_xlabel("longest silence inside a clip (s)")
+axes[1].set_title("a strict limit removes real speech")
+fig.tight_layout()
+plt.show()
+```
+
+## "The transcript" is two different texts
+
+It is easy to read "the transcript" as one thing. A training set has two: the text as printed and the text as spoken. They answer different questions. The printed text is what a user will type. The spoken text is what the sound contains.
+
+A model trained on spoken text reads numbers well only if something in front of it turns *1813* into *eighteen thirteen*, and that something can be wrong, as the price in the callout above was. A model trained on printed text has to learn the rewriting from examples, and will guess at any number it has not met. Neither is free. When a system says *pound three point five zero*, the fault is in the text, before the first sample was made.
+
+## Try it yourself
+
+A row has the label *two pounds was a common price for a window*. A recogniser writes *£2 was a common price for a window*.
+
+1. What is the word error rate, after lower-casing and removing punctuation and currency signs?
+2. Is anything wrong with the row?
+3. What would you change so that the filter scores it fairly?
+
+::: {.callout-tip collapse="true"}
+## Worked answer
+
+1. The label has nine words: *two · pounds · was · a · common · price · for · a · window*. The recogniser's version has eight: *2 · was · a · common · price · for · a · window*. Replace *two* by *2* and delete *pounds*: two errors. $2 / 9 = 22\%$, which is over a 20% limit.
+2. No. The sound and the label agree exactly.
+3. Normalise both sides before comparing: write *£2* as *two pounds* (or the other way round) in both. Then the score is $0 / 9 = 0\%$. In the lab, the recogniser happened to write this row in words, so it scored 0% there. A filter that depends on which spelling a recogniser happens to choose is measuring the wrong thing.
+:::
+
+## What the rows leave us with
+
+A training pair is the end of a long chain of decisions: where to cut, what was said, how to spell it, which rows to trust, which to hold back. Each of them can put a fault into the data without leaving a mark, and a model will copy the fault.
+
+That is the material every method in this series learns from. The oldest methods used it most directly: they kept the recordings and glued pieces of them together. [Part 4](../how-machines-speak-before-deep-learning/index.qmd) asks how computers spoke before neural networks, and why a join can sound bad.
+
+A model can only be as right as its rows.
+
+{{< series-nav bottom >}}
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| label: cover
+#| include: false
+fig, ax = plt.subplots()
+ax.hist(seconds, bins=np.arange(1, 10.6, 0.1), color=hp.INK)
+ax.set_xlabel("length of a clip (seconds)", fontsize=13)
+ax.set_ylabel("clips", fontsize=13)
+ax.set_title("13,100 rows of one training set, measured", fontsize=17)
+ax.tick_params(labelsize=11)
+fig.tight_layout(pad=2)
+hp.save_cover(fig)
+```
