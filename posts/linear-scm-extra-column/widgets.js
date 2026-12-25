@@ -11,21 +11,25 @@ WK.mount("widget-two-jobs", function (root) {
     var d = LS_DATA[k], g = LS.sums(d.score, d.hours, d.school), e = LS.estimates(g), r = LS.slopeAt(g, e.theta);
     cases[k] = { d: d, g: g, e: e, r: r, mx: LS.mean(d.hours), my: LS.mean(d.score) };
   });
-  var state = { set: "B", split: false, inside: 1, outside: 1 };
+  var state = { set: "B", split: false, inside: 1.5, outside: 1.5 };
+  // over this range of slopes no miss is larger than 52, the full width of a bar
+  var LOW = 1, HIGH = 4.5, FULL = 52;
+  var halt = function () {};                     // stops the move that "Smallest miss" started
 
   var f = WK.frame({ title: "Find one slope for two comparisons",
     note: "The 500 students of the tables. A miss is the extra squared error, on top of what the best slope for that comparison leaves, in units of the students\u2019 own variance \u03c3\u00b2. Random effects adds up these two misses and makes the sum as small as it can." });
   root.appendChild(f.root);
   var world = WK.toggle({ label: "Which students", value: "B", options: [{ value: "A", label: "World A" }, { value: "B", label: "World B" }],
-    onchange: function (v) { state.set = v; build(); draw(); } });
+    onchange: function (v) { halt(); state.set = v; build(); draw(); } });
   var mode = WK.toggle({ label: "What the model may use", value: "one", options: [{ value: "one", label: "One slope" }, { value: "two", label: "Two slopes" }],
-    onchange: function (v) { state.split = v === "two"; if (!state.split) { state.outside = state.inside; } show(); draw(); } });
+    onchange: function (v) { halt(); state.split = v === "two"; if (!state.split) { state.outside = state.inside; } show(); draw(); } });
   var fmt = function (v) { return v.toFixed(2) + " points"; };
-  var sIn = WK.slider({ label: "slope", min: 0, max: 5, step: 0.01, value: 1, fmt: fmt, oninput: function (v) { state.inside = v; if (!state.split) state.outside = v; draw(); } });
-  var sOut = WK.slider({ label: "slope between schools, \u03b2\u2081 + \u03c0", min: 0, max: 5, step: 0.01, value: 1, fmt: fmt, oninput: function (v) { state.outside = v; draw(); } });
+  var sIn = WK.slider({ label: "slope", min: LOW, max: HIGH, step: 0.01, value: state.inside, fmt: fmt, oninput: function (v) { halt(); state.inside = v; if (!state.split) state.outside = v; draw(); } });
+  var sOut = WK.slider({ label: "slope between schools, \u03b2\u2081 + \u03c0", min: LOW, max: HIGH, step: 0.01, value: state.outside, fmt: fmt, oninput: function (v) { halt(); state.outside = v; draw(); } });
   var best = LD.button("Smallest miss", function () {
     var c = cases[state.set], a = [state.inside, state.outside], b = state.split ? [c.e.within, c.r.between] : [c.e.re, c.e.re];
-    LD.tween(500, function (t) {
+    halt();
+    halt = LD.tween(500, function (t) {
       state.inside = a[0] + t * (b[0] - a[0]); state.outside = a[1] + t * (b[1] - a[1]);
       sIn.set(state.inside, true); sOut.set(state.outside, true); draw();
     });
@@ -42,7 +46,7 @@ WK.mount("widget-two-jobs", function (root) {
     var value = el("strong", { style: { fontVariantNumeric: "tabular-nums" } });
     var e = el("div", { style: { padding: "0.2rem 0 0.5rem", fontSize: "0.86rem" } }, el("div", { style: { display: "flex", justifyContent: "space-between" } }, el("span", { text: words }), value),
       el("div", { style: { background: "var(--w-paper)", borderRadius: "5px", marginTop: "0.25rem" } }, fill));
-    return { root: e, set: function (v) { fill.style.width = Math.min(100, 100 * v / 40) + "%"; value.textContent = v.toFixed(1); } };
+    return { root: e, set: function (v) { fill.style.width = Math.min(100, 100 * v / FULL) + "%"; value.textContent = v.toFixed(1); } };
   }
   var missIn = meter("c6", "miss inside schools"), missOut = meter("c4", "miss between schools");
   var tIn = LD.tile({ label: "\u03b2\u2081, the slope inside schools" }), tPi = LD.tile({ label: "\u03c0, the extra slope of the averages" }), tSum = LD.tile({ label: "the two misses added" });

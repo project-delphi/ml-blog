@@ -26,13 +26,28 @@ WK.mount("widget-hidden-parent", function (root) {
   var ownHours = centred(luck[0]), ownScore = centred(luck[1], ownHours).map(function (z) { return 8 * z; });
 
   var state = { world: "A", alpha: 0, u: startU.slice() };
+  var HOURS = [0.5, 11.5], SCORES = [22, 82];   // the axes of the simulated worlds
+  /** The hidden number that school j shows: the one the reader set, held back where it
+   *  would take the school's diamond off the chart, out of the mouse's reach. */
+  function hidden(j) {
+    var u = Math.max(-24, Math.min(24, state.u[j]));
+    function hold(base, rate, axis, edge) {      // keeps base + rate * u on the axis
+      if (Math.abs(rate) < 1e-9) return;
+      var a = (axis[0] + edge - base) / rate, b = (axis[1] - edge - base) / rate;
+      u = Math.max(Math.min(a, b), Math.min(Math.max(a, b), u));
+    }
+    hold(6 + policy[j], state.alpha, HOURS, 0.3);
+    hold(40 + BETA * (6 + policy[j]), 1 + BETA * state.alpha, SCORES, 2);
+    return u;
+  }
   function students() {
     if (state.world === "real") {
       var d = LS_DATA.nels;
       return { x: d.hours, y: d.score, school: d.school };
     }
-    var x = school.map(function (j, k) { return 6 + state.alpha * state.u[j] + policy[j] + ownHours[k]; });
-    var y = school.map(function (j, k) { return 40 + BETA * x[k] + state.u[j] + ownScore[k]; });
+    var u = state.u.map(function (_, j) { return hidden(j); });
+    var x = school.map(function (j, k) { return 6 + state.alpha * u[j] + policy[j] + ownHours[k]; });
+    var y = school.map(function (j, k) { return 40 + BETA * x[k] + u[j] + ownScore[k]; });
     return { x: x, y: y, school: school };
   }
 
@@ -70,7 +85,7 @@ WK.mount("widget-hidden-parent", function (root) {
     var real = state.world === "real", d = students(), count = Math.max.apply(null, d.school) + 1;
     p = LD.plot(real ?
       { w: 520, h: 370, x: [-0.4, 10.4], y: [27, 78], xTicks: [0, 2, 4, 6, 8, 10], yTicks: [30, 40, 50, 60, 70], xLabel: "hours of maths homework a week", yLabel: "maths score", label: "Real students: homework against score" } :
-      { w: 520, h: 370, x: [0.5, 11.5], y: [22, 82], xTicks: [2, 4, 6, 8, 10], yTicks: [30, 40, 50, 60, 70, 80], xLabel: "study hours", yLabel: "score", label: "Twelve simulated schools: study hours against score" });
+      { w: 520, h: 370, x: HOURS, y: SCORES, xTicks: [2, 4, 6, 8, 10], yTicks: [30, 40, 50, 60, 70, 80], xLabel: "study hours", yLabel: "score", label: "Twelve simulated schools: study hours against score" });
     WK.clear(stage); stage.appendChild(p.svg);
     var shake = LS.rng(3);
     dots = d.x.map(function () {
@@ -99,14 +114,14 @@ WK.mount("widget-hidden-parent", function (root) {
     mark.style.pointerEvents = "none";
     p.over.appendChild(g);
     if (live) {
-      var set = function (u) { state.u[j] = Math.max(-24, Math.min(24, u)); worlds.set("own", true); draw(); };
+      var set = function (u) { state.u[j] = u; state.u[j] = hidden(j); worlds.set("own", true); draw(); };
       // the average score of a school is 40 + 2 (6 + alpha u + policy) + u
       WK.drag(grip, p.svg, { move: function (x, y) {
         set((p.sy.invert(y) - 40 - BETA * (6 + policy[j])) / (1 + BETA * state.alpha));
       } });
       grip.addEventListener("keydown", function (ev) {
         var step = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[ev.key];
-        if (step) { ev.preventDefault(); set(state.u[j] + step); }
+        if (step) { ev.preventDefault(); set(hidden(j) + step); }
       });
       grip.style.cursor = "ns-resize";
     }
@@ -133,7 +148,7 @@ WK.mount("widget-hidden-parent", function (root) {
     g.forEach(function (s, j) {
       LD.through(p, dashes[j], e.within, s.xm, s.ym, lo[j], hi[j]);
       LD.at(diamonds[j].g, p.sx(s.xm), p.sy(s.ym));
-      if (diamonds[j].grip) diamonds[j].grip.setAttribute("aria-valuenow", state.u[j].toFixed(1));
+      if (diamonds[j].grip) diamonds[j].grip.setAttribute("aria-valuenow", hidden(j).toFixed(1));
     });
     var mx = LS.mean(d.x), my = LS.mean(d.y), xs = g.map(function (s) { return s.xm; });
     var left = Math.min.apply(null, lo), right = Math.max.apply(null, hi);
