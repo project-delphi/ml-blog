@@ -29,6 +29,10 @@ const CSS = `
 .hms-tag[data-kind="toy"]{border-color:var(--w-c3);color:var(--w-c3)}
 .hms-tag[data-kind="sourced"]{border-color:var(--w-c5);color:var(--w-c5)}
 .hms-scroll{overflow-x:auto;max-width:100%}
+.hms-split{display:grid;grid-template-columns:minmax(240px,360px) 1fr;gap:1rem;align-items:start}
+@media (max-width:640px){.hms-split{grid-template-columns:1fr !important}}
+.hms-steps{font-size:.86rem;font-variant-numeric:tabular-nums;margin:0;padding-left:1.2rem}
+.hms-steps li{margin:.2rem 0}
 .hms-play{font:inherit;font-size:.78rem;padding:.05rem .5rem;border-radius:999px;border:1px solid var(--w-rule);background:var(--w-paper);color:var(--w-ink);cursor:pointer}
 .hms-play:focus-visible{outline:3px solid var(--w-accent);outline-offset:1px}
 .hms-table{border-collapse:collapse;font-size:.84rem;font-variant-numeric:tabular-nums;width:100%;margin:.6rem 0 0}

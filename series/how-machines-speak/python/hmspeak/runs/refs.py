@@ -375,6 +375,58 @@ def code_reference() -> dict:
     }
 
 
+def flow_reference() -> dict:
+    """Part 8's lab: the velocity on a grid, Euler endpoints for fixed noise, a simulation check."""
+    from hmspeak import flow as F
+
+    grid = []
+    for cond in "AB":
+        for tt in (0.0, 0.25, 0.5, 0.9, 1.0):
+            for m in [(-1.0, 0.5), (0.0, 0.0), (0.7, -0.3), (1.4, 0.9)]:
+                grid.append(
+                    {
+                        "cond": cond,
+                        "t": tt,
+                        "m": list(m),
+                        "v": F.velocity(np.array(m), tt, cond).tolist(),
+                    }
+                )
+    zs = [(-0.5, 0.3), (0.2, 0.01), (1.1, -0.8), (-1.3, -1.2), (0.0, 0.0)]
+    paths = [
+        {
+            "cond": cond,
+            "steps": n,
+            "z": list(z),
+            "end": F.euler(np.array(z), n, cond)[-1].tolist(),
+        }
+        for cond in "AB"
+        for n in (1, 2, 8, 32)
+        for z in zs
+    ]
+    sim, kept = F.monte_carlo_velocity(np.array([1.0, 0.5]), 0.6, "A")
+    return {
+        "spread": F.SPREAD,
+        "targets": {
+            k: {
+                "modes": v["modes"].tolist(),
+                "weights": v["weights"].tolist(),
+                **F.target_stats(k),
+            }
+            for k, v in F.TARGETS.items()
+        },
+        "grid": grid,
+        "paths": paths,
+        "simulation": {
+            "m": [1.0, 0.5],
+            "t": 0.6,
+            "cond": "A",
+            "mean": sim.tolist(),
+            "pairs": kept,
+            "formula": F.velocity(np.array([1.0, 0.5]), 0.6, "A").tolist(),
+        },
+    }
+
+
 def main() -> None:
     """Write every reference file."""
     _write("pcm.json", pcm_reference())
@@ -385,6 +437,7 @@ def main() -> None:
     _write("align.json", align_reference())
     _write("mix.json", mix_reference())
     _write("code.json", code_reference())
+    _write("flow.json", flow_reference())
 
 
 if __name__ == "__main__":

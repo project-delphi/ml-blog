@@ -14,10 +14,6 @@ const START = { stages: 2, fps: 12.5, books: 16, entries: 2048, tau: 1, truth: 0
 const FPS = [12.5, 25, 50, 75];
 const CSS = `
 .hms-plane{width:100%;max-width:360px;height:auto;display:block;touch-action:none;cursor:crosshair}
-.hms-split{display:grid;grid-template-columns:minmax(240px,360px) 1fr;gap:1rem;align-items:start}
-@media (max-width:640px){.hms-split{grid-template-columns:1fr}}
-.hms-steps{font-size:.86rem;font-variant-numeric:tabular-nums;margin:0;padding-left:1.2rem}
-.hms-steps li{margin:.2rem 0}
 .hms-bars{display:grid;grid-template-columns:auto 1fr auto;gap:.3rem .6rem;align-items:center;font-size:.86rem;font-variant-numeric:tabular-nums;margin:.4rem 0}
 .hms-bars .hms-bar{height:1.1rem;background:var(--w-surface);border:1px solid var(--w-rule);border-radius:4px;overflow:hidden}
 .hms-bars .hms-bar span{display:block;height:100%;background:var(--w-c5)}
