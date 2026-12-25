@@ -196,6 +196,25 @@ export function describe(key, n, p, o, f) {
   };
 }
 
+// Does the lab's formula for the mode, the value at floor((n + 1) p) heads, give the most likely
+// value? All in, every game with a tail ends at one and the same value, and that value can be the
+// most likely one although no single number of heads below n is.
+export function modeHolds(d, n, p) {
+  const h = d.k === 1 ? (p >= 0.5 ? 1 : 0) : Math.min(n, Math.floor((n + 1) * p + 1e-9));
+  const at = d.points.m.findIndex((m) => m >= h); // the point that h heads belong to
+  return d.at.modes.includes(at);
+}
+
+// Does the formula in letters of this row hold? It can fail only all in. There the log of a tail is
+// −∞, so a variable that is a log has no spread and no shape, and the mode can fail as above. The lab
+// dims a formula that does not hold.
+const NO_LOG = new Set(["variance", "sd", "skew", "kurt", "atMean"]);
+export function lettersHold(key, row, d, n, p, f) {
+  if (f < 1) return true;
+  if (row === "mode") return modeHolds(d, n, p);
+  return !(varOf(key).log && NO_LOG.has(row));
+}
+
 // --- how the lab prints a number ----------------------------------------------------------------
 
 // A value of the variable, with its unit: "×7.491", "$187.3", "0.0201", "60", "−∞".
@@ -220,8 +239,10 @@ export function rows(key, n, p, o, f) {
   const spec = varOf(key);
   const val = (s) => fmtValue(key, s);
   const some = d.support.count === 1 ? "1 value" : `${d.support.count.toLocaleString("en-US")} values`;
-  const share = (v) => (v > 1 - 1e-12 ? "1" : v >= 0.9995 ? "more than 0.999" : v >= 0.995 ? v.toFixed(3) : v >= 0.01 ? v.toFixed(2) : fmtNumber(v));
+  // only a variable with a single value is certain, however close to 1 the largest chance is
+  const share = (v) => (d.support.count === 1 ? "1" : v >= 0.9995 ? "more than 0.999" : v >= 0.995 ? v.toFixed(3) : v >= 0.01 ? v.toFixed(2) : fmtNumber(v));
   const tie = d.modes.length > 1;
+  const why = lettersHold(key, "mode", d, n, p, f) ? "" : ". All in, every game with a tail ends here, so the formula in letters fails";
   const noLog = spec.log && f >= 1;
   return {
     d,
@@ -229,16 +250,16 @@ export function rows(key, n, p, o, f) {
       { key: "support", name: "Support", value: d.support.count === 1 ? val(d.support.min) : `${val(d.support.min)} to ${val(d.support.max)}`, words: `the values that it can take: ${some}` },
       { key: "mean", name: "Mean", value: val(d.mean), words: noLog ? "a single tail leaves nothing, and the log of nothing is −∞" : "the average over every way that the tosses can land" },
       { key: "median", name: "Median", value: val(d.median), words: "half of all games end at this value or below it: the gambler in the middle" },
-      { key: "mode", name: "Mode", value: d.modes.map(val).join(" and "), words: tie ? `the most likely values, which tie: the chance of each is ${share(d.modeChance)}` : `the most likely value: its chance is ${share(d.modeChance)}` },
+      { key: "mode", name: "Mode", value: d.modes.map(val).join(" and "), words: tie ? `the most likely values, which tie: the chance of each is ${share(d.modeChance)}` : `the most likely value: its chance is ${share(d.modeChance)}${why}` },
       { key: "quartiles", name: "Quartiles", value: `${val(d.q1)} and ${val(d.q3)}`, words: "a quarter of all games end at the first or below it, and three quarters at the second or below it" },
-      { key: "iqr", name: "Interquartile range", value: spec.unit === "×" ? fmtPure(d.iqr) : val(d.iqr), words: "the second quartile less the first: the width of the middle half" },
+      { key: "iqr", name: "Interquartile range", value: spec.unit === "×" ? fmtPure(d.iqr) : val(d.iqr), words: d.iqr === null ? "none: both quartiles are −∞" : "the second quartile less the first: the width of the middle half" },
       { key: "variance", name: "Variance", value: fmtPure(d.variance), words: noLog ? "none: the mean is −∞" : "the mean of the squared distance from the mean, in squared units" },
-      { key: "sd", name: "Standard deviation", value: spec.unit === "×" ? fmtPure(d.sd) : val(d.sd), words: "the square root of the variance: the usual distance from the mean" },
+      { key: "sd", name: "Standard deviation", value: spec.unit === "×" ? fmtPure(d.sd) : val(d.sd), words: noLog ? "none: the mean is −∞" : "the square root of the variance: the usual distance from the mean" },
       { key: "cv", name: "Coefficient of variation", value: fmtPure(d.cv), words: spec.log ? "not used for a variable that can be negative" : "the standard deviation divided by the mean" },
       { key: "skew", name: "Skewness", value: fmtPure(d.skew), words: d.skew === null ? (noLog ? "none: the mean is −∞" : "none: it needs a spread") : "the mean of the cubed distance from the mean, counted in standard deviations: 0 for a balanced shape, above 0 when the long tail is on the right" },
       { key: "kurt", name: "Kurtosis", value: fmtPure(d.kurt), words: d.kurt === null ? (noLog ? "none: the mean is −∞" : "none: it needs a spread") : "the mean of the fourth power of that distance: 3 for a bell curve, and more when rare values far from the mean carry the variance" },
       { key: "atMean", name: "Chance of the mean or more", value: fmtChance(d.atMean), words: noLog ? "every game: the mean is −∞, and no game ends below that" : "the share of all games that end at the mean or above it" },
-    ],
+    ].map((row) => ({ ...row, holds: lettersHold(key, row.key, d, n, p, f) })),
   };
 }
 
