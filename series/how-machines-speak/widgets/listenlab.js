@@ -216,6 +216,7 @@ export function listenLab({ audio = {} } = {}) {
     if (device) line(`Your sound device runs at ${K.fmtInt(device)} samples a second, so the browser converted ${A.fs === device && B.fs === device ? "neither file" : A.fs === device || B.fs === device ? "one of the files" : "both files"} on the way out.`);
     if (p.kind === "systems") {
       line(`A recogniser heard A as “${A.heard}” (${errorsOf(A)}) and B as “${B.heard}” (${errorsOf(B)}).`);
+      line("What differed besides the model: the voice (Piper's was trained on one reader's audiobooks, Kokoro's is one of the voices it ships with), the sample rate, the level the files were stored at, and the front end that turned the text into the sounds below. A vote is for the whole package.");
       line(`Sounds A worked from: ${A.said}`, "hms-ipa");
       line(`Sounds B worked from: ${B.said}`, "hms-ipa");
     } else {
