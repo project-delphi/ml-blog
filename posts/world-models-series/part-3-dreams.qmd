@@ -1,0 +1,122 @@
+---
+title: "Can an Agent Learn in Its Dreams?"
+subtitle: "World Models · Part 3 · Training and testing a controller"
+description: "Optimise a controller inside a fitted simulator. Test the winning policy on a motor with an overload cut-out."
+author: "Ravi Kalia"
+date: "2026-12-25"
+categories: [machine-learning, world-models, deep-learning]
+image: "./transfer.png"
+jupyter: world-models-series-blog
+format: html
+code-fold: false
+toc: true
+number-sections: true
+resources: [widgets.js]
+---
+
+![The best controller in the simulator incurs the largest cost on the motor.](./transfer.png)
+
+Can we choose a controller using only simulated trips and trust it on the motor that supplied the data?
+
+Ha and Schmidhuber trained a controller inside a learned environment and transferred it to the original task. In their *World Models* experiment a controller could exploit flaws in the simulation. We can reproduce that failure with three motor commands and a fourth that the model has never seen.
+
+## The original transfer experiment
+
+In the racing experiment the controller learned by driving in the original simulator. In a second task, *DoomTakeCover*, the researchers had a different option. The agent had to survive for as many ticks as possible. If the model could predict when an episode ended as well as the next visual code, it could score a controller by counting simulated ticks.
+
+The controller chose a move, the recurrent network sampled a new code and a termination signal, and the controller acted again until the episode ended. The researchers then tested the resulting policy in the original game. At low sampling temperatures the model could omit incoming fireballs, making survival in the learned environment misleadingly easy.
+
+Our motor experiment replaces a missing hazard with a missing cut-out. It reduces a simulated episode to one action so we can list every score.
+
+## Calibration range
+
+We simulate a loading cart with an overload cut-out. A command $u$ moves the cart $u$ metres up to and including 2. A larger command trips the cut-out and the cart stays at the origin. Reset the motor between trials.
+
+We hide that rule from the learner. It sees the three calibration pairs $(0,0),(1,1),(2,2)$ and fits displacement as a constant times the command.
+
+```{python}
+import numpy as np
+
+def motor(u):
+    return np.where(u <= 2, u, 0)
+
+commands = np.arange(3)
+observed = motor(commands)
+gain = (commands @ observed) / (commands @ commands)
+
+def dream(u):
+    return gain * u
+
+print("Calibration errors", dream(commands) - observed)
+```
+
+Every residual is zero. A motor that moves three metres at command 3 would have produced the same calibration log. We cannot identify the cut-out from these observations.
+
+## Policy search in the model
+
+Choose a loading bay $g$ uniformly from 1, 2 and 3 metres. A policy sends the requested distance up to a cap $c$.
+
+$$
+u_c(g)=\min(g,c),\qquad
+J(c)=\frac13\sum_{g=1}^{3}\left(\hat p(u_c(g))-g\right)^2.
+$$
+
+The controller has one adjustable parameter. Training means picking the cap with the lowest predicted mean squared error. The search never calls the motor.
+
+```{python}
+goals = np.arange(1, 4)
+def cost(environment, cap):
+    u = np.minimum(goals, cap)
+    return np.mean((environment(u) - goals)**2)
+
+caps = [1, 2, 3]
+chosen = min(caps, key=lambda c: cost(dream, c))
+print("Chosen cap", chosen)
+for c in caps:
+    print(c, "predicted", round(cost(dream, c), 3),
+          "observed", round(cost(motor, c), 3))
+assert chosen == 3 and cost(motor, chosen) == 3
+```
+
+Cap 3 wins in the model. At bay 3 the motor delivers 0 metres. That one miss costs $3^2=9$, or 3 averaged over the bays. Cap 2 pays $1/3$ on the motor.
+
+::: {#wm-transfer}
+:::
+
+```{=html}
+<script src="widgets.js"></script>
+```
+
+Select cap 2 and compare the third trip. The model and motor agree. Increase the cap to 3. Only one command changes, and the ranking reverses.
+
+## One additional observation
+
+Suppose a test engineer records the outcome of command 3 on a bench. We can now replace the linear extrapolation with a table covering all allowed commands.
+
+```{python}
+responses = np.append(observed, motor(3))
+def revised(u):
+    return responses[u]
+
+new_cap = min(caps, key=lambda c: cost(revised, c))
+print("Revised cap", new_cap, "test cost", round(cost(motor, new_cap), 3))
+assert new_cap == 2
+```
+
+A table with four entries can represent the jump at 3. Refitting the original straight line would give a slope of $5/14$. It would now underestimate even the two commands the old model got right.
+
+## Transfer checks
+
+- Measure prediction error on the actions the trained policy selects. Calibration error gives no weight to command 3.
+- Compare the policy with a rule restricted to observed commands. Here that restriction happens to select the best cap.
+- Test in the original environment after selecting the controller. In this example the original environment is the synthetic motor rule.
+
+Ha and Schmidhuber varied the randomness of their learned simulator during training. Too little randomness could suppress a hazard. Adding noise to our fitted line would still give us no evidence of a cut-out. The extra observation answers a different question.
+
+[Series guide](index.qmd) · [Previous](part-2a-mixtures.qmd) · [Next · Planning with PlaNet, Learning with Dreamer](part-4-imagination.qmd)
+
+Optimisation. Finds. Model. Errors. Test. The. Winning. Policy.
+
+## References
+
+- Ha and Schmidhuber (2018), [World Models, learning inside a dream](https://worldmodels.github.io/).

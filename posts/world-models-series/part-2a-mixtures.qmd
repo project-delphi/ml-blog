@@ -1,0 +1,125 @@
+---
+title: "Why Predict a Distribution?"
+subtitle: "World Models · Part 2A · Conditional mixture densities"
+description: "Train a network to assign probabilities to two possible landings. Compare its density with a point forecast."
+author: "Ravi Kalia"
+date: "2026-12-25"
+categories: [machine-learning, world-models, deep-learning]
+image: "./mixture.png"
+jupyter: world-models-series-blog
+format: html
+code-fold: false
+toc: true
+number-sections: true
+resources: [widgets.js]
+---
+
+![Two peaks in a distribution of landings with the mean between them.](./mixture.png)
+
+A cart reaches a fork. Predicting the average landing puts it over the gap between two tracks. How can we predict the chance of reaching either track?
+
+We simulate a switch with two exits centred at $-2$ and $+2$ metres. A sensor gives a noisy clue about the switch. A catcher can occupy one exit per trial. A forecast in the gap wastes the catch.
+
+## Two possible landings
+
+With equal traffic on the two tracks and no measurement noise, a point prediction $m$ has expected squared error
+
+$$
+\tfrac12(-2-m)^2+\tfrac12(2-m)^2=4+m^2.
+$$
+
+The best answer under this loss is 0. It misses both tracks. The mean solves the squared-error problem. Catching the cart requires a different calculation.
+
+Add independent Gaussian measurement noise with standard deviation $0.4$ metres. Write $\phi_\sigma(y-\mu)$ for the density of a reading $y$ around centre $\mu$. Let $p$ be the chance of taking the right exit.
+
+$$
+f(y)=(1-p)\phi_{0.4}(y+2)+p\phi_{0.4}(y-2).
+$$
+
+::: {#wm-mixture}
+:::
+
+```{=html}
+<script src="widgets.js"></script>
+```
+
+Move **Right exit probability** from 0.50 to 0.75. The mean $4p-2$ moves from 0 to 1. The exit centres stay fixed. A catcher that chooses the right track now covers three quarters of the traffic on average.
+
+## A mixture density network
+
+Bishop's mixture density network uses the output of a neural network to set the parameters of a distribution. Ha and Schmidhuber use a recurrent version to predict the next visual code.
+
+For the switch, one neuron will do. The sensor reads $x=-1$ or $+1$. The neuron predicts a mixing weight $p=\operatorname{sigmoid}(wx)$. We fix the track centres and measurement noise from calibration.
+
+Generate 20 trials for each sensor reading. For $x=-1$, five carts go right. For $x=+1$, fifteen go right. Add measurement noise and give the fit only the sensor and the measured landing.
+
+```{python}
+import numpy as np
+
+rng = np.random.default_rng(7)
+x = np.repeat([-1., 1.], 20)
+right = np.arange(40) % 20 < np.where(x < 0, 5, 15)
+y = np.where(right, 2., -2.) + rng.normal(0, 0.4, len(x))
+
+def density(centre):
+    return np.exp(-0.5*((y-centre)/0.4)**2) / (0.4*np.sqrt(2*np.pi))
+
+left_pdf, right_pdf = density(-2), density(2)
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+```
+
+## One update by hand
+
+Fit $w$ by minimising the mean negative log density of the observed landings. A very small density at a measured landing carries a large penalty.
+
+After observing $y$, the share of its density attributed to the right track is
+
+$$
+q=\frac{p\phi_{0.4}(y-2)}{f(y)}.
+$$
+
+Differentiate $-\log f(y)$ using $dp/dw=xp(1-p)$. The two density terms combine to give $x(p-q)$. This lets an ambiguous observation contribute a fraction of a vote.
+
+- Start at $w=0$, so $p=0.5$.
+- A reading near $+2$ gives $q$ close to 1. If $x=+1$, the derivative is about $-0.5$.
+- Subtracting the derivative increases the chance of a right exit when the sensor is positive.
+
+```{python}
+w = 0.
+for step in range(101):
+    p = sigmoid(w*x)
+    f = (1-p)*left_pdf + p*right_pdf
+    q = p*right_pdf / f
+    if step in (0, 1, 100):
+        print(step, "weight", round(w, 4), "loss", round(-np.log(f).mean(), 4))
+    if step < 100:
+        w -= np.mean(x*(p-q))
+
+chances = sigmoid(w*np.array([-1, 0, 1]))
+print("Right exit", chances.round(3))
+assert np.allclose(chances, [0.25, 0.5, 0.75], atol=0.001)
+```
+
+The fitted weight is about $\log 3$. A positive reading gives odds of three to one. The prediction at $x=0$ comes from the choice to omit a bias term. We collected no trials at 0.
+
+## Sampling a future
+
+For a rollout, draw an exit using its probability, then draw a position around that exit. We can check how often the generated switch takes the right branch.
+
+```{python}
+branch = rng.random(10000) < chances[2]
+sample = np.where(branch, 2., -2.) + rng.normal(0, 0.4, len(branch))
+print("Right fraction and mean position", np.round([branch.mean(), sample.mean()], 3))
+```
+
+The sample sends 74.6% of carts right and has a mean position of 0.985 metres. To simulate one trip we keep one draw. To estimate the chance of catching the cart we count successful trips.
+
+[Series guide](index.qmd) · [Previous](part-2-from-scratch.qmd) · [Next · Can an Agent Learn in Its Dreams?](part-3-dreams.qmd)
+
+Means. Minimise. Squared. Error. Mixtures. Keep. Exits. Separate.
+
+## References
+
+- Bishop (1994), [Mixture Density Networks](https://www.microsoft.com/en-us/research/publication/mixture-density-networks/).
+- Ha and Schmidhuber (2018), [World Models, memory model](https://worldmodels.github.io/).
