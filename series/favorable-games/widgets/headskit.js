@@ -19,6 +19,7 @@ export const BELIEFS = [0.55, 0.6, 0.7]; // g: the chance of heads that you beli
 export const TRUTHS = [0.4, 0.5, 0.55, 0.6, 0.65, 0.7]; // p: the chance of heads of the coin that is tossed
 export const BARS = [10, 20, 100]; // r: how many times your money the learner must hold
 export const SDS = 2; // the other rule: the count of heads is this many standard deviations from the middle
+export const FLOOR = 0.01; // the lowest lead that the picture draws: within TOSSES the learner never falls below it
 
 // The log of the learner's money over yours, after h heads in n tosses.
 export const logLead = (n, h, g) => -Math.log(n + 1) - logBinomPmf(n, h, g);
@@ -146,13 +147,29 @@ export function fmtIn100(v) {
   const x = 100 * v;
   if (x >= 100 - 1e-9) return "100";
   if (x >= 99.95) return "more than 99.9";
-  if (x >= 99.5) return (Math.floor(10 * x) / 10).toFixed(1);
+  if (x >= 99.5) return x.toFixed(1);
   if (x >= 9.95) return String(Math.round(x));
   if (x < 0.05) return "fewer than 0.1";
   return String(Number(x.toFixed(1)));
 }
 // The learner's lead: "×0.46", "×22.3", "×1,940", "×3.1 × 10⁷".
 const SUP = { "-": "⁻", 0: "⁰", 1: "¹", 2: "²", 3: "³", 4: "⁴", 5: "⁵", 6: "⁶", 7: "⁷", 8: "⁸", 9: "⁹" };
+// a whole number as raised digits: -11 becomes ⁻¹¹
+export const raised = (e) =>
+  String(e)
+    .split("")
+    .map((c) => SUP[c])
+    .join("");
+// A small number in two digits, as 1.0 × 10⁻¹¹.
+export function fmtTiny(v) {
+  let e = Math.floor(Math.log10(v));
+  let m = v / Math.pow(10, e);
+  if (m >= 9.95) {
+    m = 1;
+    e += 1;
+  }
+  return `${m.toFixed(1)} × 10${raised(e)}`;
+}
 export function fmtLeadOf(log) {
   const x = Math.exp(log);
   if (log > Math.log(1e6)) {
@@ -162,10 +179,7 @@ export function fmtLeadOf(log) {
       m = 1;
       e += 1;
     }
-    return `×${m.toFixed(1)} × 10${String(e)
-      .split("")
-      .map((c) => SUP[c])
-      .join("")}`;
+    return `×${m.toFixed(1)} × 10${raised(e)}`;
   }
   if (x >= 100) return `×${Math.round(x).toLocaleString("en-US")}`;
   if (x >= 10) return `×${x.toFixed(1)}`;

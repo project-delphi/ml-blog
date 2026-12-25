@@ -11,7 +11,7 @@
 // other rule: the count of heads two standard deviations from the middle.
 // It needs the widget kit (window.WK), which every page of the series loads.
 
-import { TOSSES, GAMES, BELIEFS, TRUTHS, BARS, SDS, logLead, sdsOff, games, summary, fmtIn100, fmtLeadOf } from "./headskit.js";
+import { TOSSES, GAMES, BELIEFS, TRUTHS, BARS, SDS, FLOOR, logLead, sdsOff, games, summary, fmtIn100, fmtLeadOf, fmtTiny } from "./headskit.js";
 import { logBinomPmf, coinGrowth } from "./favkit.js";
 
 const W = 720;
@@ -47,7 +47,7 @@ const two = (v) => v.toFixed(2);
 const times = (bar) => `${bar} times`;
 const signed = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(4);
 // a small chance, as the page writes it: 0.0215, 0.00044
-const small = (v) => (v >= 0.01 ? v.toFixed(4) : v >= 0.0001 ? v.toFixed(5) : v.toExponential(1).replace("e-", " × 10^−"));
+const small = (v) => (v >= 0.01 ? v.toFixed(4) : v >= 0.0001 ? v.toFixed(5) : fmtTiny(v));
 // the tosses at which a path gets a point: all of the first 40, then every fourth, and the last one
 function grid(last) {
   const out = [];
@@ -149,7 +149,7 @@ export function headsLab({ g = 0.6, p = 0.6, bar = 20, view = "lead", toss = 100
     const right = sum.right;
     const parts = [
       right
-        ? `You are right about the coin. So you are the Kelly gambler, and at most ${fmtIn100(sum.bound)} games in 100 may ever see the learner ${times(bar)} ahead.`
+        ? `You are right about the coin. So you are the Kelly gambler, and at most ${fmtIn100(sum.bound)} ${fmtIn100(sum.bound) === "1" ? "game" : "games"} in 100 may ever see the learner ${times(bar)} ahead.`
         : `You stake ${Math.round(100 * stake)}% as if the coin landed heads ${Math.round(100 * g)}% of the time, and it lands heads ${Math.round(100 * p)}% of the time.`,
       view === "lead"
         ? `The picture draws the learner's money over yours, on a log scale. The dashed line is the bar, ${times(bar)} your money.`
@@ -175,13 +175,23 @@ export function headsLab({ g = 0.6, p = 0.6, bar = 20, view = "lead", toss = 100
     const lead = logLead(toss, h, g);
     const off = sdsOff(toss, h, g);
     const stoppedAt = me.byLearner;
+    // the slider may stand before the stop, on it, or after it
+    const playedOn = stoppedAt > 0 && toss > stoppedAt;
+    const atStop = stoppedAt ? `${fmtLeadOf(logLead(stoppedAt, me.heads[stoppedAt], g)).slice(1)} times` : "";
+    const verdict = !stoppedAt
+      ? "The learner's test has not stopped this game."
+      : toss < stoppedAt
+        ? `The learner's test stops this game later, at toss ${stoppedAt.toLocaleString("en-US")}.`
+        : toss === stoppedAt
+          ? "Here the learner's test stops this game."
+          : `The learner's test stopped this game at toss ${stoppedAt.toLocaleString("en-US")}, when the learner held ${atStop} your money.`;
     WK.clear(yours);
     yours.append(
-      WK.el("b", { text: `Your game after toss ${toss.toLocaleString("en-US")}: ${h.toLocaleString("en-US")} heads. ` }),
+      WK.el("b", { text: `Your game after toss ${toss.toLocaleString("en-US")}${playedOn ? ", had you played on" : ""}: ${h.toLocaleString("en-US")} heads. ` }),
       `On the coin that you believe in, exactly ${h.toLocaleString("en-US")} heads in ${toss.toLocaleString("en-US")} tosses has the chance ${small(chance)}. Times ${(toss + 1).toLocaleString("en-US")}, that is ${small2((toss + 1) * chance)}. So the learner holds `,
       WK.el("b", { text: `${fmtLeadOf(lead).slice(1)} times` }),
       ` your money. The count is ${Math.abs(off).toFixed(2)} standard deviations ${off < 0 ? "below" : "above"} the count that you expect. `,
-      stoppedAt ? `The learner's test stopped this game at toss ${stoppedAt.toLocaleString("en-US")}.` : "The learner's test has not stopped this game.",
+      verdict,
     );
 
     paint(all, sum);
@@ -197,7 +207,7 @@ export function headsLab({ g = 0.6, p = 0.6, bar = 20, view = "lead", toss = 100
     };
   }
   // the product (n + 1) × chance, as the page writes it
-  const small2 = (v) => (v >= 10 ? v.toFixed(1) : v >= 0.1 ? v.toFixed(2) : v >= 0.001 ? v.toFixed(4) : v.toExponential(1).replace("e-", " × 10^−"));
+  const small2 = (v) => (v >= 10 ? v.toFixed(1) : v >= 0.1 ? v.toFixed(2) : v >= 0.001 ? v.toFixed(4) : fmtTiny(v));
 
   function paint(all) {
     const { g, bar, view, toss } = state;
@@ -205,7 +215,7 @@ export function headsLab({ g = 0.6, p = 0.6, bar = 20, view = "lead", toss = 100
     const text = (px, py, s, anchor = "middle", fill = "muted", size = 12) => chart.appendChild(WK.h("text", { x: px, y: py, "text-anchor": anchor, "font-size": size, fill }, s));
     const x = WK.lin([0, TOSSES], [L, W - R]);
     const lead10 = Math.log10(bar);
-    const [lo, hi] = view === "lead" ? [-3, lead10 + 0.7] : [-5, 5];
+    const [lo, hi] = view === "lead" ? [Math.log10(FLOOR), lead10 + 0.7] : [-5, 5];
     const y = WK.lin([lo, hi], [H - B, T]);
     const clamp = (v) => Math.max(lo, Math.min(hi, v));
     const valueAt = view === "lead" ? (n, h) => (n === 0 ? 0 : logLead(n, h, g) / Math.LN10) : (n, h) => (n === 0 ? 0 : sdsOff(n, h, g));

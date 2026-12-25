@@ -175,8 +175,17 @@ for (const g of K.BELIEFS)
     ok(far[5000] <= 1 / bar && far[5000] > 0.6 / bar, `g = ${g}, bar ${bar}: within 5,000 tosses of the coin that you believe in, the learner's test stops ${(100 * far[5000]).toFixed(2)} games in 100, under the ceiling of ${100 / bar}`);
   }
 
+// --- the picture's axis holds every line: within the lab's tosses the learner never falls below the floor ----
+for (const g of K.BELIEFS) {
+  let lowest = Infinity;
+  for (let n = 1; n <= K.TOSSES; n++) for (let h = 0; h <= n; h++) lowest = Math.min(lowest, K.logLead(n, h, g));
+  ok(Math.exp(lowest) > K.FLOOR, `g = ${g}: the learner never holds less than ${K.FLOOR} times your money within ${K.TOSSES} tosses (${Math.exp(lowest)})`);
+}
+ok(K.fmtIn100(0.99898) === "99.9" && K.fmtIn100(0.9951) === "99.5" && K.fmtIn100(0.99949) === "99.9", "games in 100 are rounded, not cut, between 99.5 and 99.95");
+
 // --- how the kit prints ---------------------------------------------------------------------------------
 ok(K.fmtIn100(0.0362) === "3.6" && K.fmtIn100(0.496) === "50" && K.fmtIn100(0.999) === "99.9" && K.fmtIn100(0.99996) === "more than 99.9" && K.fmtIn100(1) === "100" && K.fmtIn100(0.05) === "5" && K.fmtIn100(0.0004) === "fewer than 0.1", "games in 100, as the tiles print them");
+ok(K.fmtTiny(1.04e-11) === "1.0 × 10⁻¹¹" && K.fmtTiny(9.97e-12) === "1.0 × 10⁻¹¹" && K.fmtTiny(1.6e-93) === "1.6 × 10⁻⁹³" && K.raised(-11) === "⁻¹¹", "a tiny chance, as the lab prints it");
 ok(K.fmtLeadOf(Math.log(0.4608)) === "×0.46" && K.fmtLeadOf(Math.log(22.29)) === "×22.3" && K.fmtLeadOf(Math.log(1940.2)) === "×1,940" && K.fmtLeadOf(Math.log(0.0388)) === "×0.039" && K.fmtLeadOf(Math.log(3.14e7)) === "×3.1 × 10⁷", "the learner's lead, as the lab prints it");
 
 // --- what the page writes -------------------------------------------------------------------------------
@@ -234,6 +243,20 @@ for (const g of K.BELIEFS)
     ok(fine, `g = ${g}, coin ${p}: a higher bar never stops more games by any toss`);
   }
 says("With 100 in its place you are stopped wrongly in at most 1 game in 100, and you wait longer for the test to speak.");
+// whose money: the ceiling belongs to Kelly's full stake. A gambler who is right and stakes half of it is passed by the learner.
+{
+  const g = 0.6;
+  const full = 2 * g - 1;
+  const half = full / 2;
+  // the log of what the full stake holds over the half stake, after h heads in n tosses
+  const over = (n, h) => h * (Math.log1p(full) - Math.log1p(half)) + (n - h) * (Math.log1p(-full) - Math.log1p(-half));
+  const passed = K.stoppedBy(g, (n, h) => K.logLead(n, h, g) + over(n, h) >= Math.log(20) - 1e-12, 1000);
+  ok(near(half, 0.1, 1e-12) && Math.round(100 * passed[1000]) === 52 && passed[1000] > 10 * sum(g, g).learnerEnd, `right about the 60% coin at a stake of 10%: the learner holds 20 times that money in 52 games in 100 within 1,000 tosses (${passed[1000]})`);
+  ok(coinGrowth(half, g) < coinGrowth(full, g), "at half the stake you grow more slowly than at Kelly's stake, which is the learner's rate in the long run");
+  says("Within 1,000 tosses the learner holds 20 times *your* money in 52 games in 100, though your number is right.");
+  says("**\"Your money\" is the money of Kelly's full stake.**");
+  says("it compares the learner with a gambler on paper who stakes the whole 20%, and not with you");
+}
 // the table of stopping counts for a belief of 60%
 {
   const rows = [
@@ -294,7 +317,10 @@ says("With 100 in its place you are stopped wrongly in at most 1 game in 100, an
   ok(Math.round(100 * loss) === 2, `step 3: at 20% on the fair coin the gambler in the middle loses 2% a toss (${loss})`);
   says("the gambler in the middle loses 2% of their money with every toss");
   ok(sum(0.6, 0.55).learnerHalf === 937, "step 4: on the 55% coin the test needs 937 tosses to stop half of all games");
-  says("Now the test needs 937 tosses before it has stopped half of all games.");
+  says("Now the test needs 937 tosses before it has stopped half of all games. Your own game happens to be an early one: it is stopped at toss 19, and the next of the hundred only at toss 45.");
+  const stops55 = K.games(0.6, 0.55, 20).map((x) => x.byLearner);
+  const sorted55 = stops55.filter(Boolean).sort((a, b) => a - b);
+  ok(stops55[0] === 19 && sorted55[0] === 19 && sorted55[1] === 45, `step 4: your game is the first to be stopped, at toss 19, and the next is at toss 45 (${sorted55.slice(0, 3)})`);
   // what the test can't do
   ok(near(2 * 0.55 - 1, 0.1, 1e-12) && coinGrowth(0.2, 0.55) <= 0 && coinGrowth(0.2, 0.55) > -0.0002 && coinGrowth(0.1, 0.55) > 0.005, "on a 55% coin Kelly stakes 10%, and at 20% the gambler in the middle does not grow");
   says("on a 55% coin Kelly stakes 10%, and at your 20% the gambler in the middle no longer grows at all");
