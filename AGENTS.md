@@ -66,7 +66,7 @@ numbers intact; it is not the point of the repo.
   rewrites hundreds of unrelated files into your diff. The installed hooks run on staged
   files only, which is the safe scope.
 
-The first two are enforced by `PreToolUse` hooks on `Bash` (`.claude/hooks/`).
+The rules on `main` and on bare `python`/`pip` are enforced by `PreToolUse` hooks on `Bash` (`.claude/hooks/`).
 
 ## Worktrees
 
@@ -76,7 +76,7 @@ part of the main checkout's Quarto project and gets rendered with it.
 ```bash
 # from the main checkout
 git fetch origin
-git worktree add -b <branch> ../ml-blog-wt-<name> origin/main
+git worktree add --no-track -b <branch> ../ml-blog-wt-<name> origin/main
 ln -s "$PWD/.venv" ../ml-blog-wt-<name>/.venv    # the make targets need it
 ```
 
@@ -145,7 +145,8 @@ Start in a [worktree](#worktrees).
 on its own line, after the summary and caveats. One link per reply.
 
 **Once merged**, stop the preview servers this repo started, confirm nothing survives,
-and say so. Match on working directory: other Quarto projects on this machine run their
+and say so. Run the loop from the worktree, before you remove it: it only sees servers
+started under the current directory. Match on working directory: other Quarto projects on this machine run their
 own previews, and a static server started as `cd docs && …` has no `docs` in its
 command line.
 
