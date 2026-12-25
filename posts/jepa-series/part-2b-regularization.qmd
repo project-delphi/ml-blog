@@ -1,0 +1,207 @@
+---
+title: "When Every Image Gets the Same Vector"
+subtitle: "JEPA, Part 2B · Distribution collapse, covariance and regularisation"
+description: "Make four embeddings shrink to a point or fall on a line. Compute three loss terms, then check the trained handwriting encoder."
+author: "Ravi Kalia"
+date: "2026-12-24"
+categories: [machine-learning, jepa, deep-learning]
+image: "./collapse.png"
+jupyter: jepa-series-blog
+format: html
+code-fold: false
+toc: true
+number-sections: true
+---
+
+![The same four examples occupy a square, a line or one point after encoding.](./collapse.png)
+
+Can a model lower its loss by forgetting every difference between its inputs? We can test this by giving it four different pictures and watching where their vectors land.
+
+[Series guide](index.qmd) · [Change the distribution](#play-distribution) · [Test stop-gradient and EMA](part-3-collapse-and-vjepa.qmd#play-collapse)
+
+## What collapses?
+
+Imagine taking one hidden patch position, say patch 5, from every handwritten digit in [Part 2](part-2-jepa-from-scratch.qmd). The encoder produces 16 numbers per patch. Put one digit per row in a matrix $Z$.
+
+Pick a row at random. The possible vectors and how often they occur form the **empirical distribution** of embeddings. The input images can remain perfectly varied while their embeddings collapse.
+
+- **Complete collapse.** Every row equals a constant $b$. For raw targets, a predictor that always returns $b$ has zero error. Part 2 standardises targets, so constant targets become zero and a zero predictor wins. It cannot tell two digits apart.
+- [**Dimensional collapse**](https://arxiv.org/abs/2110.09348). Rows differ, but some coordinates carry redundant information. For example, every pair $(u,u)$ lies on one line. Two varying numbers give us one direction of variation.
+- **A useful omission.** Ignoring camera noise may help recognition. We need a separate task to judge whether the missing information matters.
+
+::: {.callout-warning title="Compare different inputs at the same location"}
+A network can learn a different constant for every patch position. Pool all positions and we see plenty of variation. Compare the same patch across images and we find none. Vary the images while holding the request fixed.
+:::
+
+## A distribution we can calculate
+
+Make four synthetic two-pixel pictures, one for every on/off combination. Represent off by $-a$ and on by $a$, with $a=\sqrt{3}/2$. This choice gives both columns sample variance 1. A second exposure dims every value to 80%.
+
+Let a linear encoder map each **row** $x$ to $xW$. Its first output keeps the first pixel. Its second can copy the first pixel or use the second. A scale $s$ shrinks both.
+
+$$
+W=s\begin{bmatrix}1&r\\0&\sqrt{1-r^2}\end{bmatrix}.
+$$
+
+For $Z=XW$, subtract each column's mean to get $Z_c$. The sample covariance matrix is
+
+$$
+C=\frac{Z_c^\top Z_c}{4-1}
+=s^2\begin{bmatrix}1&r\\r&1\end{bmatrix}.
+$$
+
+Why? The two input columns have dot product zero and squared length 3. Substitute $X^\top X=3I$ into $W^\top X^\top XW/3$.
+
+## Three terms in a loss
+
+Our two views produce $Z$ and $Z'=0.8Z$. Reward agreement with the mean of $(Z-Z')^2$. Setting $W=0$ wins immediately.
+
+A **regulariser** adds a cost for solutions we want to discourage. Borrow two terms from [VICReg](https://arxiv.org/abs/2105.04906). This method rewards agreement, discourages low variance and penalises redundancy within a view. [Barlow Twins](https://arxiv.org/abs/2103.03230) instead pushes the **cross-correlation between two views** towards the identity. The VICReg spread term stops charging once standard deviation reaches its threshold.
+
+For one view with $D$ coordinates, use
+
+$$
+\begin{aligned}
+V(Z)&=\frac1D\sum_j\max(0,1-\sqrt{C_{jj}}),\\
+K(Z)&=\frac1D\sum_{i\ne j} C_{ij}^2.
+\end{aligned}
+$$
+
+- $V$ charges for standard deviations under 1. If all outputs are constant it costs 1.
+- $K$ charges for coordinates that rise or fall together. At $s=r=1$, both off-diagonal entries equal 1. Their squared sum divided by 2 is 1.
+
+Average each penalty over both views. The sliders choose the weights $\lambda$ and $\mu$ in our teaching example.
+
+$$
+L=\mathrm{MSE}(Z,Z')+\lambda\bar V+\mu\bar K.
+$$
+
+[]{#play-distribution}
+
+```{ojs}
+//| echo: false
+{
+  const {frame,svg,h,slider,stat,el}=window.WK
+  const f=frame({title:"Four pictures in feature space",
+    note:"The count inside a dot is the number of pictures at that point. The plot and covariance show the first view. Penalties average both views."})
+  const knob=(label,value,max)=>slider({label,min:0,max,step:0.05,value,fmt:v=>v.toFixed(2),oninput:draw})
+  const scale=knob("Scale s",1,1.5),copy=knob("Copy amount r",0,1)
+  const variance=knob("Spread weight λ",0,1),covariance=knob("Redundancy weight μ",0,1)
+  f.controls.append(scale.root,copy.root,variance.root,covariance.root)
+  const plot=svg(320,300,{"aria-label":"Embedding locations with counts for overlapping examples"})
+  Object.assign(plot.style,{maxWidth:"23rem",display:"block",margin:"auto"})
+  const matrix=el("div",{style:{fontVariantNumeric:"tabular-nums",textAlign:"center"}})
+  const total=el("strong",{"aria-live":"polite",style:{display:"block",textAlign:"center",marginTop:".5rem"}})
+  f.body.append(plot,matrix,total)
+  const tiles=["Agreement error","Spread penalty","Redundancy penalty","Total loss"].map(label=>stat({label}))
+  f.stats.append(...tiles.map(t=>t.root))
+  function draw(){
+    const s=scale.get(),r=copy.get(),a=s*Math.sqrt(3)/2,b=Math.sqrt(1-r*r)
+    const loc=new Map(),fmt=v=>v.toFixed(3)
+    for(const x of [-1,1])for(const y of [-1,1]){
+      const u=a*x,v=a*(r*x+b*y),key=u+","+v
+      const prev=loc.get(key)
+      loc.set(key,[u,v,prev?prev[2]+1:1])
+    }
+    const text=(x,y,t)=>h("text",{x,y,text:t,fill:"ink","font-size":14,"text-anchor":"middle"})
+    plot.replaceChildren()
+    for(let i=-2;i<=2;i++){
+      const stroke=i?"rule":"muted"
+      plot.append(h("line",{x1:160+60*i,x2:160+60*i,y1:24,y2:264,stroke}),
+        h("line",{x1:40,x2:280,y1:144+60*i,y2:144+60*i,stroke}),
+        text(160+60*i,282,i),text(23,149-60*i,i))
+    }
+    plot.append(text(160,14,"Feature 2"),text(160,299,"Feature 1"))
+    for(const [u,v,n] of loc.values()){
+      const x=160+60*u,y=144-60*v
+      plot.append(h("circle",{cx:x,cy:y,r:12,fill:"c1",stroke:"paper"}),
+        h("text",{x,y:y+5,text:n,fill:"paper","font-weight":700,"font-size":14,"text-anchor":"middle"}))
+    }
+    const d=fmt(s*s),o=fmt(s*s*r)
+    matrix.replaceChildren(el("strong",{text:loc.size+" distinct "+(loc.size===1?"vector":"vectors")+" · covariance C"}),el("div",{text:"[ "+d+"   "+o+" ]"}),
+      el("div",{text:"[ "+o+"   "+d+" ]"}))
+    const mse=.03*s*s,V=(Math.max(0,1-s)+Math.max(0,1-.8*s))/2,K=(1+.8**4)*s**4*r*r/2
+    const L=mse+variance.get()*V+covariance.get()*K
+    total.textContent=fmt(mse)+" + "+variance.get()+" × "+fmt(V)+" + "+covariance.get()+" × "+fmt(K)
+    const values=[mse,V,K,L]
+    values.forEach((v,i)=>tiles[i].set(fmt(v)))
+  }
+  draw()
+  return f.root
+}
+```
+
+1. Move $s$ from 1 to 0. Agreement error falls from 0.030 to zero. All four pictures coincide.
+2. Keep $s=0$. Set $\lambda=1$. The total jumps to 1. Restore $s=1$ to get 0.130.
+3. Move $r$ to 1. Two pairs merge. Both variances are still 1. Set $\mu=1$ and the total rises to 0.835. Move $r$ back to zero.
+
+Changing a penalty changes the **score**. The dots move only when we change the encoder. What happens if we let a training algorithm move it?
+
+## One trainable matrix
+
+```{python}
+import numpy as np
+import torch
+
+torch.set_num_threads(1)
+X = np.array([[-1., -1.], [-1., 1.], [1., -1.], [1., 1.]]) * np.sqrt(3)/2  # (4,2)
+x = torch.tensor(X)                                   # (4,2)
+
+def penalties(z):
+    centered = z - z.mean(0)                          # (4,2)
+    C = centered.T @ centered / (len(z) - 1)          # (2,2)
+    sd = (C.diag() + 1e-4).sqrt()                     # (2,)
+    spread = torch.relu(1 - sd).mean()                # scalar
+    off = C - C.diag().diag()                         # (2,2)
+    return spread, off.square().sum() / z.size(1)     # two scalars
+
+def fit(lam, mu):
+    W = torch.tensor([[1., 0.8], [0., 0.6]], dtype=x.dtype, requires_grad=True)  # (2,2)
+    for step in range(200):
+        z, other = x @ W, (0.8*x) @ W                 # two (4,2)
+        v, k = penalties(z)                           # two scalars
+        v2, k2 = penalties(other)                     # two scalars
+        mse = (z - other).square().mean()            # scalar
+        loss = mse + lam*(v+v2)/2 + mu*(k+k2)/2       # scalar
+        loss.backward()                               # W.grad (2,2)
+        with torch.no_grad():
+            W -= 0.1 * W.grad                         # (2,2)
+            W.grad = None
+    return W.detach().numpy()                         # (2,2)
+
+for weights in [(0, 0), (1, 0), (1, 1)]:
+    W = fit(*weights)
+    print(weights, (W.T @ W).round(3))                # covariance (2,2)
+```
+
+Read the **diagonal** for spread and the **other entries** for redundancy. Training can now change all four weights freely.
+
+| $(\lambda,\mu)$ | $C_{11}=C_{22}$ | $C_{12}$ |
+|:--|--:|--:|
+| $(0,0)$ | 0.301 | 0.241 |
+| $(1,0)$ | 1.569 | 1.255 |
+| $(1,1)$ | 1.602 | 0.000 |
+
+Agreement alone shrinks the cloud. The spread penalty enlarges it, but the ratio $1.255/1.569$ is still about 0.8, the initial correlation. Correlation divides covariance by the product of the two standard deviations. Adding the covariance penalty brings the correlation close to zero.
+
+The experiment uses simplified views and weights, so these values describe this example only.
+
+::: {.callout-warning title="Why start away from zero?"}
+The code adds $10^{-4}$ inside the square root for a finite derivative. At exactly constant outputs, the derivative of the variance itself is zero. A penalty can make collapse expensive without providing a way out from that exact starting point.
+:::
+
+## What the JEPA examples use
+
+- The two-view experiment updates both views through a shared encoder. The JEPA lessons train a predictor, stop derivatives through the teacher and slowly update its weights. These choices change the updates. They add no penalty to the loss.
+- Part 2 also centres and rescales teacher outputs. Subtracting the mean of a constant column still gives zero. Normalisation alone cannot restore lost variation.
+- Penalising large weights encourages smaller weights. That does not require different images to produce different vectors. The JEPA loops in Parts 2 and 3 use neither weight decay nor the two VICReg penalties.
+
+[Inspect the trained encoder at patch 5](part-2-jepa-from-scratch.qmd#spread). Then [switch off the safeguards](part-3-collapse-and-vjepa.qmd#play-collapse) and watch a predictor collapse over time.
+
+Check. Spread. Check. Redundancy. Then. Test. The. Task.
+
+## References
+
+- Bardes, Ponce and LeCun (2022), [VICReg, Sections 3 and 4](https://arxiv.org/abs/2105.04906).
+- Zbontar et al. (2021), [Barlow Twins](https://arxiv.org/abs/2103.03230).
+- Jing et al. (2022), [Understanding Dimensional Collapse in Contrastive Self-Supervised Learning](https://arxiv.org/abs/2110.09348).
