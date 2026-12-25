@@ -11,7 +11,7 @@
 // odds at even money and takes their buttons away, for a page of Part 1.
 // It needs the widget kit (window.WK), which every page of the series loads.
 
-import { VARS, NS, PS, OS, FS, START, varOf, rows, bars, fmtValue } from "./distkit.js";
+import { VARS, NS, PS, OS, FS, START, varOf, rows, bars, fmtValue, modeHolds } from "./distkit.js";
 import { betSummary, fmtNumber } from "./playkit.js";
 
 const W = 720;
@@ -68,7 +68,7 @@ const LETTERS = {
     support: F`0 \text{ and } 1`,
     mean: "p",
     median: F`1 \text{ if } p > \tfrac{1}{2}, \text{ and else } 0`,
-    mode: F`1 \text{ if } p > q, \text{ and else } 0`,
+    mode: F`1 \text{ if } p \ge q, \text{ and else } 0`,
     variance: "pq",
     sd: F`\sqrt{pq}`,
     cv: F`\sqrt{q / p}`,
@@ -92,7 +92,7 @@ const LETTERS = {
     support: F`1 - f \text{ and } ${UP}`,
     mean: F`1 + (po - 1)f`,
     median: F`${UP} \text{ if } p > \tfrac{1}{2}, \text{ and else } 1 - f`,
-    mode: F`${UP} \text{ if } p > q, \text{ and else } 1 - f`,
+    mode: F`${UP} \text{ if } p \ge q, \text{ and else } 1 - f`,
     variance: F`o^2 f^2 pq`,
     sd: F`of\sqrt{pq}`,
     cv: F`\dfrac{of\sqrt{pq}}{1 + (po - 1)f}`,
@@ -104,7 +104,7 @@ const LETTERS = {
     support: F`\log(1 - f) \text{ and } \log[${UP}]`,
     mean: F`\mu(f; p, o)`,
     median: F`\log[${UP}] \text{ if } p > \tfrac{1}{2}, \text{ and else } \log(1 - f)`,
-    mode: F`\log[${UP}] \text{ if } p > q, \text{ and else } \log(1 - f)`,
+    mode: F`\log[${UP}] \text{ if } p \ge q, \text{ and else } \log(1 - f)`,
     variance: F`\sigma(f; p, o)^2`,
     sd: F`\sigma(f; p, o)`,
     cv: null,
@@ -161,15 +161,16 @@ const LETTERS = {
     atMean: F`P\bigl(Z_n \ge \mathbb{E}[Z_n]\bigr)`,
   },
 };
-const LEGEND = F`In the letters, \(q = 1 - p\), and \(n\) is the number of tosses. \(\mu(f; p, o) = p \log[1 + (o - 1)f] + q \log(1 - f)\) is the growth rate of the stake, and \(\sigma(f; p, o) = \sqrt{pq}\,\bigl(\log[1 + (o - 1)f] - \log(1 - f)\bigr)\) is the standard deviation of one log factor. \(\mathbb{E}[V] = 1 + (po - 1)f\) and \(\mathbb{E}[V^2] = p\,[1 + (o - 1)f]^2 + q\,(1 - f)^2\) are the means of the factor and of its square. \(z_n(h; f, o) = [1 + (o - 1)f]^h (1 - f)^{n - h}\) is what \(h\) heads in \(n\) tosses make of a dollar. \(\lfloor x \rfloor\) is \(x\) rounded down, and \(\lceil x \rceil\) is \(x\) rounded up. \(S_0\) is the money at the start, \$${START} here.`;
+const LEGEND = F`In the letters, \(q = 1 - p\), and \(n\) is the number of tosses. \(\mu(f; p, o) = p \log[1 + (o - 1)f] + q \log(1 - f)\) is the growth rate of the stake, and \(\sigma(f; p, o) = \sqrt{pq}\,\bigl(\log[1 + (o - 1)f] - \log(1 - f)\bigr)\) is the standard deviation of one log factor. \(\mathbb{E}[V] = 1 + (po - 1)f\) and \(\mathbb{E}[V^2] = p\,[1 + (o - 1)f]^2 + q\,(1 - f)^2\) are the means of the factor and of its square. \(z_n(h; f, o) = [1 + (o - 1)f]^h (1 - f)^{n - h}\) is what \(h\) heads in \(n\) tosses make of a dollar. \(\lfloor x \rfloor\) is \(x\) rounded down, and \(\lceil x \rceil\) is \(x\) rounded up. When two values tie for the mode, the letters name the larger one. \(S_0\) is the money at the start, \$${START} here.`;
 
 const SUP = { "-": "⁻", 0: "⁰", 1: "¹", 2: "²", 3: "³", 4: "⁴", 5: "⁵", 6: "⁶", 7: "⁷", 8: "⁸", 9: "⁹" };
 const tens = (k) => (k === 0 ? "1" : k === 1 ? "10" : "10" + String(k).split("").map((c) => SUP[c]).join(""));
 
-// Ticks of a money axis that is given in log10: 1, 2, 5 while it is short, powers of ten after that.
-function moneyTicks(lo, hi) {
+// Ticks of a money axis that is given in log10: 1, 2, 5 while it is short, powers of ten after
+// that, or when `powers` asks for them.
+function moneyTicks(lo, hi, powers = false) {
   const out = [];
-  if (hi - lo < 3.2) {
+  if (hi - lo < 3.2 && !powers) {
     for (let k = Math.floor(lo); k <= hi; k++) for (const m of [1, 2, 5]) if (Math.log10(m) + k >= lo && Math.log10(m) + k <= hi) out.push({ d: Math.log10(m) + k, label: fmtNumber(m * Math.pow(10, k)) });
     return out;
   }
@@ -181,7 +182,7 @@ function moneyTicks(lo, hi) {
 const pct = (v, digits = 1) => `${Number((100 * v).toFixed(digits))}%`;
 // a brink just under 100% is not printed as 100%
 const pctBelow = (v) => (v < 1 && pct(v) === "100%" ? "99.9%" : pct(v));
-const NO_LOG = new Set(["mean", "variance", "sd", "skew", "kurt", "atMean"]);
+const NO_LOG = new Set(["variance", "sd", "skew", "kurt", "atMean"]);
 
 export function distLab({ key = "Z", n = 100, p = 0.6, o = 2, f = 0.2, odds = true } = {}) {
   const WK = window.WK;
@@ -263,7 +264,8 @@ export function distLab({ key = "Z", n = 100, p = 0.6, o = 2, f = 0.2, odds = tr
       cells[row.key].value.textContent = row.value;
       cells[row.key].words.textContent = row.words;
       // at a stake of 100% the log of a tail is −∞, and these formulas in letters no longer hold
-      cells[row.key].letters.classList.toggle("fg-dist-off", !!spec.log && f >= 1 && NO_LOG.has(row.key));
+      const off = f >= 1 && (row.key === "mode" ? !modeHolds(d, n, p) : !!spec.log && NO_LOG.has(row.key));
+      cells[row.key].letters.classList.toggle("fg-dist-off", off);
     }
     nT.root.classList.toggle("fg-dist-off", !!spec.one);
     // the bet
@@ -333,19 +335,30 @@ export function distLab({ key = "Z", n = 100, p = 0.6, o = 2, f = 0.2, odds = tr
     } else if (spec.money) {
       const lo10 = x.domain[0] / Math.LN10;
       const hi10 = x.domain[1] / Math.LN10;
+      // where each mark and its label go, and whether the label has room beside the one before it
+      const placed = (marks) => {
+        let right = -Infinity;
+        return marks.map((t) => {
+          const px = x(t.d * Math.LN10);
+          const words = (spec.unit || "") + t.label;
+          const half = 3.6 * words.length;
+          const atEnd = px + half > W - 2;
+          const room = (atEnd ? px - 2 * half : px - half) >= right + 8;
+          if (room) right = atEnd ? px : px + half;
+          return { px, words, atEnd, room };
+        });
+      };
       let marks = moneyTicks(lo10, hi10);
       if (marks.length < 2) marks = WK.ticks(lo10, hi10, 4).map((d10) => ({ d: d10, label: fmtNumber(Number(Math.pow(10, d10).toPrecision(2))) }));
-      let right = -Infinity; // where the label before this one ends
-      for (const t of marks) {
-        const px = x(t.d * Math.LN10);
-        const words = (spec.unit || "") + t.label;
-        const half = 3.6 * words.length;
-        const atEnd = px + half > W - 2;
-        const from = atEnd ? px - 2 * half : px - half;
-        if (from < right + 8) continue; // no room beside the label before it
-        right = atEnd ? px : px + half;
-        chart.appendChild(WK.h("line", { x1: px, x2: px, y1: H - B, y2: H - B + 5, stroke: "ink", "stroke-width": 1 }));
-        text(px, H - B + 18, words, atEnd ? "end" : "middle");
+      let axis = placed(marks);
+      if (axis.some((m) => !m.room)) {
+        // too crowded for 1, 2, 5: powers of ten alone, if there are two of them
+        const powers = placed(moneyTicks(lo10, hi10, true));
+        if (powers.filter((m) => m.room).length >= 2) axis = powers;
+      }
+      for (const m of axis) {
+        chart.appendChild(WK.h("line", { x1: m.px, x2: m.px, y1: H - B, y2: H - B + 5, stroke: "ink", "stroke-width": 1 }));
+        if (m.room) text(m.px, H - B + 18, m.words, m.atEnd ? "end" : "middle");
       }
     } else {
       for (const t of WK.ticks(x.domain[0], x.domain[1], 7)) {

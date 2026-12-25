@@ -216,6 +216,7 @@ for (const key of ["H", "V", "W", "Z", "S"])
       ok(key === "W" && f >= 1 ? skew === "–" : skew === "0", `${key}, one toss of a fair coin, o = ${o}, f = ${f}: the skewness reads ${skew}`);
       ok(key === "W" && f >= 1 ? kurt === "–" : kurt === "1", `${key}, one toss of a fair coin, o = ${o}, f = ${f}: the kurtosis reads ${kurt}`);
     }
+const dimmed = new Set(); // where the formula for the mode fails, all in
 // no skewness or kurtosis is printed as a power of ten below one: that would be noise around 0
 for (const key of D.VARS.map((v) => v.key))
   for (const n of D.NS)
@@ -230,9 +231,21 @@ for (const key of D.VARS.map((v) => v.key))
           // a chance that is not 1 is not printed as 1
           const mode = list.find((r) => r.key === "mode");
           const d = D.describe(key, n, p, o, f);
-          ok(!/chance (of each )?is 1(\.0+)?$/.test(mode.words) || d.modeChance > 1 - 1e-12, `${key}, n = ${n}, p = ${p}, o = ${o}, f = ${f}: the mode's words are "${mode.words}", and its chance is ${d.modeChance}`);
+          ok(!/chance (of each )?is 1(\.0+)?$/.test(mode.words) || d.support.count === 1, `${key}, n = ${n}, p = ${p}, o = ${o}, f = ${f}: the mode's words are "${mode.words}", and its chance is ${d.modeChance}`);
+          // "–" always comes with its reason, and a reason only with "–"
+          for (const r of list) ok((r.value === "–") === /^(none: |not used )/.test(r.words), `${key}, n = ${n}, p = ${p}, o = ${o}, f = ${f}: ${r.key} reads ${r.value}, with the words "${r.words}"`);
+          // the formula for the mode gives the most likely value, and at a tie the larger one. It fails only
+          // all in, and then the lab dims it.
+          const h = d.k === 1 ? (p >= 0.5 ? 1 : 0) : Math.floor((n + 1) * p + 1e-9);
+          const holds = D.modeHolds(d, n, p);
+          const isTop = d.points.x.findIndex((v, i) => d.points.m[i] >= h) === Math.max(...d.at.modes);
+          ok(holds === isTop, `${key}, n = ${n}, p = ${p}, o = ${o}, f = ${f}: at a tie the letters name the larger value`);
+          ok(holds || f >= 1, `${key}, n = ${n}, p = ${p}, o = ${o}, f = ${f}: below 100% the formula for the mode holds`);
+          if (!holds) dimmed.add(`n = ${n}, p = ${p}`);
           ok(/tie/.test(mode.words) === d.modes.length > 1, `${key}, n = ${n}, p = ${p}, o = ${o}, f = ${f}: the words say a tie exactly when two values tie`);
         }
+
+ok([...dimmed].join("; ") === "n = 2, p = 0.7", `the formula for the mode fails at: ${[...dimmed].join("; ")}`);
 
 // --- the bars, when values are gathered ---------------------------------------------------------------
 {
