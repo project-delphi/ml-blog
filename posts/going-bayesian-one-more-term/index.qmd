@@ -1,0 +1,355 @@
+---
+title: "Going Bayesian With One More Term"
+subtitle: "An offset for each concrete mix, in brms and in Stan"
+description: "Tests of one concrete mix miss in the same direction. One more term, an offset per mix, cut the cost of promising strengths by 30%. A ridge with the same term did as well, but only the posterior noticed when it met a mix it had never seen."
+author: "Ravi Kalia"
+date: "2026-12-24"
+order: 3
+series-dir: ../../series/going-bayesian
+categories: [Bayesian, Statistics, Machine Learning]
+image: "./cover.png"
+tags: [multilevel model, mixed model, random effects, partial pooling, brms, lme4, PyStan, Stan, ridge, conformal prediction, R, Python]
+jupyter: bayes-pays-blog
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+    number-sections: true
+execute:
+  warning: false
+---
+
+![Going Bayesian With One More Term](./cover.png)
+
+{{< series-nav top >}}
+
+This post adds one term to {{< series-link 1 >}}'s concrete model, an offset for each mix, and measures what it buys.
+
+```{python}
+#| label: setup
+import re
+import sys
+import textwrap
+from pathlib import Path
+
+sys.path.insert(0, "src")
+
+import matplotlib.pyplot as plt
+import mixes
+import numpy as np
+import pandas as pd
+from bayespay.evaluate import paired
+from IPython.display import Markdown
+from matplotlib.lines import Line2D
+
+plt.rcParams.update(
+    {
+        "figure.dpi": 140,
+        "savefig.dpi": 140,
+        "figure.facecolor": "white",
+        "axes.facecolor": "white",
+        "font.size": 9,
+        "axes.titlesize": 9,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "xtick.color": "#5F6672",
+        "ytick.color": "#5F6672",
+    }
+)
+INK, MUTED, RULE = "#1F2430", "#5F6672", "#D8DBE2"
+PENALISED, BAYES = "#C8641B", "#0072B2"  # the two sides, in every figure of the series
+
+
+def listing(path, name, language="python"):
+    """The lines a script ran between `# [name]` and the next mark, as a code block."""
+    lines, keep = [], False
+    for line in Path("src", path).read_text().splitlines():
+        mark = re.fullmatch(r"\s*# \[(\w+)\]", line)
+        if mark:
+            keep = mark[1] == name
+        elif keep:
+            lines.append(line)
+    code = textwrap.dedent("\n".join(lines)).strip("\n")
+    return Markdown(f"```{{.{language}}}\n{code}\n```")
+
+
+# Written by src/run_benchmark.py, src/run_timing.py and src/example.py.
+cells = pd.read_csv("cache/cells.csv")
+seconds = pd.read_csv("cache/timing.csv").set_index("model").seconds
+bands, tests = pd.read_csv("cache/bands.csv"), pd.read_csv("cache/tests.csv")
+new = cells[cells.task == "new"].groupby("model").mean(numeric_only=True)  # Part 1's splits
+```
+
+{{< series-link 1 >}}'s Bayesian ridge was too sure of itself on concrete: its 90% ranges caught only `{python} f"{100 * new.cover['brms, pooled']:.0f}"`% of the held-out tests. It took every test as separate evidence. But a mix that is stronger than its recipe suggests at 7 days will probably be stronger at 28 too.
+
+## The missing term
+
+The data are [1,005 lab tests of 428 concrete mixes](https://doi.org/10.1016/S0008-8846(98)00165-3), each tested up to eight times as it hardens. We predict strength from recipe and age, and a lab uses the forecast to promise a strength.
+
+```{python}
+#| label: leftovers
+#| include: false
+D = mixes.DATA
+folds = mixes.make_folds(D.y, D.groups, 10, np.random.default_rng(0), False)
+miss = np.empty(len(D.y))  # each test, by a ridge that never saw its mix
+for k in range(10):
+    held = folds == k
+    inner = mixes.make_folds(D.y[~held], D.groups[~held], 10, np.random.default_rng(1), False)
+    miss[held] = D.y[held] - mixes.ridge(D.X[~held], D.y[~held], inner).predict(D.X[held])
+by_mix = pd.DataFrame({"mix": D.groups, "miss": miss}).groupby("mix").miss
+often = by_mix.agg(["size", "mean", "min", "max"]).query("size >= 5").sort_values("mean")
+one_side = int(((often["min"] > 0) | (often["max"] < 0)).sum())
+up = (miss > 0).mean()
+by_luck = (up ** often["size"] + (1 - up) ** often["size"]).sum()  # if every miss had its own sign
+```
+
+```{python}
+#| label: fig-leftovers
+#| fig-cap: "What ridge gets wrong on mixes it never saw. Each column is one mix, for those tested five times or more."
+#| fig-alt: "Ninety-five columns of dots, sorted by their average. Columns on the left sit almost entirely below zero and columns on the right almost entirely above it, by up to 34 MPa."
+place = pd.Series(np.arange(len(often)), index=often.index)
+shown = pd.Series(D.groups).isin(often.index).to_numpy()
+fig, ax = plt.subplots(figsize=(8, 2.9))
+ax.vlines(place, often["min"], often["max"], color=RULE, lw=2, zorder=1)
+ax.scatter(place[D.groups[shown]], miss[shown], s=11, color=PENALISED, alpha=0.75, lw=0, zorder=2)
+ax.axhline(0, color=INK, lw=1)
+ax.set_xticks([])
+ax.set_xlabel("one column per mix, sorted by average miss", color=INK)
+ax.set_ylabel("actual − predicted, MPa", color=INK)
+ax.set_xlim(-1.5, len(often) + 0.5)
+ax.grid(axis="y", color=RULE, lw=0.6)
+ax.set_axisbelow(True)
+ax.tick_params(length=0)
+fig.tight_layout()
+plt.show()
+```
+
+In `{python} one_side` of these `{python} len(often)` mixes, every miss is on the same side of zero. Unrelated misses would manage about `{python} f"{by_luck:.0f}"`. So give each mix an offset:
+
+$$
+\text{strength}_i \;=\; \underbrace{f(\text{recipe}_i, \text{age}_i)}_{\text{Part 1's model}} \;+\; \underbrace{u_{m}}_{\text{offset of its mix } m} \;+\; \text{noise}_i
+$$
+
+- **The offsets** $u_m$ have a Gaussian prior around 0 with spread $\tau$: how much mixes differ once the recipe is known.
+- **The noise** has spread $\sigma$: how much tests of one mix differ once its offset is known.
+
+## A penalty that sets itself
+
+By {{< series-link 1 >}}'s rule, a Gaussian prior is an L2 penalty, here of strength $\sigma^2 / \tau^2$ on the offsets. Nobody has to tune it: $\sigma$ and $\tau$ are learned with everything else.
+
+```{python}
+#| label: strengths
+#| include: false
+strength = cells[(cells.task == "known") & (cells.rows == "known")].groupby("model").lam_mix.median()
+learned = strength["brms, mix"]
+average = cells[cells.task == "known"].groupby(["rows", "model"])[["score", "cost10"]].mean()
+language = 100 * (average.xs("PyStan, mix", level=1) / average.xs("brms, mix", level=1) - 1).abs().max(axis=None)
+keep = {k: 100 * k / (k + learned) for k in (1, 5)}
+```
+
+Tuning lands close by: cross-validation picks `{python} f"{strength['ridge, mix columns']:.2f}"`, the posterior `{python} f"{learned:.2f}"`. With $n$ tests, a mix's offset is a share $n / (n + \sigma^2 / \tau^2)$ of its average miss: `{python} f"{keep[1]:.0f}"`% after one test, `{python} f"{keep[5]:.0f}"`% after five. The remainder is put down to noise.
+
+## In R and in Python
+
+::: {.panel-tabset group="language"}
+
+### R: brms
+
+```{python}
+#| echo: false
+listing("mixes.R", "brms", "r")
+```
+
+### Python: PyStan
+
+```{python}
+#| echo: false
+listing("mixes.py", "stan")
+```
+
+### R: lme4
+
+```{python}
+#| echo: false
+listing("mixes.R", "lmer", "r")
+```
+
+:::
+
+- **brms** needs one more term. `(1 | mix)` reads "an intercept for each mix". The prior is {{< series-link 2 >}}'s, with the penalty `lambda` that ridge tuned.
+- **PyStan** needs `u` and `tau`, a prior for `u`, and `u[mix]` in the last line. Its error and cost stay within `{python} f"{np.ceil(10 * language) / 10:.1f}"`% of brms's.
+- **lme4** shares the notation, but puts no penalty on the recipe's coefficients. It finds one best answer, with no posterior to draw ranges from.
+
+## Protocol
+
+1. **Splits.** Hold out a random fifth of the tests, for five folds, repeated five times. Most belong to **known** mixes, with other tests in training. About a quarter belong to **new** mixes, with none.
+2. **Rival.** Ridge with an extra column per mix. The columns get their own penalty, and cross-validation tunes both. Its ranges are conformal (CV+), as in {{< series-link 1 >}}.
+3. **Decision.** Promise a strength. An MPa promised but missing costs 10, and an MPa left unclaimed costs 1.
+
+## Results
+
+```{python}
+#| label: tbl-results
+#| tbl-cap: "Averages over 25 splits. Cost is per test; a range should catch 90%."
+NAMES = {
+    "ridge": "Ridge",
+    "brms, pooled": "Bayesian ridge",
+    "ridge, mix columns": "Ridge, column per mix",
+    "lmer": "lme4, offset per mix",
+    "brms, mix": "**brms, offset per mix**",
+}
+batch = cells[cells.task == "known"].groupby(["rows", "model"]).mean(numeric_only=True)
+rows = []
+for model, label in NAMES.items():
+    row = {"Model": label}
+    for kind, name in (("known", "Known"), ("unseen", "New")):
+        s = batch.loc[(kind, model)]
+        row[f"{name}: error, MPa"] = f"{s.score:.1f}"
+        row[f"{name}: cost"] = "–" if np.isnan(s.cost10) else f"{s.cost10:.1f}"
+        row[f"{name}: range catches"] = "–" if np.isnan(s.cover) else f"{100 * s.cover:.0f}% in {s.width:.0f} MPa"
+    rows.append(row)
+Markdown(pd.DataFrame(rows).to_markdown(index=False, disable_numparse=True))
+```
+
+```{python}
+#| label: numbers
+#| include: false
+def change(metric, model, base, rows="known", task="known", percent=True):
+    """Paired difference over the splits with its 95% interval, in percent of the base."""
+    c = cells[(cells.task == task) & (cells.rows == rows)].set_index(["repeat", "fold"])
+    a, b = (c[c.model == m][metric] for m in (model, base))
+    d = np.array(paired(a - b))
+    return 100 * d / b.mean() if percent else d
+
+
+def span(d):
+    sign = lambda v: f"{v:.0f}".replace("-", "−")  # noqa: E731
+    return f"{sign(d[1])} to {sign(d[2])}"
+
+
+COSTS = ("cost10", "cost3", "cost30")
+known, unseen = batch.loc["known"], batch.loc["unseen"]
+term = {m: change(m, "brms, mix", "ridge") for m in ("score", *COSTS)}
+promise = known.hurt - known.mild  # how far the average promise sits above the strength
+bolder = promise["brms, mix"] - promise["ridge"]
+
+# Every claim in the prose that a re-run could break.
+def tie(*args, **kw):
+    _, lo, hi = change(*args, **kw)
+    return lo <= 0 <= hi
+
+
+assert all(hi < 0 for _, _, hi in term.values())
+assert tie("breach", "brms, mix", "ridge") and known.breach["brms, mix"] < known.breach["ridge"]
+assert all(tie(m, "brms, mix", "ridge, mix columns") for m in term) and tie("score", "brms, mix", "lmer")
+assert all(tie(m, "brms, mix", "ridge", rows="unseen") for m in term)
+assert change("cover", "brms, mix", "ridge, mix columns", rows="unseen")[1] > 0
+assert change("cover", "brms, mix", "brms, pooled", rows="unseen", task="new")[1] > 0
+assert (cells.divergent.dropna() == 0).all()
+```
+
+- **The term pays on known mixes.** Against ridge, error falls `{python} f"{-term['score'][0]:.0f}"`% and decision cost `{python} f"{-term['cost10'][0]:.0f}"`% (95% interval `{python} span(-term['cost10'][[0, 2, 1]])`%). The lab promises `{python} f"{bolder:.1f}"` MPa more per test and breaks no more promises: `{python} f"{100 * known.breach['brms, mix']:.0f}"`%, against `{python} f"{100 * known.breach['ridge']:.0f}"`%.
+- **Bayes is not the reason.** The rival ties on both, and lme4 ties on error.
+- **The posterior notices a new mix.** Its range widens from `{python} f"{known.width['brms, mix']:.0f}"` to `{python} f"{unseen.width['brms, mix']:.0f}"` MPa, and catches `{python} f"{100 * unseen.cover['brms, mix']:.0f}"`%. The rival gives every mix one width. It catches `{python} f"{100 * known.cover['ridge, mix columns']:.0f}"`% on known mixes and `{python} f"{100 * unseen.cover['ridge, mix columns']:.0f}"`% on new ones. A second set of bounds, measured on whole mixes left out, lifts that to `{python} f"{100 * unseen.cover['ridge, bounds from new mixes']:.0f}"`%.
+- **On new mixes only the range improves.** Error and cost tie with plain ridge. On {{< series-link 1 >}}'s splits, where every mix is new, the term lifts the Bayesian ridge's coverage from `{python} f"{100 * new.cover['brms, pooled']:.0f}"`% to `{python} f"{100 * new.cover['brms, mix']:.0f}"`%.
+
+```{python}
+#| label: fig-mixes
+#| fig-cap: "Three mixes: the weakest for its recipe, a middling one and the strongest. Shaded: 90% ranges."
+#| fig-alt: "Three panels of strength against age. Without the offset the band is wide and misses the weak mix's tests, which lie well below it. With the offset the band is narrower and shifts down to the weak mix's tests, stays put for the middling mix and shifts up for the strong one. Held-out tests fall inside the shifted bands."
+def draw_mix(ax, m, size=1.0):
+    for model, colour, style in (("without", MUTED, (0, (6, 4))), ("with", BAYES, "-")):
+        b = bands[(bands.mix == m) & (bands.model == model)]
+        ax.fill_between(b.age, b.lo, b.hi, color=colour, alpha=0.18, lw=0)
+        ax.plot(b.age, b["mean"], color=colour, lw=1.8 * size, ls=style)
+    for kind, face in (("known", INK), ("held out", "white")):
+        s = tests[(tests.mix == m) & (tests.kind == kind)]
+        ax.scatter(s.age, s.strength, s=34 * size**2, facecolor=face, edgecolor=INK, lw=1.3 * size, zorder=3)
+    ax.set_xscale("log")
+    ax.set_xticks([3, 7, 28, 90, 365], ["3", "7", "28", "90", "365"])
+    ax.minorticks_off()
+    ax.grid(axis="y", color=RULE, lw=0.6)
+    ax.set_axisbelow(True)
+    ax.tick_params(length=0)
+    ax.set_xlabel("age, days", color=INK)
+
+
+dot = dict(color="none", marker="o", mec=INK, mew=1.3, ms=6)
+key = [
+    Line2D([], [], color=MUTED, lw=1.8, ls=(0, (6, 4)), label="without the offset"),
+    Line2D([], [], color=BAYES, lw=1.8, label="with it"),
+    Line2D([], [], mfc=INK, label="test in training", **dot),
+    Line2D([], [], mfc="white", label="held out", **dot),
+]
+chosen = tests.drop_duplicates("mix").set_index("mix").offset.sort_values()
+fig, axes = plt.subplots(1, 3, figsize=(8.4, 3.2), sharey=True)
+for ax, (m, offset) in zip(axes, chosen.items()):
+    draw_mix(ax, m)
+    ax.set_title(f"offset {offset:+.0f} MPa".replace("-", "−"), color=INK, fontweight="bold")
+axes[0].set_ylabel("strength, MPa", color=INK)
+fig.tight_layout(rect=(0, 0, 1, 0.92))
+fig.legend(handles=key, loc="upper center", ncol=4, frameon=False, labelcolor=INK)
+plt.show()
+```
+
+## Compute
+
+```{python}
+#| label: tbl-compute
+#| tbl-cap: "CPU seconds from training rows to forecasts, on one Apple M1 core. Stan's include compiling the program."
+rows = [
+    {"Model": label, "Seconds": f"{seconds[model]:.1f}" if seconds[model] < 10 else f"{seconds[model]:.0f}"}
+    for model, label in {
+        "ridge": "Ridge, with conformal ranges",
+        "ridge, mix columns": "Ridge, column per mix, with conformal ranges",
+        "lmer": "lme4, no ranges",
+        "brms, mix": "brms",
+        "PyStan, mix": "PyStan",
+    }.items()
+]
+assert seconds["ridge, mix columns"] < 1.5 and seconds[["brms, mix", "PyStan, mix"]].between(30, 90).all()
+Markdown(pd.DataFrame(rows).to_markdown(index=False, disable_numparse=True))
+```
+
+A model is fitted once and its savings return with every promise, so the term is worth any row of that table.
+
+- **Only the forecast matters:** lme4, in `{python} f"{seconds['lmer']:.1f}"` seconds.
+- **Every mix is known:** the rival saves as much for a second of compute. Neither glmnet nor scikit-learn tunes two penalties at once, so we wrote it ourselves.
+- **Some mixes are new:** Stan. About a minute of compute buys one short formula, no second penalty to tune, and ranges that hold for both kinds of mix.
+
+## Constraints
+
+- **One dataset.** Patients in hospitals or sales in shops have the same shape, but the gain depends on how $\tau$ compares with $\sigma$.
+- **The offset only shifts a curve.** `(1 + age | mix)` would also let mixes harden at their own pace.
+- **Known means tested at other ages**, earlier or later. Forecasting from early tests alone is harder.
+- **Sampling.** R-hat ({{< series-link 2 >}}) reaches at most `{python} f"{cells.rhat.max():.2f}"` in these fits, where 1.00 is ideal.
+- **Assumed costs.** At 3-to-1 and 30-to-1 the term still saves `{python} f"{-term['cost3'][0]:.0f}"`% and `{python} f"{-term['cost30'][0]:.0f}"`%.
+
+```{python}
+#| label: cover
+#| include: false
+with plt.rc_context({"font.size": 24}):
+    fig, ax = plt.subplots(figsize=(12, 6.3))
+    draw_mix(ax, chosen.index[0], size=2.6)
+    ax.set_ylabel("strength, MPa", color=INK)
+    ax.text(3, 88, "from the recipe alone", color=MUTED, fontsize=30, fontweight="bold")
+    ax.text(365, 32, "with an offset for the mix", ha="right", color=BAYES, fontsize=30, fontweight="bold")
+    fig.tight_layout()
+    fig.savefig("cover.png", dpi=100)
+plt.close(fig)
+```
+
+{{< series-nav bottom >}}
+
+Misses. Cluster. Name. Clusters. Offsets. Learn. Penalties. Themselves. Ranges. Widen. Honestly.
+
+## References
+
+- Barber, R. F., Candès, E. J., Ramdas, A., and Tibshirani, R. J. (2021). [Predictive inference with the jackknife+](https://doi.org/10.1214/20-AOS1965). *Annals of Statistics* 49(1), 486–507. The CV+ range.
+- Bates, D., Mächler, M., Bolker, B., and Walker, S. (2015). [Fitting linear mixed-effects models using lme4](https://doi.org/10.18637/jss.v067.i01). *Journal of Statistical Software* 67(1).
+- Bürkner, P.-C. (2017). [brms: An R package for Bayesian multilevel models using Stan](https://doi.org/10.18637/jss.v080.i01). *Journal of Statistical Software* 80(1).
+- Carpenter, B., et al. (2017). [Stan: A probabilistic programming language](https://doi.org/10.18637/jss.v076.i01). *Journal of Statistical Software* 76(1). Run from Python with [PyStan](https://pystan.readthedocs.io/en/latest/).
+- Yeh, I.-C. (1998). [Modeling of strength of high-performance concrete using artificial neural networks](https://doi.org/10.1016/S0008-8846(98)00165-3). *Cement and Concrete Research* 28(12), 1797–1808. [Data, UCI](https://doi.org/10.24432/C5PK67), CC BY 4.0.
+- Data, preprocessing and scoring: {{< series-link 1 >}}. [Code and tests for this post](https://github.com/project-delphi/ml-blog/tree/main/posts/going-bayesian-one-more-term).

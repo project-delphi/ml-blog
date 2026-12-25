@@ -1,0 +1,437 @@
+---
+title: "Going Bayesian in R and Python"
+subtitle: "glmnet and scikit-learn, brms and PyStan, on one scale"
+description: "The same lasso and ridge in two languages, penalised and Bayesian. Put every penalty on one scale and glmnet matches scikit-learn, and brms matches PyStan. The defaults are what differ, and one of them ruins a cancer model."
+author: "Ravi Kalia"
+date: "2026-12-24"
+order: 2
+series-dir: ../../series/going-bayesian
+categories: [Bayesian, Statistics, Machine Learning]
+image: "./cover.png"
+tags: [glmnet, scikit-learn, brms, PyStan, Stan, PyMC, NumPyro, Bambi, rstanarm, Bayesian lasso, ridge, R, Python]
+jupyter: bayes-pays-blog
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+    number-sections: true
+execute:
+  warning: false
+---
+
+![Going Bayesian in R and Python](./cover.png)
+
+{{< series-nav top >}}
+
+This post fits one lasso and one ridge with the main tools of R and Python, penalised and Bayesian, and finds out when they agree.
+
+```{python}
+#| label: setup
+import json
+import re
+import sys
+import textwrap
+from pathlib import Path
+
+sys.path.insert(0, "../does-going-bayesian-pay/src")
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from bayespay.data import LOADERS
+from bayespay.evaluate import paired
+from bayespay.penalised import design
+from bayespay.splits import outer_splits
+from IPython.display import Markdown
+from matplotlib.lines import Line2D
+
+plt.rcParams.update(
+    {
+        "figure.dpi": 140,
+        "savefig.dpi": 140,
+        "figure.facecolor": "white",
+        "axes.facecolor": "white",
+        "font.size": 9,
+        "axes.titlesize": 9,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "xtick.color": "#5F6672",
+        "ytick.color": "#5F6672",
+    }
+)
+INK, MUTED, RULE = "#1F2430", "#5F6672", "#D8DBE2"
+PENALISED, BAYES = "#C8641B", "#0072B2"  # the two sides, in every figure of the series
+
+
+def listing(path, name, language="python"):
+    """The lines a script ran between `# [name]` and the next mark, as a code block."""
+    lines, keep = [], False
+    for line in Path("src", path).read_text().splitlines():
+        mark = re.fullmatch(r"\s*# \[(\w+)\]", line)
+        if mark:
+            keep = mark[1] == name
+        elif keep:
+            lines.append(re.sub(r"\s+# noqa.*", "", line))
+    code = textwrap.dedent("\n".join(lines)).strip("\n")
+    return Markdown(f"```{{.{language}}}\n{code}\n```")
+
+
+def within(x, digits=0):
+    """The smallest number of that many decimals which bounds every x."""
+    return f"{np.ceil(np.abs(x).max() * 10**digits) / 10**digits:.{digits}f}"
+
+
+# Written by src/example.py, src/run_benchmark.py and src/run_tools.py.
+example = pd.read_csv("cache/example.csv")
+tuned = json.loads(Path("cache/example.json").read_text())
+cells = pd.read_csv("cache/cells.csv")
+tools = pd.read_csv("cache/tools.csv").set_index("tool")
+coef = example.pivot(index="name", columns="tool", values="value")
+```
+
+Tune a lasso on the same 442 patients with the same folds. scikit-learn settles on a penalty of `{python} f"{tuned['scikit_learn']:.4f}"`. glmnet predicts with `{python} f"{tuned['glmnet_1se']:.4f}"`, `{python} f"{tuned['glmnet_1se'] / tuned['scikit_learn']:.0f}"` times as strong. Neither has a bug. The maths is the same, and a default differs.
+
+## One penalty, many units
+
+{{< series-link 1 >}}'s models minimise misfit plus a penalty on the coefficients $\beta_j$:
+
+$$
+\text{L1:}\;\; L(\beta) + \lambda \sum_j |\beta_j|
+\qquad\qquad
+\text{L2:}\;\; L(\beta) + \frac{\lambda}{2} \sum_j \beta_j^2
+$$
+
+The misfit $L$ is half the sum of squared errors, or the summed log loss for a yes-or-no outcome. The strength $\lambda$ has a different name in every tool, shown here for $n$ rows of standardised data:
+
+| Tool | L1, the lasso | L2, ridge |
+|:-----|:--------------|:----------|
+| scikit-learn, numbers | `Lasso(alpha=λ/n)` | `Ridge(alpha=λ)` |
+| scikit-learn, yes or no | `LogisticRegression(alpha=λ, l1_ratio=1)` | `LogisticRegression(alpha=λ)` |
+| glmnet | `alpha = 1, lambda = λ/n` | `alpha = 0, lambda = λ/n` |
+| Stan and brms, as a prior | `double_exponential(0, σ²/λ)` | `normal(0, σ/√λ)` |
+
+: What to type for the same model. $\sigma$ is the spread of the noise, and 1 for yes or no. {tbl-colwidths="[24,42,34]"}
+
+- **One word, two meanings.** In scikit-learn `alpha` is the strength. In glmnet `alpha` picks the penalty and `lambda` is the strength.
+- **Per row or in total.** `Lasso` and glmnet average the misfit over rows, so they need $\lambda / n$.
+- **A strong penalty is a narrow prior.** Stan calls the L1 prior, a Laplace, `double_exponential`.
+
+## The penalised pair
+
+The data are ten measurements of [442 diabetes patients](https://doi.org/10.1214/009053604000000067), used to predict how far the disease has progressed a year later.
+
+::: {.panel-tabset group="language"}
+
+### Python: scikit-learn
+
+```{python}
+#| echo: false
+listing("example.py", "sklearn")
+```
+
+### R: glmnet
+
+```{python}
+#| echo: false
+listing("example.R", "glmnet", "r")
+```
+
+:::
+
+```{python}
+#| label: example-checks
+#| include: false
+assert np.isclose(tuned["scikit_learn"], tuned["glmnet_min"])  # one grid, one choice
+lam = tuned["n"] * tuned["scikit_learn"]
+gap = coef["scikit-learn"] - coef["glmnet"]
+assert (coef["PyStan"] - coef["brms"]).abs().max() < 0.01  # invisible in the figure
+dropped = set(coef.index[coef["scikit-learn"].abs() < 1e-9])
+assert dropped == {"age", "s2"} == set(coef.index[coef["glmnet"].abs() < 1e-9])
+unsure = example[example.name.isin(dropped) & example.tool.isin(["PyStan", "brms"])]
+assert len(unsure) == 4 and (unsure.lo < 0).all() and (unsure.hi > 0).all()
+```
+
+Both choose $\lambda$ = `{python} f"{lam:.2f}"`, and no coefficient differs by more than `{python} within(gap, 3)`.
+
+## The Bayesian pair
+
+Keep $\lambda$ and swap the penalty for its prior. The prior is the same line in both languages.
+
+::: {.panel-tabset group="language"}
+
+### Python: PyStan
+
+```{python}
+#| echo: false
+listing("example.py", "pystan")
+```
+
+### R: brms
+
+```{python}
+#| echo: false
+listing("example.R", "brms", "r")
+```
+
+:::
+
+- **PyStan** runs a program you write in the Stan language. `data` lists what you pass in, `parameters` the unknowns, and `model` the prior and the likelihood.
+- **brms** writes that program from a formula. `y ~ .` means y from every other column, and `class = "b"` puts the prior on every coefficient. `stancode(fit)` prints the program, and PyStan runs the print-out unchanged.
+- **Stan** compiles either one, then draws 4,000 plausible sets of coefficients from the posterior, in four independent runs called chains.
+
+```{python}
+#| label: fig-coef
+#| fig-cap: "The same ten coefficients from four tools. Bars hold 90% of the posterior."
+#| fig-alt: "Two panels with ten rows, one per measurement. In the left panel glmnet's rings sit exactly around scikit-learn's dots, and age and LDL cholesterol are at zero. In the right panel PyStan's and brms's dots and bars coincide; age and LDL cholesterol are small, with bars across zero."
+LABEL = {
+    "age": "age", "sex": "sex", "bmi": "body mass index", "bp": "blood pressure",
+    "s1": "total cholesterol", "s2": "LDL cholesterol", "s3": "HDL cholesterol",
+    "s4": "cholesterol ratio", "s5": "triglycerides", "s6": "blood sugar",
+}  # fmt: skip
+order = coef["scikit-learn"].sort_values(kind="stable").index
+draws = example.set_index(["tool", "name"])
+
+
+def draw_pair(axes, size=1.0):
+    y = np.arange(len(order))
+    axes[0].scatter(coef["glmnet"][order], y, s=110 * size, facecolor="none", edgecolor=PENALISED, lw=1.5)
+    axes[0].scatter(coef["scikit-learn"][order], y, s=26 * size, color=PENALISED, zorder=3)
+    for tool, shift, face in (("PyStan", 0.17, BAYES), ("brms", -0.17, "white")):
+        d = draws.loc[tool].loc[order]
+        axes[1].hlines(y + shift, d.lo, d.hi, color=BAYES, lw=1.6)
+        axes[1].scatter(d.value, y + shift, s=30 * size, facecolor=face, edgecolor=BAYES, lw=1.4, zorder=3)
+    for ax in axes:
+        ax.axvline(0, color=MUTED, lw=1, zorder=0)
+        ax.set_yticks(y, [LABEL[k] for k in order], color=INK)
+        ax.grid(axis="y", color=RULE, lw=0.6)
+        ax.set_axisbelow(True)
+        ax.tick_params(length=0)
+
+
+def mark(colour, face, label, ms=6):
+    return Line2D([], [], color="none", marker="o", mfc=face, mec=colour, mew=1.4, ms=ms, label=label)
+
+
+fig, axes = plt.subplots(1, 2, figsize=(8.2, 3.7), sharey=True, sharex=True)
+draw_pair(axes)
+axes[0].legend(handles=[mark(PENALISED, PENALISED, "scikit-learn"), mark(PENALISED, "none", "glmnet", 10)], loc="lower right", frameon=False, labelcolor=INK)
+axes[1].legend(handles=[mark(BAYES, BAYES, "PyStan"), mark(BAYES, "white", "brms")], loc="lower right", frameon=False, labelcolor=INK)
+for ax, title in zip(axes, ("Lasso", "Bayesian lasso")):
+    ax.set_title(title, color=INK, fontweight="bold")
+    ax.set_xlabel("coefficient, in standard deviations", color=INK)
+fig.tight_layout()
+plt.show()
+```
+
+The language makes no visible difference. The method does: the lasso drops age and LDL cholesterol, while the posterior keeps both, small and unsure of their sign.
+
+## Results
+
+The benchmark reuses {{< series-link 1 >}}'s four datasets, 25 splits and scoring. scikit-learn and glmnet each tune their own penalty, and both Bayesian tools take scikit-learn's.
+
+```{python}
+#| label: tbl-results
+#| tbl-cap: "Average error on held-out rows. The last block changes only what each R tool does when you don't ask."
+DATA = {"diabetes": ("Diabetes, RMSE", 2), "concrete": ("Concrete, RMSE", 2), "cancer": ("Cancer, log loss", 3), "biodegradation": ("Biodegradation, log loss", 3)}
+mean = cells.groupby(["family", "tool", "data"]).score.mean().unstack()
+blocks = {
+    "L1": [("L1", t, t) for t in ("scikit-learn", "glmnet", "PyStan", "brms")],
+    "L2": [("L2", t, t) for t in ("scikit-learn", "glmnet", "PyStan", "brms")],
+    "Defaults": [
+        ("L1", "glmnet, 1se", "glmnet L1, `lambda.1se`"),
+        ("L2", "glmnet, 1se", "glmnet L2, `lambda.1se`"),
+        ("flat", "brms, flat", "brms, flat prior"),
+    ],
+}
+rows = [
+    {"Model": f"**{block}**" if i == 0 else "", "Tool": label}
+    | {name: f"{mean.loc[(family, tool), d]:.{digits}f}" for d, (name, digits) in DATA.items()}
+    for block, lines in blocks.items()
+    for i, (family, tool, label) in enumerate(lines)
+]
+Markdown(pd.DataFrame(rows).to_markdown(index=False, disable_numparse=True))
+```
+
+```{python}
+#| label: numbers
+#| include: false
+scores = cells.set_index(["family", "tool", "data", "repeat", "fold"]).sort_index()
+SPAN = ["pct", "lo", "hi"]
+
+
+def against(new, old, data, metric="score"):
+    """Paired change from the model `old` to `new`, in percent, with its 95% interval."""
+    a, b = (scores.loc[(*model, data), metric] for model in (new, old))
+    return 100 * np.array(paired(a - b)) / b.mean()
+
+
+def versus(new, old, metric="score"):
+    """The same for all eight models."""
+    rows = {(f, d): against((f, new), (f, old), d, metric) for f in ("L1", "L2") for d in DATA}
+    return pd.DataFrame(rows, index=SPAN).T
+
+
+language = {"penalised": versus("glmnet", "scikit-learn"), "Bayes": versus("brms", "PyStan")}
+switch = {"Python": versus("PyStan", "scikit-learn"), "R": versus("brms", "glmnet")}  # to Bayes
+rule = versus("glmnet, 1se", "glmnet")
+rule_cost = versus("glmnet, 1se", "glmnet", "cost10").xs("biodegradation", level=1)
+flat, flat_cost = (
+    pd.DataFrame({d: against(("flat", "brms, flat"), ("L2", "brms"), d, m) for d in DATA}, index=SPAN).T
+    for m in ("score", "cost10")
+)
+rhat = cells.groupby(["tool", "data"]).rhat.agg(["median", "max"])
+least, per_coef = {}, {}  # plain least squares on the same splits
+for d in ("diabetes", "concrete"):
+    data, errors = LOADERS[d](), []
+    for _, _, train, test in outer_splits(data, 5, 5):
+        s = design(data.X[train], data.y[train], False, True)
+        guess = s.centre + s.scale * s.prep(data.X[test]) @ np.linalg.lstsq(s.Z, s.z)[0]
+        errors.append(np.sqrt(((data.y[test] - guess) ** 2).mean()))
+    least[d], per_coef[d] = np.mean(errors), len(s.z) / s.Z.shape[1]
+sick = LOADERS["cancer"]().y.mean()
+base_rate = -sick * np.log(sick) - (1 - sick) * np.log(1 - sick)  # its log loss
+cancer = mean["cancer"]
+half = cells[cells.data == "cancer"].groupby(["family", "tool"])[["plain10", "plain3"]].mean()  # cost at a 50% cut
+wrong = half.plain10 - 9 * (half.plain10 - half.plain3) / 7  # missed + needless, as a share
+
+# Every claim in the prose that a re-run could break.
+assert all((t.lo <= 0).all() and (t.hi >= 0).all() for t in language.values())
+for t in switch.values():
+    assert list(t.index[t.hi < 0]) == [("L1", "biodegradation")] and (t.lo <= 0).all()
+assert len({f"{-t.pct['L1', 'biodegradation']:.0f}" for t in switch.values()}) == 1
+assert (rule.pct > 0).all() and rule.lo[rule.pct.idxmax()] > 0 and (rule_cost.lo > 0).all()
+assert flat.lo["concrete"] < 0 < flat.hi["concrete"] and per_coef["diabetes"] < 6
+assert flat.lo["diabetes"] > 0 and flat_cost.lo["diabetes"] > 0
+assert all(abs(mean.loc[("flat", "brms, flat"), d] / least[d] - 1) < 0.001 for d in least)
+assert cancer["flat", "brms, flat"] > base_rate and rhat["median"]["brms, flat", "cancer"] > 2
+assert cancer["flat", "brms, flat"] / wrong["flat", "brms, flat"] > 10  # near certain when wrong
+assert rhat["max"][["PyStan", "brms"]].max() < 1.02
+```
+
+- **Languages tie.** Across two penalties and four datasets, glmnet's average error stays within `{python} within(language['penalised'].pct)`% of scikit-learn's, and brms's within `{python} within(language['Bayes'].pct, 1)`% of PyStan's.
+- **So do their verdicts.** In both, Bayes beats the penalty once, by `{python} f"{-switch['R'].pct['L1', 'biodegradation']:.0f}"`% with the lasso on biodegradation, and ties seven times. {{< series-link 1 >}} found the same.
+- **Defaults differ.** They cost up to `{python} f"{rule.pct.max():.0f}"`% with glmnet, and far more with brms on the cancer data.
+
+## Defaults
+
+1. **glmnet predicts with `lambda.1se`.** That is the strongest penalty whose error is within one standard error of the best, a choice made for simpler models. On biodegradation it raises {{< series-link 1 >}}'s 10-to-1 decision cost by `{python} f"{rule_cost.pct.min():.0f}"`% to `{python} f"{rule_cost.pct.max():.0f}"`%. Ask for `s = "lambda.min"` to get the best one.
+2. **scikit-learn's `LogisticRegression()` shrinks**, with $\lambda = 1$ unless told otherwise. R's `glm()` never does.
+3. **brms puts a flat prior on coefficients.** Nothing shrinks, so the average is `lm()`'s least squares. That is harmless on concrete, with `{python} f"{per_coef['concrete']:.0f}"` rows per coefficient. On diabetes, with fewer than six, error rises `{python} f"{flat.pct['diabetes']:.0f}"`% and decision cost `{python} f"{flat_cost.pct['diabetes']:.0f}"`%.
+
+On cancer the flat prior fails. The classes can be separated perfectly, so [larger coefficients always fit better](https://doi.org/10.1093/biomet/71.1.1), and nothing stops them.
+
+- **The chains never agree.** R-hat compares them and should be 1.00. Here it is `{python} f"{rhat['median']['brms, flat', 'cancer']:.1f}"`.
+- **The forecasts are far too sure.** They misjudge `{python} f"{100 * wrong['flat', 'brms, flat']:.0f}"`% of patients, against `{python} f"{100 * wrong['L2', 'brms']:.0f}"`% with the L2 prior, and with near certainty. Log loss is `{python} f"{cancer['flat', 'brms, flat'] / cancer['L2', 'brms']:.0f}"` times as high, worse than giving every patient the average chance.
+- **The cure is a prior.** `summary(fit)` warns you, and suggests more iterations or a stronger prior. Only the prior helps here.
+
+## Other tools
+
+Seven Bayesian tools drew from one posterior, L1 logistic regression on the biodegradation data. Every average coefficient landed within `{python} within(tools.gap.drop('PyStan'), 1)` posterior standard deviations of PyStan's.
+
+```{python}
+#| label: tbl-tools
+#| tbl-cap: "CPU seconds on one Apple M1 core. Effective draws: how many independent draws the 4,000 are worth, for the worst coefficient."
+WRITE = {
+    "brms": "a formula", "rstanarm": "a formula", "Bambi": "a formula",
+    "PyStan": "a Stan program", "CmdStanPy": "a Stan program",
+    "PyMC": "a Python model", "NumPyro": "a Python function",
+}  # fmt: skip
+rows = [
+    {
+        "Tool": f"**{t}**",
+        "Language": tools.language[t],
+        "You write": WRITE[t],
+        "Compile": f"{tools['compile'][t]:.0f}" if tools["compile"][t] >= 0.5 else "none",
+        "Draw": f"{tools['sample'][t]:.0f}",
+        "Effective draws": f"{tools.ess[t]:,.0f}",
+    }
+    for t in WRITE
+]
+Markdown(pd.DataFrame(rows).to_markdown(index=False, disable_numparse=True))
+```
+
+Tuning the penalised version, by ten-fold cross-validation, takes `{python} f"{tools['sample']['glmnet']:.1f}"` seconds in glmnet and `{python} f"{tools['sample']['scikit-learn']:.1f}"` in scikit-learn.
+
+::: {.panel-tabset}
+
+### Bambi
+
+```{python}
+#| echo: false
+listing("tools.py", "bambi")
+```
+
+### rstanarm
+
+```{python}
+#| echo: false
+listing("tools.R", "rstanarm", "r")
+```
+
+### CmdStanPy
+
+```{python}
+#| echo: false
+listing("tools.py", "cmdstanpy")
+```
+
+### PyMC
+
+```{python}
+#| echo: false
+listing("tools.py", "pymc")
+```
+
+### NumPyro
+
+```{python}
+#| echo: false
+listing("tools.py", "numpyro")
+```
+
+:::
+
+- **The model fits a formula:** brms in R, Bambi in Python. rstanarm skips the compiler, for a fixed menu of models.
+- **It doesn't, or both languages must share it:** write Stan, and run it from either.
+- **It lives inside Python code:** PyMC or NumPyro.
+
+## Constraints
+
+- **The Laplace prior is here to match the lasso.** brms [dropped its own `lasso()` prior](https://cran.r-project.org/web/packages/brms/news/news.html) in version 2.20 as "not a good shrinkage prior", and points to `horseshoe()` and `R2D2()`.
+- **Standardise first.** glmnet rescales inputs unless told not to, and its ridge also depends on the outcome's scale.
+- **No trees.** Stan cannot sample discrete unknowns, such as a tree's shape. Try dbarts in R or PyMC-BART in Python.
+- **PyStan needs Linux or macOS.** CmdStanPy also runs on Windows.
+
+```{python}
+#| label: cover
+#| include: false
+with plt.rc_context({"font.size": 20, "axes.titlesize": 30}):
+    fig, axes = plt.subplots(1, 2, figsize=(12, 6.3), sharey=True, sharex=True)
+    draw_pair(axes, size=5)
+    for ax, title, colour in zip(axes, ("Lasso", "Bayesian lasso"), (PENALISED, BAYES)):
+        ax.set_title(title, color=colour, fontweight="bold")
+    fig.tight_layout()
+    fig.savefig("cover.png", dpi=100)
+plt.close(fig)
+```
+
+{{< series-nav bottom >}}
+
+Same. Penalty. Same. Posterior. Languages. Agree. Defaults. Differ. Set. Priors. Yourself.
+
+## References
+
+- Albert, A., and Anderson, J. A. (1984). [On the existence of maximum likelihood estimates in logistic regression models](https://doi.org/10.1093/biomet/71.1.1). *Biometrika* 71(1), 1–10. Why separated classes need a prior.
+- Bürkner, P.-C. (2017). [brms: An R package for Bayesian multilevel models using Stan](https://doi.org/10.18637/jss.v080.i01). *Journal of Statistical Software* 80(1). Version 2.24.1; [news](https://cran.r-project.org/web/packages/brms/news/news.html).
+- Capretto, T., Piho, C., Kumar, R., Westfall, J., Yarkoni, T., and Martin, O. A. (2022). [Bambi: A simple interface for fitting Bayesian linear models in Python](https://doi.org/10.18637/jss.v103.i15). *Journal of Statistical Software* 103(15).
+- Carpenter, B., et al. (2017). [Stan: A probabilistic programming language](https://doi.org/10.18637/jss.v076.i01). *Journal of Statistical Software* 76(1).
+- Efron, B., Hastie, T., Johnstone, I., and Tibshirani, R. (2004). [Least angle regression](https://doi.org/10.1214/009053604000000067). *Annals of Statistics* 32(2), 407–499. The diabetes data, read from scikit-learn.
+- Friedman, J., Hastie, T., and Tibshirani, R. (2010). [Regularization paths for generalized linear models via coordinate descent](https://doi.org/10.18637/jss.v033.i01). *Journal of Statistical Software* 33(1). The glmnet paper; [documentation](https://glmnet.stanford.edu/).
+- Goodrich, B., Gabry, J., Ali, I., and Brilleman, S. [rstanarm: Bayesian applied regression modeling via Stan](https://mc-stan.org/rstanarm/).
+- Riddell, A., Hartikainen, A., and Carter, M. [PyStan](https://pystan.readthedocs.io/en/latest/), version 3.14.1.
+- Stan Development Team. [CmdStanPy](https://mc-stan.org/cmdstanpy/) and [*Stan User's Guide*](https://mc-stan.org/docs/stan-users-guide/latent-discrete.html), on discrete parameters.
+- [scikit-learn 1.10](https://scikit-learn.org/1.10/whats_new/v1.10.html), whose `LogisticRegression` takes `alpha`; older versions take `C = 1/alpha`.
+- [PyMC](https://www.pymc.io/) and [NumPyro](https://num.pyro.ai/).
+- Data, splits and scoring: {{< series-link 1 >}}. [Code and tests for this post](https://github.com/project-delphi/ml-blog/tree/main/posts/going-bayesian-r-and-python).

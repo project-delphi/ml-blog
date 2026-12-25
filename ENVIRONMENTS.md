@@ -537,6 +537,48 @@ position and every pen trial.
 It also checks the maths and phone layouts. Playwright stays out of the Python
 environment and the published pages.
 
+## The Going Bayesian posts render light and compute heavy
+
+The three parts (`does-going-bayesian-pay`, `going-bayesian-r-and-python`,
+`going-bayesian-one-more-term`) pin the kernel **`bayes-pays-blog`** over
+`.venv-bayes-pays`. A render only reads each post's committed `cache/`, so that venv has no
+Stan and no R in it.
+
+```bash
+uv venv .venv-bayes-pays --python 3.12
+uv pip install --python .venv-bayes-pays/bin/python \
+  -r posts/does-going-bayesian-pay/requirements.txt
+.venv-bayes-pays/bin/python -m ipykernel install --user --name bayes-pays-blog
+```
+
+Rebuilding the caches of Parts 2 and 3 takes two more environments, about 3 GB together:
+
+```bash
+uv venv .venv-going-bayesian --python 3.12
+uv pip install --python .venv-going-bayesian/bin/python \
+  -r series/going-bayesian/python/requirements.txt
+CONDA_SUBDIR=osx-arm64 ~/miniconda3/bin/conda env create -y \
+  -p .renv-going-bayesian -f series/going-bayesian/R/environment.yml
+cd posts/going-bayesian-r-and-python       # then the same in going-bayesian-one-more-term
+caffeinate -i ../../.venv-going-bayesian/bin/python src/example.py
+caffeinate -i ../../.venv-going-bayesian/bin/python src/run_benchmark.py --workers 6
+caffeinate -i ../../.venv-going-bayesian/bin/python src/run_tools.py   # Part 3: run_timing.py
+```
+
+Four things are not obvious:
+
+- **PyStan may stop at `'sstream' file not found` on a Mac.** Command Line Tools can hold a
+  partial copy of the C++ headers that hides the SDK's. The scripts point
+  `CPLUS_INCLUDE_PATH` at the SDK, and unset it again for R, whose conda compiler breaks
+  with it. Reinstalling the Command Line Tools cures it.
+- **Every split runs in a process of its own.** PyStan names a compiled model after the
+  path of the Python that asks for it, and leaves helper processes behind. A joblib pool
+  made it compile the same model twice at once, which fails, and then never exited.
+- **brms runs on cmdstanr**, set by `options(brms.backend = "cmdstanr")`. The compiled
+  models are kept in `cache/parts/stan/`, which git ignores.
+- **Timings need a quiet machine**, so run `run_tools.py` and `run_timing.py` alone.
+  Benchmarks can share the machine: they are resumable and record no times.
+
 ## The tabular foundation models post runs its benchmark outside the render
 
 `tabular-foundation-models` uses `.venv-tabular-fm` (kernel `tabular-fm-blog`, Python
