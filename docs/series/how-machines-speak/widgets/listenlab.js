@@ -77,8 +77,13 @@ export function listenLab({ audio = {} } = {}) {
     return files.get(key);
   }
 
+  // The status line follows the player, so that it never says "Playing" over silence.
+  let sounding = "";
   const player = K.player({
     onState: (s) => {
+      if (s === "playing") say.say(`Playing ${sounding}`);
+      if (s === "paused") say.say(`Paused ${sounding}`);
+      if (s === "ended") say.say(voted ? `That was ${nowSide}. Your vote for this pair is already counted.` : heard.A && heard.B ? "You have heard both clips. Vote, or listen again." : `That was ${nowSide}. Listen to the other clip, then vote.`);
       if (s === "ended" || s === "stopped") nowSide = null;
       refresh();
     },
@@ -87,7 +92,8 @@ export function listenLab({ audio = {} } = {}) {
   async function press(side) {
     if (index >= N) return;
     if (nowSide === side && player.state === "playing") return player.pause();
-    if (nowSide === side && player.state === "paused") return player.resume();
+    if (nowSide === side && player.state === "paused") return player.resume().catch((err) => say.fail(`The sound did not play: ${err.message}.`));
+    K.unlock();
     const mine = ++ticket;
     try {
       const both = await Promise.all([samples(clipOf("A")), samples(clipOf("B"))]);
@@ -97,12 +103,13 @@ export function listenLab({ audio = {} } = {}) {
       const src = both[which];
       const out = Float32Array.from(src.float, (v) => v * g.gains[which]);
       nowSide = side;
-      heard[side] = true;
+      sounding = `${side}. ${match ? "Both clips of this pair are set to the same level." : "The clips play at the level their files store."}`;
       last = { side, gain: g.gains[which], gains: g.gains, limited: g.limited, fs: src.fs, peak: level(out).peak, rms: level(out).rms, device: null };
       await player.play(out, src.fs);
+      heard[side] = true; // only a clip that did start counts as heard
       last.device = K.deviceRate();
-      say.say(`Playing ${side}. ${match ? "Both clips of this pair are set to the same level." : "The clips play at the level their files store."}`);
     } catch (err) {
+      player.stop();
       nowSide = null;
       say.fail(`The sound did not play: ${err.message}.`);
     }

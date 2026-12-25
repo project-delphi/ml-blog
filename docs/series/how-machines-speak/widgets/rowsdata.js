@@ -142,7 +142,7 @@ export const ROWS = {
    "spoken": "Master these, and do not let them master you.",
    "heard": "Master these and do not let them master you",
    "seconds": 5.153,
-   "silence": 2.26,
+   "silence": 2.25,
    "audio": {
     "file": "LJ020-0104.wav",
     "gapAt": 23042,

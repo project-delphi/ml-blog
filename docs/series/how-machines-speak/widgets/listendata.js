@@ -209,13 +209,9 @@ export const LISTEN = {
     "peak": 0.625,
     "said": "",
     "heard": "",
-    "errors": {
-     "s": 0,
-     "d": 0,
-     "i": 0
-    },
+    "errors": null,
     "words": 9,
-    "wer": 0.0,
+    "wer": null,
     "bits": 6,
     "snrDb": 18.36
    }

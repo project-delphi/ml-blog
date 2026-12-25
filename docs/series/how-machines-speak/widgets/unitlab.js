@@ -41,50 +41,43 @@ export function unitLab({ wav } = {}) {
   let path = START.path;
   let fade = START.fade;
   let rec = null;
-  let nowPlaying = null;
-  const buttons = new Map();
 
   // ------------------------------------------------------------------ controls
   const wS = WK.slider({ label: "What changing recording costs: the join weight w", min: 0, max: 3, step: 0.05, value: w, fmt: (v) => v.toFixed(2), oninput: (v) => { w = v; draw(); } });
-  const fadeT = WK.toggle({ label: "Where two recordings meet", value: String(fade), options: [{ value: "0", label: "Cut" }, { value: "5", label: "Cross-fade over 5 ms" }], onchange: (v) => { fade = Number(v); player.stop(); draw(); } });
+  const fadeT = WK.toggle({ label: "Where two recordings meet", value: String(fade), options: [{ value: "0", label: "Cut" }, { value: "5", label: "Cross-fade over 5 ms" }], onchange: (v) => { fade = Number(v); sounds.stop(); draw(); } });
   const pick = UNITS.map((u, i) =>
     WK.toggle({
       label: `“${u}” from`,
       value: path[i],
       options: NAMES.map((k) => ({ value: k, label: `${k}: the ${WHERE[k]}` })),
-      onchange: (v) => { path = path.slice(0, i) + v + path.slice(i + 1); player.stop(); draw(); },
+      onchange: (v) => { path = path.slice(0, i) + v + path.slice(i + 1); sounds.stop(); draw(); },
     }),
   );
-  const setPath = (p) => { path = p; pick.forEach((t, i) => t.set(p[i], true)); player.stop(); draw(); };
+  const setPath = (p) => { path = p; pick.forEach((t, i) => t.set(p[i], true)); sounds.stop(); draw(); };
   frame.controls.append(wS.root, fadeT.root);
 
   // ------------------------------------------------------------------ sound
-  const player = K.player({ onState: (s) => { if (s === "ended" || s === "stopped") playing(null); } });
-  function playing(id) {
-    nowPlaying = id;
-    buttons.forEach((b, key) => { b.textContent = key === id ? "Stop" : b.dataset.idle; b.setAttribute("aria-pressed", String(key === id)); });
-  }
-  async function toggle(id, p) {
-    if (nowPlaying === id) { player.stop(); return; }
-    try {
+  // A sound is the reader's path ("mine"), the cheapest one ("best"), or one row of the table.
+  const pathOf = (id) => (id === "mine" ? path : id === "best" ? cheapest(w)[0].path : id.slice(4));
+  let idleText = "";
+  const sounds = K.playSet({
+    say,
+    idle: () => idleText,
+    without: "The costs do not need it.",
+    load: async (id) => {
       if (!rec) rec = await K.loadWav(wav);
+      const p = pathOf(id);
       const out = concatenate(rec.float, rec.fs, p, fade).samples;
-      await player.play(out, rec.fs, 0, out.length);
-      playing(id);
-      say.say(`Playing ${spell(p)}: ${(out.length / rec.fs).toFixed(3)} s, ${joins(p) === 0 ? "one unbroken stretch of the recording" : `${joins(p)} join${joins(p) > 1 ? "s" : ""}, ${fade ? "cross-faded over 5 ms" : "cut with no smoothing"}`}.`);
-    } catch (err) {
-      say.fail(`The sound could not start: ${err.message}. The costs do not need it.`);
-    }
-  }
-  const playBtn = (id, idle, p, label) => {
-    const b = K.button(idle, () => toggle(id, p()), { label, pressed: false });
-    b.dataset.idle = idle;
-    b.style.minWidth = `${idle.length + 2}ch`; // the label changes to "Stop": keep the row still
-    buttons.set(id, b);
-    return b;
+      return { samples: out, fs: rec.fs, what: `${spell(p)}: ${(out.length / rec.fs).toFixed(3)} s, ${joins(p) === 0 ? "one unbroken stretch of the recording" : `${joins(p)} join${joins(p) > 1 ? "s" : ""}, ${fade ? "cross-faded over 5 ms" : "cut with no smoothing"}`}.` };
+    },
+  });
+  const playBtn = (id, idle) => {
+    const b = K.button(idle, () => sounds.press(id));
+    b.style.minWidth = `${idle.length + 2}ch`; // the words change to Pause and to Resume: keep the row still
+    return sounds.add(id, b);
   };
-  const playMine = playBtn("mine", "Play your path", () => path, "Play your path");
-  const playBest = playBtn("best", "Play the cheapest path", () => cheapest(w)[0].path, "Play the cheapest path");
+  const playMine = playBtn("mine", "Play your path");
+  const playBest = playBtn("best", "Play the cheapest path");
   const takeBest = K.button("Take the cheapest path", () => setPath(cheapest(w)[0].path));
   const resetB = K.button("Reset", () => { w = START.w; fade = START.fade; wS.set(w, true); fadeT.set(String(fade), true); setPath(START.path); });
 
@@ -139,7 +132,7 @@ export function unitLab({ wav } = {}) {
       svg.append(g);
       K.label(g, X[i], Y[k] - 10, `${mine ? "✓ " : ""}“${u}” ${k}   target cost ${TARGET[k][i]}`, { size: 12, weight: 600, fill: "ink" });
       K.label(g, X[i], Y[k] + 10, `${m.ms} ms, ${m.pitch ? `${m.pitch} Hz` : "no pitch"}`, { size: 11, fill: "muted" });
-      g.addEventListener("click", () => { pick[i].set(k, true); path = path.slice(0, i) + k + path.slice(i + 1); player.stop(); draw(); });
+      g.addEventListener("click", () => { pick[i].set(k, true); path = path.slice(0, i) + k + path.slice(i + 1); sounds.stop(); draw(); });
     }));
     K.label(svg, W - 8, H - 8, "solid dark: your path     dotted wide: the cheapest", { anchor: "end", size: 11, fill: "muted" });
   }
@@ -174,10 +167,9 @@ export function unitLab({ wav } = {}) {
       tr.children[4].className = "hms-flag";
       tr.children[4].textContent = flags.join(", ");
       const id = `row-${p}`;
-      const b = WK.el("button", { type: "button", class: "hms-play", text: nowPlaying === id ? "Stop" : "Play", "aria-pressed": String(nowPlaying === id), "aria-label": `Play path ${spell(p)}`, onclick: () => toggle(id, p) });
-      b.dataset.idle = "Play";
-      buttons.set(id, b);
-      tr.children[5].append(b);
+      const b = WK.el("button", { type: "button", class: "hms-play", text: "Play", onclick: () => sounds.press(id) });
+      b.style.minWidth = "4.6rem";
+      tr.children[5].append(sounds.add(id, b, `path ${spell(p)}`));
     });
 
     WK.clear(dp);
@@ -194,7 +186,8 @@ export function unitLab({ wav } = {}) {
     shown.greedy.hint.textContent = Math.abs(gc.total - best[0].total) < 1e-9 ? `total ${f1(gc.total)}: finds the cheapest` : `total ${f1(gc.total)}: misses by ${f1(gc.total - best[0].total)}`;
     shown.joins.set(String(joins(best[0].path)));
     shown.joins.hint.textContent = joins(best[0].path) === 0 ? "an unbroken stretch of one recording" : "places where the recording changes";
-    if (!nowPlaying) say.say(`With w = ${f1(w)} the cheapest path is ${best.map((b) => spell(b.path)).join(" or ")} at ${f1(best[0].total)}${best.length > 1 ? " (a tie)" : ""}. Your path ${spell(path)} costs ${f1(mine.total)}.`);
+    idleText = `With w = ${f1(w)} the cheapest path is ${best.map((b) => spell(b.path)).join(" or ")} at ${f1(best[0].total)}${best.length > 1 ? " (a tie)" : ""}. Your path ${spell(path)} costs ${f1(mine.total)}.`;
+    if (!sounds.now) say.say(idleText);
     frame.note.textContent =
       `Sound: two stretches of LJ Speech clip LJ020-0104 (public domain), cut at points estimated by eye; lengths, levels and pitches are measured on them. ` +
       `Costs: made up for this page, small enough to add by hand. A real system measures them, on tens of thousands of pieces.`;
@@ -202,8 +195,8 @@ export function unitLab({ wav } = {}) {
 
   draw();
   frame.root.hmsUnit = {
-    read: () => ({ w, path, fade, cheapest: cheapest(w).map((b) => b.path), total: cost(path, w).total, greedy: greedy(w), tiles: Object.values(shown).map((t) => t.root.querySelector(".widget-stat-value").textContent), hints: Object.values(shown).map((t) => t.hint.textContent), status: say.root.textContent, sum: sumLine.textContent, playing: nowPlaying, state: player.state }),
-    stop: () => player.stop(),
+    read: () => ({ w, path, fade, cheapest: cheapest(w).map((b) => b.path), total: cost(path, w).total, greedy: greedy(w), tiles: Object.values(shown).map((t) => t.root.querySelector(".widget-stat-value").textContent), hints: Object.values(shown).map((t) => t.hint.textContent), status: say.root.textContent, sum: sumLine.textContent, playing: sounds.now, state: sounds.state }),
+    stop: () => sounds.stop(),
   };
   return frame.root;
 }

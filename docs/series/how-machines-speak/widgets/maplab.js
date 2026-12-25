@@ -46,7 +46,8 @@ export function eraMap() {
   }
   const frame = WK.frame({ title: "Fifty years, six families, one question", badge: "sourced", note: "" });
   const list = byDate();
-  let at = list.findIndex((m) => m.id === "wavenet");
+  const START = list.findIndex((m) => m.id === "wavenet");
+  let at = START;
 
   // ------------------------------------------------------------------------- the controls
   const menu = K.selectField({
@@ -65,7 +66,11 @@ export function eraMap() {
   };
   const earlier = K.button("◀ Earlier", step(-1), { label: "The milestone before this one" });
   const later = K.button("Later ▶", step(1), { label: "The milestone after this one", primary: true });
-  frame.controls.append(menu.root, earlier, later);
+  const reset = K.button("Reset", () => {
+    at = START;
+    draw();
+  });
+  frame.controls.append(menu.root, earlier, later, reset);
 
   // ------------------------------------------------------------------------- the chart
   const svg = WK.svg(W, H, { class: "hms-map", role: "img" });

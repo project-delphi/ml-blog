@@ -9,7 +9,7 @@
 
 import { CLIP } from "./clipdata.js";
 import * as K from "./speakkit.js";
-import { WINDOWS, HOP_DIVS, N_MELS, shape, frameNear, analyse, toDb, binHz, melCentres, resolutionHz, loudest, ramp } from "./speckit.js";
+import { WINDOWS, HOP_DIVS, N_MELS, shape, frameNear, analyse, emptyBands, toDb, binHz, melCentres, resolutionHz, loudest, ramp } from "./speckit.js";
 
 const W = 720;
 const L = 62;
@@ -45,6 +45,7 @@ export function specLab({ wav } = {}) {
     let at = places[START.place]; // the sample at the middle of the frame the reader points at
     let spec = null; // {rows, max}
     let sh = null;
+    let empty = 0; // mel bands that hold no bin at this frame length
     let cursor = null;
     let painted = ""; // the settings that the stored picture was painted for
     let pictureUrl = "";
@@ -113,6 +114,7 @@ export function specLab({ wav } = {}) {
     for (const target of [wave, pic]) {
       const go = (px) => move(x.invert(K.clamp(px, L, W - R)));
       WK.drag(target, target, { start: go, move: go });
+      target.style.touchAction = "pan-y"; // a finger moving up or down still scrolls the page
     }
 
     const tile = (label) => {
@@ -141,6 +143,7 @@ export function specLab({ wav } = {}) {
     function recompute() {
       spec = analyse(float, win, hop(), bands, fs);
       sh = shape(total, win, hop(), win, bands);
+      empty = bands === "mel" ? emptyBands(win, fs) : 0;
       frameS.input.max = String(sh.frames - 1);
       draw();
     }
@@ -191,7 +194,11 @@ export function specLab({ wav } = {}) {
       WK.clear(pic);
       const top = 8;
       const bottom = SH - 46;
-      pic.appendChild(WK.h("image", { href: pictureUrl, x: L, y: top, width: W - L - R, height: bottom - top, preserveAspectRatio: "none", style: "image-rendering:pixelated" }));
+      // Column l is one hop wide and sits under the middle of frame l, so that a column, the
+      // box of its frame and the playing cursor agree. The strips at the two ends, where no
+      // whole frame is centred, stay empty.
+      pic.appendChild(WK.h("rect", { x: L, y: top, width: W - L - R, height: bottom - top, fill: "paper", stroke: "rule" }));
+      pic.appendChild(WK.h("image", { href: pictureUrl, x: x((win - hop()) / 2), y: top, width: x(sh.frames * hop()) - x(0), height: bottom - top, preserveAspectRatio: "none", style: "image-rendering:pixelated" }));
       const cols = sh.columns;
       const yk = WK.lin([0, cols], [bottom, top]);
       if (bands === "mel") {
@@ -298,7 +305,7 @@ export function specLab({ wav } = {}) {
       shown.apart.set(`${K.fmtNum(resolutionHz(win, fs), 0)} Hz`);
       shown.apart.hint.textContent = "two bins: set by how long the frame lasts";
       const where = bands === "mel" ? `band ${top.index + 1} of ${N_MELS}, centred near ${K.fmtInt(top.hz)} Hz` : `bin ${K.fmtInt(top.index)}, ${K.fmtInt(binHz(top.index, win, fs))} Hz`;
-      say.say(`Frame ${K.fmtInt(l)} of ${K.fmtInt(sh.frames)} starts at ${ms(a)} and lasts ${ms(win)}. Its strongest part is ${where}, ${K.fmtDb(-toDb(top.power, spec.max, -200))} under the loudest cell of the picture.`);
+      say.say(`Frame ${K.fmtInt(l)} of ${K.fmtInt(sh.frames)} starts at ${ms(a)} and lasts ${ms(win)}. Its strongest part is ${where}, ${K.fmtDb(-toDb(top.power, spec.max, -200))} under the loudest cell of the picture.` + (empty ? ` At this frame length the bins are ${K.fmtNum(fs / win, 0)} Hz apart, further than the lowest mel bands are wide: ${empty} of the ${N_MELS} bands hold no bin, and stay dark whatever the sound.` : ""));
       const rate = K.deviceRate();
       frame.note.textContent =
         `Window: Hann. FFT length: the frame length, with no zero padding. No centring and no padding at the ends, so a frame that would run past the last sample is not made. Decibels are 10 log₁₀ of power over the largest power in the picture. ` +
@@ -309,7 +316,7 @@ export function specLab({ wav } = {}) {
     recompute();
     count();
     frame.root.hmsSpec = {
-      read: () => ({ win, hop: hop(), bands, floor, frames: sh.frames, columns: sh.columns, l: current(), state: audio.state, tiles: Object.values(shown).map((t) => t.root.querySelector(".widget-stat-value").textContent), status: say.root.textContent, sum: sum.textContent }),
+      read: () => ({ win, hop: hop(), bands, floor, empty, frames: sh.frames, columns: sh.columns, l: current(), state: audio.state, tiles: Object.values(shown).map((t) => t.root.querySelector(".widget-stat-value").textContent), status: say.root.textContent, sum: sum.textContent }),
       top: () => loudest(spec.rows[current()], bands, win, fs),
       stop: () => audio.stop(),
     };

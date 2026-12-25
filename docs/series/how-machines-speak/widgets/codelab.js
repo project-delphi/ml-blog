@@ -24,6 +24,8 @@ const CSS = `
 `;
 let styled = false;
 const v2 = (v) => `(${v[0].toFixed(2).replace("-", "−")}, ${v[1].toFixed(2).replace("-", "−")})`;
+// A bit rate can end in a half: 12.5 frames × 15 codebooks × 11 bits is 2,062.5.
+const fmtRate = (r) => K.fmtNum(r, r % 1 ? 1 : 0);
 
 export function codeLab() {
   const WK = window.WK;
@@ -75,18 +77,19 @@ export function codeLab() {
   const logitS = logits.map((l, i) => WK.slider({ label: `Score for code ${i}`, min: -2, max: 4, step: 0.1, value: l, fmt: (v) => v.toFixed(1).replace("-", "−"), oninput: (v) => { logits[i] = Math.round(v * 10) / 10; draw(); } }));
   const tauS = WK.slider({ label: "Temperature", min: 0.2, max: 2, step: 0.1, value: tau, fmt: (v) => v.toFixed(1), oninput: (v) => { tau = Math.round(v * 10) / 10; draw(); } });
   const truthT = WK.toggle({ label: "The code that really came next", value: String(truth), options: [0, 1, 2].map((k) => ({ value: String(k), label: `Code ${k}` })), onchange: (v) => { truth = Number(v); draw(); } });
-  const again = K.button("Draw again", () => { seed += 1; draw(); });
+  const seedF = K.numberField({ label: "Seed of the 100 draws", value: seed, min: 1, max: 9999, step: 1, onchange: (v) => { if (Number.isFinite(v) && v >= 1) { seed = Math.floor(v); draw(); } } });
+  const again = K.button("Draw again", () => { seed += 1; seedF.set(seed); draw(); });
   const resetB = K.button("Reset", () => {
     z = [...START_Z]; logits = [...START_LOGITS];
     ({ stages, fps, books, entries, tau, truth, seed } = START);
     zx.set(z[0], true); zy.set(z[1], true); stagesT.set(String(stages), true); fpsS.set(FPS.indexOf(fps), true); booksS.set(books, true); entriesT.set(String(entries), true);
-    logitS.forEach((s, i) => s.set(logits[i], true)); tauS.set(tau, true); truthT.set(String(truth), true);
+    logitS.forEach((s, i) => s.set(logits[i], true)); tauS.set(tau, true); truthT.set(String(truth), true); seedF.set(seed);
     draw();
   });
   const strip = WK.el("div", { class: "hms-strip" });
   const bars = WK.el("div", { class: "hms-bars" });
   const lossLine = WK.el("p", { class: "widget-note", role: "status", "aria-live": "polite" });
-  frame.body.append(K.sub("One prediction: which code comes next?"), K.row(K.tag("toy", "constructed numbers"), truthT.root, K.row(again, resetB)), strip, WK.el("div", { class: "widget-controls" }, ...logitS.map((s) => s.root), tauS.root), bars, lossLine);
+  frame.body.append(K.sub("One prediction: which code comes next?"), K.row(K.tag("toy", "constructed numbers"), truthT.root, seedF.root, K.row(again, resetB)), strip, WK.el("div", { class: "widget-controls" }, ...logitS.map((s) => s.root), tauS.root), bars, lossLine);
 
   const tile = (label) => { const s = WK.stat({ label, value: "–", hint: " " }); return { root: s.root, set: s.set, hint: s.root.querySelector(".widget-note") }; };
   const shown = { codes: tile("Codes for this frame"), error: tile("Distance from the point"), rate: tile("Bits a second"), loss: tile("Loss of the prediction") };
@@ -140,7 +143,7 @@ export function codeLab() {
 
     const bits = bitsPerCode(entries);
     const rate = bitrate(fps, books, entries);
-    rateLine.textContent = `${fps} frames × ${books} codebook${books === 1 ? "" : "s"} × ${bits} bits = ${K.fmtInt(rate)} bits a second. Plain 16-bit samples at 24,000 a second take ${K.fmtInt(PCM_RATE)}: ${(PCM_RATE / rate).toFixed(rate > 38400 ? 1 : 0)} times as many. One second of speech becomes a grid of ${fps} × ${books} = ${K.fmtNum(fps * books, fps * books % 1 ? 1 : 0)} whole numbers.`;
+    rateLine.textContent = `${fps} frames × ${books} codebook${books === 1 ? "" : "s"} × ${bits} bits = ${fmtRate(rate)} bits a second. Plain 16-bit samples at 24,000 a second take ${K.fmtInt(PCM_RATE)}: ${(PCM_RATE / rate).toFixed(rate > 38400 ? 1 : 0)} times as many. One second of speech becomes a grid of ${fps} × ${books} = ${K.fmtNum(fps * books, fps * books % 1 ? 1 : 0)} whole numbers.`;
 
     const p = softmax(logits, tau);
     const p1 = softmax(logits, 1);
@@ -162,11 +165,11 @@ export function codeLab() {
     shown.codes.hint.textContent = `${stages} codebook${stages === 1 ? "" : "s"} of 4: ${2 * stages} bits`;
     shown.error.set(q.error.toFixed(2));
     shown.error.hint.textContent = stages === 2 ? `${one.error.toFixed(2)} with one codebook` : `${two.error.toFixed(2)} with two codebooks`;
-    shown.rate.set(K.fmtInt(rate));
+    shown.rate.set(fmtRate(rate));
     shown.rate.hint.textContent = `${fps} × ${books} × ${bits}`;
     shown.loss.set(loss.toFixed(3));
     shown.loss.hint.textContent = `−ln(${p1[truth].toFixed(3)})`;
-    say.say(`The point ${v2(z)} is stored as ${q.codes.length === 1 ? "code" : "codes"} ${q.codes.join(" and ")} and rebuilt ${q.error.toFixed(2)} away. ${K.fmtInt(rate)} bits a second. The prediction gives the true code probability ${p1[truth].toFixed(3)}: loss ${loss.toFixed(3)}.`);
+    say.say(`The point ${v2(z)} is stored as ${q.codes.length === 1 ? "code" : "codes"} ${q.codes.join(" and ")} and rebuilt ${q.error.toFixed(2)} away. ${fmtRate(rate)} bits a second. The prediction gives the true code probability ${p1[truth].toFixed(3)}: loss ${loss.toFixed(3)}.`);
     frame.note.textContent =
       "The codebooks, the scores and the true codes are constructed for this page. A real codec learns its codebooks, and each entry has hundreds of numbers, not two. The frame rates, codebook counts and codebook sizes of the two presets are the papers' own; the bit rate of the Qwen3-TTS tokenizer is worked out from them, not printed by its authors.";
     state = { z: [...z], stages, codes: q.codes, error: q.error, oneError: one.error, fps, books, entries, rate, logits: [...logits], tau, truth, seed, p, loss, counts };

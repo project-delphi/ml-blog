@@ -183,7 +183,10 @@ export function hearClip({ wav } = {}) {
   }
 
   function build(rec) {
+    const IDLE = "Press Play, or choose one word to hear it alone.";
     let cursor = null;
+    let now = { what: "", word: null }; // what sounds, and which word button it belongs to
+    const press = (i) => wordButtons.forEach((b, j) => b.setAttribute("aria-pressed", String(j === i)));
     const audio = K.player({
       onTime: (n) => {
         cursor = n;
@@ -195,15 +198,24 @@ export function hearClip({ wav } = {}) {
         if (s === "ended" || s === "stopped") {
           cursor = null;
           paint(rec, null);
-          wordButtons.forEach((b) => b.setAttribute("aria-pressed", "false"));
+          press(null);
+          say.say(IDLE);
+        } else {
+          press(now.word);
+          say.say(`${s === "paused" ? "Paused" : "Playing"} ${now.what}.`);
         }
       },
     });
-    const start = (from, to, what) =>
-      audio.play(rec.float, rec.fs, from, to).then(
-        () => say.say(`Playing ${what}.`),
-        (err) => say.fail(`The sound could not start: ${err.message}. The chart shows the same recording.`),
-      );
+    // The status line and the pressed word follow the player, so a sound that fails to start
+    // marks nothing, and a sound that replaces another takes the mark with it.
+    const start = (from, to, what, word = null) => {
+      now = { what, word };
+      return audio.play(rec.float, rec.fs, from, to).catch((err) => {
+        audio.stop();
+        press(null);
+        say.fail(`The sound could not start: ${err.message}. The chart shows the same recording.`);
+      });
+    };
     const play = K.button("Play the sentence", () => start(0, rec.pcm.length, "the whole sentence"), { primary: true });
     const pause = K.button("Pause", () => (audio.state === "paused" ? audio.resume() : audio.pause()));
     pause.enable(false);
@@ -214,14 +226,12 @@ export function hearClip({ wav } = {}) {
         text: w.name,
         "aria-pressed": "false",
         "aria-label": `Play the word “${w.name.replace(/[,.]/g, "")}”, median pitch ${medians[i]} hertz`,
-        onclick: (ev) => {
-          start(w.from, w.to, `“${w.name.replace(/[,.]/g, "")}”, median pitch ${medians[i]} Hz`).then(() => ev.target.setAttribute("aria-pressed", "true"));
-        },
+        onclick: () => start(w.from, w.to, `“${w.name.replace(/[,.]/g, "")}”, median pitch ${medians[i]} Hz`, i),
       }),
     );
     frame.controls.append(K.row(play, pause), WK.el("div", { class: "hms-words", role: "group", "aria-label": "Play one word" }, ...wordButtons));
     paint(rec, null);
-    say.say("Press Play, or choose one word to hear it alone.");
+    say.say(IDLE);
     frame.root.hmsHear = { play: () => play.click(), word: (i) => wordButtons[i].click(), stop: () => audio.stop(), state: () => audio.state, status: () => say.root.textContent };
   }
 }
