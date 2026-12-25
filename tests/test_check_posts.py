@@ -69,6 +69,8 @@ def test_one_category_has_one_spelling():
         assert len(problems) == 1
         assert f"`{name}`" in problems[0] and f"`{stray}`" in problems[0]
     assert cp.check_vocabulary(canon) == []
+    # Other punctuation is part of the name.
+    assert cp.check_vocabulary({"C", "C++", "C#"}) == []
 
 
 def test_a_listed_series_counts_for_the_parts_its_page_links_to(tmp_path, monkeypatch):

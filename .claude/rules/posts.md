@@ -56,8 +56,8 @@ hash-only realign republishes the old prose under a valid-looking record.
   landing page appears there and links to it;
 - the `categories:` of every post and series landing page come from
   `scripts/categories.txt`, spelled as that file spells them;
-- that file holds each name in one spelling: `LLMs` beside `LLM`, or `machine-learning`
-  beside `Machine Learning`, fails.
+- no two names in that file differ only in case, a hyphen or a plural s, as `LLMs` and
+  `LLM`, or `machine-learning` and `Machine Learning`, once did.
 
 The home page's facets are built from those category strings, so the list is a closed
 vocabulary: add a name to the file in the same commit that first uses it.

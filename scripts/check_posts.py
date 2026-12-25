@@ -200,7 +200,7 @@ def canonical_categories() -> set[str]:
 
 def name_key(name: str) -> str:
     """The name without case, spaces, hyphens or a plural s, to match spellings."""
-    return re.sub(r"[\W_]+", "", name.casefold()).removesuffix("s")
+    return re.sub(r"[\s_-]+", "", name.casefold()).removesuffix("s")
 
 
 def check_vocabulary(canon: set[str]) -> list[str]:
