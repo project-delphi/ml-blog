@@ -16,11 +16,11 @@ format:
 
 ![Bayesian Model Averaging: Models and Hyperparameters Are One List](./cover.png)
 
-You tune a hyperparameter and keep the best value, then compare models and keep the best one. Going Bayesian means keeping every candidate and averaging their predictions, and one sum covers both cases.
+You tune a prior's width and keep the best value, then compare models and keep the best one. Going Bayesian means keeping every candidate and averaging their predictions, and one sum covers both cases.
 
 ## The rule
 
-Let $h$ be a hyperparameter value, a model, or a pair of the two. Given data $D$, the chance of label $y$ for a new input $x$ is
+Let $h$ be a hyperparameter value, a model, or a pair of the two. Here a **hyperparameter** is a parameter of the prior, such as its width. Given data $D$, the chance of label $y$ for a new input $x$ is
 
 $$
 p(y \mid x, D) = \sum_h p(h \mid D)\, p(y \mid x, h, D),
@@ -147,6 +147,30 @@ Rows and columns differ only in their candidates. "Which measurement?" is a hype
 
 Flower 84 is a versicolor, so the average leans the wrong way, though less than petal length alone (`{python} show(rows[2])`). Averaging cannot promise a correct answer.
 
+## Hyperpriors
+
+A **hyperprior** is a prior on a prior's parameter. It is the $p(h)$ in the rule, so our five equally weighted widths were already one. Let the width $\tau$ vary continuously and the sum becomes an integral:
+
+$$
+p(y \mid x, D) = \int p(\tau \mid D)\, p(y \mid x, \tau, D)\, d\tau,
+\qquad
+p(\tau \mid D) \propto p(\tau)\, p(D \mid \tau).
+$$
+
+A model with a hyperprior is therefore an average over many models, one per $\tau$.
+
+```{python}
+#| label: blended-prior
+# Petal width again: blend the five slope priors into one, then fit a single model.
+log_lik = sum(-np.logaddexp(0, (-1 if t else 1) * (a + b * v)) for v, t in zip(Z[:, 3], y))
+priors = [-(a**2) / (2 * 5**2) - b**2 / (2 * s**2) for s in slope_sds]
+blended = logsumexp([p - logsumexp(p) - np.log(5) for p in priors], axis=0)
+one_model = (softmax(blended + log_lik) * expit(a + b * z[3])).sum()
+assert np.isclose(one_model, over_hyper)
+```
+
+You can also blend the priors first. Mix the five slope priors into one, fit petal width once, and the answer is `{python} show(one_model)`, matching its row average.
+
 ## Blending and ensembling
 
 ```{python}
@@ -173,6 +197,18 @@ Ensembles also average, with other weights. The same column again:
 **Blending** is stacking with one held-out set in place of cross-validation.
 
 Bayesian weights ask which candidate produced the data, so more data usually settles them on one. Stacking asks which *mixture* predicts best.
+
+Averaging over hyperparameters is therefore not always Bayesian. It depends on what you average and where the weights come from:
+
+| What you average | Weights | Bayesian model averaging? |
+|---|---|---|
+| Prior parameters | hyperprior × evidence | Yes |
+| Model families | prior × evidence | Yes |
+| Optimized fits | BIC | Approximately |
+| Any predictions | equal, or held-out error | No, an ensemble |
+| Learning rates, stopping times | usually no evidence to use | No, an ensemble |
+
+A ridge penalty belongs in the first row, because its strength sets the width of a normal prior. A learning rate describes how you search for a fit, not how the data arose.
 
 ## The same rule on MNIST
 
