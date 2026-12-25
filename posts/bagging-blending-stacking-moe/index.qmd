@@ -69,6 +69,12 @@ missed = {m: given[f"mnist/{m}"] != given["mnist/truth"] for m in ("network", "f
 slips = f"{missed['network'].sum(axis=1).mean():.0f}"
 rescued = f"{(missed['network'] & ~missed['forest']).sum(axis=1).mean():.0f}"
 
+# Clothes on which the forest and the network disagree: how often a combiner trained on
+# the members' own training images takes the forest's side, and how often the forest is right.
+forest, network = given["fashion/forest"], given["fashion/network"]
+split = forest != network
+sided = f"{100 * (given['fashion/leaky stack'] == forest)[split].mean():.0f}%"
+justified = f"{100 * (given['fashion/truth'] == forest)[split].mean():.0f}%"
 
 source = Path("src/ensembles.py").read_text()
 functions = {
@@ -164,13 +170,13 @@ Equal weights ignore that some members are better than others. **Blending** lear
 Blending. The members learn from the blue images, and the combiner from their answers on the held-out one.
 :::
 
-**Why hold out?** Members look better than they are on images they have learned from. The forest gets every one of its own training images right, so a combiner trained there trusts it too much. When we tried it, `{python} pct("fashion", "leaky stack")` of clothes came out wrong, no better than the network alone.
+**Why hold out?** Members look better than they are on images they have learned from, some more than others: the forest gets every one of its own training images right. We trained a combiner on those images anyway. On digits it only tied the plain average. On clothes it did worse, with `{python} pct("fashion", "leaky stack")` wrong, because it trusted the forest too much. When forest and network disagreed, it sided with the forest `{python} sided` of the time, though the forest was right only `{python} justified` of the time.
 
 ```{python}
 code("blending", "answers", "blending")
 ```
 
-**Result:** the blend gets `{python} pct("mnist", "blend")` of digits and `{python} pct("fashion", "blend")` of clothes wrong. That beats every member alone, but it only ties the plain average on digits and barely beats it on clothes. The learned weights come at a price: the members never see the held-out fifth.
+**Result:** the blend gets `{python} pct("mnist", "blend")` of digits and `{python} pct("fashion", "blend")` of clothes wrong. That beats every member alone, but it only ties the plain average on digits and barely beats it on clothes. The price is data: the members never see the held-out fifth. Retrain them on all the images afterwards, and digits improve to `{python} pct("mnist", "blend, retrained")`, while clothes stay at `{python} pct("fashion", "blend, retrained")`.
 
 ## Stacking
 
@@ -202,10 +208,10 @@ So far, a member's weight has been the same for every image. A **mixture of expe
 ::: {#fig-mixture}
 {{< include figures/_fig-mixture.qmd >}}
 
-A mixture of experts on one test image, picked because the gate splits its weight. With equal weights it would be two votes against two.
+A mixture of experts on a test image of a boot, picked because the gate changes the answer. With equal weights it would be sandal: experts 3 and 4 are surer than the other two.
 :::
 
-The gate and the experts learn together. When one expert does better on an image than the others, the gate gives it more weight on images like that. That expert then learns more from those images, and gets even better at them. This is how the experts come to differ.
+The gate and the experts learn together. When one expert does better on an image than the others, the gate gives it more weight on images like that. That expert then learns more from those images, and gets even better at them. This is how the experts come to differ. Experts 3 and 4 above get almost only sandals, so they call nearly every shoe a sandal.
 
 ```{python}
 #| label: fig-gate
@@ -240,7 +246,7 @@ code("mixture of experts", "MixtureOfExperts", "train")
 **Result:** one logistic regression gets `{python} pct("mnist", "logistic")` of digits wrong, and four behind a gate get `{python} pct("mnist", "experts")`. On clothes, `{python} pct("fashion", "logistic")` drops to `{python} pct("fashion", "experts")`.
 
 - **The gate makes it work.** With equal weights, the same four experts get `{python} pct("mnist", "experts, no gate", 0)` of digits and `{python} pct("fashion", "experts, no gate", 0)` of clothes wrong, because each has only learned its own images.
-- **Most experts can sit out.** The gate usually gives one expert nearly all the weight. Ask only that one, and the mistakes rise just a little, to `{python} pct("mnist", "top expert")` and `{python} pct("fashion", "top expert")`.
+- **Most experts can sit out.** The boot is an exception: the gate usually gives one expert nearly all the weight. Ask only that one, and the mistakes rise just a little, to `{python} pct("mnist", "top expert")` and `{python} pct("fashion", "top expert")`.
 
 Many large language models use this to save work. For each token (a word or part of one), Mixtral 8x7B runs two of the eight experts in every layer, so only 13 of its 47 billion parameters do any work.
 
@@ -248,7 +254,7 @@ Many large language models use this to save work. For each token (a word or part
 
 ```{python}
 #| label: fig-results
-#| fig-cap: "Every method on both datasets. Grey is one model alone, and blue is several combined. Dots are the five runs, and the numbers are their averages."
+#| fig-cap: "Every method on both datasets. Grey is one model alone (a forest counts as one here), and blue is several combined. Dots are the five runs, and the numbers are their averages."
 #| fig-alt: "Two dot plots of the percentage of test images labelled wrongly, one row per method. In both, bagging helps trees but hardly moves logistic regressions, a mixture of experts does help logistic regressions, and the plain average, the blend and the stack beat the network, the forest and the neighbours. One convolutional network has the fewest mistakes of all."
 BLOCKS = {
     "Decision trees": {"One tree": "tree", "50 trees, bagged": "bagged trees"},
@@ -339,20 +345,53 @@ for data in DATA:
     assert all((own[:, i] < wrong(data, m)).all() for i, m in enumerate(alone))
     assert own[:, alone.index("forest")].max() == 0
     assert given[f"{data}/largest weight"].min() > 0.95
+    # Asking only the expert with the most weight costs a little.
+    assert 0 < (wrong(data, "top expert") - wrong(data, "experts")).mean() < 0.5
     # Every expert, in every run, is far worse on the images that go to the others.
     for sent, experts in zip(given[f"{data}/sent to"], given[f"{data}/each expert"]):
         for e, slips in enumerate(experts != given[f"{data}/truth"]):
             assert slips[sent == e].mean() < slips[sent != e].mean() / 2
     others = {m for block in BLOCKS.values() for m in block.values()} - {"convolutional"}
     assert all(always(data, "convolutional", m) for m in others)
-# The sandal: two experts against two, and a diagram drawn from the same weights.
-assert len(set(drawn["sandal answers"][:2])) == len(set(drawn["sandal answers"][2:])) == 1
-assert drawn["sandal answers"][0] != drawn["sandal answers"][2]
+# The two worked examples are test images 4425 and 9193, as the first run answered them.
+SANDAL, SNEAKER, BOOT = 5, 7, 9
+answers = {"mnist/network": RIVAL, "mnist/average": RIGHT, "mnist/truth": RIGHT}
+assert all(np.atleast_2d(given[method])[0, 4425] == label for method, label in answers.items())
+answers = {"fashion/experts, no gate": SANDAL, "fashion/experts": BOOT, "fashion/truth": BOOT}
+assert all(np.atleast_2d(given[method])[0, 9193] == label for method, label in answers.items())
+# The boot: experts 3 and 4 say sandal and are surer, so equal weights would say sandal too.
+says, weights = drawn["boot chances"], drawn["boot weights"]
+assert says.argmax(axis=1).tolist() == [BOOT, BOOT, SANDAL, SANDAL]
+assert says[2:].max(axis=1).min() > says[:2].max()
+assert says.mean(axis=0).argmax() == SANDAL and (weights @ says).argmax() == BOOT
+assert weights[2:].max() < 0.03 and weights.max() < 0.55
 diagram = Path("figures/_fig-mixture.qmd").read_text()
-assert all(f">{share:.0%}<" in diagram for share in drawn["sandal weights"])
+assert all(f">{share:.0%}<" in diagram for share in weights)
+assert diagram.count(">boot<") == 3 and diagram.count(">sandal<") == 2
+# Those two get almost only sandals, and call nearly every shoe one.
+truth = given["fashion/truth"]
+for e in (2, 3):
+    assert (truth[given["fashion/sent to"][0] == e] == SANDAL).mean() > 0.95
+    for shoe in (SANDAL, SNEAKER, BOOT):
+        assert (given["fashion/each expert"][0, e][truth == shoe] == SANDAL).mean() > 0.9
+# The blend, with its members trained once more on every image.
 assert pct("mnist", "blend") == pct("mnist", "average")
 assert 0 < (wrong("fashion", "average") - wrong("fashion", "blend")).mean() < 0.2
-assert wrong("fashion", "leaky stack").mean() >= wrong("fashion", "network").mean()
+assert always("mnist", "blend, retrained", "blend")
+assert pct("fashion", "blend, retrained") == pct("fashion", "blend")
+# The combiner that learned from the members' own training images. The forest flatters
+# itself most there, and on clothes, in every run, the combiner takes its side too often
+# and loses to the plain average on just those images.
+gap = [(wrong("fashion", m) - 100 * given["fashion/own mistakes"][:, i]).min() for i, m in enumerate(alone)]
+assert np.argmax(gap) == alone.index("forest")
+took = [(given["fashion/leaky stack"] == forest)[r][split[r]].mean() for r in range(5)]
+due = [(truth == forest)[r][split[r]].mean() for r in range(5)]
+assert min(took) > 0.75 and max(due) < 0.45
+assert always("fashion", "average", "leaky stack")
+leaky, average = (given[f"fashion/{m}"] for m in ("leaky stack", "average"))
+extra = (leaky != truth).astype(int) - (average != truth)
+assert (np.where(split & (leaky == forest), extra, 0).sum(axis=1) > 0.8 * extra.sum(axis=1)).all()
+assert pct("mnist", "leaky stack") == pct("mnist", "average")
 for data in DATA:
     assert abs((wrong(data, "bagged logistic") - wrong(data, "logistic")).mean()) < 0.15
 ```

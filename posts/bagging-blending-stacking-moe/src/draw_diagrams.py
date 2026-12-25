@@ -150,7 +150,7 @@ def mixture():
     """One test image: the experts answer, and the gate decides how much each counts."""
     drawn = np.load(POST / "cache" / "examples.npz")
     png = io.BytesIO()
-    image = 255 - drawn["sandal"].reshape(28, 28)
+    image = 255 - drawn["boot"].reshape(28, 28)
     matplotlib.image.imsave(png, image, cmap="gray", vmin=0, vmax=255, format="png")
     source = "data:image/png;base64," + base64.b64encode(png.getvalue()).decode()
     expert, weight, pitch, side = 226, 478, 42, 76  # left edges, row height, image size
@@ -163,8 +163,10 @@ def mixture():
         f'<image class="photo" x="{STRIP}" y="{middle - side / 2}" width="{side}" '
         f'height="{side}" href="{source}"/>',
     ]
-    answers = [CLOTHES[k] for k in drawn["sandal answers"]]
-    for i, (share, answer) in enumerate(zip(drawn["sandal weights"], answers)):
+    weights, chances = drawn["boot weights"], drawn["boot chances"]
+    answers = [CLOTHES[k] for k in chances.argmax(axis=1)]
+    final = CLOTHES[(weights @ chances).argmax()]
+    for i, (share, answer) in enumerate(zip(weights, answers)):
         y = 26 + i * pitch + 17
         parts += [
             arrow(STRIP + side + 7, middle, expert - 7, y),
@@ -181,13 +183,16 @@ def mixture():
         f'L{weight} {gate - 13}" marker-end="url(#TIP-reply)"/>',
         box(COMBINE, middle - 17, "average"),
         arrow(COMBINE + BOX + 4, middle, ANSWER + 6, middle),
-        text(ANSWER + 12, middle + 5, "sandal", "answer"),
+        text(ANSWER + 12, middle + 5, final, "answer"),
+    ]
+    replies = [
+        f"expert {i + 1} answers {answer} and gets {share:.0%} of the weight"
+        for i, (share, answer) in enumerate(zip(weights, answers))
     ]
     label = (
-        "A photo of a sandal goes to four experts and to a gate. Experts 1 and 2 answer "
-        "sneaker, experts 3 and 4 answer sandal. The gate gives them weights of "
-        + ", ".join(f"{share:.0%}" for share in drawn["sandal weights"])
-        + ", and the weighted average answers sandal."
+        "One photo goes to four experts and to a gate, which sets their weights: "
+        + ", ".join(replies)
+        + f". The weighted average answers {final}."
     )
     figure("mixture", int(gate + 40), label, parts)
 

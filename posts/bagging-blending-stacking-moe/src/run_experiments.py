@@ -11,7 +11,7 @@ The last step gathers the pieces into the files a render reads:
 - cache/predictions.npz: the label each method gives to each of the 10,000 test
   images, per data set and seed, and the true labels. The post counts mistakes itself.
 - cache/examples.npz: test images that the gate sends to each expert, the share that each
-  one gets, and the numbers behind the post's two worked examples, a digit and a sandal.
+  one gets, and the numbers behind the post's two worked examples, a digit and a boot.
 - digit.png: that digit.
 """
 
@@ -40,7 +40,7 @@ TREES = 50
 EXPERTS = 4
 MEMBERS = ("network", "forest", "neighbours")
 DIGIT = 4425  # the test digit that the post works by hand
-SANDAL = 5916  # the test image in the mixture-of-experts diagram
+BOOT = 9193  # the test image in the mixture-of-experts diagram
 
 
 def load(name):
@@ -148,14 +148,20 @@ def convolutional(name, seed):
     return {"convolutional": torch.cat(chances).numpy()}
 
 
+def path_of(step, name, seed):
+    return PARTS / f"{step.__name__}_{name}_{seed}.npz"
+
+
 def piece(step, name, seed, *args):
-    path = PARTS / f"{step.__name__}_{name}_{seed}.npz"
+    path = path_of(step, name, seed)
     if not path.exists():
         warnings.simplefilter("ignore", ConvergenceWarning)
         out = {k: v.astype(np.float32) for k, v in step(name, seed, *args).items()}
-        np.savez_compressed(path, **out)
+        # Renamed only once it is whole, so a run stopped mid-write leaves no broken piece.
+        unfinished = path.with_suffix(".unfinished.npz")
+        np.savez_compressed(unfinished, **out)
+        unfinished.replace(path)
         print("done", path.stem, flush=True)
-    return path
 
 
 def gather():
@@ -164,12 +170,11 @@ def gather():
     for name in DATASETS:
         _, _, X_new, y_new = load(name)
         labels[f"{name}/truth"] = y_new.astype(np.uint8)
-        steps = (trees, combined, gated, convolutional)
         runs = []
         for seed in SEEDS:
             run = {}
-            for step in steps:
-                run |= np.load(PARTS / f"{step.__name__}_{name}_{seed}.npz")
+            for step in STEPS:
+                run |= np.load(path_of(step, name, seed))
             # The same experts with the gate taken away: a plain average.
             run["experts, no gate"] = run["expert chances"].mean(axis=1)
             runs.append(run)
@@ -195,12 +200,12 @@ def gather():
     digits, clothes = (load(name)[2] for name in DATASETS)
     big = np.kron(255 - pixels(digits[DIGIT]).reshape(28, 28), np.ones((10, 10)))
     matplotlib.image.imsave(POST / "digit.png", big, cmap="gray", vmin=0, vmax=255)
-    run = np.load(PARTS / "combined_mnist_0.npz")
+    run = np.load(path_of(combined, "mnist", 0))
     examples["digit chances"] = np.array([run[member][DIGIT] for member in MEMBERS])
-    run = np.load(PARTS / "gated_fashion_0.npz")
-    examples["sandal"] = pixels(clothes[SANDAL])
-    examples["sandal weights"] = run["gate"][SANDAL]
-    examples["sandal answers"] = run["expert chances"][SANDAL].argmax(axis=1)
+    run = np.load(path_of(gated, "fashion", 0))
+    examples["boot"] = pixels(clothes[BOOT])
+    examples["boot weights"] = run["gate"][BOOT]
+    examples["boot chances"] = run["expert chances"][BOOT]
     (POST / "cache").mkdir(exist_ok=True)
     np.savez_compressed(POST / "cache" / "predictions.npz", **labels)
     np.savez_compressed(POST / "cache" / "examples.npz", **examples)
@@ -210,12 +215,13 @@ def pixels(X):
     return (X * 255).round().astype(np.uint8)
 
 
+STEPS = (trees, combined, gated, convolutional)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--workers", type=int, default=6)
-    parser.add_argument(
-        "--only", choices=["trees", "combined", "gated", "convolutional"]
-    )
+    parser.add_argument("--only", choices=[step.__name__ for step in STEPS])
     args = parser.parse_args()
     PARTS.mkdir(parents=True, exist_ok=True)
     torch.set_num_threads(4)
@@ -231,8 +237,14 @@ def main():
         with ProcessPoolExecutor(args.workers) as pool:
             for job in [pool.submit(piece, trees, name, seed) for name, seed in todo]:
                 job.result()
-    if args.only is None:
+    missing = [
+        job for job in todo for step in STEPS if not path_of(step, *job).exists()
+    ]
+    if missing:
+        print(f"{len(missing)} pieces still to train, so cache/ is as it was")
+    else:
         gather()
+        print("cache/ and digit.png are up to date")
 
 
 if __name__ == "__main__":
