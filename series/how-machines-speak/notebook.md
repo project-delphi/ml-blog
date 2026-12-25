@@ -41,7 +41,7 @@ standing instructions for this run:
 | Unit name | "Part N", as the `series-nav` extension prints | the extension is shared by three series; the brief's "chapter" is generic |
 | Home page | one row, the hub; pages excluded with `!/posts/how-machines-speak-*/index.qmd` | `.claude/rules/posts.md`: a series longer than about ten parts takes one row |
 | Status | not drafts; `status: published` in `parts.yml` | nothing is public until Ravi merges; the listing check needs real rows |
-| Categories | `[Voice, Deep Learning, Machine Learning]` | the brief asks to reuse existing ones |
+| Categories | `Voice` plus one or two that fit the part, all already in `scripts/categories.txt` | the brief asks to reuse existing ones |
 | Citations | `references.bib` in the series folder, `@key`, `## References` with `#refs` | as Favorable Games does |
 | Labs | ES modules in `widgets/`, mounted from an OJS cell, on `window.WK` | the Favorable Games pattern; pure maths in `*kit.js`, checked by `check_*.mjs` under node |
 | Python | every part executes a few light cells in the series venv | static figure for readers without JavaScript; numbers come from code |
@@ -92,3 +92,38 @@ Progress log (newest last):
   The browser run caught a null caption that the node checks could not see.
 - Browser checks: `series/how-machines-speak/checks/browse.sh <steps.json> <page path>
   [width] [theme]`, steps in `checks/steps/`. Set `TMPDIR` and `SHOTS` to the scratchpad.
+- 2026-12-24 evening to 2026-12-25 00:30: Parts 2 to 11 written, each with its Python
+  twin, lab, node check, browser steps and render. The hub got its three routes, the
+  dated map (24 milestones, `widgets/mapdata.js`) and the glossary.
+- 2026-12-25 00:30: editorial pass, read once as a student and once as a speech
+  researcher. Deeper material moved into collapsed callouts in Parts 1 to 4 and 7. Two
+  claims tightened: Parts 8 and 9 said listeners scored all three model families close
+  to recordings, and the pages quote no such score for the codec language models.
+- 2026-12-25: `python/tests/test_numbers.py` (44 tests, hand-worked expectations),
+  `checks/run_all.sh` and `checks/browse_all.sh` added. The runner found two stale page
+  checks in `check_pcm.mjs` the same hour.
+
+## Limits that the hand-over must state
+
+- **Word counts.** The brief asks for 600 to 1,000 words of main prose. Counted without
+  code, callouts, tables, display maths and the numbered lab steps, Parts 2 and 3 are
+  about 1,250 and 1,190, Part 4 is 1,024, and the rest are under 1,000.
+- **One machine, one day.** Every timing in Parts 10 and 11 is from one laptop on
+  2026-12-24, with other work running. The pages say so beside each number.
+- **Two small open models.** The synthesised audio is Piper and Kokoro-82M on a CPU. No
+  codec language model and no flow-matching model was run: Parts 7 and 8 use toys and
+  quote the papers.
+- **No listening test was run.** Part 9's lab collects only the reader's own votes, and
+  its second half is a made-up tally and says so.
+- **Unverified cells.** Part 11's table marks what no source settled as unverified, and
+  its last callout lists what could not be found.
+- **Licence of the synthesised clips.** `audio/manifest.json` declares none; that is
+  Ravi's choice.
+
+## Lessons
+
+- A check that reads a page's sentences breaks when the sentence becomes a table. Run
+  `checks/run_all.sh` after every editorial pass, not only after code changes.
+- A browser step that counts links must count inside the table body: Quarto adds an
+  anchor to the table's own caption.
+- `checks/browse.sh` starts and stops its own static server, so nothing is left running.

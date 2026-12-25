@@ -30,12 +30,12 @@ LJ = {
 }
 PIPER_OUT = {
     "attribution": "Synthesised for this series with Piper, voice en_US-ljspeech-high (a VITS model trained on LJ Speech)",
-    "licence": "The output is released into the public domain (CC0 1.0); the voice was trained on public-domain recordings",
+    "licence": "Made for this series, with no separate licence declared for the output. The voice was trained on public-domain recordings, and its model card sets no terms on what it produces",
     "licence_url": "https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_US/ljspeech/high/MODEL_CARD",
 }
 KOKORO_OUT = {
     "attribution": "Synthesised for this series with Kokoro-82M v1.0 (kokoro-onnx), voice af_heart",
-    "licence": "The output is released into the public domain (CC0 1.0); the model weights are Apache 2.0",
+    "licence": "Made for this series, with no separate licence declared for the output. The model weights are Apache 2.0",
     "licence_url": "https://huggingface.co/hexgrad/Kokoro-82M",
 }
 
