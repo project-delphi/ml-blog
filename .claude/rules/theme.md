@@ -22,6 +22,12 @@ series c1–c6) under different values, and the mermaid palette. Anything styled
   carried a `theme:` from before the pair existed were converted with
   `make freeze-realign`, their `theme.scss` compiled to `post.css` with Quarto's bundled
   dart-sass (`/Applications/quarto/bin/tools/*/dart-sass/sass`).
+- **A site-wide rule goes in `theme/math.css`, not the Sass pair, unless it needs a Sass
+  variable.** Every `format: html` page links it after the theme, so an edit changes one
+  file under `docs/`. Editing the pair renames the hashed Bootstrap sheets, which
+  rewrites every page's `<link>` and breaks the styling of pages rendered on other open
+  branches until they re-render. CI accepts that `site_libs/` change only if the PR
+  commits exactly what a fresh render produces.
 - **Fixed-colour figures sit on a card.** Figures and hand-rolled widgets that draw in
   fixed colours (the older `widgets.js` files, the aav diagrams) stay on a white or
   paper card in both schemes rather than being recoloured.

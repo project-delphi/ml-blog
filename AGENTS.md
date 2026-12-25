@@ -45,14 +45,18 @@ numbers intact; it is not the point of the repo.
   `uv run --no-project`, including for throwaway one-liners and `-m http.server`. Plain
   `uv run` deletes and re-syncs `.venv` before it runs anything.
 - **Commit the re-rendered `docs/` with the source that changed it.** The site is served
-  from `docs/` on `main`. CI renders every PR from the committed `_freeze/` and reports
-  how far the PR's `docs/` is from a fresh render, but it does not publish.
+  from `docs/` on `main`, and nothing on GitHub renders it for you.
+- **There is no CI on GitHub.** The owner switched the `ci` workflow off for good on
+  2026-12-24. Don't wait for checks on a PR, and don't switch it back on. `make check` and
+  `make render` on your final commit are the only checks there are, so run them before you
+  merge. GitHub may still call `checks` and `render` required and missing: that is no
+  reason to wait.
 - **Never edit a freeze-backed post without re-rendering it.** Quarto keys frozen output
   on an md5 of `index.qmd`, so a one-word prose fix invalidates the record and the next
   project render tries to execute the post. Four legacy posts cannot execute at all.
 - **Never render with the `quarto` on PATH.** Use the `make` targets, which run the
   pinned 1.6.40 and refuse any other version. A newer Quarto rewrites `docs/site_libs/`,
-  and CI fails a PR that changes it: churn under `site_libs/` in your diff is a stop
+  which has broken older posts before: churn under `site_libs/` in your diff is a stop
   sign, not noise.
 - **Never `pre-commit run --all-files`.** The repo carries years of lint debt, so that
   rewrites hundreds of unrelated files into your diff. The installed hooks run on staged

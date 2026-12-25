@@ -494,6 +494,35 @@ caffeinate -i .venv-favorable-games/bin/python -m favgames.runs.race_best       
 - **The R tabs run real R** (R 4.5, base R only) through `favgames.rbridge`. The tests
   also need `jsonlite` and `testthat`, which `R/environment.yml` installs.
 
+## The tabular foundation models post runs its benchmark outside the render
+
+`tabular-foundation-models` uses `.venv-tabular-fm` (kernel `tabular-fm-blog`, Python
+3.12). A render trains a three-weight toy network and scores predictions that are
+already in `cache/`, so it takes seconds and downloads nothing. The scripts in `src/`
+write that cache, and they do need the real models:
+
+```bash
+cd posts/tabular-foundation-models
+py=../../.venv-tabular-fm/bin/python
+$py src/heart.py                                        # fetch the four UCI files
+$py src/benchmark.py cpu "CatBoost" "CatBoost tuned"    # about 15 minutes
+$py src/benchmark.py cpu TabPFN-2                       # about 11 minutes
+$py src/benchmark.py mps TabICL TabDPT Causilo
+$py src/tiny.py                                         # weight hashes
+$py src/latency.py                                      # best on a quiet machine
+```
+
+- **Weights download on first use**: TabICL 0.1 GB, TabDPT 0.25 GB, Causilo 1.1 GB. The
+  Causilo weights carry a non-commercial licence.
+- **TabPFN-2 is scored on the CPU.** On the Mac GPU its probabilities moved by up to
+  0.045; the other three agree on both devices to six decimals.
+- **TabPFN after version 2 needs a licence accepted by a person** at
+  <https://ux.priorlabs.ai>, then `TABPFN_TOKEN` in the environment for the first
+  download. The package also writes that token to `~/.cache/tabpfn/auth_token`. With the
+  licence accepted, the model name `TabPFN` runs version 3.5 through the same scripts.
+- **Rerun one model at a time.** Each script writes one file per model, so a new version
+  of one package does not disturb the others.
+
 ## The AlphaTensor posts run no Python and share one model
 
 `alphatensor-matmul-cube`, `alphatensor-seven-multiplications` and
