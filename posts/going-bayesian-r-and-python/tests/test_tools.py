@@ -15,10 +15,13 @@ import pandas as pd
 import pytest
 from scipy.optimize import linprog, minimize
 from scipy.special import expit
+from scipy.stats import laplace, norm
 from sklearn.linear_model import Lasso, LogisticRegression, Ridge
+from sklearn.utils.estimator_checks import check_estimator
 
 POST = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(POST / "src"))
+import my_glmnet  # noqa: E402
 import python_tools  # noqa: E402
 import shared  # noqa: E402
 
@@ -207,6 +210,56 @@ def test_a_plane_separates_the_cancer_classes():
         np.zeros(A.shape[1]), A_ub=A, b_ub=-np.ones(len(A)), bounds=(None, None)
     )
     assert found.status == 0 and (A @ found.x <= -1 + 1e-6).all()
+
+
+# ---- glmnet's alpha ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("alpha", [0, 0.4, 1])
+def test_my_glmnet_minimises_the_printed_formula(problem, alpha):
+    X, z, _, _ = problem
+    lam = LAM / len(z)
+
+    def value(b):
+        mix = alpha * np.abs(b).sum() + (1 - alpha) / 2 * (b**2).sum()
+        return ((z - X @ b) ** 2).sum() / 2 / len(z) + lam * mix
+
+    b = my_glmnet.MyGLMNET(alpha, lam).fit(X, z).coef_
+    options = dict(xtol=1e-9, ftol=1e-13, maxiter=20_000)
+    best = min(
+        minimize(value, start, method="Powell", options=options).fun
+        for start in (b, np.zeros(len(b)))
+    )
+    assert value(b) <= best + 1e-9
+
+
+def test_my_glmnet_gives_rs_answer_in_the_datas_own_units(problem):
+    if not shared.RSCRIPT.exists():
+        pytest.skip("no R environment")
+    X, _, raw, _ = problem
+    X = np.column_stack([3 + X * [1, 10, 0.1, 1, 5, 1], np.full(len(X), 4.0)])
+    pairs = [(alpha, lam) for alpha in (0, 0.3, 1) for lam in (0.5, 5)]
+    theirs = my_glmnet.glmnet(X, raw, pairs, shared.RSCRIPT)
+    unit = np.r_[1, X.std(0)] / raw.std()  # to standard deviations
+    for (alpha, lam), row in zip(pairs, theirs):
+        ours = my_glmnet.MyGLMNET(alpha, lam).fit(X, raw)
+        gap = np.r_[ours.intercept_, ours.coef_] - row
+        np.testing.assert_allclose(gap[1:] * unit[1:], 0, atol=1e-5)
+        np.testing.assert_allclose(ours.predict(X), row[0] + X @ row[1:], atol=1e-3)
+        assert ours.coef_[-1] == 0  # the column that never changes
+
+
+def test_my_glmnet_follows_scikit_learns_rules():
+    check_estimator(my_glmnet.MyGLMNET())
+
+
+@pytest.mark.parametrize("alpha", [0.25, 0.8])
+def test_the_elastic_nets_prior_is_a_laplace_times_a_gaussian(alpha):
+    b = np.linspace(-2, 2, 9)  # b[4] is 0, where the penalty is too
+    log_prior = laplace.logpdf(b, scale=1 / (LAM * alpha))
+    log_prior += norm.logpdf(b, scale=1 / np.sqrt(LAM * (1 - alpha)))
+    penalty = LAM * (alpha * np.abs(b) + (1 - alpha) / 2 * b**2)
+    np.testing.assert_allclose(log_prior - log_prior[4], -penalty, atol=1e-12)
 
 
 # ---- more data, same penalty --------------------------------------------------

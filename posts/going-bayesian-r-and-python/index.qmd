@@ -116,9 +116,20 @@ The misfit $L$ is half the sum of squared errors, or the summed log loss for a y
 
 : What to type for the same model. $\sigma$ is the spread of the noise, and 1 for yes or no. {tbl-colwidths="[24,42,34]"}
 
-- **One word, two meanings.** In scikit-learn `alpha` is the strength. In glmnet `alpha` picks the penalty and `lambda` is the strength.
 - **Per row or in total.** `Lasso` and glmnet average the misfit over rows, so they need $\lambda / n$.
 - **A strong penalty is a narrow prior.** Stan calls the L1 prior, a Laplace, `double_exponential`.
+
+### glmnet's `alpha`
+
+glmnet has one formula for both penalties. `alpha` is the share of L1 in the mix, and `lambda` the strength per row:
+
+$$
+\frac{L(\beta)}{n} \;+\; \texttt{lambda} \, \Big( \texttt{alpha} \sum_j |\beta_j| \;+\; \frac{1 - \texttt{alpha}}{2} \sum_j \beta_j^2 \Big)
+$$
+
+- **At 1**, the default, it is the lasso, and **at 0** ridge.
+- **In between** is the [elastic net](https://doi.org/10.1111/j.1467-9868.2005.00503.x), which drops some inputs and shares weight among correlated ones. Its prior is a Laplace times a Gaussian.
+- **scikit-learn changes the names.** In `ElasticNet`, `l1_ratio` is the share and `alpha` the strength.
 
 ## The penalised pair
 
@@ -148,6 +159,31 @@ assert len(unsure) == 4 and (unsure.lo < 0).all() and (unsure.hi > 0).all()
 ```
 
 Both choose $\lambda$ = `{python} f"{lam:.2f}"`, and no coefficient differs by more than `{python} within(gap, 3)`.
+
+### glmnet as a scikit-learn estimator
+
+`ElasticNet` has the maths. This class adds glmnet's names and scaling:
+
+```{python}
+#| echo: false
+listing("my_glmnet.py", "class", "Python: glmnet's arguments and answers")
+```
+
+```{python}
+#| echo: false
+listing("my_glmnet.py", "search", "Python: tune both arguments at once")
+```
+
+```{python}
+#| label: estimator-checks
+#| include: false
+mine = json.loads(Path("cache/my_glmnet.json").read_text())
+assert mine["gap"] < 1e-5 and mine["range_percent"] < 0.1
+```
+
+- **It gives R's answer**, to 0.00001 standard deviations over `{python} mine["pairs"]` pairs of `alpha` and `lambda`, and passes scikit-learn's `check_estimator`.
+- **A search can tune `alpha`**, which `cv.glmnet` doesn't. Here it buys nothing: from ridge to lasso, cross-validated error moves by less than 0.1%.
+- **For the rest of glmnet**, some of its authors publish an early Python version, [glmstar](https://pypi.org/project/glmstar/).
 
 ## The Bayesian pair
 
@@ -466,7 +502,7 @@ listing("tools.py", "numpyro")
 ## Constraints
 
 - **The Laplace prior is here to match the lasso.** brms [dropped its own `lasso()` prior](https://cran.r-project.org/web/packages/brms/news/news.html) in version 2.20 as "not a good shrinkage prior", and points to `horseshoe()` and `R2D2()`.
-- **Standardise first.** glmnet rescales inputs unless told not to, and its ridge also depends on the outcome's scale.
+- **Standardise first.** glmnet rescales inputs by default, and its ridge also depends on the outcome's scale.
 - **No trees.** Stan cannot sample discrete unknowns, such as a tree's shape. Try dbarts in R or PyMC-BART in Python.
 - **PyStan needs Linux or macOS.** CmdStanPy also runs on Windows.
 
@@ -498,6 +534,7 @@ Same. Penalty. Same. Posterior. Languages. Agree. Defaults. Differ. Set. Priors.
 - Goodrich, B., Gabry, J., Ali, I., and Brilleman, S. [rstanarm: Bayesian applied regression modeling via Stan](https://mc-stan.org/rstanarm/).
 - Riddell, A., Hartikainen, A., and Carter, M. [PyStan](https://pystan.readthedocs.io/en/latest/), version 3.14.1.
 - Stan Development Team. [CmdStanPy](https://mc-stan.org/cmdstanpy/) and [*Stan User's Guide*](https://mc-stan.org/docs/stan-users-guide/latent-discrete.html), on discrete parameters.
+- Zou, H., and Hastie, T. (2005). [Regularization and variable selection via the elastic net](https://doi.org/10.1111/j.1467-9868.2005.00503.x). *Journal of the Royal Statistical Society, Series B* 67(2), 301–320.
 - [scikit-learn 1.10](https://scikit-learn.org/1.10/whats_new/v1.10.html), whose `LogisticRegression` takes `alpha`; older versions take `C = 1/alpha`.
 - [PyMC](https://www.pymc.io/) and [NumPyro](https://num.pyro.ai/).
 - Data, splits and scoring: {{< series-link 1 >}}. [Code and tests for this post](https://github.com/project-delphi/ml-blog/tree/main/posts/going-bayesian-r-and-python).
