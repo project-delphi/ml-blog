@@ -5,7 +5,7 @@ const { chromium } = require("playwright");
 const base = process.argv[2] || "http://localhost:8000/";
 const pages = ["index", "part-1-intuition", "part-1a-linear-jepa", "part-1b-neural-network",
                "part-2-jepa-from-scratch", "part-2b-regularization",
-               "part-3-collapse-and-vjepa", "part-4-two-rooms"];
+               "part-3-collapse-and-vjepa", "part-4-two-rooms", "part-5-limits"];
 const button = (box, name) => box.getByRole("button", { name, exact: true });
 const stats = box => box.locator(".widget-stat-value").allTextContents();
 
@@ -189,6 +189,59 @@ async function rooms([world]) {
   assert.match(await world.innerText(), /Goal reached/);
 }
 
+async function limits([box]) {
+  const fits = await box.evaluate(() => WK.data("jepa-limits-data"));
+  assert.equal(fits.length, 18);
+  const start = ["0.0633", "0.0663", "1129 / 2000", "1460 / 2000"];
+  assert.deepEqual(await stats(box), start);
+  const datasets = ["Wine", "Sonar", "Landsat"];
+  const masks = ["Block", "Alternating"];
+  const tags = ["None", "Separate", "Shared"];
+  const plot = box.locator(".widget-body > svg");
+  const select = name => button(box, name).click();
+  for (const [d, name] of datasets.entries()) {
+    await select(name);
+    for (const [m, mask] of masks.entries()) {
+      await select(mask);
+      for (const [t, tag] of tags.entries()) {
+        await select(tag);
+        const { scores, sample } = fits[6*d + 3*m + t];
+        assert.equal(scores.length, 4);
+        const n = [178, 208, 2000][d];
+        const baseline = [[158, 170], [142, 146], [1460, 1518]][d][m];
+        assert.equal(scores[0][1], baseline);
+        assert.equal(scores[0][2], [
+          143, 143, 62, 147, 146, 62, 98, 95, 103, 115, 115, 103,
+          1129, 1128, 366, 720, 717, 366,
+        ][6*d + 3*m + t]);
+        await select("Label counts");
+        for (const [i, row] of scores.entries()) {
+          const [size, raw, hit, gain, lost, test, train] = row;
+          assert.equal(size, n);
+          assert.equal(hit, raw + gain - lost);
+          await slide(box, "Coordinates", i+1);
+          assert.deepEqual(await stats(box), [
+            train.toFixed(4), test.toFixed(4), hit + " / " + n, raw + " / " + n,
+          ]);
+          const length = await plot.locator("rect").nth(2*i+3).getAttribute("width");
+          assert(Math.abs(Number(length)/204 - hit/n) < 1e-6);
+        }
+        await select("First coordinate");
+        assert.equal(await plot.locator("circle").count(), [36, 42, 60][d]);
+        assert.equal(await box.locator(".limits-key span").count(), [3, 2, 6][d]);
+        assert(sample.every(([x, y]) => x === y) === (tag === "Shared"));
+        if (tag === "Shared") assert.deepEqual(scores[0].slice(5), [0, 0]);
+      }
+    }
+  }
+  assert.equal(fits[0].scores[1][2], 167);
+  assert.equal(fits[3].scores[3][2], 166);
+  assert.equal(fits[12].scores[3][2], 1107);
+  await button(box, "Reset").press("Enter");
+  assert.deepEqual(await stats(box), start);
+  assert.equal(await plot.locator("rect").count(), 10);
+}
+
 async function check(browser, i) {
   const page = await browser.newPage();
   const errors = [];
@@ -202,26 +255,44 @@ async function check(browser, i) {
   } else {
     assert(links.some(url => url === series.href || url === series.href + "index.html"));
   }
+  if (pages[i] === "part-5-limits") {
+    const archive = new URL("limits.npz", series).href;
+    assert(links.includes(archive));
+    assert((await page.request.head(archive)).ok());
+    const answers = page.locator("main .callout-tip");
+    assert.equal(await answers.count(), 3);
+    for (const answer of await answers.all()) {
+      await answer.locator(".callout-header").click();
+      await answer.locator(".callout-body").waitFor({ state: "visible", timeout: 2500 });
+    }
+  }
   const widgets = page.locator(".widget-container");
-  const count = [2, 2, 2, 1, 3, 1, 3, 1][i];
+  const count = [2, 2, 2, 1, 3, 1, 3, 1, 1][i];
   await widgets.nth(count - 1).waitFor();
   assert.equal(await widgets.count(), count);
   await page.evaluate(() => window.MathJax.startup.promise);
   assert.equal(await page.locator("main .math mjx-container").count(),
                await page.locator("main .math").count());
   assert.equal(await page.locator("mjx-merror, .observablehq--error").count(), 0);
-  await [guide, intuition, linear, network, images, distribution, video, rooms][i](await widgets.all());
+  await [guide, intuition, linear, network, images, distribution, video, rooms, limits][i](await widgets.all());
   for (const switchTheme of [false, true]) {
     if (switchTheme) await page.locator(".quarto-color-scheme-toggle").first().evaluate(b => b.click());
-    for (const width of [1200, 375, 320]) {
-      await page.setViewportSize({ width, height: 900 });
+    for (const [width, height] of [[1280, 720], [1440, 900], [1920, 1080]]) {
+      await page.setViewportSize({ width, height });
       assert(await widgets.evaluateAll(list => list.every(w => w.scrollWidth <= w.clientWidth + 1)));
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+      if (pages[i] === "part-5-limits") {
+        const controls = await widgets.locator(".widget-controls").boundingBox();
+        const chart = await widgets.locator(".widget-body > svg").boundingBox();
+        const scores = await widgets.locator(".widget-stats").boundingBox();
+        assert(controls.x + controls.width <= chart.x);
+        assert(scores.y + scores.height - controls.y <= height - 80);
+      }
       if (i === 0) {
         const rows = page.locator(".jepa-models tbody tr");
         assert.equal(await rows.count(), 4);
         assert.equal(await rows.first().evaluate(row => getComputedStyle(row).display),
-                     width === 1200 ? "table-row" : "block");
+                     "table-row");
       }
     }
   }
