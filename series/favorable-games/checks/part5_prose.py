@@ -610,8 +610,12 @@ def split(strategies):
 tossed = "HHTHHHTHTH"
 many = split([kelly_for(i / 100) for i in range(101)])
 pair = split([kelly_for(0.6), kelly_for(0.4)])
-c.prose("and so the stake is again <>.", pair(tossed))
-c.holds("heads are four ahead", tossed.count("H") - tossed.count("T") == 4)
+c.holds(
+    "5.4: the splitter that we know stakes 0.134 after the ten tosses, as the program prints",
+    f"{pair(tossed):.3f}" == "0.134"
+    and "The first line is the splitter that we know, with its two candidates."
+    in c.text,
+)
 c.prose("this splitter stakes <>, and so does the learner", many(tossed))
 c.holds(
     "Laplace's rule stakes the same", f"{many(tossed):.3f}" == f"{laplace(tossed):.3f}"
@@ -2480,13 +2484,16 @@ c.prose(
 )
 
 # 5.4: lists that hold the coin, and lists that miss it
-c.prose(
-    "and so the splitter is never more than about <> tosses behind.",
-    round(math.log(2) / BEST),
-)
-c.prose(
-    "falls another <> tosses behind whenever the game doubles.",
-    round(0.5 * math.log(2) / BEST),
+c.holds(
+    "5.4 opens with the two of them: two coins on a list and a gap below 2, no list and a gap that grows with every doubling",
+    "had two coins on a list, and Kelly never got to be twice as rich as that splitter."
+    in c.text
+    and "had no list, and fell further behind Kelly every time the number of tosses doubled."
+    in c.text
+    and all(
+        learn(2 * n)["typical"] > learn(n)["typical"]
+        for n in (100, 1000, 10_000, 50_000)
+    ),
 )
 c.prose(
     "After 1,000 tosses the typical gap is <> for both of them, and after 20,000 tosses it is still almost the same, <> for the learner and <> for the splitter.",
@@ -2498,16 +2505,23 @@ c.prose(
 c.prose("after 100,000 tosses it is typically <>.", typical[100_000], about=True)
 log_5 = math.log(5) + 1000 * BEST
 c.prose(
-    "After 1,000 tosses Kelly has typically made \\$<> million out of a dollar, and you have <> cents. So Kelly has <> billion times as much as you. That is <> tosses behind, worse than if you had never played.",
+    "After 1,000 tosses Kelly has typically made \\$<> million out of a dollar, and you have <> cents.",
     1.2**600 * 0.8**400 / 1e6,
     100 / 5,
-    math.exp(log_5) / 1e9,
-    round(log_5 / BEST),
     about=True,
+)
+c.holds(
+    "the five candidates on the 60% coin: two bet everything, one bets on tails, one bets far too much, one never bets",
+    [2 * x - 1 for x in (0, 0.25, 0.5, 0.75, 1)] == [-1, -0.5, 0, 0.5, 1]
+    and P * math.log(1.5) + (1 - P) * math.log(0.5) < 0
+    and P * math.log(0.5) + (1 - P) * math.log(1.5) < 0
+    and "The gamblers for 0% and 100% bet everything, and the first toss that goes against them takes it all. The gambler for 25% bets on tails. The gambler for 75% bets half of the money on heads at every toss. That is far too much for this coin, so that money shrinks too. Only the gambler for the fair coin, who never bets, keeps a fifth of your dollar."
+    in c.text,
 )
 list_rows = c.table("tbl-lists")
 for row, (K, p) in zip(
-    list_rows, ((5, 0.6), (100, 0.6), (100, 0.605), (4, 0.6), (None, 0.6))
+    list_rows,
+    ((5, 0.6), (100, 0.6), (100, 0.605), (20, 0.625), (4, 0.6), (None, 0.6)),
 ):
     c.holds(
         f"tbl-lists: {row[0]}, {row[1]}",
@@ -2523,6 +2537,8 @@ for row, (K, p) in zip(
         name = f"tbl-lists: {row[0]}, {row[1]}, after {n}"
         if printed.endswith(" billion"):
             c.cell(name, math.exp(log_gap) / 1e9, printed.split()[0])
+        elif printed.endswith(" million"):
+            c.cell(name, math.exp(log_gap) / 1e6, printed.split()[0])
         elif printed.startswith("$10^{"):
             c.holds(
                 f"{name}: {printed}",
@@ -2539,16 +2555,126 @@ c.holds(
     and list_stats(100_000, 100, 0.605)["typical"] - S101[100_000]["typical"] > 3,
 )
 
+
+# 5.4, the lighter page (2026-12-25): how far the coin is from the nearest candidate, and what that costs
+def miss(K, p):
+    """How many points the coin is from the nearest candidate on a list of K + 1."""
+    return min(abs(100 * p - 100 * j / K) for j in range(K + 1))
+
+
 c.holds(
-    "a short list that just misses the coin still does best, and the long list is hardly ever a disaster",
-    list_stats(1000, 5, 0.59)["typical"] < list_stats(1000, 100, 0.59)["typical"] - 0.5
-    and list_stats(100_000, 100, 0.47)["typical"]
-    < list_stats(100_000, 5, 0.47)["typical"],
+    "tbl-lists has six rows, and three of them say how far the coin is from a candidate",
+    len(list_rows) == 6
+    and math.isclose(miss(100, 0.605), 0.5)
+    and math.isclose(miss(20, 0.625), 2.5)
+    and math.isclose(miss(4, 0.6), 10)
+    and list_rows[2][1] == "60.5%, half a point from a candidate"
+    and list_rows[3][1] == "62.5%, 2.5 points from a candidate"
+    and list_rows[4][1] == "60%, 10 points from a candidate"
+    and ": Five lists and the learner. {#tbl-lists}" in c.raw,
 )
 c.holds(
-    "on a coin that nearly always lands on the same side a missing candidate shows much sooner",
-    list_stats(1000, 100, 0.995)["typical"]
-    > list_stats(1000, 100, 0.995)["learner"] + 1,
+    "a list that holds the true coin has a limit, and a short list has a low one",
+    all(
+        list_stats(n, K)["typical"] <= math.log(K + 1) + 1e-9
+        for K in (5, 100)
+        for n in (1000, 10_000, 100_000)
+    )
+    and "A list that holds the true coin has a limit, and a short list has a low one."
+    in c.text,
+)
+c.holds(
+    "a list that misses the coin has no limit: after 100,000 tosses each of the three is past its length",
+    all(
+        list_stats(100_000, K, p)["typical"] > math.log(K + 1)
+        for K, p in ((100, 0.605), (20, 0.625), (4, 0.6))
+    )
+    and "A list that misses it has none, and what counts then is how far the coin is from the nearest candidate."
+    in c.text,
+)
+c.holds(
+    "half a point costs nothing for 10,000 tosses",
+    "Half a point costs nothing for 10,000 tosses." in c.text
+    and abs(list_stats(10_000, 100, 0.605)["typical"] - S101[10_000]["typical"]) < 0.05,
+)
+c.prose(
+    "Half a point costs nothing for 10,000 tosses. With <> points the gap is <> million by then.",
+    miss(20, 0.625),
+    math.exp(list_stats(10_000, 20, 0.625)["typical"]) / 1e6,
+    about=True,
+)
+c.holds(
+    "with 10 points the gap is in the billions after 1,000 tosses",
+    1e9 < math.exp(list_stats(1000, 4, 0.6)["typical"]) < 1e10
+    and "With 10 points it is in the billions after 1,000." in c.text,
+)
+c.holds(
+    "the further the coin is from a candidate, the larger the gap, at every length of game in the table",
+    all(
+        list_stats(n, 100, 0.605)["typical"]
+        < list_stats(n, 20, 0.625)["typical"]
+        < list_stats(n, 4, 0.6)["typical"]
+        for n in (1000, 10_000, 100_000)
+    )
+    and "**So leave no large hole in your list. A longer list only raises the limit. A hole takes the limit away.**"
+    in c.text,
+)
+# the lab of 5.4: which splitter it is, and what the lower panel shows
+c.holds(
+    "the lab's splitter has the coin and its mirror image on the list, as the lab's own note says",
+    "This splitter has two candidates: the coin itself, and the same coin with heads and tails swapped. So the true coin is always on its list."
+    in c.text
+    and "The splitter knows that it is this coin or the same coin with heads and tails swapped"
+    in c.raw,
+)
+c.holds(
+    "the lower panel is the log of the gap on average over all games, which is what the shortfalls add up to (5.3 says so)",
+    "The lower panel shows the log of the gap, on average over all games: what the shortfalls have added up to so far."
+    in c.text
+    and "It is what the shortfalls add up to on average" in c.text,
+)
+c.holds(
+    "the learner's lower line runs a little below the log of its typical gap, at every length of game that the lab reads",
+    all(
+        0.1 < math.log(L5[n]["typical"]) - L5[n]["mean log"] < 0.5
+        for n in (100, 1000, 10_000, 100_000)
+    )
+    and "The learner's line runs a little below the log of its gap above: this line is the average of all games, and the thick line above is the game in the middle."
+    in c.text
+    and "(Our $\\log$ is the natural logarithm.)" in c.text
+    and abs(math.log(2) - 0.69) < 0.005,
+)
+# the reason for the limit, in the open text
+h101, gap101, _ = list_logs(1000, 100)
+c.holds(
+    "one of the 101 gamblers is Kelly with 1/101 of the dollar, so the gap never gets above 101",
+    gap101.max() <= math.log(101) + 1e-9
+    and "One of the splitter's 101 gamblers is Kelly: the gambler for the true coin, who started with 1/101 of your dollar. So you always hold at least 1/101 of what Kelly holds, and the gap never gets above 101, the length of the list."
+    in c.text,
+)
+# how several gamblers' bets become one stake: the page's own function, and one head on the list of 101
+held_hht = [
+    0.5 * 1.2 * 1.2 * 0.8,
+    0.5 * 0.8 * 0.8 * 1.2,
+]  # the gamblers for 60% and 40% after H, H, T
+c.holds(
+    "the splitter's stake is the average of the gamblers' stakes, weighted by their money: 4% after H, H, T, and a stake below 0 is on tails",
+    "return sum(bets) / sum(holds)" in c.raw
+    and "Its stake is the average of their stakes, weighted by the money that each one holds. (A stake below 0 is a bet on tails.)"
+    in c.text
+    and math.isclose(
+        pair("HHT"), (held_hht[0] * 0.2 + held_hht[1] * -0.2) / sum(held_hht)
+    )
+    and math.isclose(pair("HHT"), 0.04)
+    and kelly_for(0.4)("") < 0,
+)
+c.holds(
+    "after one head the 101 candidates stake 34.0%, and after our ten tosses they agree with the learner to three decimals",
+    round(100 * many("H"), 1) == 34.0
+    and "With the 101 candidates of this page the same sum gives 34.0%." in c.text
+    and f"{many(tossed):.3f}" == f"{laplace(tossed):.3f}"
+    and "After our ten tosses the learner stakes what a splitter with 101 candidates stakes, to three decimals,"
+    in c.text,
 )
 
 # 5.5: the costs in tosses, the verdict table, and luck
