@@ -77,6 +77,9 @@ ok(S.ramp(0).join() === "0,0,4" && S.ramp(1).join() === "252,253,191" && S.ramp(
 ok(S.frameNear(0, 512, 128, 540) === 0 && S.frameNear(1e9, 512, 128, 540) === 539, "a frame index stays inside the picture");
 
 // --- what the page types by hand ---------------------------------------------------------------
+// --- mel bands that hold no bin: a short frame cannot fill 80 of them --------------------------
+ok(S.emptyBands(128, 22050) === 16 && S.emptyBands(256, 22050) === 4 && [512, 1024, 2048].every((w) => S.emptyBands(w, 22050) === 0), "empty mel bands: 16 at 128 samples, 4 at 256, none from 512");
+
 const pagePath = here("../../../posts/how-machines-speak-waveform-to-image/index.qmd");
 if (fs.existsSync(pagePath)) {
   const page = fs.readFileSync(pagePath, "utf8").replace(/\s+/g, " ");

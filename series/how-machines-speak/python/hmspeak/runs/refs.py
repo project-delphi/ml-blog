@@ -166,32 +166,37 @@ def spec_lab_reference() -> dict:
     }
 
 
-def neighbour_leak(seed: int = 7, test_share: float = 0.05) -> dict:
+def neighbour_leak(seeds: int = 20, test_share: float = 0.05) -> dict:
     """Split LJ Speech at random by clip and count test clips with a neighbour in training.
 
     Two clips are neighbours when their IDs differ by one inside the same reading
     (``LJ020-0103`` and ``LJ020-0104``): they are consecutive sentences of one book.
+    The count moves a little from one draw to the next, so the split is drawn once for
+    each seed from 1 to ``seeds`` and the smallest and largest counts are returned.
     """
     import csv
     import gzip
 
     with gzip.open(paths.CACHE / "ljspeech-stats.csv.gz", "rt", encoding="utf-8") as f:
         ids = [r["id"] for r in csv.DictReader(f)]
-    rng = np.random.default_rng(seed)
-    test = set(
-        rng.choice(len(ids), size=round(test_share * len(ids)), replace=False).tolist()
-    )
     index = {clip_id: i for i, clip_id in enumerate(ids)}
-    leaked = 0
-    for i in test:
-        group, number = ids[i].split("-")
-        near = [f"{group}-{int(number) + step:04d}" for step in (-1, 1)]
-        leaked += any(n in index and index[n] not in test for n in near)
+    size = round(test_share * len(ids))
+    counts = []
+    for seed in range(1, seeds + 1):
+        rng = np.random.default_rng(seed)
+        test = set(rng.choice(len(ids), size=size, replace=False).tolist())
+        leaked = 0
+        for i in test:
+            group, number = ids[i].split("-")
+            near = [f"{group}-{int(number) + step:04d}" for step in (-1, 1)]
+            leaked += any(n in index and index[n] not in test for n in near)
+        counts.append(leaked)
     return {
-        "seed": seed,
+        "seeds": seeds,
         "clips": len(ids),
-        "test": len(test),
-        "with_neighbour_in_training": leaked,
+        "test": size,
+        "fewest": min(counts),
+        "most": max(counts),
     }
 
 

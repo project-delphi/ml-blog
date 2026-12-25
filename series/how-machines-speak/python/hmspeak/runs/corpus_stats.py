@@ -21,21 +21,27 @@ from hmspeak import paths
 
 ARCHIVE = paths.RAW / "extract" / "LJSpeech-1.1"
 OUT = paths.CACHE / "ljspeech-stats.csv.gz"
-FRAME_S = 0.010
-SILENT_DB = (
-    -45.0
-)  # a 10 ms frame quieter than this, against full scale, counts as silence
+FRAME_S = (
+    0.010  # the frame asked for; a frame is a whole number of samples (see silences)
+)
+SILENT_DB = -45.0  # a frame quieter than this, against full scale, counts as silence
 
 
 def silences(pcm: np.ndarray, fs: int) -> tuple[float, float, float]:
-    """Leading, trailing and longest inner silence of a clip, in seconds."""
+    """Leading, trailing and longest inner silence of a clip, in seconds.
+
+    A frame is ``int(FRAME_S * fs)`` samples: 220 at 22,050 samples a second, which is
+    9.98 ms and not 10. Lengths are counted in frames and turned into seconds with the
+    length a frame really has, so 226 quiet frames are 2.25 s and not 2.26.
+    """
     hop = int(FRAME_S * fs)
+    step = hop / fs  # seconds in one frame
     count = len(pcm) // hop
     frames = pcm[: count * hop].astype(np.float64).reshape(count, hop) / 32768.0
     level = 10 * np.log10(np.mean(frames**2, axis=1) + 1e-12)
     quiet = level < SILENT_DB
     if quiet.all():
-        return count * FRAME_S, count * FRAME_S, count * FRAME_S
+        return count * step, count * step, count * step
     loud = np.flatnonzero(~quiet)
     lead, trail = int(loud[0]), int(count - 1 - loud[-1])
     inner = quiet[loud[0] : loud[-1] + 1]
@@ -43,7 +49,7 @@ def silences(pcm: np.ndarray, fs: int) -> tuple[float, float, float]:
     for q in inner:
         run = run + 1 if q else 0
         longest = max(longest, run)
-    return lead * FRAME_S, trail * FRAME_S, longest * FRAME_S
+    return lead * step, trail * step, longest * step
 
 
 def rows() -> list[dict]:

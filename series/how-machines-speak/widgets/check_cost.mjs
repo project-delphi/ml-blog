@@ -65,6 +65,8 @@ ok(C.plan(base({ peak: 4, streams: 4, rtf: 0.4 })).flags.length === 0, "four str
 for (const [over, what] of [[{ cpw: 0 }, "zero characters a word"], [{ wpm: 0 }, "zero words a minute"], [{ rtf: 0 }, "RTF of zero"], [{ T: 0 }, "a month of zero hours"], [{ busy: 0 }, "a busy share of zero"], [{ busy: 120 }, "a busy share over 100%"], [{ streams: 0 }, "no streams"], [{ amount: -1 }, "negative text"], [{ P: -1 }, "a negative tariff"], [{ rate: "own", ownRate: 0 }, "a measured rate of zero"], [{ amount: NaN }, "an empty box"]]) {
   ok(C.plan(base(over)) === null && C.problems(base(over)).length > 0 && C.steps(base(over)).length === 0 && C.billsAt(base(over), 10) === null, `${what}: no result, and a reason in words`);
 }
+// An emptied box reaches the kit as NaN, never as 0: no result, and the reason asks for a number.
+for (const key of ["amount", "P", "g", "fixed", "starts", "peak"]) ok(C.plan(base({ [key]: NaN })) === null && C.problems(base({ [key]: NaN })).some((s) => /must be (a number|numbers)/.test(s)), `an emptied ${key} box: no result, and a number is asked for`);
 const free = C.plan(base({ P: 0 }));
 ok(free.api === 0 && free.crossing.H === Infinity && !free.crossing.fits && free.cheapest === "api", "a free service: no division by zero, and no crossing");
 ok(C.plan(base({ g: 0 })).batch.total === 0 && C.plan(base({ g: 0 })).crossing.H === 0, "free compute: bills of zero and a crossing at zero");

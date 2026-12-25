@@ -44,19 +44,19 @@ export const hoursPerMillion = (cpw, wpm) => 1e6 / (cpw * wpm * 60);
 // What is wrong with a set of inputs, in words; an empty list means they can be used.
 export function problems(i) {
   const out = [];
-  if (!atLeastZero(i.amount)) out.push("The amount of text must be zero or more.");
+  if (!atLeastZero(i.amount)) out.push("The amount of text must be a number, zero or more.");
   if (!positive(i.cpw)) out.push("Characters a word must be more than zero.");
   if (i.rate === "rule" && !positive(i.wpm)) out.push("Words a minute must be more than zero.");
   if (i.rate === "own" && !positive(i.ownRate)) out.push("Your measured hours per million characters must be more than zero.");
-  if (!atLeastZero(i.P)) out.push("The tariff cannot be negative.");
-  if (!atLeastZero(i.g)) out.push("The price of an instance-hour cannot be negative.");
-  if (!atLeastZero(i.fixed)) out.push("Fixed costs cannot be negative.");
+  if (!atLeastZero(i.P)) out.push("The tariff must be a number, zero or more.");
+  if (!atLeastZero(i.g)) out.push("The price of an instance-hour must be a number, zero or more.");
+  if (!atLeastZero(i.fixed)) out.push("Fixed costs must be a number, zero or more.");
   if (!positive(i.rtf)) out.push("The real-time factor must be more than zero.");
   if (!(Number.isFinite(i.streams) && i.streams >= 1)) out.push("There must be at least one stream.");
   if (!positive(i.T)) out.push("The month must have some hours in it.");
   if (!(positive(i.busy) && i.busy <= 100)) out.push("The busy share must be more than 0% and at most 100%.");
-  if (!atLeastZero(i.starts) || !atLeastZero(i.startMinutes)) out.push("Starts and start-up minutes cannot be negative.");
-  if (!(Number.isFinite(i.peak) && i.peak >= 0)) out.push("Peak listeners cannot be negative.");
+  if (!atLeastZero(i.starts) || !atLeastZero(i.startMinutes)) out.push("Starts and start-up minutes must be numbers, zero or more.");
+  if (!(Number.isFinite(i.peak) && i.peak >= 0)) out.push("Peak listeners must be a number, zero or more.");
   return out;
 }
 

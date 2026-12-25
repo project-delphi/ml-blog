@@ -78,6 +78,8 @@ export function pcmLab({ wav } = {}) {
       fmt: (i) => `${K.fmtInt(stops[i])} samples`,
       oninput: (i) => choose(sel.from, sel.from + stops[i], true),
     });
+    const lenValue = lenS.root.querySelector(".widget-control-value");
+    const startValue = startS.root.querySelector(".widget-control-value");
     const bitS = WK.slider({ label: "Bits kept per sample", min: 2, max: 16, step: 1, value: bits, fmt: (v) => `${v} bits`, oninput: (v) => setBits(v) });
     const listenT = WK.toggle({
       label: "Listen to",
@@ -138,6 +140,7 @@ export function pcmLab({ wav } = {}) {
       start: (x) => choose(xo.invert(x) - (sel.to - sel.from) / 2, xo.invert(x) + (sel.to - sel.from) / 2, true),
       move: (x) => choose(xo.invert(x) - (sel.to - sel.from) / 2, xo.invert(x) + (sel.to - sel.from) / 2, true),
     });
+    over.style.touchAction = "pan-y"; // a finger moving up or down still scrolls the page
 
     const tile = (label) => {
       const s = WK.stat({ label, value: "–", hint: " " });
@@ -151,12 +154,16 @@ export function pcmLab({ wav } = {}) {
     // ------------------------------------------------------------------- actions
     function choose(from, to, quiet = false) {
       sel = clampSelection(from, Math.round(to - from), total);
-      if (!quiet) {
-        startS.set(sel.from, true);
-        lenS.set(nearestStop(stops, sel.to - sel.from), true);
-      } else {
-        startS.set(sel.from, true);
-      }
+      const length = sel.to - sel.from;
+      // The start can go no further than leaves room for the selection; when the selection is
+      // the whole clip there is nowhere to go, and the slider says so by being off.
+      startS.input.max = String(Math.max(0, total - length));
+      startS.input.disabled = length >= total;
+      startS.set(sel.from, true);
+      if (length >= total) startValue.textContent = "0: the selection is the whole clip";
+      if (!quiet) lenS.set(nearestStop(stops, length), true);
+      // A word is rarely one of the slider's stops: the readout gives the real length.
+      lenValue.textContent = `${K.fmtInt(length)} samples`;
       const hit = Object.entries(views).find(([, v]) => v.from === sel.from && v.to === sel.to);
       zoom.set(hit ? hit[0] : null, true);
       audio.stop();
@@ -302,7 +309,7 @@ export function pcmLab({ wav } = {}) {
       say.say(`Selected: ${K.fmtInt(st.count)} samples, ${K.fmtSec(st.startSeconds)} to ${K.fmtSec(st.endSeconds)}. ${what} The play buttons sound ${listen === "reduced" ? `the ${bits}-bit version` : "the recording as it is"}.`);
     }
 
-    draw();
+    choose(sel.from, sel.to);
     // a hook for the browser checks
     frame.root.hmsPcm = {
       set: ({ from, to, bits: b, listen: l } = {}) => {

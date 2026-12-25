@@ -143,7 +143,9 @@ export function numberField({ label, value, min, max, step = "any", onchange }) 
   style();
   const k = WK();
   const input = k.el("input", { type: "number", value, min, max, step, inputmode: "decimal" });
+  // An empty box is not a zero: Number("") is 0, so it is caught first.
   const get = () => {
+    if (input.value.trim() === "") return NaN;
     const v = Number(input.value);
     return Number.isFinite(v) ? v : NaN;
   };
@@ -205,6 +207,26 @@ function context() {
 
 export const deviceRate = () => (ctx ? ctx.sampleRate : null);
 
+// A browser lets a page start sound only from inside a press. A handler that must fetch a
+// file before it can play calls this first, while the press still counts.
+export function unlock() {
+  try {
+    const ac = context();
+    if (ac.state !== "running") ac.resume().catch(() => {});
+  } catch {
+    /* play() says what is wrong */
+  }
+}
+
+// Wake the sound device, and say so in words when the browser will not.
+function awake(ac) {
+  if (ac.state === "running") return Promise.resolve();
+  return Promise.race([
+    ac.resume(),
+    new Promise((_, no) => setTimeout(() => no(new Error("the browser did not let the sound start; press the button again")), 3000)),
+  ]);
+}
+
 export function stopAll() {
   if (active) active.stop();
 }
@@ -245,7 +267,7 @@ export function player({ onTime = () => {}, onState = () => {} } = {}) {
 
   async function start(samples, fs, from, to) {
     const ac = context();
-    if (ac.state === "suspended") await ac.resume();
+    await awake(ac);
     if (active && active !== api) active.stop();
     halt();
     active = api;
@@ -293,4 +315,77 @@ export function player({ onTime = () => {}, onState = () => {} } = {}) {
     },
   };
   return api;
+}
+
+// Several play buttons over one player. The button of the sound that is playing reads
+// "Pause" and then "Resume"; every other button keeps its own words, and pressing one of
+// those starts its sound from the beginning.
+//   load(id)  -> {samples, fs, what}; it may fetch. `what` finishes the sentence "Playing …"
+//   idle()    -> the sentence the status line goes back to when nothing sounds
+//   without   -> what still works with no sound, for the error line
+export function playSet({ say, load, idle, without }) {
+  const buttons = new Map();
+  let now = null;
+  let what = "";
+  let ticket = 0;
+  const relabel = () =>
+    buttons.forEach(({ button, text, name }, id) => {
+      const mine = id === now;
+      const word = mine && p.state === "playing" ? "Pause" : mine && p.state === "paused" ? "Resume" : text;
+      button.textContent = word;
+      if (name) button.setAttribute("aria-label", `${word}: ${name}`);
+      button.setAttribute("aria-pressed", String(mine && p.state === "playing"));
+    });
+  const p = player({
+    onState: (s) => {
+      if (s === "ended" || s === "stopped") {
+        now = null;
+        say.say(idle());
+      } else say.say(`${s === "paused" ? "Paused" : "Playing"} ${what}`);
+      relabel();
+    },
+  });
+  const report = (err) => {
+    p.stop(); // an earlier sound must not go on under buttons that all say "Play"
+    now = null;
+    relabel();
+    say.fail(`The sound could not start: ${err.message}. ${without}`);
+  };
+  async function press(id) {
+    if (now === id && p.state === "playing") return p.pause();
+    if (now === id && p.state === "paused") return p.resume().catch(report);
+    unlock();
+    const mine = ++ticket;
+    try {
+      const got = await load(id);
+      if (mine !== ticket) return; // another button was pressed while this file loaded
+      now = id;
+      what = got.what;
+      await p.play(got.samples, got.fs, 0, got.samples.length);
+    } catch (err) {
+      if (mine === ticket) report(err);
+    }
+  }
+  return {
+    press,
+    get now() {
+      return now;
+    },
+    get state() {
+      return p.state;
+    },
+    // Stop the sound, and forget a file that is still loading.
+    stop() {
+      ticket++;
+      p.stop();
+    },
+    // Put a button under this set. `name` says which sound it is, for a screen reader, when
+    // the button's own words do not.
+    add(id, button, name = null) {
+      buttons.set(id, { button, text: button.textContent, name });
+      relabel();
+      return button;
+    },
+    clear: () => buttons.clear(),
+  };
 }

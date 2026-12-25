@@ -40,6 +40,10 @@ export function analyse(x, win, hop, bands, fs) {
   return { rows, max };
 }
 
+// How many of the mel bands hold no FFT bin at all. With a short frame the bins are further
+// apart than the lowest triangles are wide, and such a band is zero whatever the sound is.
+export const emptyBands = (win, fs) => melFilterbank(N_MELS, win, fs).filter((row) => row.every((v) => v === 0)).length;
+
 // Power in decibels under a reference, and never below the floor.
 export const toDb = (p, ref, floor) => Math.max(floor, 10 * Math.log10(Math.max(p, 1e-30) / ref));
 

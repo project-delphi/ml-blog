@@ -159,7 +159,10 @@ def coverage(
     """
     rng = np.random.default_rng(seed)
     n = listeners * each
-    if rho > 0:
+    if rho >= 1:
+        # every vote of a listener is the same: the beta distribution has no spread left
+        lean = (rng.random((runs, listeners)) < share).astype(np.float64)
+    elif rho > 0:
         spread = 1 / rho - 1
         lean = rng.beta(share * spread, (1 - share) * spread, size=(runs, listeners))
     else:
@@ -249,7 +252,10 @@ def pairs() -> list[dict]:
         "rms": round(lv["rms"], 6),
         "peak": round(lv["peak"], 6),
         "snrDb": round(A.snr_db(wav.pcm, coarse), 2),
+        # no recogniser heard the coarse copy, so it has no words and no score
         "heard": "",
+        "errors": None,
+        "wer": None,
     }
     out.append(
         {

@@ -13,8 +13,8 @@ import math
 
 import numpy as np
 import pytest
-from hmspeak import align, codes, cost, flow, listen, mix, rows, stft, units
-from hmspeak.runs import refs
+from hmspeak import align, audio, codes, cost, fit, flow, listen, mix, rows, stft, units
+from hmspeak.runs import corpus_stats, refs
 
 
 # ------------------------------------------------------------------ Part 2: frame counts
@@ -35,6 +35,43 @@ def test_frame_count(samples: int, win: int, hop: int, frames: int) -> None:
 
 def test_toy_second_is_7840_mel_numbers() -> None:
     assert stft.frame_count(24_000, 600, 240) * 80 == 7_840
+
+
+def test_empty_mel_filters_at_short_windows() -> None:
+    # Bins are 22,050 / n_fft Hz apart; the lowest of 80 triangles are narrower than
+    # that at 128 and 256 samples, so some hold no bin at all.
+    empty = {
+        n: stft.empty_filters(stft.mel_filterbank(80, n, 22_050))
+        for n in (128, 256, 512, 1024, 2048)
+    }
+    assert empty == {128: 16, 256: 4, 512: 0, 1024: 0, 2048: 0}
+
+
+# ------------------------------------------------------- Part 1: fewer bits per sample
+def test_requantise_by_hand() -> None:
+    # 8 bits: levels are 256 apart, and the largest that fits is 127 * 256 = 32,512.
+    pcm = np.array([1000, -1000, 127, 128, 32_767, -32_768], dtype=np.int16)
+    assert audio.requantise(pcm, 8).tolist() == [1024, -1024, 0, 256, 32_512, -32_768]
+    assert audio.requantise(pcm, 16).tolist() == pcm.tolist()
+
+
+def test_snr_by_hand() -> None:
+    # signal (3, 4): RMS sqrt(12.5); error (0, -3): RMS sqrt(4.5); ratio 5 / 3
+    clean, changed = np.array([3, 4]), np.array([3, 1])
+    assert audio.snr_db(clean, changed) == pytest.approx(20 * math.log10(5 / 3))
+    assert audio.snr_db(clean, clean) == float("inf")
+
+
+# ------------------------------------------------- Part 3: how long a silence lasts
+def test_silence_is_counted_in_frames_of_220_samples() -> None:
+    # 10 loud frames, 226 silent ones, 10 loud ones. A frame is 220 samples at 22,050
+    # samples a second, so the silence lasts 226 * 220 / 22,050 = 2.2549 s, not 2.26 s.
+    loud = np.full(10 * 220, 3000, dtype=np.int16)
+    pcm = np.concatenate([loud, np.zeros(226 * 220, dtype=np.int16), loud])
+    lead, trail, inner = corpus_stats.silences(pcm, 22_050)
+    assert (lead, trail) == (0.0, 0.0)
+    assert inner == pytest.approx(49_720 / 22_050)
+    assert round(inner, 2) == 2.25
 
 
 # ---------------------------------------------------- Part 4: the cheapest path of pieces
@@ -148,8 +185,16 @@ def test_cross_entropy() -> None:
 
 
 def test_temperature_changes_draws_not_order() -> None:
-    assert codes.softmax((2.0, 1.0, 0.1), tau=0.5)[0] == pytest.approx(0.864, abs=5e-4)
-    assert codes.softmax((2.0, 1.0, 0.1), tau=2.0)[0] == pytest.approx(0.502, abs=5e-4)
+    scores = (2.0, 1.0, 0.1)
+    # tau = 0.5 doubles every score: e^4, e^2, e^0.2 over their sum, 63.209
+    cold = codes.softmax(scores, tau=0.5)
+    assert cold == pytest.approx([0.8638, 0.1169, 0.0193], abs=5e-5)
+    # tau = 2 halves every score: e^1, e^0.5, e^0.05 over their sum, 5.4183
+    warm = codes.softmax(scores, tau=2.0)
+    assert warm == pytest.approx([0.5017, 0.3043, 0.1940], abs=5e-5)
+    plain = codes.softmax(scores)
+    for p in (cold, warm):
+        assert np.argsort(p).tolist() == np.argsort(plain).tolist() == [2, 1, 0]
 
 
 # -------------------------------------------------------------- Part 8: flow endpoints
@@ -162,10 +207,23 @@ def test_one_step_lands_on_the_average_answer() -> None:
         assert flow.euler(np.array(start), 1, "B")[-1] == pytest.approx([-0.95, -0.4])
 
 
-def test_straight_line_between_noise_and_answer() -> None:
-    z, a, t = np.array([-0.5, 0.3]), np.array([1.5, 1.0]), 0.25
-    assert ((1 - t) * z + t * a) == pytest.approx([0.0, 0.475])
-    assert (a - z) == pytest.approx([2.0, 0.7])
+def test_velocity_halfway_by_hand() -> None:
+    # Text A, the point (0, 0) at t = 0.5. The two answers are (1.5, 1) and (1.5, -1),
+    # equally far from the point, so each weighs a half and the up-and-down parts cancel.
+    # s2 = 0.5^2 + (0.5 * 0.15)^2 = 0.255625
+    # k  = (0.5 * 0.15^2 - 0.5) / s2 = -0.48875 / 0.255625 = -1.91198
+    # across: 1.5 + k * (0 - 0.5 * 1.5) = 1.5 + 1.43399 = 2.93399
+    assert flow.velocity(np.array([0.0, 0.0]), 0.5, "A") == pytest.approx(
+        [2.93399, 0.0], abs=1e-5
+    )
+
+
+def test_velocity_at_the_end_is_the_point_itself() -> None:
+    # At t = 1 the point is the answer, a = m, and the noise is unknown with mean 0, so
+    # the average of a - z is m, whatever the text.
+    for cond in ("A", "B"):
+        for m in ([1.4, 0.9], [-0.4, -1.4], [0.3, 0.2]):
+            assert flow.velocity(np.array(m), 1.0, cond) == pytest.approx(m)
 
 
 def test_many_steps_arrive_at_an_answer() -> None:
@@ -267,6 +325,13 @@ def test_word_error_rate_by_hand() -> None:
     assert rows.wer("master these", "master these") == 0.0
 
 
+def test_coverage_when_a_listener_always_votes_one_way() -> None:
+    # rho = 1: twenty listeners with five votes each are twenty votes, not a hundred.
+    out = listen.coverage(20, 5, 1.0, seed=1, runs=4_000)
+    assert out["plain"] < 0.75  # the plain interval is far too narrow
+    assert out["grouped"] > 0.90
+
+
 # ----------------------------------------------------- Part 10: the capacity boundary
 def _inputs(hours: float, **more: object) -> cost.Inputs:
     """A month of ``hours`` audio hours, at one audio hour per 50,000 characters."""
@@ -341,6 +406,38 @@ def test_hours_in_a_million_characters() -> None:
     assert cost.instances_for(0, 100, warm=False) == 0
     assert cost.instances_for(100, 100, warm=False) == 1
     assert cost.instances_for(100.001, 100, warm=False) == 2
+
+
+# ------------------------------------------------------- Part 11: one verdict by hand
+def _option(name: str, wait: float | None) -> dict:
+    yes = fit._fact(True, "measured", "")
+    facts = {k: yes for k in ("offline", "keep", "nogpu", "person", "fix", "sell")}
+    facts["space"] = fit._fact(100, "measured", "")
+    facts["language"] = {"en": yes, "es": fit._fact(None, "unverified", "")}
+    facts["wait"] = fit._fact(
+        wait, "measured" if wait is not None else "unverified", ""
+    )
+    return {"id": name, "facts": facts}
+
+
+def test_verdicts_fail_beats_unknown_beats_match() -> None:
+    table = [_option("slow", 500), _option("untimed", None), _option("quick", 100)]
+    needs = dict.fromkeys(("offline", "keep", "nogpu", "person", "fix", "sell"), False)
+    needs.update(wait=150, space=None, language="en")
+    out = fit.explore(needs, table=table)
+    assert [(r["id"], r["verdict"]) for r in out["rows"]] == [
+        ("quick", "match"),
+        ("untimed", "unverified"),
+        ("slow", "excluded"),
+    ]
+    # "At most": a wait equal to the limit passes, and one millisecond less excludes.
+    assert fit.explore({**needs, "wait": 100}, table=table)["counts"]["match"] == 1
+    assert fit.explore({**needs, "wait": 99}, table=table)["counts"]["match"] == 0
+    # With no limit the untimed option has nothing left to answer for.
+    assert fit.explore({**needs, "wait": None}, table=table)["counts"]["match"] == 3
+    # One failure excludes even where another answer is unknown.
+    spanish = fit.explore({**needs, "wait": 99, "language": "es"}, table=table)
+    assert spanish["counts"] == {"match": 0, "unverified": 1, "excluded": 2}
 
 
 # -------------------------------------------- the references the browser checks compare

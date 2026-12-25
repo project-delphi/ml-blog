@@ -31,35 +31,27 @@ export function mixLab({ audio = {} } = {}) {
   const say = K.status();
   let { delta, weight, seed, answer, mode } = START;
   const loaded = new Map();
-  let nowPlaying = null;
-  const buttons = new Map();
 
   // ------------------------------------------------------------------ measured: six renderings
-  const player = K.player({ onState: (s) => { if (s === "ended" || s === "stopped") playing(null); } });
-  function playing(id) {
-    nowPlaying = id;
-    buttons.forEach((b, key) => { b.textContent = key === id ? "Stop" : "Play"; b.setAttribute("aria-pressed", String(key === id)); });
-  }
-  async function toggle(r) {
-    if (nowPlaying === r.file) { player.stop(); return; }
-    try {
-      if (!loaded.has(r.file)) loaded.set(r.file, await K.loadWav(audio[r.file]));
-      const rec = loaded.get(r.file);
-      await player.play(rec.float, rec.fs, 0, rec.float.length);
-      playing(r.file);
-      say.say(`Playing “${r.name}”: ${(rec.float.length / rec.fs).toFixed(2)} s at ${K.fmtInt(rec.fs)} samples a second.`);
-    } catch (err) {
-      say.fail(`The sound could not start: ${err.message}. The numbers do not need it.`);
-    }
-  }
+  let idleText = "";
+  const sounds = K.playSet({
+    say,
+    idle: () => idleText,
+    without: "The numbers do not need it.",
+    load: async (file) => {
+      if (!loaded.has(file)) loaded.set(file, await K.loadWav(audio[file]));
+      const rec = loaded.get(file);
+      const r = RENDERINGS.find((x) => x.file === file);
+      return { samples: rec.float, fs: rec.fs, what: `“${r.name}”: ${(rec.float.length / rec.fs).toFixed(2)} s at ${K.fmtInt(rec.fs)} samples a second.` };
+    },
+  });
   const tbl = K.table({ caption: "“Master these, and do not let them master you.” The model is Piper's en_US-ljspeech-high, a VITS model trained on this speaker.", head: ["Who speaks", "Noise setting", "Length", "Median pitch", "Listen"], left: [0] });
   tbl.set(RENDERINGS.map((r) => [r.name, r.noise === null ? "–" : r.noise === 0 ? "0 (off)" : r.noise.toFixed(3), `${r.seconds.toFixed(2)} s`, `${r.pitch} Hz`, ""]));
   [...tbl.root.querySelectorAll("tbody tr")].forEach((tr, i) => {
     const r = RENDERINGS[i];
-    const b = WK.el("button", { type: "button", class: "hms-play", text: "Play", "aria-pressed": "false", "aria-label": `Play ${r.name}`, onclick: () => toggle(r) });
-    b.style.minWidth = "3.2rem";
-    buttons.set(r.file, b);
-    tr.lastChild.append(b);
+    const b = WK.el("button", { type: "button", class: "hms-play", text: "Play", onclick: () => sounds.press(r.file) });
+    b.style.minWidth = "4.6rem"; // the word changes to Pause and to Resume: keep the row still
+    tr.lastChild.append(sounds.add(r.file, b, r.name));
   });
   frame.body.append(K.sub("One sentence, six times"), K.row(K.tag("measured", "measured")), tbl.root);
 
@@ -70,7 +62,7 @@ export function mixLab({ audio = {} } = {}) {
   const seedF = K.numberField({ label: "Seed of the 200 utterances", value: seed, min: 1, max: 9999, step: 1, onchange: (v) => { if (Number.isFinite(v) && v >= 1) { seed = Math.floor(v); draw(); } } });
   const again = K.button("Draw again", () => { seed += 1; seedF.set(seed); draw(); });
   const resetB = K.button("Reset", () => {
-    player.stop();
+    sounds.stop();
     ({ delta, weight, seed, answer, mode } = START);
     deltaS.set(delta, true); weightS.set(weight, true); answerT.set(answer, true); seedF.set(seed); modeT.set(mode, true);
     draw();
@@ -168,7 +160,8 @@ export function mixLab({ audio = {} } = {}) {
     shown.nearMean.hint.textContent = `${(100 * shareWithin(m, delta, weight)).toFixed(1)}% in the long run`;
     shown.nearCommon.set(`${nc} of ${N}`);
     shown.nearCommon.hint.textContent = `${(100 * shareWithin(c, delta, weight)).toFixed(1)}% in the long run`;
-    if (!nowPlaying) say.say(delta === 0 ? `The two ways are the same, so the average is a normal thing to say: ${nm} of ${N} utterances are near it.` : `The average, ${m.toFixed(0)} Hz, has the smaller squared error (${K.fmtInt(em)} against ${K.fmtInt(ec)} Hz²), and ${nm} of ${N} utterances ${nm === 1 ? "is" : "are"} near it. ${nc} ${nc === 1 ? "is" : "are"} near the more common way.`);
+    idleText = delta === 0 ? `The two ways are the same, so the average is a normal thing to say: ${nm} of ${N} utterances are near it.` : `The average, ${m.toFixed(0)} Hz, has the smaller squared error (${K.fmtInt(em)} against ${K.fmtInt(ec)} Hz²), and ${nm} of ${N} utterances ${nm === 1 ? "is" : "are"} near it. ${nc} ${nc === 1 ? "is" : "are"} near the more common way.`;
+    if (!sounds.now) say.say(idleText);
     frame.note.textContent =
       `Table: measured. The recording is LJ Speech clip LJ020-0104 (public domain); the five renderings were made once with Piper (model en_US-ljspeech-high) and are stored with this page. ` +
       `Chart: made up. Two ways of ending a sentence, each varying by ${SIGMA} Hz from one utterance to the next; “near” means within ${SIGMA} Hz. Diagram: simplified from the VITS paper.`;
@@ -177,8 +170,8 @@ export function mixLab({ audio = {} } = {}) {
   let state = {};
   draw();
   frame.root.hmsMix = {
-    read: () => ({ ...state, tiles: Object.values(shown).map((t) => t.root.querySelector(".widget-stat-value").textContent), hints: Object.values(shown).map((t) => t.hint.textContent), chart: chartLine.textContent, vits: vitsLine.textContent, status: say.root.textContent, playing: nowPlaying, state: player.state }),
-    stop: () => player.stop(),
+    read: () => ({ ...state, tiles: Object.values(shown).map((t) => t.root.querySelector(".widget-stat-value").textContent), hints: Object.values(shown).map((t) => t.hint.textContent), chart: chartLine.textContent, vits: vitsLine.textContent, status: say.root.textContent, playing: sounds.now, state: sounds.state }),
+    stop: () => sounds.stop(),
   };
   return frame.root;
 }

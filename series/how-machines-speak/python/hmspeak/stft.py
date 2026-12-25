@@ -77,6 +77,9 @@ def mel_filterbank(
     Filter ``j`` rises from centre ``j - 1`` to centre ``j`` and falls to centre
     ``j + 1``, where the ``n_mels + 2`` centres are equally spaced on the mel scale
     between ``fmin`` and ``fmax``.
+
+    When the bins are further apart than a low triangle is wide, no bin falls inside
+    it and that filter is all zeros: see :func:`empty_filters`.
     """
     fmax = fs / 2 if fmax is None else fmax
     centres = mel_to_hz(np.linspace(hz_to_mel(fmin), hz_to_mel(fmax), n_mels + 2))
@@ -88,6 +91,15 @@ def mel_filterbank(
         fall = (hi - f) / (hi - mid)
         bank[j] = np.clip(np.minimum(rise, fall), 0.0, None)
     return bank
+
+
+def empty_filters(bank: np.ndarray) -> int:
+    """How many filters of a bank hold no bin, and so are zero whatever the sound is.
+
+    At 22,050 samples a second, 16 of 80 mel filters are empty for an FFT of 128
+    samples, 4 for 256, and none from 512 up.
+    """
+    return int(np.count_nonzero(bank.sum(axis=1) == 0))
 
 
 def mel_spectrogram(power: np.ndarray, bank: np.ndarray) -> np.ndarray:
@@ -110,9 +122,16 @@ def f0_autocorrelation(
 ) -> tuple[float, float]:
     """Estimate the pitch of one frame from its autocorrelation.
 
-    Returns ``(f0 in Hz, strength)``. The strength is the autocorrelation at the best
-    lag over the one at lag 0, so it is near 1 for a steady voiced sound and near 0
-    for noise. Callers treat a frame as unvoiced when the strength is low.
+    Returns ``(f0 in Hz, strength)``. The search runs over whole lags from ``fs / fmax``
+    to ``fs / fmin``, and a best lag at either end of that range counts as no pitch, so
+    the pitches it can return lie strictly inside the range: about 90.7 to 393.8 Hz for
+    90 to 400 Hz at 22,050 samples a second.
+
+    The strength is the autocorrelation at the best lag over the one at lag 0. It is
+    near 0 for noise and high for a steady voiced sound, but it is not 1: fewer samples
+    overlap at a long lag, so a low voice scores less than a high one (about 0.7 at
+    91 Hz and 0.9 at 200 Hz in a 40 ms frame). Callers treat a frame as unvoiced when
+    the strength is low.
     """
     x = frame.astype(np.float64) - float(np.mean(frame))
     if not np.any(x):

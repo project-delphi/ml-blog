@@ -67,7 +67,7 @@ export function dataLab({ audio = {} } = {}) {
   const seedF = K.numberField({ label: "Seed of the draw", value: seed, min: 1, max: 9999, step: 1, onchange: (v) => { if (Number.isFinite(v) && v >= 1) { seed = Math.floor(v); draw(); } } });
   const again = K.button("Draw again", () => { seed += 1; seedF.set(seed); draw(); });
   const resetB = K.button("Reset", () => {
-    player.stop();
+    sounds.stop();
     limits = { silence: START.silence, wer: START.wer / 100 };
     kind = START.split;
     seed = START.seed;
@@ -77,13 +77,16 @@ export function dataLab({ audio = {} } = {}) {
   frame.controls.append(silenceS.root, werS.root);
 
   // ------------------------------------------------------------------ the ten rows
-  const player = K.player({ onState: (s) => { if (s === "ended" || s === "stopped") playing(null); } });
-  let nowPlaying = null;
-  const buttons = new Map();
-  function playing(id) {
-    nowPlaying = id;
-    buttons.forEach((b, key) => { b.textContent = key === id ? "Stop" : "Play"; b.setAttribute("aria-pressed", String(key === id)); });
-  }
+  let idleText = "";
+  const sounds = K.playSet({
+    say,
+    idle: () => idleText,
+    without: "The table does not need it.",
+    load: async (id) => {
+      const { x, fs } = await samplesOf(ROWS.rows.find((r) => r.id === id));
+      return { samples: x, fs, what: `${id}: ${(x.length / fs).toFixed(2)} s at ${K.fmtInt(fs)} samples a second.` };
+    },
+  });
   async function samplesOf(row) {
     const a = row.audio;
     if (!loaded.has(a.file)) loaded.set(a.file, await K.loadWav(audio[a.file]));
@@ -97,17 +100,6 @@ export function dataLab({ audio = {} } = {}) {
       x = y;
     }
     return { x, fs: rec.fs };
-  }
-  async function toggle(row) {
-    if (nowPlaying === row.id) { player.stop(); return; }
-    try {
-      const { x, fs } = await samplesOf(row);
-      await player.play(x, fs, 0, x.length);
-      playing(row.id);
-      say.say(`Playing ${row.id}: ${(x.length / fs).toFixed(2)} s at ${K.fmtInt(fs)} samples a second.`);
-    } catch (err) {
-      say.fail(`The sound could not start: ${err.message}. The table does not need it.`);
-    }
   }
 
   const tbl = K.table({ caption: "", head: ["Row", "The label, and what a recogniser heard", "Length", "Longest silence", "Words that differ", "Verdict"], left: [0, 1, 5] });
@@ -132,7 +124,7 @@ export function dataLab({ audio = {} } = {}) {
     const sum = summary(judged);
     tbl.caption(`Limits: no silence longer than ${limits.silence.toFixed(1)} s; disagreement with the recogniser of at most ${Math.round(100 * limits.wer)}%. A row whose sound repeats an earlier row is always rejected.`);
     tbl.set(judged.map((j) => [j.row.kind === "real" ? j.row.id : `${j.row.id.replace("BROKEN-", "broken: ")}`, "", `${j.row.seconds.toFixed(2)} s`, `${j.row.silence.toFixed(2)} s`, `${Math.round(100 * j.row.wer)}%`, ""]));
-    buttons.clear();
+    sounds.clear();
     [...tbl.root.querySelectorAll("tbody tr")].forEach((tr, i) => {
       const j = judged[i];
       tr.dataset.kept = String(j.kept);
@@ -144,9 +136,9 @@ export function dataLab({ audio = {} } = {}) {
       cells[5].className = "hms-left hms-verdict";
       cells[5].textContent = j.kept ? "kept" : `rejected: ${j.reasons.map((r) => r.text).join("; ")}`;
       if (j.row.audio) {
-        const b = WK.el("button", { type: "button", class: "hms-play", text: nowPlaying === j.row.id ? "Stop" : "Play", "aria-pressed": String(nowPlaying === j.row.id), "aria-label": `Play ${j.row.id}`, onclick: () => toggle(j.row) });
-        buttons.set(j.row.id, b);
-        cells[0].append(WK.el("br"), b);
+        const b = WK.el("button", { type: "button", class: "hms-play", text: "Play", onclick: () => sounds.press(j.row.id) });
+        b.style.minWidth = "4.6rem"; // the word changes to Pause and to Resume: keep the row still
+        cells[0].append(WK.el("br"), sounds.add(j.row.id, b, j.row.id));
       } else cells[0].append(WK.el("small", { text: "no sound on this page" }));
     });
 
@@ -185,17 +177,18 @@ export function dataLab({ audio = {} } = {}) {
     shown.voices.hint.textContent = `accent B: ${Math.round(100 * fx.shareB)}% of the kept clips`;
     shown.leak.set(`${lk.leaked} of ${lk.total}`);
     shown.leak.hint.textContent = kind === "random" ? `seed ${seed}` : "a whole speaker is held out";
-    if (!nowPlaying) say.say(`${sum.kept} of the ten rows are kept. ${sum.brokenCaught} of the 4 broken rows are caught and ${sum.realLost} of the 6 correct rows are thrown out with them.`);
+    idleText = `${sum.kept} of the ten rows are kept. ${sum.brokenCaught} of the 4 broken rows are caught and ${sum.realLost} of the 6 correct rows are thrown out with them.`;
+    if (!sounds.now) say.say(idleText);
     frame.note.textContent =
       `Real rows: LJ Speech 1.1, read by Linda Johnson, public domain; lengths and silences measured on the files; “heard” is the output of one recogniser (faster-whisper, base.en) on each file. ` +
-      `A silence is a run of 10 ms frames quieter than −45 dB against full scale. Disagreement is the word error rate after lower-casing and removing punctuation. ` +
+      `A silence is a run of frames of 220 samples, just under 10 ms each, quieter than −45 dB against full scale. Disagreement is the word error rate after lower-casing and removing punctuation. ` +
       `Each made-up clip lasts ${CLIP_SECONDS} s. Two of the real rows have no sound on this page, to keep it light.`;
   }
 
   draw();
   frame.root.hmsData = {
-    read: () => ({ limits, kind, seed, tiles: Object.values(shown).map((t) => t.root.querySelector(".widget-stat-value").textContent), verdicts: [...tbl.root.querySelectorAll("tbody tr")].map((tr) => tr.children[5].textContent), status: say.root.textContent, grid: gridNote.textContent, playing: nowPlaying, state: player.state }),
-    stop: () => player.stop(),
+    read: () => ({ limits, kind, seed, tiles: Object.values(shown).map((t) => t.root.querySelector(".widget-stat-value").textContent), verdicts: [...tbl.root.querySelectorAll("tbody tr")].map((tr) => tr.children[5].textContent), status: say.root.textContent, grid: gridNote.textContent, playing: sounds.now, state: sounds.state }),
+    stop: () => sounds.stop(),
   };
   return frame.root;
 }
