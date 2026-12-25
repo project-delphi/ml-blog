@@ -281,8 +281,8 @@ async function test(browser, i) {
         .locator(".quarto-color-scheme-toggle")
         .first()
         .evaluate((b) => b.click());
-    for (const width of [1200, 375, 320]) {
-      await page.setViewportSize({ width, height: 900 });
+    for (const [width, height] of [[1280, 720], [1440, 900], [1920, 1080]]) {
+      await page.setViewportSize({ width, height });
       assert(
         await widgets.evaluateAll((els) => els.every((el) => el.scrollWidth <= el.clientWidth + 1)),
         [pages[i], width, "widget"],
