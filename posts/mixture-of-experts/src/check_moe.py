@@ -1,0 +1,189 @@
+"""Check moe.py: scikit-learn's own tests, and the maths behind the training loop.
+
+.venv-ensembles/bin/python posts/mixture-of-experts/src/check_moe.py
+"""
+
+import warnings
+
+import numpy as np
+import torch
+from moe import MixtureOfExpertsClassifier, MixtureOfExpertsRegressor
+from run_benchmark import misses_the_rules, two_rules
+from sklearn.base import is_regressor
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.linear_model import LogisticRegression, Ridge
+from sklearn.model_selection import GridSearchCV
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.utils import all_estimators
+from sklearn.utils.estimator_checks import check_estimator
+from sklearn.utils.validation import has_fit_parameter
+
+
+def scikit_learn_checks():
+    """The tests that scikit-learn runs on its own models."""
+    for model in (MixtureOfExpertsClassifier(), MixtureOfExpertsRegressor()):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            results = check_estimator(model, on_fail="raise", on_skip=None)
+        passed = sum(r["status"] == "passed" for r in results)
+        skipped = [r["check_name"] for r in results if r["status"] == "skipped"]
+        print(f"{type(model).__name__}: {passed} checks passed, skipped {skipped}")
+
+
+def finds_the_truth():
+    """On rows made by two known experts and a known gate, it gets all three back."""
+    X, y = two_rules(0, 4000)
+    # An exact gate: with a rough one, the score may dip a little as training ends.
+    gate = LogisticRegression(alpha=1e-6, solver="newton-cholesky", tol=1e-10)
+    model = MixtureOfExpertsRegressor(Ridge(1e-6), gate, tol=1e-9, random_state=0)
+    model.fit(X, y)
+    a, b = np.argsort([e.coef_[1] for e in model.experts_])
+    left, right = model.experts_[a], model.experts_[b]
+    gate = model.gate_.coef_[0] * (1 if b == 1 else -1)
+    print(f"left:  {left.intercept_:.2f}, {left.coef_.round(2)}; truth -1, [0, -2]")
+    print(f"right: {right.intercept_:.2f}, {right.coef_.round(2)}; truth 2, [0, 3]")
+    print(f"gate:  {gate.round(2)}; truth [4, 0]")
+    print(f"noise: {model.noise_.round(3)}; truth 0.5")
+    assert np.allclose(left.coef_, [0, -2], atol=0.05)
+    assert np.allclose(right.coef_, [0, 3], atol=0.05)
+    assert np.allclose(gate, [4, 0], atol=0.5)
+    assert np.allclose(model.noise_, 0.5, atol=0.03)
+    dips = np.diff(model.scores_).min()
+    print(f"{model.n_iter_} rounds; the score never falls: smallest step {dips:.1e}")
+    assert dips > -1e-12
+
+
+def escapes_bad_starts():
+    """A single start often misses the two rules; five seldom do."""
+    missed = {n: sum(misses_the_rules(seed, n) for seed in range(20)) for n in (1, 5)}
+    print("missed on this many of 20 made-up data sets, by number of starts:", missed)
+    assert missed[5] <= 2 < missed[1]
+
+
+def stops_at_a_peak():
+    """Written out by hand in PyTorch, the likelihood has slope 0 where training stops."""
+    X, y = two_rules(1)
+    regressor = MixtureOfExpertsRegressor(
+        Ridge(1e-9),
+        LogisticRegression(alpha=1e-9, max_iter=5000, tol=1e-10),
+        n_experts=3,
+        max_iter=3000,
+        tol=1e-13,
+        random_state=0,
+    ).fit(X, y)
+    label = (y > np.median(y)).astype(int)
+    classifier = MixtureOfExpertsClassifier(
+        LogisticRegression(alpha=1.0, max_iter=5000, tol=1e-10),
+        LogisticRegression(alpha=1.0, max_iter=5000, tol=1e-10),
+        max_iter=3000,
+        tol=1e-13,
+        random_state=0,
+    ).fit(X, label)
+    T, Y, L = torch.tensor(X), torch.tensor(y), torch.tensor(label)
+
+    def leaf(*arrays):
+        return [
+            torch.tensor(np.asarray(a), dtype=torch.float64, requires_grad=True)
+            for a in arrays
+        ]
+
+    # Regression: log of the sum over experts of (gate's weight) x (normal density).
+    gate_w, gate_b, w, b, log_noise = leaf(
+        regressor.gate_.coef_,
+        regressor.gate_.intercept_,
+        [e.coef_ for e in regressor.experts_],
+        [e.intercept_ for e in regressor.experts_],
+        np.log(regressor.noise_),
+    )
+    log_gate = torch.log_softmax(T @ gate_w.T + gate_b, 1)
+    log_density = torch.distributions.Normal(T @ w.T + b, log_noise.exp()).log_prob(
+        Y[:, None]
+    )
+    score = torch.logsumexp(log_gate + log_density, 1).mean()
+    score.backward()
+    slope = max(p.grad.abs().max().item() for p in (gate_w, gate_b, w, b, log_noise))
+    print(
+        f"regressor: score {score.item():.6f} by hand, {regressor.scores_[-1]:.6f} in moe.py; steepest slope {slope:.1e}"
+    )
+    assert abs(score.item() - regressor.scores_[-1]) < 1e-6 and slope < 1e-3
+
+    # Classification, two labels: the same sum, with each model's penalty taken off.
+    gate_w, gate_b, w, b = leaf(
+        classifier.gate_.coef_[0],
+        classifier.gate_.intercept_[0],
+        [e.coef_[0] for e in classifier.experts_],
+        [e.intercept_[0] for e in classifier.experts_],
+    )
+    second = T @ gate_w + gate_b
+    log_gate = torch.nn.functional.logsigmoid(torch.stack([-second, second], 1))
+    side = (2 * L - 1)[:, None]
+    log_chance = torch.nn.functional.logsigmoid(side * (T @ w.T + b))
+    total = torch.logsumexp(log_gate + log_chance, 1).sum()
+    (total - (gate_w**2).sum() / 2 - (w**2).sum() / 2).backward()
+    slope = max(p.grad.abs().max().item() for p in (gate_w, gate_b, w, b)) / len(X)
+    print(
+        f"classifier: score {total.item() / len(X):.6f} by hand, {classifier.scores_[-1]:.6f} in moe.py; steepest slope {slope:.1e}"
+    )
+    assert abs(total.item() / len(X) - classifier.scores_[-1]) < 1e-6 and slope < 1e-3
+
+
+def takes_other_models():
+    """Any scikit-learn model whose fit accepts sample_weight can be an expert or a gate."""
+    X, y = two_rules(3, 300)
+    # Some models refuse numbers below zero, and one refuses a second column.
+    X, y = X[:, 1:] - X.min(), y - y.min() + 1
+    label = (y > np.median(y)).astype(int)
+    quick = {"n_init": 1, "max_iter": 3, "random_state": 0}
+    tried = {"numbers": 0, "labels": 0, "gate": 0}
+    for name, Model in all_estimators(type_filter=["regressor", "classifier"]):
+        try:
+            other = Model()
+        except TypeError:  # it needs to be given another model first
+            continue
+        weighs_rows = has_fit_parameter(other, "sample_weight")
+        if not weighs_rows or name.startswith("MultiTask"):
+            continue
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            # Support vector machines fail unless each expert gets a copy of its credit.
+            if is_regressor(other):
+                MixtureOfExpertsRegressor(expert=other, **quick).fit(X, y).predict(X)
+                tried["numbers"] += 1
+            elif hasattr(other, "predict_proba"):
+                MixtureOfExpertsClassifier(expert=other, **quick).fit(X, label)
+                tried["labels"] += 1
+                gated = MixtureOfExpertsRegressor(gate=other, **quick).fit(X, y)
+                assert np.allclose(gated.gate_weights(X).sum(axis=1), 1)
+                tried["gate"] += 1
+    print("models that work, by what they were used for:", tried)
+    assert min(tried.values()) > 15
+
+
+def fits_in():
+    """Pipelines, grid search, one expert, and experts of another kind."""
+    X, y = two_rules(2, 600)
+    model = make_pipeline(StandardScaler(), MixtureOfExpertsRegressor(random_state=0))
+    search = GridSearchCV(
+        model, {"mixtureofexpertsregressor__n_experts": [1, 2, 3]}
+    ).fit(X, y)
+    print("grid search picks", search.best_params_)
+    one = MixtureOfExpertsRegressor(n_experts=1).fit(X, y)
+    assert np.allclose(one.predict(X), Ridge(0.01).fit(X, y).predict(X))
+    forest = RandomForestClassifier(20, max_depth=3, random_state=0)
+    model = MixtureOfExpertsClassifier(expert=forest, gate=forest, random_state=0)
+    assert model.fit(X, y > 0).score(X, y > 0) > 0.9
+
+
+if __name__ == "__main__":
+    for check in (
+        scikit_learn_checks,
+        finds_the_truth,
+        escapes_bad_starts,
+        stops_at_a_peak,
+        takes_other_models,
+        fits_in,
+    ):
+        print(f"\n{check.__doc__.splitlines()[0]}")
+        check()
+    print("\nall checks passed")

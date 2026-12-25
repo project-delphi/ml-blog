@@ -636,11 +636,16 @@ $py src/latency.py                                      # best on a quiet machin
 - **Rerun one model at a time.** Each script writes one file per model, so a new version
   of one package does not disturb the others.
 
-## The ensembles post trains its models outside the render
+## The ensembles and mixture-of-experts posts share one venv
 
-`bagging-blending-stacking-moe` uses `.venv-ensembles` (kernel `ensembles-blog`, Python
-3.12). A render only counts mistakes in `cache/` and prints functions from
-`src/ensembles.py`, so it takes seconds. Three scripts write what it reads:
+`bagging-blending-stacking-moe` and `mixture-of-experts` use `.venv-ensembles` (kernel
+`ensembles-blog`, Python 3.12), and carry the same `requirements.txt`. Their renders read
+stored results from `cache/`. The long runs happen outside, and finished pieces stay in
+each post's `data/parts/`, which git ignores: delete a piece to run it again, or the
+folder to start over.
+
+**The ensembles post.** A render only counts mistakes in `cache/` and prints functions
+from `src/ensembles.py`, so it takes seconds.
 
 ```bash
 cd posts/bagging-blending-stacking-moe
@@ -650,10 +655,21 @@ caffeinate -i $py src/run_experiments.py       # over an hour; resumes if stoppe
 $py src/draw_diagrams.py                       # the four diagrams
 ```
 
-- **Finished pieces stay in `data/parts/`**, one file per step, data set and seed, and
-  git ignores them. Delete a piece to train it again, or the folder to start over.
-- **Quarto hashes `index.qmd` alone**, so a change to `cache/`, `src/ensembles.py` or
-  `figures/` re-executes nothing. Run `make render-post` after one.
+**The mixture-of-experts post.** A render trains the small crash model afresh with
+`src/moe.py`, and reads the scores and the two larger models from `cache/`.
+
+```bash
+cd posts/mixture-of-experts
+py=../../.venv-ensembles/bin/python
+$py src/check_moe.py                           # scikit-learn's own tests, and the maths
+$py src/fetch_data.py                          # four of the six data sets
+caffeinate -i $py src/run_benchmark.py         # two hours or so; resumes if stopped
+```
+
+- **Quarto hashes `index.qmd` alone**, so a change to `cache/`, `src/` or `figures/`
+  re-executes nothing. Run `make render-post` after one.
+- **Clear `data/parts/` after a change to `moe.py`**, or the new scores mix two versions.
+  Stop a run with care too: its worker processes can outlive it and go on writing there.
 
 ## The How Machines Learn to Speak posts share one venv and one package
 
