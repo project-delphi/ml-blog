@@ -68,6 +68,8 @@ description: "Every random variable of the Favorable Games series in one place. 
 author: "Ravi Kalia"
 title-block-banner: true
 toc: true
+include-in-header:
+  - text: '<script src="../../../widget-kit/kit.js"></script>'
 ---
 
 <!-- Written by series/favorable-games/checks/rv_tables.py. Edit the posts, then run it with `write`. -->
@@ -86,7 +88,9 @@ Every part of [Favorable Games](../) closes with a table of the random variables
 introduced, and so do four companion posts. This page gathers the fifteen tables, so that you can
 look up a random variable without remembering which part it came from. On its own page each table
 has a lab under it, where the same rows move when you press *Play*. If you only want to know what
-a letter stands for, look on the page with [every letter](../letters/).
+a letter stands for, look on the page with [every letter](../letters/). And before the tables,
+[a lab](#whole-distribution) draws the whole distribution of the eight random variables of Part 1,
+at the odds of Part 2: every value with its chance.
 
 **How to read a row.** A *random variable* is a number that chance has not decided yet. Its
 *distribution* says which values it can take, and what the chance of each value is. The first
@@ -136,6 +140,55 @@ Bets with $K$ outcomes $C_1, \\dots, C_K$, with chances $p_i$, odds $o_i$ and st
 change from bet to bet, use the same letters, and an arrow marks a list: $\\vec\\lambda$ is a split,
 $\\vec p$ the list of chances. [Part 1.1](../../../posts/favorable-games-wealthy-friend/#general-case)
 has them in one box.
+
+## See one random variable whole {#whole-distribution}
+
+A table gives a random variable three numbers: its mean, its variance and its standard deviation.
+Three numbers can't show a shape. A fortune that is nearly always small and now and then huge can
+have the same mean as one that hardly moves. So this lab draws the whole distribution of the
+eight random variables of [Part 1](../../../posts/favorable-games-press-play/), at the odds of
+[Part 2](../../../posts/favorable-games-press-play-2/): every value that the random variable can
+take, with its chance. Under the picture it lists what a statistician reads off a distribution: the
+mean, the median, the mode, the quartiles, the variance, the skewness and more.
+
+The bet is the bet of Part 2. A coin lands heads with chance $p$, and you stake the share $f$ of
+your money at the odds $o$. So a head multiplies your money by $1 + (o - 1)f$, and a tail by
+$1 - f$. The buttons choose the random variable, the number of tosses $n$, the coin, the odds and
+the stake. Every number is worked out from the chances of the tosses, and nothing is simulated.
+
+```{ojs}
+//| echo: false
+import {distLab} from "../widgets/distlab.js"
+```
+
+```{ojs}
+//| echo: false
+distLab()
+```
+
+The lab opens on your multiple $Z_n$ after 100 tosses of the 60% coin at even money, at the best
+stake of 20%. Five things to try:
+
+1. **Read the mean and the median.** The mean is ×50.5, and the median is ×7.49. The median is the
+   gambler in the middle of [Part 1.1](../../../posts/favorable-games-wealthy-friend/). Only 18
+   games in 100 end at the mean or above it. The skewness of 108 and the kurtosis of 110,484 say
+   why: a few very lucky games carry the mean, and still fewer carry the variance.
+2. **Click $L_n$, the log of your multiple.** The bars stay where they are, because the picture
+   drew $Z_n$ on a log scale already. What moves is the mean: from the right of the heap onto the
+   median. Both are 2.014. Counted in logs, the game is a bell: the skewness is −0.0408 and the
+   kurtosis 2.982, and a bell curve has 0 and 3. That is why the series counts in logs from
+   [Part 1.2](../../../posts/favorable-games-growth-rate/) on.
+3. **Go back to $Z_n$, and set $n$ to 1,000.** The median is $5.6 \\times 10^8$ and the mean
+   $1.1 \\times 10^{17}$. Now one game in a thousand ends at the mean or above it, and after 100
+   tosses it was 18 in 100. In a long game the mean says little about your own game.
+4. **Set $n$ to 10 and the stake to 100%.** Two values are left. 994 games in 1,000 end with
+   nothing, and the other six end at ×1,024. The mean is ×6.192, and no game ends there.
+5. **Try a long shot.** Set $p$ to 0.25, the odds to 5 and $n$ to 100. That is the horse of
+   [Part 2.4](../../../posts/favorable-games-press-play-2/#what-to-do), which wins one race in
+   four. Its edge is 25%, but its best stake is only 6.25%. At a stake of 5% the median is ×2.036.
+   At 20%, the best stake of the 60% coin at even money, the median is ×0.13, while the mean is
+   ×131.5. The gambler in the middle has lost 87% of their money on a bet with a large edge,
+   because the stake is past the brink.
 """
 
 
