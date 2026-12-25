@@ -1,0 +1,235 @@
+---
+title: "How Machines Learn to Speak, Part 5: Why Did WaveNet, Tacotron and FastSpeech Matter?"
+subtitle: "Three ideas in four years: predict the wave one sample at a time, let attention find which letter is being spoken, then replace attention with a number of frames for each sound."
+description: "WaveNet, Tacotron 2 and FastSpeech 2 explained through one small question: which sound does each frame belong to? A lab turns durations 2, 3, 1 into six frames, builds the alignment matrix, multiplies it by a tiny embedding matrix, and compares it with attention patterns that skip and repeat a sound. With the published numbers each system reported."
+author: "Ravi Kalia"
+date: "2026-12-24"
+order: 5
+categories: [Voice, Deep Learning, Machine Learning]
+image: "./cover.png"
+tags: [text-to-speech, wavenet, tacotron, fastspeech, attention, alignment, duration]
+jupyter: how-machines-speak-blog
+series-dir: ../../series/how-machines-speak
+bibliography: ../../series/how-machines-speak/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![Why Did WaveNet, Tacotron and FastSpeech Matter?](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import matplotlib.pyplot as plt
+import numpy as np
+
+from hmspeak import align as G
+from hmspeak import plot as hp
+from hmspeak import units as U
+
+hp.setup()
+
+lj = G.frame_ms(**G.HOPS["lj"])
+m = U.measured()
+frames = {k: [round(p["ms"] / lj) for p in m[k]] for k in "AB"}
+
+assert G.expand([2, 3, 1]) == [0, 0, 1, 1, 1, 2] and sum([2, 3, 1]) * G.frame_ms(**G.HOPS["toy"]) == 60
+assert (G.alignment([2, 3, 1]) @ G.E).tolist()[2] == [0.9, 0.5]
+assert G.scale([2, 3, 1], 1.5) == [3, 5, 2] and sum(G.scale([2, 3, 1], 1.5)) == 10
+assert np.allclose((G.SOFT["clean"] @ G.E)[1], [0.41, 0.71])
+assert G.verdict(G.focus(G.SOFT["repeat"]))["said"] == [0, 1, 0, 1, 2]
+assert G.verdict(G.focus(G.SOFT["skip"]))["skipped"] == [1]
+assert frames == {"A": [20, 8, 11], "B": [22, 8, 13]}
+assert sum([3, 1, 4, 2]) == 10 and G.scale([3, 1, 4, 2], 1.5) == [5, 2, 6, 3] and abs(10 * lj - 116.1) < 0.05 and abs(16 * lj - 185.8) < 0.05
+assert round(16_000 / 172) == 93
+```
+
+[Part 4](../how-machines-speak-before-deep-learning/index.qmd) ended on a wish: a model that makes *new* sound, as detailed as a recording, with the whole sentence in view. Between 2016 and 2020 three ideas delivered it. Each one answers the series' question, *what does the system predict, and how does that become sound?*, in a different way.
+
+## Three ideas in four years
+
+**1. Predict the wave itself, one sample at a time.** WaveNet (2016) treats a recording as a very long sentence of numbers. It looks at the samples so far and predicts the next one, as a choice among 256 levels. Then it adds that sample to the list and predicts again. Listeners scored it 4.21 on a scale of 1 to 5, against 3.86 for the best older system and 4.55 for the recording [@oord2016wavenet].
+
+**2. Let the network find its place in the text.** Tacotron 2 (2017) reads characters and writes a mel spectrogram, one frame of 12.5 ms at a time. Before each frame, an **attention** step looks back at the characters and decides which ones matter now. A WaveNet then turns the picture into samples. It scored 4.53, against 4.58 for the recordings [@shen2018tacotron2].
+
+**3. Replace attention with a number.** FastSpeech (2019) asks a smaller question first: how many frames does each sound last? Given those numbers, every frame knows its sound, and all frames can be computed at once [@ren2019fastspeech]. FastSpeech 2 (2020) learned the numbers from recordings, and predicted pitch and loudness in the same way [@ren2021fastspeech2].
+
+| | Predicts | From | Becomes sound by |
+|---|---|---|---|
+| **WaveNet** | the next sample | all earlier samples, plus features of the text | nothing more: the samples *are* the sound |
+| **Tacotron 2** | the next mel frame | all earlier frames, plus the characters it attends to | a second network, a **vocoder**, that turns mel frames into samples |
+| **FastSpeech 2** | a length, pitch and loudness for each sound, then all mel frames at once | the sounds of the text | a vocoder |
+
+: What each system predicts. {#tbl-ideas}
+
+The second and third rows share a shape that most later systems kept: text to mel frames, then mel frames to samples. The step that gives them trouble is the one in the middle of the table: *which part of the text does this frame belong to?*
+
+## From sounds to frames
+
+Take three sounds, *m*, *a* and *s*, and suppose they last 2, 3 and 1 frames. In words: the number of frames is the lengths added up. In symbols, with $d_i$ the length of sound $i$ and $L$ the number of frames:
+
+$$
+L = d_1 + d_2 + d_3 = 2 + 3 + 1 = 6.
+$$
+
+At 10 ms a frame, the toy case of Part 2, six frames are 60 ms.
+
+Now write down who owns each frame, as a table of zeros and ones with a row for each frame and a column for each sound. Frame 3 belongs to *a*, so its row is $(0, 1, 0)$. This table is the **alignment matrix** $A$, and here it has 6 rows and 3 columns.
+
+The model keeps a short list of numbers for each sound, learned in training. Stack them as rows of a matrix $E$: 3 rows, and in this toy 2 columns. Multiplying $A$ by $E$ picks, for every frame, the row of its sound:
+
+$$
+\underbrace{A}_{6 \times 3}\ \underbrace{E}_{3 \times 2} = \underbrace{H}_{6 \times 2},
+\qquad \text{row 3: } (0, 1, 0)\,E = (0.9,\ 0.5).
+$$
+
+$H$ is what the rest of the network turns into mel frames. The lengths $d_i$ are **observed** in training, measured on the recordings, and **predicted** when the model speaks. $E$ is **learned**. $A$ is neither: it is built from the lengths.
+
+**Before you open the lab, two guesses.** If the middle length goes from 3 to 5, how many rows does $H$ have, and which rows are new? And what would attention have to do wrong for a listener to hear *ma-ma-s*?
+
+```{ojs}
+//| echo: false
+import {alignLab} from "../../series/how-machines-speak/widgets/alignlab.js"
+```
+
+```{ojs}
+//| echo: false
+alignLab()
+```
+
+```{=html}
+<noscript><p><em>The lab needs JavaScript. The figure below shows its four alignments: durations 2, 3, 1 and three attention patterns.</em></p></noscript>
+```
+
+Try three things.
+
+1. **Raise the frames for *a* from 3 to 5.** There are now 8 frames, 80 ms. The two new rows are copies of *a*'s row. Nothing else moves.
+2. **Set the speed to × 1.5.** The lengths 2, 3, 1 become 3, 5, 2 after rounding: 10 frames, 100 ms. One number slows the whole voice down. Then set *a* to 0 frames: the sound is gone. A wrong length is a plain, visible mistake.
+3. **Change the attention pattern** to *Skips a sound*, then *Repeats a sound*. Read the strongest sound in each frame, in bold. In the first, *a* is never the strongest. In the second, the focus goes back from *a* to *m*.
+
+## Soft against hard
+
+In the lower half of the lab, a row of the alignment no longer holds a single 1. It holds weights that add up to 1. Take frame 2 of the clean pattern, with weights $(0.7, 0.3, 0)$:
+
+$$
+0.7 \times (0.2,\ 0.8) + 0.3 \times (0.9,\ 0.5) = (0.41,\ 0.71).
+$$
+
+The decoder gets a blend of *m* and *a*. That is attention, and it has one great strength: nobody has to say in advance how long each sound lasts. The network works out the alignment by itself, from pairs of text and sound alone.
+
+Its weakness is that nothing forces the focus to move forwards, one sound at a time. Usually it does. On an odd sentence it can jump ahead or fall back, and then a word is skipped or said twice. One test used 50 hard sentences: Tacotron 2 repeated or skipped words in 12 of them, and FastSpeech in none [@ren2019fastspeech].
+
+```{python}
+#| label: fig-align
+#| fig-cap: "Four alignments of six frames to three sounds. Darker is more weight. Left: durations 2, 3, 1, where every frame has one owner. The other three are attention patterns written by hand: clean, one that never settles on *a*, and one that goes back to *m*. Constructed."
+#| fig-alt: "Four small grids with frames down the side and the sounds m, a, s across the top. The first has one dark cell in each row forming a staircase. The second is the same staircase blurred. In the third the dark cells jump from m straight to s. In the fourth the dark cells go m, a, m, a, a, s."
+panels = [("durations 2, 3, 1", G.alignment([2, 3, 1])), ("attention: clean", G.SOFT["clean"]), ("attention: skips “a”", G.SOFT["skip"]), ("attention: repeats", G.SOFT["repeat"])]
+fig, axes = plt.subplots(1, 4, figsize=(7.6, 2.6), sharey=True)
+for ax, (name, a) in zip(axes, panels):
+    ax.imshow(a, cmap="Purples", vmin=0, vmax=1.15, aspect="auto")
+    for i in range(a.shape[0]):
+        for j in range(a.shape[1]):
+            if a[i, j] > 0:
+                ax.text(j, i, f"{a[i, j]:g}", ha="center", va="center", fontsize=7, color="white" if a[i, j] > 0.6 else hp.INK)
+    ax.set_xticks(range(3), G.TOKENS)
+    ax.set_yticks(range(6), [f"frame {i + 1}" for i in range(6)])
+    ax.xaxis.tick_top()
+    ax.set_title(name, fontsize=8, y=-0.14)
+    ax.grid(False)
+fig.tight_layout()
+plt.show()
+```
+
+## "WaveNet turned text into speech"
+
+It is easy to read the history that way, and the first WaveNet did not read text. It was told what to say by the front end of an older system: features of the text, with the length and pitch of every sound predicted by separate models [@oord2016wavenet]. What it replaced was the last step, the one that turns a description of speech into a wave.
+
+That is still its place. In @tbl-ideas, the box called *vocoder* is where WaveNet's descendants sit. "The model" in a modern system is usually two models: one that decides *what the speech should be like*, and one that makes the samples.
+
+## One word, two sets of lengths
+
+Lengths are not made up for the lab's sake. In our clip, the pieces *ma*, *s* and *ter* of the first *Master* last `{python} m["A"][0]["ms"]`, `{python} m["A"][1]["ms"]` and `{python} m["A"][2]["ms"]` ms. At LJ Speech's `{python} f"{lj:.1f}"` ms a frame, that is `{python} frames["A"][0]`, `{python} frames["A"][1]` and `{python} frames["A"][2]` frames. In the second *master* they last `{python} frames["B"][0]`, `{python} frames["B"][1]` and `{python} frames["B"][2]` frames.
+
+Same speaker, same word, different lengths. A duration predictor has to give one answer. Which of the two is correct?
+
+::: {.callout-note collapse="true"}
+## Why one sample at a time is slow, in numbers
+
+WaveNet's 2016 model worked at 16,000 samples a second. Each sample needs one full pass through the network, and each pass needs the sample before it. A later paper measured 172 samples a second on a graphics card [@oord2017parallel]. At that rate, one second of speech takes
+
+$$
+16{,}000 / 172 \approx 93 \text{ seconds}.
+$$
+
+The same paper trained a second network that makes all samples at once, at more than 500,000 a second. By 2020 a vocoder called HiFi-GAN produced 3.7 million samples a second on a graphics card, and ran faster than real time on a processor [@kong2020hifigan].
+
+The 256 levels are a choice too. Part 1 stored each sample in 16 bits, which is 65,536 levels. Predicting one of 65,536 classes is hard, so WaveNet squeezed each sample to 8 bits first, on a scale that keeps more detail for quiet sounds.
+:::
+
+::: {.callout-note collapse="true"}
+## Where the lengths come from
+
+A model that needs lengths needs someone to measure them on the training recordings. FastSpeech took them from a Tacotron-like teacher: it counted, for each sound, the frames that attended to it. So the attention it replaced was still needed once. FastSpeech 2 used a separate alignment tool that matches recordings to their text, and trained three small predictors, for length, pitch and loudness [@ren2021fastspeech2].
+
+In training, the true lengths go in, and the predictor learns to guess them on the side. When the model speaks, there is no recording, so its own guesses go in.
+
+The same trick, with the same risk, appears in Tacotron 2. In training, each frame is predicted from the *true* frame before it. In use, the model sees its own last frame, small errors and all [@shen2018tacotron2]. This is called **teacher forcing**, and [Part 7](../how-machines-speak-speech-as-language/index.qmd) works one such prediction by hand.
+:::
+
+## Try it yourself
+
+A word has four sounds, lasting 3, 1, 4 and 2 frames, at 11.61 ms a frame.
+
+1. How many frames is that, and how many milliseconds?
+2. What is the shape of the alignment matrix, and how many of its entries are 1?
+3. At speed × 1.5, what are the lengths, and how long is the word?
+4. Is there an attention pattern that gives exactly the same rows $H$?
+
+::: {.callout-tip collapse="true"}
+## Worked answer
+
+1. $3 + 1 + 4 + 2 = 10$ frames, and $10 \times 11.61 = 116.1$ ms.
+2. A row for each frame and a column for each sound: $10 \times 4$. Each row holds a single 1, so 10 entries are 1 and the other 30 are 0.
+3. $4.5, 1.5, 6, 3$ round to $5, 2, 6, 3$: 16 frames, and $16 \times 11.61 = 185.8$ ms.
+4. Yes: the pattern that puts weight 1 on one sound in every row, in order. A hard alignment is the special case of attention in which nothing is blended. The lab's clean pattern is close to it; its strongest sounds read *m m a a a s*, the same as the durations 2, 3, 1.
+:::
+
+## What the three ideas leave us with
+
+WaveNet showed that a network can make sound as detailed as a recording. Tacotron 2 showed that one network can learn where it is in the text. FastSpeech made the alignment a number that you can read, check and change.
+
+But that number hides a question. The speaker said *master* twice, with different lengths, and both were right. [Part 6](../how-machines-speak-many-correct-outputs/index.qmd) asks what a model should do when one sentence has many correct outputs.
+
+Every frame needs an owner, and the model has to learn who it is.
+
+{{< series-nav bottom >}}
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| label: cover
+#| include: false
+fig, axes = plt.subplots(1, 3, figsize=(8.6, 4.5))
+for ax, (name, a) in zip(axes, [("durations 2, 3, 1", G.alignment([2, 3, 1])), ("attention", G.SOFT["clean"]), ("attention that repeats", G.SOFT["repeat"])]):
+    ax.imshow(a, cmap="Purples", vmin=0, vmax=1.15, aspect="auto")
+    ax.set_xticks(range(3), G.TOKENS, fontsize=15)
+    ax.set_yticks([])
+    ax.xaxis.tick_top()
+    ax.set_title(name, fontsize=14, y=-0.12)
+    ax.grid(False)
+fig.suptitle("Which sound does each frame belong to?", fontsize=19)
+fig.tight_layout(pad=1.6)
+hp.save_cover(fig)
+```

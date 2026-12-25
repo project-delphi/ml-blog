@@ -1,0 +1,266 @@
+---
+title: "How Machines Learn to Speak, Part 4: How Did Computers Speak Before Deep Learning?"
+subtitle: "Rules that drive a model of the throat, recordings cut up and glued together, and averages over hidden states. Glue one word together yourself, and watch the best piece at each step lose."
+description: "Three ways computers spoke before neural networks: formant synthesis by rule, concatenation and unit selection, and hidden Markov models. A lab builds the word 'master' from six real pieces of one recording, scores all eight paths with a target cost and a join cost, and shows a search that finds the cheapest without trying them all. With the sum worked by hand."
+author: "Ravi Kalia"
+date: "2026-12-24"
+order: 4
+categories: [Voice, Machine Learning]
+image: "./cover.png"
+tags: [text-to-speech, unit-selection, formant-synthesis, hidden-markov-models, dynamic-programming, viterbi]
+jupyter: how-machines-speak-blog
+series-dir: ../../series/how-machines-speak
+bibliography: ../../series/how-machines-speak/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![How Did Computers Speak Before Deep Learning?](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import matplotlib.pyplot as plt
+import numpy as np
+from IPython.display import Markdown
+
+from hmspeak import audio as A
+from hmspeak import paths
+from hmspeak import plot as hp
+from hmspeak import units as U
+
+hp.setup()
+
+wav = A.read_wav(paths.CLIP)
+y = A.pcm_to_float(wav.pcm)
+m = U.measured()
+
+
+def f(v: float) -> str:
+    """A cost: whole when it is whole, else one or two decimals."""
+    return f"{v:g}"
+
+
+assert U.cost("AAB", 0.5)["total"] == 4.5 and U.ranked(0.5)[0][0] == "AAB"
+assert U.ranked(0.2)[0][0] == "ABB" and U.ranked(2)[0][0] == "BBB"
+assert U.greedy(2) == "AAB" and U.cost("AAB", 2)["total"] == 6 and U.cost("BBB", 2)["total"] == 5
+assert U.viterbi(2)["best"] == [[1, 3], [3, 4], [7, 5]]
+assert U.greedy(2.5) == "AAB" and U.cost("AAB", 2.5)["total"] == 6.5
+assert (m["A"][0]["pitch"], m["A"][2]["pitch"], m["B"][0]["pitch"], m["B"][2]["pitch"]) == (229, 195, 176, 151)
+assert abs(U.hmm_expected_frames(0.9) - 10) < 1e-9 and abs(0.9**9 * 0.1 - 0.039) < 5e-4
+```
+
+[Part 3](../how-machines-speak-where-labels-come-from/index.qmd) ended with rows of text and sound. The first systems that spoke well kept those recordings and played pieces of them back. Before that, a program spoke by rule, with no recording at all. And in between, a third kind stored only averages.
+
+All three had to answer the question this series asks of every system: **what does it decide for each moment of speech, and how does that become sound?**
+
+## Three answers before 2016
+
+| | Rules | Glue | Averages |
+|---|---|---|---|
+| **Usual name** | formant synthesis | concatenation, unit selection | statistical parametric synthesis |
+| **What it decides** | a few dozen settings of a model of the throat | which recorded piece to play next | the average spectrum, pitch and length of each sound |
+| **How that becomes sound** | a buzz or a hiss goes through tuned filters | the pieces are played end to end | a program called a vocoder builds a wave from the averages |
+| **What a failure sounds like** | clear, but a machine | natural, then a jolt at a bad join | smooth, but buzzy and muffled |
+
+: Three ways to speak without a neural network. {#tbl-three}
+
+**Rules.** Dennis Klatt's synthesiser of 1980 had 39 settings, such as the pitch and the resonances of the throat, and read a new set of them every 5 ms [@klatt1980]. A person or a program wrote those settings; nothing was learned from data. The DECtalk product built on this work was announced in 1983. Klatt's own verdict in 1987: the best systems were "quite intelligible" but lacked "naturalness" [@klatt1987].
+
+**Glue.** Record a speaker, cut the recording into small pieces, and play the right pieces in order. Early systems kept one copy of each piece, about a thousand for English [@klatt1987], and bent its pitch and length to fit [@charpentier1989]. From the 1990s, systems kept far more, an hour of speech in one 1996 paper, and *chose* among many copies of each piece [@hunt1996]. This is **unit selection**, and it is today's lab. It lasted a long time: in 2017 Apple described Siri's voice as still made of recorded pieces, with a neural network doing the choosing [@apple2017siri].
+
+**Averages.** Model each sound with a few hidden states, and store for each state the average spectrum and pitch of every time the speaker made it [@yoshimura1999]. A voice could then fit in under two megabytes, and was easy to change. But an average of many sounds is smoother than any one of them, and listeners heard it as muffled [@zen2009].
+
+## Choosing pieces
+
+Our clip says *master* twice: *Master these… master you*. So there are two recordings of the word, and I have cut each into three pieces: *ma*, *s* and *ter*. (Real systems cut finer, into single sounds or halves of them.) Call the first recording **A** and the second **B**.
+
+To build the word, take one *ma*, one *s* and one *ter*. Each can come from A or from B, so there are $2 \times 2 \times 2 = 8$ ways. A way of choosing is a **path**, written like A·A·B.
+
+Unit selection scores a path with two kinds of cost [@hunt1996]:
+
+- A **target cost** for each piece: how badly it fits what the sentence wants there (its pitch, its length, its stress).
+- A **join cost** for each place where two pieces meet: how badly they fit *each other*. Two pieces that were neighbours in the recording fit perfectly, so that join costs nothing.
+
+In words: the total cost of a path is its target costs added up, plus a weight times its join costs added up. In symbols, with $T_i$ the target cost of piece $i$, $J_i$ the cost of the join after piece $i$, and $w$ the weight:
+
+$$
+\text{total} = (T_1 + T_2 + T_3) + w\,(J_1 + J_2).
+$$
+
+The costs in the lab are made up, to keep the sums small. A change of recording after *ma* costs 4, and after *s* costs 1. Take the path A·A·B with $w = 0.5$. Its target costs are 1, 2 and 1. It changes recording once, after *s*. So
+
+$$
+\text{total} = (1 + 2 + 1) + 0.5 \times (0 + 1) = 4.5.
+$$
+
+**Before you open the lab, two guesses.** The paths A·A·A and B·B·B have no joins at all: each is the speaker saying the word. Will the cheapest path always be one of those two? And if you simply take the best piece at each step, will you end on the cheapest path?
+
+```{ojs}
+//| echo: false
+import {unitLab} from "../../series/how-machines-speak/widgets/unitlab.js"
+```
+
+```{ojs}
+//| echo: false
+unitLab({wav: await FileAttachment("../../series/how-machines-speak/audio/LJ020-0104.wav").url()})
+```
+
+```{=html}
+<noscript><p><em>The lab needs JavaScript. The costs of all eight paths at two weights are in the table under "One piece at a time can lose" below.</em></p></noscript>
+```
+
+Try three things.
+
+1. **Listen to three paths.** In the table, play A·A·A and B·B·B: the speaker's own two versions. Then play A·A·B. Its *ter* comes from the end of the sentence, where the voice has dropped: the pitch goes from `{python} m["A"][0]["pitch"]` Hz to `{python} m["B"][2]["pitch"]` Hz inside one word. Every piece is real speech, and the word still sounds wrong.
+2. **Move the join weight.** At $w = 0.5$ the cheapest path is A·A·B. Lower it to 0.2: joins are cheap, and the cheapest path, A·B·B, changes recording as soon as it helps. Raise it to 2: joins are dear, and the cheapest path is B·B·B, with no join at all.
+3. **Stay at $w = 2$ and read the tile *One piece at a time*.** It took the best piece at each step and ended on A·A·B, which costs `{python} f(U.cost("AAB", 2)["total"])`. The cheapest path costs `{python} f(U.cost("BBB", 2)["total"])`.
+
+## One piece at a time can lose
+
+Follow the third step by hand. The first piece is *ma*, and A's costs 1 against B's 3, so take A. For *s*, staying in A costs 2. Moving to B costs its target cost 1 plus the join, $2 \times 4 = 8$: 9 in all. Stay in A. For *ter*, staying costs 4, and moving costs $1 + 2 \times 1 = 3$. Move. The result is A·A·B, at $1 + 2 + 1 + 2 \times 1 = 6$.
+
+Each step was the best one available. The mistake was the first: taking A's *ma* made every later piece of B expensive to reach. B·B·B starts worse, at 3, and ends better, at 5.
+
+```{python}
+#| label: tbl-paths
+#| tbl-cap: "All eight paths. Target and join costs are made up; the total is target + w × join. The cheapest total in each column is in bold."
+#| echo: false
+lines = ["| Path | Target costs | Join costs | Total at w = 0.2 | Total at w = 0.5 | Total at w = 2 |", "|---|---:|---:|---:|---:|---:|"]
+for p in U.all_paths():
+    cells = []
+    for w in (0.2, 0.5, 2):
+        t = U.cost(p, w)["total"]
+        cells.append(f"**{f(t)}**" if U.ranked(w)[0][0] == p else f(t))
+    c = U.cost(p, 0)
+    lines.append(f"| {' · '.join(p)} | {c['target']} | {c['join']} | {' | '.join(cells)} |")
+Markdown("\n".join(lines))
+```
+
+With eight paths you can try them all. A real system cannot. Twenty pieces with a hundred candidates each give $100^{20}$ paths.
+
+The way out is to notice what the future needs to know about the past. To choose the next piece, only two things matter: which piece you are on now, and the cheapest total of *any* path that ends there. So keep one number for each candidate, and throw the paths away.
+
+The lab's lower table does this. Take one cell at $w = 2$: the cheapest way to have *s* from B. Either you were in A (cost so far 1, plus a join of $2 \times 4 = 8$, making 9) or you were in B (cost so far 3, no join, making 3). Keep the 3, add the target cost of the piece itself, 1, and write 4. Twenty pieces with a hundred candidates now take $19 \times 100 \times 100 = 190{,}000$ small sums. This is **dynamic programming**; speech engineers call this version a Viterbi search [@hunt1996].
+
+```{python}
+#| label: fig-join
+#| fig-cap: "The join inside A·A·B, measured: 30 ms of waveform around the point where the first recording stops and the second begins. Cut: the wave steps from one recording to the other. Cross-faded over 5 ms: the step is gone, but the sounds on each side are still different."
+#| fig-alt: "Two waveform panels with a vertical line at the join. Left of the line the wave is the noisy hiss of the s from the first recording. Right of it a periodic vowel from the second recording begins at once. In the lower panel the two overlap smoothly for five milliseconds."
+fs = wav.fs
+fig, axes = plt.subplots(2, 1, figsize=(7.4, 3.4), sharex=True, sharey=True)
+for ax, fade, name in [(axes[0], 0.0, "cut"), (axes[1], 5.0, "cross-faded over 5 ms")]:
+    out = U.concatenate(y, fs, "AAB", fade)
+    at = len(U.piece(y, fs, "A", 0)) + len(U.piece(y, fs, "A", 1)) - round(fade / 1000 * fs)
+    span = np.arange(at - round(0.015 * fs), at + round(0.015 * fs))
+    t = (span - at) / fs * 1000
+    ax.plot(t[t <= 0], out[span][t <= 0], color=hp.INK, lw=0.8)
+    ax.plot(t[t >= 0], out[span][t >= 0], color=hp.FEATURE, lw=0.8)
+    ax.axvline(0, color=hp.PREDICTED, lw=1, ls="--")
+    ax.set_title(name, loc="left", fontsize=9)
+    ax.set_ylabel("amplitude")
+axes[0].text(-14.5, axes[0].get_ylim()[1] * 0.75, "“s” from the first recording", fontsize=8, color=hp.INK)
+axes[0].text(0.6, axes[0].get_ylim()[1] * 0.75, "“ter” from the second", fontsize=8, color=hp.FEATURE)
+axes[1].set_xlabel("time from the join (ms)")
+fig.tight_layout()
+plt.show()
+```
+
+## "It is made of real speech, so it must sound real"
+
+It is natural to think so, and the first step of the lab says otherwise. Each piece is the speaker's own voice. But speech is not a row of independent pieces. Pitch, loudness and timing run across a whole phrase, and a piece cut from the end of a sentence carries the end of a sentence with it. @fig-join shows that smoothing the join removes the click and not the mismatch.
+
+This is why unit selection needed hours of recordings: the more copies of each piece, the better the chance of one that fits. And it is why its failures are sudden. As one review put it, "a single bad join in an utterance can ruin the listeners' flow" [@zen2009].
+
+::: {.callout-note collapse="true"}
+## The 39 numbers of a rule-based voice
+
+Klatt's design follows a picture of speech that goes back to Gunnar Fant [@fant1960]. A **source** makes a raw sound: a buzz from the vocal folds, or a hiss of air. A **filter**, the throat and mouth, makes some frequencies louder. Part 2 showed both in our clip: the evenly spaced harmonics are the source, and the broad peaks are the filter.
+
+The synthesiser's 39 settings describe that source and that filter, and they were updated every 5 ms, which is 200 times a second. So the control stream was
+
+$$
+39 \times 200 = 7{,}800 \text{ numbers a second},
+$$
+
+from which the program computed 10,000 samples a second [@klatt1980]. Compare the mel spectrogram of Part 2's toy case: 80 numbers for each of 100 frames a second, which is 8,000. A modern model and a 1980 one describe a second of speech with about the same amount of numbers. The difference is who writes them: a person with rules, or a network trained on rows.
+:::
+
+::: {.callout-note collapse="true"}
+## A hidden state, and how long it lasts
+
+A hidden Markov model walks through a few states for each sound. At every frame it either stays in its state, with some probability $a$, or moves on. The average number of frames it stays is
+
+$$
+\frac{1}{1 - a}.
+$$
+
+With $a = 0.9$ and one frame every 5 ms, that is $1 / 0.1 = 10$ frames, or 50 ms.
+
+But the *most likely* stay is a single frame, with probability $1 - a = 0.1$; a stay of exactly ten frames has probability $0.9^{9} \times 0.1 \approx 0.039$. Real sounds are not like that: a vowel almost never lasts 5 ms. So speech synthesis did not trust the loop, and gave each state its own model of how long it lasts [@yoshimura1999; @zen2009]. Predicting lengths as numbers in their own right returns in [Part 5](../how-machines-speak-wavenet-tacotron-fastspeech/index.qmd).
+
+One more thing the two methods share is the search. An HMM system and a unit-selection system both use Viterbi's method, and that does not make them the same: one scores hidden states with probabilities, the other scores real recordings with costs [@hunt1996].
+:::
+
+## Try it yourself
+
+Set $w = 2.5$ in your head, with the lab's costs (targets A: 1, 2, 4 and B: 3, 1, 1; a change of recording costs 4 after *ma* and 1 after *s*).
+
+1. What do A·A·A and B·B·B cost?
+2. Which path does *one piece at a time* choose, and what does it cost?
+3. Above which value of $w$ does the cheapest path have no join?
+
+::: {.callout-tip collapse="true"}
+## Worked answer
+
+1. Neither has a join, so $w$ does not matter: A·A·A costs $1 + 2 + 4 = 7$, and B·B·B costs $3 + 1 + 1 = 5$.
+2. Start with A's *ma* (1 against 3). For *s*: staying costs 2, moving costs $1 + 2.5 \times 4 = 11$, so stay. For *ter*: staying costs 4, moving costs $1 + 2.5 \times 1 = 3.5$, so move. The path is A·A·B and costs $1 + 2 + 1 + 2.5 = 6.5$, which is 1.5 more than B·B·B.
+3. The cheapest path with a join is A·A·B, at $4 + w$, or A·B·B, at $3 + 4w$. B·B·B costs 5. It beats A·A·B when $4 + w > 5$, so when $w > 1$, and by then $3 + 4w$ is already 7 or more. So above $w = 1$ the cheapest path has no join. At exactly $w = 1$ the two tie, as the lab shows.
+:::
+
+## What the pieces leave us with
+
+Before 2016, a system either wrote the numbers by rule, replayed the speaker in pieces, or rebuilt speech from averages. The first was clear and mechanical. The second was natural until a join went wrong. The third was smooth and dull.
+
+Each failure points at the same missing thing: a model that produces *new* sound, as detailed as a recording, with the pitch and timing of the whole sentence in view. [Part 5](../how-machines-speak-wavenet-tacotron-fastspeech/index.qmd) is about the three ideas that got there.
+
+The best piece at each step is not the best path.
+
+{{< series-nav bottom >}}
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| label: cover
+#| include: false
+fig, ax = plt.subplots()
+xs, ys = [1, 2, 3], {"A": 1.0, "B": 0.0}
+for i in range(2):
+    for a in "AB":
+        for b in "AB":
+            ax.plot([xs[i], xs[i + 1]], [ys[a], ys[b]], color=hp.RULE, lw=2, zorder=1)
+best = "AAB"
+ax.plot(xs, [ys[k] for k in best], color=hp.PREDICTED, lw=6, zorder=2)
+for i, u in enumerate(U.UNITS):
+    for k in "AB":
+        ax.scatter(xs[i], ys[k], s=5200, color="white", edgecolor=hp.INK, lw=2.5, zorder=3)
+        ax.text(xs[i], ys[k], f"{u}\n{k}: {U.TARGET[k][i]}", ha="center", va="center", fontsize=15, zorder=4)
+ax.set_xlim(0.5, 3.5)
+ax.set_ylim(-0.6, 1.75)
+ax.axis("off")
+ax.set_title("Eight ways to build one word from recorded pieces", fontsize=18)
+fig.tight_layout(pad=2)
+hp.save_cover(fig)
+```

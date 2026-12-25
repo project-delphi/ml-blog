@@ -228,12 +228,93 @@ def data_lab_reference() -> dict:
     }
 
 
+def unit_reference() -> dict:
+    """Part 4's lab: every path's cost at six weights, the search table, the cut pieces."""
+    from hmspeak import units as U
+
+    wav = A.read_wav(paths.CLIP)
+    y = A.pcm_to_float(wav.pcm)
+    weights = [0, 0.2, 0.5, 1.5, 2, 3]
+    return {
+        "units": list(U.UNITS),
+        "cuts": {k: [list(c) for c in v] for k, v in U.CUTS.items()},
+        "target": {k: list(v) for k, v in U.TARGET.items()},
+        "join": list(U.JOIN),
+        "measured": U.measured(),
+        "weights": [
+            {
+                "w": w,
+                "totals": {p: U.cost(p, w)["total"] for p in U.all_paths()},
+                "ranked": [p for p, _ in U.ranked(w)],
+                "viterbi": U.viterbi(w),
+                "greedy": U.greedy(w),
+            }
+            for w in weights
+        ],
+        "audio": {
+            p: {
+                "samples": int(len(U.concatenate(y, wav.fs, p))),
+                "faded": int(len(U.concatenate(y, wav.fs, p, 5.0))),
+                "sum": float(np.abs(U.concatenate(y, wav.fs, p, 5.0)).sum()),
+            }
+            for p in U.all_paths()
+        },
+        "hmm": {
+            "stay": 0.9,
+            "frames": U.hmm_expected_frames(0.9),
+            "ms": 5 * U.hmm_expected_frames(0.9),
+        },
+    }
+
+
+def align_reference() -> dict:
+    """Part 5's lab: expanded rows at several settings, and three attention patterns."""
+    from hmspeak import align as G
+
+    cases = []
+    for d, alpha in [
+        ((2, 3, 1), 1.0),
+        ((2, 5, 1), 1.0),
+        ((2, 0, 1), 1.0),
+        ((2, 3, 1), 1.5),
+        ((2, 3, 1), 0.5),
+        ((0, 0, 0), 1.0),
+        ((6, 6, 6), 2.0),
+    ]:
+        eff = G.scale(d, alpha)
+        a = G.alignment(eff)
+        cases.append(
+            {
+                "d": list(d),
+                "alpha": alpha,
+                "eff": eff,
+                "frames": int(sum(eff)),
+                "ms": {k: sum(eff) * G.frame_ms(**v) for k, v in G.HOPS.items()},
+                "expand": G.expand(eff),
+                "h": (a @ G.E).tolist(),
+            }
+        )
+    soft = {
+        k: {
+            "rows": v.sum(axis=1).tolist(),
+            "cols": v.sum(axis=0).tolist(),
+            "focus": G.focus(v),
+            "verdict": G.verdict(G.focus(v)),
+            "h": (v @ G.E).tolist(),
+        }
+        for k, v in G.SOFT.items()
+    }
+    return {"tokens": list(G.TOKENS), "e": G.E.tolist(), "cases": cases, "soft": soft}
+
+
 def main() -> None:
     """Write every reference file."""
     _write("pcm.json", pcm_reference())
     _write("stft.json", stft_reference())
     _write("speclab.json", spec_lab_reference())
     _write("data.json", data_lab_reference())
+    _write("unit.json", unit_reference())
+    _write("align.json", align_reference())
 
 
 if __name__ == "__main__":

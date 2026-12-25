@@ -26,8 +26,6 @@ const CSS = `
 .hms-rows tr[data-kept="false"] td,.hms-rows tr[data-kept="false"] th{color:var(--w-muted)}
 .hms-rows tr[data-kept="false"] td.hms-verdict{color:var(--w-c4);font-weight:600}
 .hms-rows tr[data-kept="true"] td.hms-verdict{color:var(--w-c2);font-weight:600}
-.hms-play{font:inherit;font-size:.78rem;padding:.05rem .5rem;border-radius:999px;border:1px solid var(--w-rule);background:var(--w-paper);color:var(--w-ink);cursor:pointer}
-.hms-play:focus-visible{outline:3px solid var(--w-accent);outline-offset:1px}
 .hms-grid{border-collapse:separate;border-spacing:4px;font-size:.84rem;font-variant-numeric:tabular-nums;margin:.4rem 0}
 .hms-grid th{font-weight:600;color:var(--w-muted);text-align:left;padding:0 .5rem 0 0;white-space:nowrap}
 .hms-grid td{width:3.3rem;height:2.5rem;text-align:center;border:1px solid var(--w-rule);border-radius:6px;background:var(--w-surface);color:var(--w-ink);line-height:1.15}
