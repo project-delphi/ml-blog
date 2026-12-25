@@ -117,7 +117,7 @@ weights = S.band_weights(toy_bank, BAND)
 
 Most programs that speak never predict the waveform. They predict a picture of it, with time running across and frequency running up, and a second program turns the picture into sound. This page builds that picture from the `{python} n(T)` samples of [Part 1](../how-machines-speak-numbers-in-a-word/index.qmd), one step at a time, and counts what each step throws away.
 
-The reason for the detour is size. A model that writes samples one by one has to write `{python} n(fs)` of them for every second, and each has to agree with its neighbours. The picture needs about a hundred columns a second, and a column changes slowly. It is a far easier thing to predict. It has a cost, which the end of this page measures.
+The reason is size. A model that writes samples has to write `{python} n(fs)` of them for every second. The picture needs about a hundred columns a second, and a column changes slowly, so it is far easier to predict. It has a cost, which this page measures.
 
 ## Two sounds that could not look more different
 
@@ -188,45 +188,25 @@ Take a short run of samples, a **frame**. The **discrete Fourier transform** (DF
 
 It answers by multiplying. Lay the wave next to the samples, multiply them pair by pair, and add up. Where the samples rise and fall in step with the wave, the products are positive and the sum is large. Where they do not, the products cancel.
 
-A wave has a timing as well as a size, so the DFT does this twice, once with a cosine and once with a sine, and keeps both sums. For a frame of $N$ samples $y[0], \dots, y[N-1]$:
+Each answer has a size, which says how much of that wave there is, and a **phase**, which says where in the frame the wave starts. Only half of the answers are new, so a frame of $N$ samples gives $N/2 + 1$ of them: 301 for a frame of 600.
 
-$$
-X[k] \;=\; \underbrace{\sum_{n=0}^{N-1} y[n] \cos\!\left(\frac{2\pi k n}{N}\right)}_{\text{in step with the cosine}} \;-\; i \underbrace{\sum_{n=0}^{N-1} y[n] \sin\!\left(\frac{2\pi k n}{N}\right)}_{\text{in step with the sine}}
-$$
-
-The two sums are the two parts of one complex number. Its size, $|X[k]|$, says how much of wave $k$ there is. Its angle, the **phase**, says where in the frame that wave starts.
-
-Four samples are enough to see it work. Let the frame be $y = [1, 0, -1, 0]$ and ask about $k = 1$, the wave with one cycle in four samples. The cosine takes the values $[1, 0, -1, 0]$ and the sine $[0, 1, 0, -1]$:
-
-$$
-\sum y \cos = (1)(1) + (0)(0) + (-1)(-1) + (0)(0) = 2, \qquad \sum y \sin = 0 + 0 + 0 + 0 = 0 .
-$$
-
-So $|X[1]| = \sqrt{2^2 + 0^2} = 2$. Doing the same for the other values of $k$ gives the sizes $|X[0]|, \dots, |X[3]|$ = `{python} ", ".join(f"{abs(v):.0f}" for v in four_abs)`. The frame holds no constant part ($k = 0$) and nothing with two cycles ($k = 2$), and all of it is the one-cycle wave. The last number repeats the second: for real samples, bin $N - k$ always mirrors bin $k$, so we keep bins $0$ to $N/2$ only. That is $N/2 + 1$ of them: 3 here, and 301 for a frame of 600.
-
-Each kept $k$ is called a **bin**, and it stands for the frequency $k \times f_s / N$. In the lab's opening view the frame has `{python} WIN` samples, so the bins are `{python} f"{fs / WIN:.1f}"` Hz apart.
-
-### What the two spectra show
-
-The vowel's spectrum has peaks at `{python} ", ".join(f"{p:.0f}" for p in peaks)` Hz and so on. Those are whole multiples of its pitch, `{python} f"{f0:.0f}"` Hz. A shape that repeats `{python} f"{f0:.0f}"` times a second can only be built from waves that fit a whole number of times into one repeat, and these are called **harmonics**.
-
-The peaks are not equally tall. The throat and mouth form a tube, and a tube lets some frequencies through more easily than others. Those favoured regions are **resonances** of the vocal tract. Move the tongue and they move, and that is the difference between "ee" and "ah" at the same pitch. The pitch sets where the peaks are, and the mouth sets how tall each one is.
+Each answer is called a **bin**, and bin $k$ stands for the frequency $k \times f_s / N$. In the lab's opening view the frame has `{python} WIN` samples, so the bins are `{python} f"{fs / WIN:.1f}"` Hz apart.
 
 ## Slide the frame along
 
 One frame describes one instant. To describe the whole recording, take a frame, step along a little, take another, and stack the answers. That is the **short-time Fourier transform** (STFT). Two numbers set it up: the length of a frame, called the **window**, and the step between frames, called the **hop**.
 
-Our made-up reference case is one second of sound at 24,000 samples a second, so $T = 24{,}000$. Take frames of 600 samples (25 ms) and step 240 samples (10 ms) each time. We add no padding, so a frame counts only if it fits entirely inside the signal. The first frame starts at sample 0, and each later one starts 240 further on, so the number of frames is
+Take the toy second of Part 1, $T = 24{,}000$ samples, with frames of 600 samples (25 ms) and a hop of 240 samples (10 ms). We add no padding, so a frame counts only if it fits inside the signal. The first frame starts at sample 0 and each later one starts 240 further on, so the number of frames is
 
 $$
 L = 1 + \left\lfloor \frac{T - \text{window}}{\text{hop}} \right\rfloor = 1 + \left\lfloor \frac{24{,}000 - 600}{240} \right\rfloor = 1 + 97 = 98 .
 $$
 
-The 98 frames reach sample 23,879. The last 120 samples fit in no whole frame and are left out. The box under the lab does this sum for any numbers you type.
+The 98 frames reach sample 23,879. The last 120 samples fit in no whole frame and are left out.
 
 Each frame gives 301 bins, so the STFT is a table of 98 × 301 complex numbers. Square the size of each one and the phase is gone: what is left, $|X|^2$, is the **power** in each bin. Frames are the rows and bins are the columns, in every part of this series. A picture of that table, with time across and frequency up, is a **spectrogram**.
 
-Before the DFT, each frame is multiplied by a smooth hump called a **Hann window**, which fades its two ends to zero. Without it, the sudden cuts at the ends of a frame would themselves look like sound.
+Before the DFT, each frame is multiplied by a smooth hump called a **Hann window**, so that its cut ends do not themselves look like sound.
 
 ## Eighty bands in place of 301 bins
 
@@ -238,7 +218,7 @@ $$
 \underbrace{M}_{98 \times 80} \;=\; \underbrace{P}_{98 \times 301} \; \underbrace{B^{\top}}_{301 \times 80}
 $$
 
-Here $P$ is the table of powers and $M$ is the result. Every row of $M$ is one frame, and each of its 80 numbers is one band. In the toy case, band 40 is `{python} " + ".join(f"{w:.2f} × P[{k}]" for k, w in weights)`: `{python} len(weights)` neighbouring bins, the middle ones counting most.
+Here $P$ is the table of powers and $M$ is the result. Every row of $M$ is one frame, and each of its 80 numbers is one band.
 
 One more step: take the logarithm of every number. Loudness is heard in ratios too, and the power in speech spans a range of a million to one or more. The result is the **log-mel spectrogram**, and in this series it is called $M$: `{python} toy_frames` × 80 numbers for one second of sound.
 
@@ -281,6 +261,47 @@ Follow the one-second toy through the steps and note what is lost at each.
 
 Two steps cannot be undone. Dropping the phase forgets where each wave started. Pooling turns 301 numbers into 80, and many different rows of 301 give the same 80.
 
+The box *Two different rows, one mel picture* shows such a pair. So a mel spectrogram does not pin down one sound. Many waveforms share it, and a program that turns the picture back into sound has to *choose* one that a listener will accept. That program is called a **vocoder**, and [Part 5](../how-machines-speak-wavenet-tacotron-fastspeech/index.qmd) is about how it learned to choose well.
+
+## A longer FFT does not sharpen the picture
+
+There is a tempting fix for the blur of a short frame: keep the frame short, but pad it with zeros and run a longer FFT. The bins do get closer together. The picture does not get sharper.
+
+Two different things are being measured, and the lab shows them in separate tiles. The **distance between bins**, $f_s / N$, depends on the FFT length $N$, and is only how finely the curve is drawn. How close two tones can be and still show as two peaks depends on how long the frame *lasts*. Padding draws more points on the same blurred curve.
+
+That is also why step 2 of the lab went the way it did. A short frame knows *when* and a long frame knows *which frequency*, and no frame knows both.
+
+::: {.callout-note collapse="true"}
+## The sum behind one bin, on four samples
+
+A wave has a timing as well as a size, so the DFT does this twice, once with a cosine and once with a sine, and keeps both sums. For a frame of $N$ samples $y[0], \dots, y[N-1]$:
+
+$$
+X[k] \;=\; \underbrace{\sum_{n=0}^{N-1} y[n] \cos\!\left(\frac{2\pi k n}{N}\right)}_{\text{in step with the cosine}} \;-\; i \underbrace{\sum_{n=0}^{N-1} y[n] \sin\!\left(\frac{2\pi k n}{N}\right)}_{\text{in step with the sine}}
+$$
+
+The two sums are the two parts of one complex number. Its size, $|X[k]|$, says how much of wave $k$ there is. Its angle, the **phase**, says where in the frame that wave starts.
+
+Four samples are enough to see it work. Let the frame be $y = [1, 0, -1, 0]$ and ask about $k = 1$, the wave with one cycle in four samples. The cosine takes the values $[1, 0, -1, 0]$ and the sine $[0, 1, 0, -1]$:
+
+$$
+\sum y \cos = (1)(1) + (0)(0) + (-1)(-1) + (0)(0) = 2, \qquad \sum y \sin = 0 + 0 + 0 + 0 = 0 .
+$$
+
+So $|X[1]| = \sqrt{2^2 + 0^2} = 2$. Doing the same for the other values of $k$ gives the sizes $|X[0]|, \dots, |X[3]|$ = `{python} ", ".join(f"{abs(v):.0f}" for v in four_abs)`. The frame holds no constant part ($k = 0$) and nothing with two cycles ($k = 2$), and all of it is the one-cycle wave. The last number repeats the second: for real samples, bin $N - k$ always mirrors bin $k$, so we keep bins $0$ to $N/2$ only. That is $N/2 + 1$ of them: 3 here, and 301 for a frame of 600.
+:::
+
+::: {.callout-note collapse="true"}
+## Why the vowel's spectrum is a row of peaks
+
+The vowel's spectrum has peaks at `{python} ", ".join(f"{p:.0f}" for p in peaks)` Hz and so on. Those are whole multiples of its pitch, `{python} f"{f0:.0f}"` Hz. A shape that repeats `{python} f"{f0:.0f}"` times a second can only be built from waves that fit a whole number of times into one repeat, and these are called **harmonics**.
+
+The peaks are not equally tall. The throat and mouth form a tube, and a tube lets some frequencies through more easily than others. Those favoured regions are **resonances** of the vocal tract. Move the tongue and they move, and that is the difference between "ee" and "ah" at the same pitch. The pitch sets where the peaks are, and the mouth sets how tall each one is.
+:::
+
+::: {.callout-note collapse="true"}
+## Two different rows, one mel picture
+
 That last claim can be checked. Take the frame at the middle of the "ee", with its `{python} bins` bins of power, and ask for a *different* row of `{python} bins` non-negative numbers that gives the same 80 mel values. @fig-twin shows one. It has only `{python} int(np.count_nonzero(twin))` bins that are not zero, it looks nothing like the vowel, and its 80 mel values agree with the vowel's to better than one part in a billion.
 
 ```{python}
@@ -305,16 +326,13 @@ axes[1].legend(loc="upper right", fontsize=7)
 fig.tight_layout()
 plt.show()
 ```
+:::
 
-So a mel spectrogram does not pin down one sound. Many waveforms share it, and a program that turns the picture back into sound has to *choose* one that a listener will accept. That program is called a **vocoder**, and [Part 5](../how-machines-speak-wavenet-tacotron-fastspeech/index.qmd) is about how it learned to choose well.
+::: {.callout-note collapse="true"}
+## How close can two tones be? The numbers
 
-## A longer FFT does not sharpen the picture
-
-There is a tempting fix for the blur of a short frame: keep the frame short, but pad it with zeros and run a longer FFT. The bins do get closer together. The picture does not get sharper.
-
-Two different things are being measured, and the lab shows them in separate tiles. The **distance between bins**, $f_s / N$, depends on the FFT length $N$. It is only how finely the curve is drawn. How close two tones can be and still show as two peaks depends on how long the frame *lasts*: for a Hann window, about two bins of an unpadded frame. For 512 samples of this recording that is `{python} f"{apart[512]:.0f}"` Hz. The voice's harmonics are `{python} f"{f0:.0f}"` Hz apart, so they show as separate stripes. For 128 samples it is `{python} f"{apart[128]:.0f}"` Hz, the harmonics merge, and no amount of zero padding separates them again. Padding draws more points on the same blurred curve.
-
-That is also why step 2 of the lab went the way it did. A short frame knows *when* and a long frame knows *which frequency*, and no frame knows both.
+For a Hann window, two tones show as two peaks when they are about two bins of an unpadded frame apart. For 512 samples of this recording that is `{python} f"{apart[512]:.0f}"` Hz. The voice's harmonics are `{python} f"{f0:.0f}"` Hz apart, so they show as separate stripes. For 128 samples it is `{python} f"{apart[128]:.0f}"` Hz, the harmonics merge, and no amount of zero padding separates them again.
+:::
 
 ::: {.callout-note collapse="true"}
 ## The same steps in Python

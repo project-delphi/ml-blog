@@ -107,8 +107,8 @@ const pagePath = here("../../../posts/how-machines-speak-numbers-in-a-word/index
 if (fs.existsSync(pagePath)) {
   const page = fs.readFileSync(pagePath, "utf8").replace(/\s+/g, " ");
   const says = (s) => ok(page.includes(s), `the page says: ${s}`);
-  says(`24,000 × 2 = ${M.fmtInt(P.payloadBytes(24000, 16))}`);
-  says(`the file is ${M.fmtInt(M.encodeWav(new Int16Array(24000), 24000).byteLength)} bytes`);
+  says(`| 24,000 × 2 | ${M.fmtInt(P.payloadBytes(24000, 16))} |`);
+  says(`| 48,000 + 44 | ${M.fmtInt(M.encodeWav(new Int16Array(24000), 24000).byteLength)} |`);
   says(`24,000 × 4 = ${M.fmtInt(24000 * 4)}`);
   says(`${M.fmtInt(P.payloadBytes(60 * 48000, 24, 2))} bytes`);
   says(`they are $2^{16-4} = 4{,}096$ apart`);
