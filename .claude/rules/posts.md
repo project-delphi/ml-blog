@@ -150,10 +150,5 @@ its parts are pages of one post.)
   `description:` and `series-length: "N parts"`, which its row shows. For a new series, copy
   `series/steins-method/`; its `../parts.ejs` lists the parts.
 
-Give every part of a series the same `date:`, day only with no time of day, and
-`order: <part number>`.
-
-When a part's frozen record cannot be realigned (hidden cells, `{{< include >}}`), put
-`order:` in `posts/<slug>/_metadata.yml` instead, as the Contrasting Clusters parts do.
-The freeze hash covers only `index.qmd`, and the listing merges directory metadata. A
-`date:` there does not work, because the document's own `date:` wins.
+Give every part of a series the same `date:`. `parts.yml` alone sets the order of the parts;
+the `order:` that older parts carry placed them on the home page, and does nothing now.
