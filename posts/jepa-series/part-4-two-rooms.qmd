@@ -1,6 +1,6 @@
 ---
 title: "Can a Robot Plan Around a Wall?"
-subtitle: "JEPA bonus lab · An action-conditioned world model"
+subtitle: "JEPA · Planning · Two Rooms"
 description: "Teach a small model what four actions do. Plan a route, move the doorway and watch the first prediction fail."
 author: "Ravi Kalia"
 date: "2026-12-24"
@@ -12,45 +12,37 @@ format: html
 code-fold: false
 toc: true
 number-sections: true
+css: post.css
+resources: [compare.js]
 ---
 
 ![Two routes toward a goal across a wall.](./rooms.png)
 
-To reach a goal on the other side of a wall, a robot may have to move further from it first. How far ahead must it predict before that detour makes sense?
+How far ahead must a robot look to choose a detour? In this simulated room the first step away from the wall also takes it further from its goal.
 
-We can isolate that question in **Two Rooms**, a synthetic navigation task. We choose a grid so we can check every predicted move by hand. A bad plan leaves the robot pushing against a wall.
+```{=html}
+<script src="compare.js"></script>
+```
 
-[Series guide](index.qmd)
+[Series guide](index.qmd) · [Run the plan](#play-rooms) · [Check the route](#planning-with-a-learned-table)
 
-## What the model predicts
+## Two goals for the model
 
-At column 4, row 5, choose *right*. A wall stops us. Choose *up* from the same square and we reach column 4, row 4. A model given only our location would have to guess which action we took.
+- **Prediction.** Given a square and an action, where will the robot land? A wall can leave it in place.
+- **Planning.** Which first move leads closest to the goal? The planner tries moves in the learned model before taking one in the room.
 
-- **Input.** A square and an action.
-- **Output.** Two numbers predicting the next square's column and row.
-- **Training target.** Where the robot landed, even if it stayed still.
-- **Planning target.** Where we want it to finish. This enters the search only after we fit the model.
+The robot starts at $(2,5)$ and wants to reach $(7,5)$. It can cross the wall only in row 2. The **horizon** sets how many moves it considers. Ties favour shorter routes, including staying put.
 
-This lab uses a linear lookup table. We already know the coordinates. [V-JEPA 2-AC](part-3-collapse-and-vjepa.qmd#action-conditioned-prediction) needs a neural network because its observations are camera frames.
+Select **Run plan** at horizon 1. After two moves the robot stops at the wall. Try the question there.
 
-## Two rooms, four actions
-
-The robot starts in column 2, row 5. The goal is in column 7 of the same row. The wall between columns 4 and 5 has one opening, initially in row 2.
-
-- An action moves the robot one square up, down, left or right. A blocked move leaves it in place.
-- The **horizon** is the maximum number of moves the planner considers. It prefers the endpoint nearest the goal, breaking ties in favour of fewer moves. It can choose to stay put.
-- A **world model** predicts where an action will take the robot. The planner tries actions in that model before spending a real move.
-
-::: {.callout-tip title="Try the short plan first"}
-Choose **Run plan** with the horizon at 1. The robot makes two moves, then stops. Increase the horizon to 12. Follow the dashed route and count the moves that take it further from the goal.
-:::
+[]{#play-rooms}
 
 ```{ojs}
 //| echo: false
 {
   const {frame,el,svg,h,slider,stat}=window.WK
   const f=frame({title:"Find the doorway",
-    note:"The dot is the robot. The diamond is the goal. The dashed path is the plan. Tap an open square to move the goal, or use the arrow buttons to drive."})
+    note:"The dot is the robot. The diamond is the goal. The dashed path is the plan. Click an open square to move the goal, or use the arrow buttons to drive."})
   const board=svg(408,312,{"aria-label":"Two rooms, a robot and a movable goal",style:{cursor:"crosshair",maxWidth:"34rem",margin:"auto"}})
   const dirs=[[1,0],[0,-1],[0,1],[-1,0]]
   const xy=s=>[s%8,Math.floor(s/8)]
@@ -166,19 +158,43 @@ Choose **Run plan** with the horizon at 1. The robot makes two moves, then stops
       (choice.path.length?"Next move · "+["right","up","down","left"][choice.path[0]]:"No closer square within reach. Increase the horizon or drive manually.")
   }
   draw()
+  window.jepaCompare(f, "From the wall, which is the shortest horizon that makes a detour worthwhile?", [
+    ["4 moves", "Crossing is possible in four moves, but the endpoint still costs 13. Staying costs 9."],
+    ["5 moves", "Five moves reach (5,3), which costs 8. That beats staying at cost 9.", true],
+    ["9 moves", "Nine reaches the goal. The planner only needs to see a closer square."],
+  ], ["Look ahead 4", "Look ahead 5"], i => { reset(); drive(0); drive(0); horizon.set(i ? 5 : 4) })
   return f.root
 }
 ```
 
-::: {.callout-warning title="Change the world after training"}
-Reset, set the horizon to 12 and move the opening to row 5. Run the plan. The model still predicts a crossing in row 2. Select **Learn layout**, then **Run plan** again. The route changes because the model saw new outcomes. The goal stayed fixed.
-:::
+## Planning with a learned table
 
-## How the model learns
+The planner checks one move, then two and so on (**breadth-first search**). Score an endpoint by squared distance to the goal. Take the first move of the best route and plan again.
 
-We generate one observation for every square and action, including collisions. We keep the position as a two-number **embedding** $z=(x,y)$, counting from zero in Python. An **action-conditioned** predictor takes both $z$ and the proposed action $a$ as inputs.
+| From the wall | Endpoint | Cost |
+|---|---|---:|
+| Stay | $(4,5)$ | $3^2=9$ |
+| Move up | $(4,4)$ | $3^2+1^2=10$ |
+| Cross in four | $(5,2)$ | $2^2+3^2=13$ |
+| Take one more step | $(5,3)$ | $2^2+2^2=8$ |
 
-There are 48 positions and four actions, so we can give each pair a row in a table. The training target is the next position. For example, the same rightward action from column 4 succeeds in the doorway and fails against the wall.
+At horizon 5, select **Run plan**. Replanning reaches the goal in 11 moves from the start.
+
+## A moved doorway
+
+1. **Reset**. Set the horizon to 12 and move **Actual opening** to row 5.
+2. **Run plan**. The old model predicts a crossing on row 2. The wall blocks it.
+3. **Learn layout** and run again. The goal is unchanged. The predicted crossing moves.
+
+Moving the door changes two directions at the old opening and two at the new one. The model still gets **188 of 192** moves right. One of the four misses blocks the selected plan.
+
+## Training the table
+
+We record four actions at each of 48 squares. Each entry stores the observed next square. This model can memorise a layout perfectly and still miss a change.
+
+The display counts from 1. Python counts from 0. The opening on row 2 therefore has Python index 1.
+
+::: {.callout-note collapse="true" title="Python · Fit all 192 moves in one multiplication"}
 
 Put a 1 in the column for the chosen square and action, with zeros elsewhere. This **one-hot vector** $x$ has length 192. The model is one linear layer with no bias. Its prediction $x^\top W$ selects a row of the $192\times2$ matrix $W$.
 
@@ -212,25 +228,13 @@ print("Right through the door", W[4 * (8*1 + 3)])
 print("Right into the wall", W[4 * (8*4 + 3)])
 ```
 
-::: {.callout-note title="Why is training one multiplication?"}
 Each row of $X$ has one 1, which selects a position and action. We want $XW$ to equal the observed targets. Since $X^\top X=I$, multiplying both sides by $X^\top$ gives $W=X^\top Y$. This amounts to copying the observed coordinates into the table.
-:::
 
 The training loss is zero. The two predictions are $(4,1)$ and $(3,4)$. This model memorises the transitions. It cannot infer an unobserved doorway change.
 
-## Planning with a learned table
-
-Starting at the robot, the planner checks the four possible successors. It checks their successors next, skipping any square it already reached in fewer moves. This is **breadth-first search**. It stops expanding paths at the horizon.
-
-The planner scores an endpoint $z$ against the goal $g$ using $E(z,g)=\|z-g\|_2^2$. It takes the first action on the best path, observes where it landed and plans again.
-
-::: {.callout-tip title="Why does one step fail?"}
-At column 4, row 5, the goal is three squares to the right. Staying costs $3^2=9$. Going up costs $3^2+1^2=10$. The first move of the shortest route looks worse. A horizon of 9 from the wall can see the goal itself.
-
-How short can the horizon be? Reset and try 4, then 5. Four moves can just cross to $(5,2)$, at cost $2^2+3^2=13$. Five can reach $(5,3)$, at cost $2^2+2^2=8$. This is the first horizon that beats staying put. The robot can now take the detour.
 :::
 
-Moving the opening from row 2 to row 5 changes only four table entries. Test how well the old model still predicts individual moves.
+::: {.callout-note collapse="true" title="Python · Count errors after moving the opening"}
 
 ```{python}
 changed = observe(opening=4)                           # (192,2)
@@ -238,15 +242,13 @@ correct = (W == changed).all(axis=1)                   # (192,)
 print(f"{correct.sum()}/192 correct ({correct.mean():.1%})")
 ```
 
-Even at 97.9% accuracy, the old model misses the crossing that the selected plan needs. This is why the lab stops at the first unexpected outcome.
+:::
 
 ## From coordinates to images
 
-The lab isolates planning with fixed coordinates and a learned transition table. In V-JEPA 2-AC the robot must predict the consequences of actions in a feature space learned from video. A goal image supplies the target features. A planner compares candidate action sequences using those features.
+[V-JEPA 2-AC](part-3-collapse-and-vjepa.qmd#action-conditioned-prediction) learns visual features for planning. Our table isolates the planning problem by supplying coordinates directly.
 
-[Part 3](part-3-collapse-and-vjepa.qmd) tests how much motion a representation captures. [Part 1](part-1-intuition.qmd) gives a warning for planners. An encoder that forgets position cannot tell whether a robot arrived.
-
-[Can a robot remember a doorway?](../world-models-series/part-6-two-rooms.qmd) In the World Models lab the opening stays put during a run. We see its location once, before the first move.
+[World Models · Remember the opening after it disappears →](../world-models-series/part-6-two-rooms.qmd)
 
 Predict. Act. Observe. Replan. Four. Errors. Block. Passage.
 

@@ -54,6 +54,17 @@ WK.mount("jepa-limits", (root, { frame, el, h, svg, stat, slider, toggle, data }
   });
   f.root.querySelector(".widget-badge").replaceWith(reset);
   f.body.append(chart, key, text);
+  window.jepaCompare(f, "Does lower prediction error guarantee more correct land labels?", [
+    ["Yes", "The alternating mask makes a different target easier to predict. The code loses 409 correct labels."],
+    ["Only if the code varies", "Both fits enforce variation. Neither rewards the distinction between cotton and soil."],
+    ["No", "The code falls from 1,129 to 720 correct labels while the original readings improve. Check both scores.", true],
+  ], ["Block mask", "Alternating mask"], i => {
+    dataset.set(2, true);
+    tag.set(0, true);
+    width.set(1, true);
+    mode.set(0, true);
+    mask.set(i);
+  });
   root.append(f.root);
 
   function label(x, y, word, anchor = "middle", size = 14) {

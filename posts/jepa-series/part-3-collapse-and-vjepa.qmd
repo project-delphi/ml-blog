@@ -1,6 +1,6 @@
 ---
-title: "Representation Collapse, Energy-Based Models & Scaling to V-JEPA"
-subtitle: "JEPA, Part 3 of 3 · A test for useful video predictions"
+title: "Does a Video JEPA Learn the Order of a Pen Stroke?"
+subtitle: "JEPA · Video · A test of motion"
 description: "Test for collapse, follow two bouncing digits, then compete with a video predictor on real pen strokes."
 author: "Ravi Kalia"
 date: "2026-12-24"
@@ -12,28 +12,32 @@ format: html
 code-fold: false
 toc: true
 number-sections: true
+css: post.css
+resources: [compare.js]
 ---
 
 ![Six recorded points of a pen stroke and the same two final points in opposite orders.](./traces.png)
 
-If the teacher and predictor both return zero for every video, the loss is zero. How can we tell whether a small error means it learned to follow a moving object?
+Can a model tell which of two pen positions came first? Swap the final two frames. The pictures stay the same, so any preference must come from their order.
+
+```{=html}
+<script src="compare.js"></script>
+```
 
 [Series guide](index.qmd) · [Break JEPA](#play-collapse) · [Follow digits](#play-flight) · [Finish a stroke](#play-trials)
 
-## The prediction task
+## The constant answer
 
-Imagine watching a pen draw a digit. We see six frames and hide frames 7 and 8. Our video network returns **32 numbers describing the missing pair**. During training we compare them with the teacher's 32 numbers for the true ending.
+A student sees six frames and predicts features of frames 7 and 8. A teacher encodes the two endings. The closer match wins. If both networks always return zero, the loss vanishes and every comparison ties.
 
-At test time we can show the teacher two endings, the original pair and its reversal. The student still sees only frames 1 to 6. Which ending lies closer to its prediction? This test is useful only if the teacher gives different endings different vectors.
+Check two things before trusting a low loss.
 
-## Representation collapse
+- **Spread.** Does the code vary across clips?
+- **Redundancy.** Does one coordinate merely repeat another?
 
-In a Joint Embedding Predictive Architecture (JEPA), one network encodes the visible input, another supplies target vectors, and a predictor tries to match them. If both sides always output the same constant, the loss is zero. This is **representation collapse**.
+::: {.callout-note collapse="true" title="Python · Compare a circle, a line and a point"}
 
 Take four evenly spaced samples of a sine wave and a second wave a quarter cycle ahead. These synthetic signals trace a circle. Keep both coordinates, duplicate the first, or return zeros. Only the first choice distinguishes all four positions.
-
-- **Variance** measures how much a coordinate changes between samples.
-- **Covariance** measures whether two coordinates tend to rise or fall together. Copying one coordinate makes both vary, even though we have only one piece of information.
 
 ```{python}
 import numpy as np
@@ -53,16 +57,17 @@ for name, batch in [("xy", waves), ("xx", copies), ("zero", zeros)]:
     print(name, variance.round(2), "\n", covariance.round(2))
 ```
 
-::: {.callout-note title="Math to code"}
 Subtract the column means, then dot every column with every other column. Dividing by $B-1$ gives the sample covariance matrix. The diagonal holds the variances. Both `xy` and `xx` give $2/3$ on the diagonal. Only `xx` gives $2/3$ off it too.
+
 :::
 
-### Two safeguards
+## A collapse experiment
 
-1. [Image JEPA](part-2-jepa-from-scratch.qmd) stops gradients through the target. The predictor must chase an answer it cannot directly change. An exponential moving average (EMA) slows changes to that answer. These choices can stabilise learning, but a constant solution still exists.
-2. **VICReg** explicitly penalises low standard deviation (the square root of variance) and large squared off-diagonal covariances. It also rewards agreement between two views of an image. The first penalty catches `zero` and the second catches `xx`. [Part 2B](part-2b-regularization.qmd) trains a matrix with these penalties. Our video model uses only stop-gradient and EMA.
+Simulate two noisy measurements of one signal. Both have unit variance. The student scales its measurement by $w$. Its output variance is $w^2$. Watch this alongside the loss.
 
-## Break the JEPA
+**Stop-gradient** blocks the teacher’s derivative. An **exponential moving average** (EMA) gives the teacher separate weights and moves them gradually towards the student. With EMA off the encoders share a weight.
+
+::: {.callout-note collapse="true" title="Derive the two curves"}
 
 Try two noisy scalar measurements $x,y$ of one signal. Both have mean zero and variance one, and their average product is 0.6. Our context embedding is $wx$, our prediction is $pwx$, and the answer is $vy$.
 
@@ -79,6 +84,8 @@ Gradient descent starts at $w=v=1,\ p=0.9$ with step size 0.1. It uses the deriv
 
 - With EMA off, the two encoders share one weight. With EMA on, the target keeps 95% of its own updated weight and takes 5% of the new context weight.
 - Stop-gradient switches off the derivative through $v$. Turning it off allows that derivative to update the shared weight or the separate target before averaging.
+
+:::
 
 []{#play-collapse}
 
@@ -139,40 +146,28 @@ Gradient descent starts at $w=v=1,\ p=0.9$ with step size 0.1. It uses the deriv
     loss.set(fmt(rows[steps.get()][1]))
   }
   draw()
+  window.jepaCompare(f, "Turn off both safeguards for 120 updates. What happens in this example?", [
+    ["Only loss falls to zero", "The shared weight shrinks too. Its square is the variance."],
+    ["Loss rises", "The target can move as well as the prediction. Both shrink towards zero."],
+    ["Both approach zero", "The same near-zero answer fits every pair. Restore stop-gradient and compare the variance.", true],
+  ], ["Both on", "Both off"], i => { steps.set(120,true); stop.set(!i,true); ema.set(!i) })
   return f.root
 }
 ```
 
-::: {.callout-tip title="Intuition check"}
-Turn both switches off. After 120 updates the loss and variance are both below $10^{-6}$. Re-enable stop-gradient alone. Variance now exceeds 0.5. With both on, it also exceeds 0.5. This example shows why we track both curves. It cannot prove a guarantee for deep networks.
-:::
+Turn on stop-gradient alone. Variance stays above 0.5 here. This experiment gives no guarantee for a larger network. [VICReg’s spread and redundancy penalties](part-2b-regularization.qmd) change the loss itself.
 
-## Energy and probability
+## Three motion tests
 
-How do we rank two possible endings? An **energy-based model** gives compatible pairs low scores. One possible energy is the squared distance between the predicted vector $g(x)$ and the encoded continuation $f(y)$.
-
-$$
-\begin{aligned}
-E(x,y)&=\|g(x)-f(y)\|_2^2,\\
-P(y\mid x)&=\frac{\exp[-E(x,y)]}{Z(x)}.
-\end{aligned}
-$$
-
-For continuous video, the probability density needs a **partition function** $Z(x)=\int \exp[-E(x,u)]\,du$ over possible videos. Even six tiny grayscale frames of $8\times8$ pixels have 384 brightness values to integrate over.
-
-For a fixed context, the denominator is common to both candidates. JEPA trains on embedding error directly, so it avoids this integral. The score gives no calibrated probability. Collapse ties all candidates.
-
-## From patches to tubelets
-
-A **tubelet** covers one rectangle for several frames. V-JEPA predicts features of hidden space-time regions. We use a narrower task. Show six frames, then ask which way round the last two belong. Both options contain identical pixels in different orders.
-
-### Three sources of motion
+A **tubelet** is a patch that spans several frames. We ask a small video model to predict four tubelets covering the final pair. Reversing the pair tests whether those features preserve order.
 
 1. **Bouncing dot.** A synthetic point moves one cell per axis per step. Folding its path at 7 gives $0,1,\ldots,7,6,\ldots,1$ and repeats. This checks the code on predictable motion.
-2. **Bouncing handwriting.** Like Moving MNIST, we move two digits around a $64\times64$ canvas. We use [UCI scans](optdigits.npz) from [Part 2](part-2-jepa-from-scratch.qmd) and generate the paths. The handwriting is real, the bounces simulated.
+2. **Bouncing handwriting.** Like Moving MNIST, we move two digits around a $64\times64$ canvas. We use [UCI scans](optdigits.npz) from [the handwriting lesson](part-2-jepa-from-scratch.qmd) and generate the paths. The handwriting is real, the bounces simulated.
 3. **Pen strokes.** Alpaydin and Alimoglu recorded tablet coordinates for digit recognition. Their [UCI pen data](pendigits.npz) give eight positions spaced by distance along the stroke. We render one dot per position. The full stroke determined the spacing and scale, so this tests order on processed traces. It cannot measure live writing speed.
 
 Save both files beside your notebook. The two datasets use separate writers for training and testing.
+
+::: {.callout-note collapse="true" title="Python · Generate bounces and turn pen traces into frames"}
 
 ```{python}
 import copy
@@ -203,6 +198,10 @@ def pen(rows):
     return frames(7-y, x)                             # (N,1,8,8,8)
 ```
 
+:::
+
+::: {.callout-note collapse="true" title="Python · Animate the scanned digits"}
+
 One cell in the bouncing grid holds one scan. `avg_pool2d` replaces blocks of pixels by their means. `pixel_shuffle` rearranges $S^2$ numbers into an $S\times S$ tile. With $S=8$ we see the original digits. With $S=2$ the model sees $16\times16$ frames. Intensities add where digits overlap.
 
 ```{python}
@@ -217,6 +216,8 @@ def moving(scans, n, scale=2):
     clip = pixel_shuffle(both.transpose(1, 2), scale)  # (N,8,1,8S,8S)
     return clip.transpose(1, 2)                       # (N,1,8,8S,8S)
 ```
+
+:::
 
 ```{python}
 #| echo: false
@@ -273,7 +274,13 @@ with torch.random.fork_rng():
 }
 ```
 
-## Inside the video network
+## Two possible endings
+
+The first six frames give three pairs of four quadrants. Encode each quadrant as eight numbers. That gives $3\times4\times8=96$ inputs. Predict $4\times8=32$ features for the last pair.
+
+The teacher sees the true ending during training. At test time, compare its features for **both** orders with the student’s one prediction. Smaller mean squared error wins. Ties earn half a point.
+
+::: {.callout-note collapse="true" title="Video filters and the published V-JEPA objective"}
 
 Take an $8\times8$ pen clip. A tubelet covers two frames of one $4\times4$ quadrant. Flatten those $2\times4\times4=32$ brightnesses into $u$. One `Conv3d` layer computes $Fu$, using the same learned $8\times32$ matrix $F$ at every location.
 
@@ -284,7 +291,9 @@ Take an $8\times8$ pen clip. A tubelet covers two frames of one $4\times4$ quadr
 
 The $16\times16$ digit clips use $2\times8\times8=128$ inputs per filter. The predictor dimensions stay fixed. The original V-JEPA can hide regions anywhere in a clip and uses absolute errors. This CPU exercise always hides the end.
 
-Train separate models. Score both endings with the target filter. Lower error wins, ties earn half a point.
+:::
+
+::: {.callout-note collapse="true" title="Python · Train and score three predictors"}
 
 ```{python}
 def experiment(train, test):
@@ -334,11 +343,15 @@ for left, right in (dots, digits, written):
     print(f"{score(left, right):.1%}")
 ```
 
+:::
+
 The model orders all 512 test pairs correctly on each bouncing task. Paths can repeat. On 3,498 pen traces from 14 unseen writers it gets 89.0%. Can a shorter rule do better?
 
-## A shortcut worth testing
+## A rule that uses one visible point
 
-Try the endpoint nearer to point six first. A smooth stroke usually travels further in two steps than one. A tight turn can break the rule.
+Put the point nearest to point six first. A smooth stroke usually travels further in two steps than in one. Try to find a turn that fools this rule.
+
+::: {.callout-note collapse="true" title="Python · Score the nearer point first"}
 
 ```{python}
 cells = test[:, 0].flatten(2).argmax(2)              # (3498,8)
@@ -347,6 +360,8 @@ delta = xy[:, 6:] - xy[:, 5:6]                       # (3498,2,2)
 distance = delta.square().sum(2)                      # (3498,2)
 print(f"Nearer first {score(distance[:, 0], distance[:, 1]):.1%}")
 ```
+
+:::
 
 ```{python}
 #| echo: false
@@ -416,21 +431,32 @@ publish(penTrials=cases)
 }
 ```
 
-::: {.callout-warning title="What does a high score establish?"}
-Nearer first gets 96.1%. Even perfect ordering on bouncing clips does not establish that the network understands handwriting. The test rewards local continuity. A harder test would offer two endings whose first points are equally distant.
+The distance rule scores **96.1%** against the model’s **89.0%**. This test rewards local continuity. To take away that clue, offer two candidate points equally far from point six.
+
+::: {.callout-note collapse="true" title="Why ranking needs no probability estimate"}
+
+How do we rank two possible endings? An **energy-based model** gives compatible pairs low scores. One possible energy is the squared distance between the predicted vector $g(x)$ and the encoded continuation $f(y)$.
+
+$$
+\begin{aligned}
+E(x,y)&=\|g(x)-f(y)\|_2^2,\\
+P(y\mid x)&=\frac{\exp[-E(x,y)]}{Z(x)}.
+\end{aligned}
+$$
+
+For continuous video, the probability density needs a **partition function** $Z(x)=\int \exp[-E(x,u)]\,du$ over possible videos. Even six tiny grayscale frames of $8\times8$ pixels have 384 brightness values to integrate over.
+
+For a fixed context, the denominator is common to both candidates. JEPA trains on embedding error directly, so it avoids this integral. The score gives no calibrated probability. Collapse ties all candidates.
+
 :::
 
 ## Action-conditioned prediction
 
-From the same camera image, a gripper can move left or right. **V-JEPA 2-AC** keeps a trained visual encoder fixed. Let $z_t$ denote its grid of patch vectors, $s_t$ the gripper state and $a_t$ a proposed action. The predictor learns
+Two different gripper actions can follow the same image. V-JEPA 2-AC adds the proposed actions and gripper states to the visual features. It predicts what the camera will see after a move.
 
-$$
-\hat z_{t+1}=P_\phi((z_i,s_i,a_i)_{i\le t}).
-$$
+A planner compares those predictions with a goal image. [Training error](index.qmd#two-steps-with-v-jepa-2-ac) measures how well we predicted the move. Distance to the goal measures whether we want it.
 
-Training adds the average absolute error against the next observed features to a second absolute error after [feeding a prediction back for another step](index.qmd#two-steps-with-v-jepa-2-ac). During planning we compare the predicted final grid with the encoded **goal image**. An accurate forecast can still describe a bad move.
-
-[Try planning in Two Rooms](part-4-two-rooms.qmd). [Part 1](part-1-intuition.qmd) explains why the features used to measure progress matter.
+[Next · Choose a route through Two Rooms →](part-4-two-rooms.qmd)
 
 Loss. Falls. Check. Variance. Swap. Frames. Test. Shortcuts.
 
