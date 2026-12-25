@@ -1051,9 +1051,14 @@ worst = max(
     for m in range(50, 5000)
 )
 c.prose(
-    "another start, about \\$<>, where the argument is the same.)",
+    "another start, about \\$<>, where five numbers count and the argument is the same.)",
     worst[1],
     about=True,
+)
+# the same argument reaches the worst start only with the fifth number: four of the likeliest are too few, five are enough
+c.holds(
+    "at the worst start four numbers are too few for the largest difference, and five are enough",
+    4 * pmf[100] < dp.sup_gap(0.6, 100) < 5 * pmf[100],
 )
 c.holds(
     "from the worst start the best plan is allowed 41 tails and Kelly 37",
@@ -1085,7 +1090,7 @@ c.prose(
 c.holds(
     "$213 is what the hard start becomes with 40 tails, and four of them make a difference: they are among the likeliest",
     abs(28.44 * 1.2**60 * 0.8**40 - GOAL / need[100]) < 0.05
-    and set(range(37, 41))
+    and set(range(40 - hard[100] + 1, 41))
     <= set(np.argsort(binom.pmf(np.arange(101), 100, 0.4))[-6:].tolist())
     and "They are among the likeliest of all, and that makes this start hard."
     in c.text,
@@ -1128,10 +1133,22 @@ c.holds(
     and "A third of the chance from row to row is what" in c.text,
 )
 c.holds(
-    "the heading of the hard start names its game and its four numbers",
+    "the race in words: one more step for a list twice as long, and a logarithm over a root goes to 0",
+    math.log2(2 * 1024) - math.log2(1024) == 1
+    and all(
+        math.log(10 * n) / math.sqrt(10 * n) < math.log(n) / math.sqrt(n)
+        for n in (100, 1000, 10_000, 100_000)
+    )
+    and "binary search takes one more step every time the list doubles" in c.text
+    and "And a logarithm grows much more slowly than a root, so $\\log n$ times $1/\\sqrt n$ goes to 0."
+    in c.text,
+)
+c.holds(
+    "the heading of the hard start names its game and its four numbers, and so does the sentence under the list",
     hard[100] == 4
     and "From a hard start with 100 tosses, only four numbers of tails make a difference"
-    in c.text,
+    in c.text
+    and "So only four numbers make a difference." in c.text,
 )
 # the figure's titles are exact, and the table's last column is a bound above them
 c.holds(

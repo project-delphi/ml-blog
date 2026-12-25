@@ -1611,13 +1611,18 @@ measured again. The slices, by what a reader gains for an hour of work:
   in `57689d89`. `c.prose` reads the first match only, so a sentence that moves into a box and is said again in the open
   text is checked once: give each its own words in its own check. A `holds` that computes the right thing pins nothing
   unless the sentence is in it. And the asserts of a figure cell must test the bars and not only the titles: the cell of
-  `fig-between` now computes the allowances from the hard start, where they had been typed in.
+  `fig-between` now computes the allowances from the hard start, where they had been typed in. The second review, on
+  `57689d89`, found those three closed and one sentence that had lost its condition in the cutting: "another start,
+  about \$59, where the argument is the same". At that start four numbers are between the two allowances (38 to 41), and
+  $4 \times 8.1\% \approx 32\%$ does not reach the 37 points. The best plan also holds a part of the tickets with 42
+  tails, and that fifth number makes the bound 41%. The words "five numbers count" are back, with a check that four are
+  too few and five are enough. A cut for the word count must not take a condition with it.
 - **Sentences that are not true, so don't write them.** "Each row adds three numbers": the three rows of the table do (4,
   7, 10), but 100,000 tosses have 12, so write "about three". "Kelly needs a hundred times as much money": 123 times is
   the bound for 10,000 tosses, and counted out 41 times are enough. "The worst start is the hard start": with 100 tosses
   the worst start is about \$59 and the hard start is \$28.44. "From \$900 the best chance is 94.9%": a part of a ticket
   wins nothing, so it is 93.6%, the chance from \$875.
-- **Words.** 7.5 has 1,861 open words (1,867 before), and the series 134,679 (134,685 before).
+- **Words.** 7.5 has 1,865 open words (1,867 before), and the series 134,683 (134,685 before).
 - **Open on this page, from the third and the fourth reader** (`fable-7.5-round3.md` and `fable-7.5-round4.md` have
   every place). "Worst start" and "hard start"
   sound alike, and the paragraph on the other starts does not say why \$500, with six numbers in between (44 to 49
