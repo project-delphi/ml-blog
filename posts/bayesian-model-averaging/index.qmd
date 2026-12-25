@@ -1,0 +1,284 @@
+---
+title: "Bayesian Model Averaging: Models and Hyperparameters Are One List"
+description: "Going Bayesian means averaging predictions over what you don't know. Averaging over hyperparameters and averaging over models use the same sum, shown on one iris flower and on MNIST, with a look at how blending differs."
+author: "Ravi Kalia"
+date: "2026-12-25"
+categories: [Bayesian, Statistics, Machine Learning]
+image: "./cover.png"
+tags: [Bayesian model averaging, hyperparameters, evidence, marginal likelihood, stacking, blending, ensembles, iris, MNIST]
+jupyter: bma-blog
+format:
+  html:
+    toc: true
+    code-fold: true
+    number-sections: true
+---
+
+![Bayesian Model Averaging: Models and Hyperparameters Are One List](./cover.png)
+
+You tune a hyperparameter and keep the best value, then compare models and keep the best one. Going Bayesian means keeping every candidate and averaging their predictions, and one sum covers both cases.
+
+## The rule
+
+Let $h$ be a hyperparameter value, a model, or a pair of the two. Given data $D$, the chance of label $y$ for a new input $x$ is
+
+$$
+p(y \mid x, D) = \sum_h p(h \mid D)\, p(y \mid x, h, D),
+\qquad
+p(h \mid D) \propto p(h)\, p(D \mid h).
+$$
+
+- **Weight** $p(h \mid D)$: prior times evidence, scaled to sum to 1.
+- **Evidence** $p(D \mid h)$: how well $h$ predicted the data, averaged over its own coefficients.
+
+The sum never asks what kind of thing $h$ is.
+
+## Twenty candidates for one flower
+
+Edgar Anderson measured these irises to study how species differ. We take the overlapping pair, versicolor and virginica, hold out flower 84, and ask for its chance of being virginica. A mistake costs one wrong label.
+
+Each candidate is a logistic regression on one standardized measurement:
+
+- **Model**: which of four measurements it uses.
+- **Hyperparameter**: which of five prior standard deviations its slope has.
+
+All 20 start equal.
+
+```{python}
+#| label: candidates
+import numpy as np
+from scipy.optimize import minimize
+from scipy.special import expit, logsumexp, softmax
+from sklearn.datasets import load_iris
+
+iris = load_iris()
+flower = 83  # flower 84, counting from 1
+train = (iris.target > 0) & (np.arange(150) != flower)
+y = iris.target[train] == 2  # True for virginica
+mean, sd = iris.data[train].mean(0), iris.data[train].std(0)
+Z, z = (iris.data[train] - mean) / sd, (iris.data[flower] - mean) / sd
+
+models = ["sepal length", "sepal width", "petal length", "petal width"]
+slope_sds = [1, 2, 4, 8, 16]
+
+# A fine grid over intercept and slope replaces the integrals with sums.
+a = np.arange(-40, 40.05, 0.1)[:, None]
+b = np.arange(-80, 80.05, 0.1)[None, :]
+
+log_evidence = np.zeros((4, 5))
+prediction = np.zeros((4, 5))
+left_out = np.zeros((4, 5, train.sum()))  # chance given to each flower's true label
+for j in range(4):
+    log_lik = [-np.logaddexp(0, (-1 if t else 1) * (a + b * v)) for v, t in zip(Z[:, j], y)]
+    total = sum(log_lik)
+    for k, s in enumerate(slope_sds):
+        log_prior = -(a**2) / (2 * 5**2) - b**2 / (2 * s**2)
+        log_prior = log_prior - logsumexp(log_prior)
+        log_evidence[j, k] = logsumexp(log_prior + total)
+        posterior = np.exp(log_prior + total - log_evidence[j, k])
+        prediction[j, k] = (posterior * expit(a + b * z[j])).sum()
+        # Exact leave-one-out: 1 / E[1 / likelihood of that flower]
+        left_out[j, k] = [1 / (posterior * np.exp(-l)).sum() for l in log_lik]
+
+
+def average(log_ev, pred):
+    """The one rule: weight by evidence, then average. Equal priors."""
+    return softmax(log_ev) @ pred
+
+
+over_hyper = average(log_evidence[3], prediction[3])
+over_models = average(log_evidence[:, 2], prediction[:, 2])
+over_all = average(log_evidence.ravel(), prediction.ravel())
+
+# Nested: hyperparameters inside each model, then models; and the reverse.
+rows = [average(e, p) for e, p in zip(log_evidence, prediction)]
+cols = [average(e, p) for e, p in zip(log_evidence.T, prediction.T)]
+rows_first = average(logsumexp(log_evidence, axis=1), np.array(rows))
+cols_first = average(logsumexp(log_evidence, axis=0), np.array(cols))
+assert np.allclose([rows_first, cols_first], over_all)
+
+
+def show(v):
+    return f"{float(v):.2f}"
+```
+
+```{python}
+#| label: fig-grid
+#| fig-cap: "Chance of virginica, with each candidate's share of the weight beneath. Darker means more weight."
+#| fig-alt: "A four by five grid of models against slope prior standard deviations. Petal length cells with wide priors hold most of the weight and predict about 0.9; petal width cells predict about 0.42. Sepal cells hold almost none."
+import matplotlib.pyplot as plt
+from matplotlib.colors import LinearSegmentedColormap
+
+INK, MUTED = "#1F2430", "#5F6672"
+weight = softmax(log_evidence)
+blues = LinearSegmentedColormap.from_list("blues", ["#F1F5FB", "#2A66B8"])
+fig, ax = plt.subplots(figsize=(8, 4.2), dpi=140, facecolor="white")
+ax.pcolormesh(np.arange(6), np.arange(5), weight, cmap=blues, edgecolor="white", linewidth=2)
+for j in range(4):
+    for k in range(5):
+        ink = "white" if weight[j, k] > 0.25 else INK
+        w = weight[j, k]
+        share = "<0.1%" if w < 0.001 else f"{w:.1%}"
+        ax.text(k + 0.5, j + 0.42, show(prediction[j, k]), ha="center", va="center", color=ink, fontsize=12)
+        ax.text(k + 0.5, j + 0.74, share, ha="center", va="center", color=ink, fontsize=8)
+    ax.text(5.55, j + 0.5, show(rows[j]), ha="center", va="center", color=INK, fontsize=12)
+for k in range(5):
+    ax.text(k + 0.5, 4.4, show(cols[k]), ha="center", va="center", color=INK, fontsize=12)
+ax.text(5.55, 4.4, show(over_all), ha="center", va="center", color=INK, fontsize=14, weight="bold")
+ax.text(5.55, -0.22, "average", ha="center", va="center", color=MUTED, fontsize=9)
+ax.set(xlim=(0, 6.1), ylim=(4.8, -0.4))
+ax.set_xticks(np.arange(5) + 0.5, slope_sds)
+ax.set_yticks([0.5, 1.5, 2.5, 3.5, 4.4], [*models, "average"])
+ax.xaxis.tick_top()
+ax.xaxis.set_label_position("top")
+ax.set_xlabel("Hyperparameter: prior standard deviation of the slope", color=MUTED, x=0.41)
+ax.set_ylabel("Model", color=MUTED)
+ax.tick_params(length=0, colors=INK)
+ax.spines[:].set_visible(False)
+fig.tight_layout()
+plt.show()
+```
+
+- **Average over hyperparameters**: read along a row. Petal width gives `{python} show(over_hyper)`.
+- **Average over models**: read down a column. At standard deviation 4, that gives `{python} show(over_models)`.
+- **Average over both**: by rows, by columns, or all 20 cells at once, always `{python} show(over_all)`.
+
+Rows and columns differ only in their candidates. "Which measurement?" is a hyperparameter whose values are names.
+
+Flower 84 is a versicolor, so the average leans the wrong way, though less than petal length alone (`{python} show(rows[2])`). Averaging cannot promise a correct answer.
+
+## Blending and ensembling
+
+```{python}
+#| label: stacking
+def stacking_loss(u):
+    return -np.log(softmax(u) @ left_out[:, 2]).mean()
+
+
+starts = np.random.default_rng(0).normal(size=(6, 4))
+options = {"maxiter": 20000, "maxfev": 20000, "xatol": 1e-8, "fatol": 1e-12}
+fits = [minimize(stacking_loss, u, method="Nelder-Mead", options=options) for u in starts]
+stack = softmax(min(fits, key=lambda f: f.fun).x)
+bma = softmax(log_evidence[:, 2])
+```
+
+Ensembles also average, with other weights. The same column again:
+
+| Method | Weights come from | Petal length | Petal width | Prediction |
+|---|---|---|---|---|
+| Simple ensemble | equal shares | 0.25 | 0.25 | `{python} show(prediction[:, 2].mean())` |
+| Bayesian averaging | evidence | `{python} show(bma[2])` | `{python} show(bma[3])` | `{python} show(over_models)` |
+| Stacking | error on left-out flowers | `{python} show(stack[2])` | `{python} show(stack[3])` | `{python} show(stack @ prediction[:, 2])` |
+
+**Blending** is stacking with one held-out set in place of cross-validation.
+
+Bayesian weights ask which candidate produced the data, so more data usually settles them on one. Stacking asks which *mixture* predicts best.
+
+## The same rule on MNIST
+
+MNIST holds digits handwritten by US census staff and students, collected to test digit readers. We separate 4s from 9s with 1,600 images shrunk to 14 × 14, and score on 1,991 test images.
+
+The 20 candidates are logistic regressions that see one **half** of the digit (model), with five prior widths (hyperparameter). Evidence is now a Laplace approximation.
+
+```{python}
+#| label: mnist
+digits = np.load("data/mnist_4_9.npz")
+X_train, X_test = (digits[k].reshape(-1, 196) / 255 for k in ("X_train", "X_test"))
+nine, nine_test = digits["y_train"], digits["y_test"]
+pixel = np.arange(196).reshape(14, 14)
+views = {
+    "top": pixel[:7], "bottom": pixel[7:], "left": pixel[:, :7], "right": pixel[:, 7:],
+    "whole": pixel,
+}
+weight_sds = [0.25, 0.5, 1, 2, 4]
+
+
+def laplace_logistic(X, y, X_new, s):
+    """Approximate log evidence, and chance of a nine for each new image."""
+    A, N = (np.c_[np.ones(len(M)), M - X.mean(0)] for M in (X, X_new))
+    precision = np.r_[1 / 5**2, np.full(X.shape[1], 1 / s**2)]
+    w = np.zeros(A.shape[1])
+
+    def loss(w):
+        return np.logaddexp(0, np.where(y, -1, 1) * (A @ w)).sum() + 0.5 * precision @ w**2
+
+    def hessian(w):
+        p = expit(A @ w)
+        return (A.T * (p * (1 - p))) @ A + np.diag(precision)
+
+    for _ in range(100):  # Newton steps, halved until the loss falls
+        step = np.linalg.solve(hessian(w), A.T @ (expit(A @ w) - y) + precision * w)
+        size = 1.0
+        while loss(w - size * step) > loss(w) and size > 1e-6:
+            size /= 2
+        w = w - size * step
+        if abs(step).max() < 1e-8:
+            break
+    H = hessian(w)
+    log_ev = -loss(w) + 0.5 * np.log(precision).sum() - 0.5 * np.linalg.slogdet(H)[1]
+    var = (N * np.linalg.solve(H, N.T).T).sum(1)
+    return log_ev, expit(N @ w / np.sqrt(1 + np.pi * var / 8))
+
+
+def compare(names, n):
+    """Weights per view and test-set chances, for the three ways to combine."""
+    X, y = X_train[:n], nine[:n]
+    grid = [(views[v].ravel(), s) for v in names for s in weight_sds]
+    fits = [laplace_logistic(X[:, v], y, X_test[:, v], s) for v, s in grid]
+    log_ev, pred = np.array([f[0] for f in fits]), np.array([f[1] for f in fits])
+    held_out, fold = np.zeros((len(grid), n)), np.arange(n) % 5
+    for i, (v, s) in enumerate(grid):
+        for k in range(5):
+            tr, te = fold != k, fold == k
+            p = laplace_logistic(X[tr][:, v], y[tr], X[te][:, v], s)[1]
+            held_out[i, te] = np.where(y[te], p, 1 - p)
+    equal = np.full(len(grid), 1 / len(grid))
+    stacked = equal.copy()
+    for _ in range(5000):  # EM for the mixture weights
+        stacked = stacked * (held_out / (stacked @ held_out)).mean(1)
+    out = {}
+    for name, w in {"equal": equal, "bayes": softmax(log_ev), "stack": stacked}.items():
+        p = w @ pred
+        out[name] = {
+            "weights": w.reshape(-1, 5).sum(1),
+            "loss": f"{-np.log(np.where(nine_test, p, 1 - p)).mean():.3f}",
+            "error": f"{((p > 0.5) != nine_test).mean():.1%}",
+        }
+    return out
+
+
+halves = ["top", "bottom", "left", "right"]
+few, many, with_whole = compare(halves, 50), compare(halves, 1600), compare(list(views), 1600)
+
+# The claims the text makes.
+assert (few["bayes"]["weights"] > 0.1).sum() == 3
+assert many["bayes"]["weights"][0] > 0.999
+assert (many["stack"]["weights"] > 0.05).sum() == 3
+assert min(with_whole[m]["weights"][4] for m in ("bayes", "stack")) > 0.99
+
+
+def share(method, view):
+    return show(many[method]["weights"][halves.index(view)])
+```
+
+| Method | Top | Bottom | Left | Right | Log loss ↓ | Errors ↓ |
+|---|---|---|---|---|---|---|
+| Simple ensemble | `{python} share("equal", "top")` | `{python} share("equal", "bottom")` | `{python} share("equal", "left")` | `{python} share("equal", "right")` | `{python} many["equal"]["loss"]` | `{python} many["equal"]["error"]` |
+| Bayesian averaging | `{python} share("bayes", "top")` | `{python} share("bayes", "bottom")` | `{python} share("bayes", "left")` | `{python} share("bayes", "right")` | `{python} many["bayes"]["loss"]` | `{python} many["bayes"]["error"]` |
+| Stacking | `{python} share("stack", "top")` | `{python} share("stack", "bottom")` | `{python} share("stack", "left")` | `{python} share("stack", "right")` | `{python} many["stack"]["loss"]` | `{python} many["stack"]["error"]` |
+
+With 50 images, Bayesian weight spreads over three halves. With 1,600 it sits on one; stacking keeps three and gets the lowest log loss. Equal shares make the fewest errors, but the worst log loss.
+
+Add whole-digit models, and both methods choose them. Mixing paid while every candidate was missing something.
+
+Models. Are. Hyperparameters. Weigh. Everything. Average. Once. Blending. Changes. Weights.
+
+## References
+
+- Fisher, R. A. (1936). The use of multiple measurements in taxonomic problems. *Annals of Eugenics*, 7(2), 179–188. [doi:10.1111/j.1469-1809.1936.tb02137.x](https://doi.org/10.1111/j.1469-1809.1936.tb02137.x). Data: [UCI Iris](https://archive.ics.uci.edu/dataset/53/iris).
+- Hoeting, J. A., Madigan, D., Raftery, A. E., & Volinsky, C. T. (1999). Bayesian model averaging: a tutorial. *Statistical Science*, 14(4), 382–417. [doi:10.1214/ss/1009212519](https://doi.org/10.1214/ss/1009212519)
+- LeCun, Y., Bottou, L., Bengio, Y., & Haffner, P. (1998). Gradient-based learning applied to document recognition. *Proceedings of the IEEE*, 86(11), 2278–2324. [doi:10.1109/5.726791](https://doi.org/10.1109/5.726791). Data: [MNIST on OpenML](https://www.openml.org/d/554).
+- Minka, T. P. (2000). [Bayesian model averaging is not model combination](https://tminka.github.io/papers/minka-bma-isnt-mc.pdf).
+- scikit-learn. [Ensembles: gradient boosting, random forests, bagging, voting, stacking](https://scikit-learn.org/stable/modules/ensemble.html).
+- Wolpert, D. H. (1992). Stacked generalization. *Neural Networks*, 5(2), 241–259. [doi:10.1016/S0893-6080(05)80023-1](https://doi.org/10.1016/S0893-6080%2805%2980023-1)
+- Yao, Y., Vehtari, A., Simpson, D., & Gelman, A. (2018). Using stacking to average Bayesian predictive distributions. *Bayesian Analysis*, 13(3), 917–1007. [doi:10.1214/17-BA1091](https://doi.org/10.1214/17-BA1091)
