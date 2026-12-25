@@ -1,0 +1,221 @@
+---
+title: "What Does JEPA Learn to Predict?"
+subtitle: "A guide to I-JEPA, V-JEPA and action-conditioned prediction"
+description: "Turn three pixels into two numbers, compare the training losses of four JEPA models and follow three lessons from handwritten digits to video, plus a robot planning lab."
+author: "Ravi Kalia"
+date: "2026-12-24"
+categories: [machine-learning, jepa, deep-learning]
+image: "./cover.png"
+format: html
+css: post.css
+code-fold: false
+toc: true
+number-sections: true
+---
+
+![Three possible disk positions, their pixel average and a centred disk.](./cover.png)
+
+If we predict the right shape in the wrong place, how much should that mistake cost? A camera counting balls can ignore position. A robot trying to catch one needs it.
+
+A **Joint Embedding Predictive Architecture** (JEPA) learns to predict a list of numbers describing a hidden region or future observation. The **representation** determines which differences survive. The **loss function** tells us how much a surviving difference costs.
+
+## Series guide
+
+Use the browser controls to test ideas and inspect trained models. Run the Python examples on a CPU to train the models yourself.
+
+1. [Pixels and meaning](part-1-intuition.qmd). Hide the clue to where a disk will land. Find out how a handwritten 0 and 8 can have identical descriptions.
+2. [I-JEPA from scratch](part-2-jepa-from-scratch.qmd). Build a predictor for missing patches of handwriting. Move the hidden block and inspect four prediction errors.
+3. [Collapse and V-JEPA](part-3-collapse-and-vjepa.qmd). Make the model score perfectly by forgetting everything. Then try to beat a video predictor at ordering the last two points of a pen stroke.
+4. [Two Rooms lab](part-4-two-rooms.qmd). Move a doorway and check why a model that still gets 188 of 192 moves right can strand a robot.
+
+## A representation by hand
+
+We simulate a camera with three pixels. Put one unit of light on the left, in the centre or on the right. This gives us a moving point whose position we can check by eye.
+
+Write the brightnesses as a column $x=(l,c,r)^\top$. An **encoder** turns this input into a shorter vector, its **embedding**. Choose two measurements by hand.
+
+$$
+\begin{aligned}
+W_a &= \begin{bmatrix}1&1&1\\-a&0&a\end{bmatrix},\\[4pt]
+W_a x &= \begin{bmatrix}l+c+r\\a(r-l)\end{bmatrix}.
+\end{aligned}
+$$
+
+The product of a $2\times3$ matrix and a $3\times1$ vector has two rows. Each row is a dot product. The first counts light. The second measures the excess light on the right, scaled by $a$.
+
+```{ojs}
+//| echo: false
+{
+  const {frame, slider, toggle, stat, svg, h} = window.WK
+  const f = frame({title:"Which pictures look identical?",
+    note:"Shading shows brightness. Both rows use the same encoder."})
+  const pair = toggle({label:"Pictures", options:[
+    {value:0,label:"Left / right"}, {value:1,label:"Centre / split"},
+    {value:2,label:"Centre / dark"}], value:0, onchange:draw})
+  const weight = slider({label:"Position weight a",min:0,max:1,step:0.05,
+    value:1,fmt:v=>v.toFixed(2),oninput:draw})
+  pair.root.style.flexBasis="100%"
+  Object.assign(pair.root.querySelector(".widget-toggle").style,
+    {display:"grid",gridTemplateColumns:"repeat(3,1fr)",borderRadius:"0.6rem"})
+  f.controls.append(pair.root, weight.root)
+  const plot = svg(380,145,{"aria-label":"Pixel brightnesses and their two encoded measurements"})
+  const raw = stat({label:"Pixel distance"}), encoded = stat({label:"Embedding distance"})
+  Object.assign(plot.style,{display:"block",maxWidth:"30rem",margin:"auto"})
+  f.body.append(plot)
+  f.stats.append(raw.root,encoded.root)
+  function draw(){
+    const a=weight.get()
+    const [x,y]=[[[1,0,0],[0,0,1]],[[0,1,0],[0.5,0,0.5]],[[0,1,0],[0,0,0]]][pair.get()]
+    const encode=([l,c,r])=>[l+c+r,a*(r-l)]
+    const distance=(u,v)=>Math.hypot(...u.map((n,i)=>n-v[i])).toFixed(2)
+    const label=(x,y,text)=>h("text",{x,y,text,"text-anchor":"middle","font-size":16,fill:"ink"})
+    plot.replaceChildren(label(95,19,"Pixels"),label(286,19,"(Light, position)"))
+    for(const [i,v] of [x,y].entries()){
+      const top=32+58*i
+      v.forEach((p,j)=>{
+        const left=16+54*j
+        plot.append(h("rect",{x:left,y:top,width:50,height:46,rx:5,fill:"c1","fill-opacity":p*0.4,stroke:"muted"}),
+          label(left+25,top+29,p))
+      })
+      const [total,position]=encode(v)
+      plot.append(label(199,top+29,"→"),label(286,top+29,"("+total+", "+position.toFixed(2)+")"))
+    }
+    raw.set(distance(x,y))
+    encoded.set(distance(encode(x),encode(y)))
+  }
+  draw()
+  return f.root
+}
+```
+
+Set $a=0$. The left and right pictures are $\sqrt{2}$ apart in pixel space, yet both give $(1,0)$. Try **Centre / dark**. The encoder can still detect light.
+
+::: {.callout-tip}
+## Intuition check
+
+Can any weight separate **Centre / split**? Subtract the centre picture from the split picture. The difference $v=(0.5,-1,0.5)^\top$ satisfies $W_a v=0$ for every $a$.
+
+The **null space** is the set of differences the matrix sends to zero. Once the encoder erases a difference, even a perfect prediction of its output cannot recover it.
+:::
+
+## Representations and targets
+
+To learn the measurements, we replace the hand-written matrix with a neural network. Suppose we hide a square of an image.
+
+1. The **context encoder** reads the visible patches and produces vectors $C$.
+2. The **target encoder** reads the intact image. We keep its vector $y_j$ at each hidden position $j$.
+3. The **predictor** combines $C$ with a request $z_j$ identifying the position. Its answer is $\hat y_j=g(C,z_j)$.
+
+Stack $M$ answers of length $D$ as rows. Subtract the target matrix $Y$ to get an error matrix $E=\hat Y-Y$ of shape $M\times D$.
+
+We use derivatives of the loss to adjust the context encoder and predictor. We hold the target fixed during that calculation. [After the update](part-2-jepa-from-scratch.qmd#one-update), the target encoder moves its weights a little closer to the context encoder’s weights.
+
+::: {.jepa-models}
+| Model | Predictor inputs | Target representation | Published loss |
+|:----------|:-------------------|:--------------------|:----------------|
+| I-JEPA | Visible image features and patch positions | One vector per hidden patch | Squared $L_2$, averaged over blocks |
+| V-JEPA | Visible video features and positions in space and time | One vector per hidden **tubelet**, a patch spanning several frames | $L_1$ on hidden features |
+| V-JEPA 2 | Visible image or video features and masked positions | Hidden patch or tubelet vectors | $L_1$ on hidden features |
+| V-JEPA 2-AC | Past visual features, gripper states and actions | A grid of vectors for a future frame | Next-step and two-step $L_1$ errors added together |
+:::
+
+V-JEPA 2 keeps the masked prediction task as it scales up training. For **action conditioning** (AC), the researchers freeze the trained encoder and teach a new predictor what happens after a move.
+
+## Loss geometry
+
+Take one target $y=(1,0)$ and a guess $\hat y=(3,1)$. The error is $e=(2,1)$. With one target vector we can see the arithmetic in the papers.
+
+- **Squared $L_2$** gives $e^\top e=2^2+1^2=5$.
+- **$L_1$** gives $|2|+|1|=3$.
+
+The sliders set the guess. The dot shows the **error** after subtracting $(1,0)$. A perfect guess lands at the origin. The outline joins errors of equal cost. The demo also reports the mean of the squared errors (MSE).
+
+Switch models without moving the dot. Which would prefer $(2,1)$ to $(3,0)$?
+
+```{ojs}
+//| echo: false
+{
+  const {frame,slider,toggle,svg,h,stat,el} = window.WK
+  const f=frame({title:"What does a mistake cost?"})
+  const model=toggle({label:"Training objective",options:["I-JEPA","V-JEPA","V-JEPA 2","2-AC"].map(
+    (label,value)=>({label,value})),value:0,onchange:draw})
+  model.root.style.flexBasis="100%"
+  Object.assign(model.root.querySelector(".widget-toggle").style,
+    {display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(6.5rem,1fr))",borderRadius:"0.6rem"})
+  const first=slider({label:"Guess · first coordinate",min:-1,max:3,step:0.5,value:3,oninput:draw})
+  const second=slider({label:"Guess · second coordinate",min:-2,max:2,step:0.5,value:1,oninput:draw})
+  f.controls.append(model.root,first.root,second.root)
+  const plot=svg(340,326,{"aria-label":"Error in two coordinates and a contour of equal loss"})
+  Object.assign(plot.style,{display:"block",maxWidth:"26rem",margin:"auto"})
+  f.body.style.textAlign="center"
+  const formula=el("strong",{"aria-live":"polite"})
+  f.body.append(plot,formula)
+  const residual=stat({label:"Error vector"}),cost=stat({label:"Selected loss"})
+  const mse=stat({label:"Demo MSE",hint:"Mean squared error for this vector"})
+  f.stats.append(residual.root,cost.root,mse.root)
+  function draw(){
+    const a=first.get()-1,b=second.get(),mode=model.get()
+    const square=a*a+b*b,abs=Math.abs(a)+Math.abs(b)
+    const loss=mode===0?square:mode===3?3*abs:abs
+    const x=t=>170+33*t,y=t=>158-33*t
+    const line=(u,v,s,t,stroke)=>h("line",{x1:x(u),y1:y(v),x2:x(s),y2:y(t),stroke})
+    const label=(x,y,text)=>h("text",{x,y,text,"font-size":14,fill:"ink","text-anchor":"middle"})
+    plot.replaceChildren()
+    for(let i=-4;i<=4;i++){
+      const ink=i===0?"muted":"rule"
+      plot.append(line(i,-4,i,4,ink),line(-4,i,4,i,ink),
+        label(x(i),308,i),label(21,y(i)+5,i))
+    }
+    plot.append(label(170,16,"Second error ↑"), label(282,324,"First error →"))
+    const style={fill:"c1","fill-opacity":0.08,stroke:"c1","stroke-width":2}
+    if(loss>0) plot.append(mode===0?
+      h("circle",{...style,cx:x(0),cy:y(0),r:33*Math.sqrt(square)}):
+      h("polygon",{...style,points:[[abs,0],[0,abs],[-abs,0],[0,-abs]].map(([u,v])=>x(u)+","+y(v)).join(" ")}))
+    plot.append(line(0,0,a,b,"ink"),h("circle",{cx:x(0),cy:y(0),r:7,fill:"paper",stroke:"ink"}),
+      h("circle",{cx:x(a),cy:y(b),r:5,fill:"c2"}))
+    residual.set("("+a+", "+b+")")
+    cost.set(String(loss))
+    mse.set(String(square/2))
+    formula.textContent=mode===0?"("+a+")² + ("+b+")² = "+square:
+      mode===3?"One step "+abs+" + two steps "+(2*abs)+" = "+loss:
+      "|"+a+"| + |"+b+"| = "+abs
+    f.note.textContent=["One image patch. Squaring gives larger errors more weight.",
+      "One video tubelet. Absolute errors add along the two axes.",
+      "The larger model keeps the same masked feature loss.",
+      "Toy motion only. Repeating the first error doubles it after two steps."][mode]
+  }
+  draw()
+  return f.root
+}
+```
+
+Both guesses cost 2 under $L_1$. Squared $L_2$ favours $(2,1)$. Spreading the error over two coordinates cuts the cost from 4 to 2.
+
+### Two steps with V-JEPA 2-AC
+
+Suppose a robot repeats a move twice. Start at $(0,0)$ and add $(1,0)$ per move. Our toy predictor adds $(3,1)$ each time.
+
+- **Teacher forcing** starts each prediction from the observed state. Both steps miss by $(2,1)$, so the mean $L_1$ error is 3.
+- A **rollout** feeds the first guess back in. We predict $(6,2)$ for an observed endpoint of $(2,0)$. The final error costs $4+2=6$.
+
+Select **2-AC** and set the guess to $(3,1)$. The training loss is $3+6=9$. The doubling comes from our repeated error. A learned predictor can amplify or correct an earlier mistake.
+
+::: {.callout-note}
+## From the papers to the code
+
+The CPU lessons use **mean squared error**, $\sum_{j,k} E_{jk}^2/(MD)$, for the image and video predictors. For one error vector $(2,1)$ this gives $5/2=2.5$.
+
+- Part 2 predicts four 16-number patch vectors per image, with each target coordinate scaled to have roughly unit variance. The code averages over 64 numbers per image and then over the batch.
+- Part 3 predicts four eight-number tubelet vectors for the final pair of frames. It flattens them into 32 numbers per clip before averaging the squared errors.
+- Two Rooms uses grid coordinates and a table of moves. Its planner scores squared distance to the goal. That score answers “Which move should we take?” Training loss answers “How well did we predict?”
+:::
+
+[Start with the moving disk](part-1-intuition.qmd#play-pixels).
+
+Pixels. Move. Features. Persist. Losses. Measure. What. Survives.
+
+## References
+
+- Assran et al. (2023), [I-JEPA, patch prediction loss](https://arxiv.org/pdf/2301.08243#page=4).
+- Bardes et al. (2024), [V-JEPA, Figure 3 and Appendix B](https://arxiv.org/pdf/2404.08471).
+- Assran et al. (2025), [V-JEPA 2 and V-JEPA 2-AC, equations 1–5](https://arxiv.org/html/2506.09985v1).
