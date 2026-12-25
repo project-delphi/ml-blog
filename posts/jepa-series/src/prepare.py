@@ -81,6 +81,105 @@ def scans():
     fig.savefig(ROOT / "scans.png")
 
 
+def linear():
+    fig, axes = panels(["Correlation", "Squared error saved"])
+    scales = np.linspace(0.5, 3, 100)
+    for i, ax in enumerate(axes):
+        ax.set(xlim=(0.3, 3.4), ylim=(-0.35, 2.5))
+        x, y = (0.81, (scales / 2) ** 2) if i else (0.9, np.full_like(scales, 0.5))
+        ax.plot([0.5, 3], [0, 0], color=LINE)
+        ax.plot([0.5, 0.5], [0, 2.4], color=LINE)
+        ax.plot(scales, np.full_like(scales, x), color=TEAL, lw=4)
+        ax.plot(scales, y, color=GOLD, lw=4)
+        for label, value, colour in [("u", x, TEAL), ("v", y[-1], GOLD)]:
+            ax.text(3.1, value, label, color=colour, va="center", fontsize=17)
+        ax.text(1.75, -0.25, "Scale of sensor 2", color=INK, ha="center", fontsize=13)
+        if i:
+            ax.plot([1.8, 1.8], [0, 0.81], color=INK, ls="--")
+            ax.scatter(1.8, 0.81, s=110, zorder=3, color=INK)
+            ax.text(1.65, 1.04, "s = 1.8", color=INK, ha="right", fontsize=13)
+    fig.savefig(ROOT / "linear.png")
+
+
+def network():
+    fig, ax = plt.subplots(figsize=(10, 5.25), dpi=120, facecolor=PAPER)
+    ax.set(xlim=(0, 10), ylim=(0, 5.25))
+    ax.set_axis_off()
+    fig.subplots_adjust(left=0, bottom=0, top=1, right=1)
+    for y, name, bits, colour in [
+        (3.65, "Visible", (1, 0), TEAL),
+        (1.55, "Hidden", (1, 1), GOLD),
+    ]:
+        ax.text(1.37, y + 0.63, name, ha="center", color=colour, fontsize=14)
+        for x, bit in zip([0.65, 1.4], bits, strict=True):
+            ax.add_patch(
+                plt.Rectangle((x, y - 0.35), 0.7, 0.7, color=INK if bit else TILE)
+            )
+            ax.text(
+                x + 0.35,
+                y,
+                bit,
+                color=PAPER if bit else INK,
+                ha="center",
+                va="center",
+                fontsize=16,
+            )
+        for x in [2.2, 5.5] if y > 2 else [2.2]:
+            ax.annotate(
+                "",
+                (x + 0.88, y),
+                (x, y),
+                arrowprops={"color": colour, "arrowstyle": "->", "lw": 2},
+            )
+    for x, y, name, value, colour in [
+        (4.3, 3.65, "Context", "(1, 1)", TEAL),
+        (4.3, 1.55, "Teacher", "(0, 2)", GOLD),
+        (7.6, 3.65, "Prediction", "(1, 1)", TEAL),
+    ]:
+        ax.add_patch(
+            plt.Rectangle(
+                (x - 1.1, y - 0.62), 2.2, 1.24, facecolor=TILE, edgecolor=colour
+            )
+        )
+        ax.text(x, y + 0.15, name, color=INK, ha="center", fontsize=13)
+        ax.text(x, y - 0.33, value, color=colour, ha="center", fontsize=17)
+    for start, end, colour in [
+        ((7.6, 2.95), (7.6, 2), TEAL),
+        ((5.5, 1.55), (6.45, 1.55), GOLD),
+    ]:
+        ax.annotate(
+            "", end, start, arrowprops={"color": colour, "arrowstyle": "->", "lw": 2}
+        )
+    ax.text(7.6, 1.55, "Loss = 1", ha="center", va="center", color=INK, fontsize=18)
+    fig.savefig(ROOT / "network.png")
+
+
+def collapse():
+    fig, axes = panels(["Two directions", "One direction", "No variation"])
+    a = np.sqrt(3) / 2
+    for ax, (s, r) in zip(axes, [(1, 0), (1, 1), (0, 0)], strict=True):
+        ax.set(xlim=(-1.35, 1.35), ylim=(-1.35, 1.35))
+        for i in [-1, 0, 1]:
+            ax.axhline(i, color=LINE if i == 0 else TILE)
+            ax.axvline(i, color=LINE if i == 0 else TILE)
+        x, y = np.array([[-1, -1, 1, 1], [-1, 1, -1, 1]]) * a * s
+        points = np.stack([x, r * x + np.sqrt(1 - r**2) * y], axis=1)
+        unique, counts = np.unique(points, axis=0, return_counts=True)
+        for (u, v), count in zip(unique, counts, strict=True):
+            ax.scatter(u, v, s=700, color=GOLD if count > 1 else TEAL, zorder=3)
+            ax.text(
+                u,
+                v,
+                count,
+                color=PAPER,
+                ha="center",
+                va="center",
+                fontsize=14,
+                zorder=4,
+            )
+    fig.savefig(ROOT / "collapse.png")
+
+
 def traces():
     data = np.load(ROOT / "pendigits.npz")["test"]
     fig, axes = panels(["Six points seen", "Ending A", "Ending B"])
@@ -123,5 +222,8 @@ if __name__ == "__main__":
     if parser.parse_args().download:
         download()
     scans()
+    linear()
+    network()
+    collapse()
     traces()
     rooms()

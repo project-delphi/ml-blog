@@ -498,11 +498,11 @@ caffeinate -i .venv-favorable-games/bin/python -m favgames.runs.race_best       
 
 Only `posts/jepa-series/index.qmd` appears in the listing. Its two Observable
 experiments run in the browser. The listing check follows links from that
-introduction to all four rendered lessons.
+introduction to all seven rendered lessons.
 
-The four named files in `posts/jepa-series/` share `requirements.txt`. Each runs
-independently on CPU. The first lesson and the bonus lab use NumPy. Parts 2 and 3
-also use PyTorch. Part 2 plots with Matplotlib. The Observable cells use the site's
+The seven named files in `posts/jepa-series/` share `requirements.txt`. Each runs
+independently on CPU. Parts 1, 1A, 1B and the bonus lab use NumPy.
+Parts 2, 2B and 3 also use PyTorch. Part 2 plots with Matplotlib. The Observable cells use the site's
 widget kit. The build requires no dataset downloads.
 
 The two committed NumPy archives retain UCI's training and test rows, with the
@@ -518,22 +518,21 @@ uv venv .venv-jepa-series --python 3.12
 uv pip install --python .venv-jepa-series/bin/python -r posts/jepa-series/requirements.txt
 .venv-jepa-series/bin/python -m ipykernel install --user --name jepa-series-blog
 make check-quarto
-for page in posts/jepa-series/part-*.qmd; do
-  QUARTO_PYTHON="$PWD/.venv/bin/python" "$(make -s which-quarto)" render "$page" \
-    > render-post.log 2>&1 || { tail -40 render-post.log; break; }
-done
+QUARTO_PYTHON="$PWD/.venv/bin/python" "$(make -s which-quarto)" render posts/jepa-series \
+  > render-post.log 2>&1 || { tail -40 render-post.log; exit 1; }
 make render
 ```
 
-The loop refreshes the four separate freeze records. For a single edit, render
+The directory render refreshes changed lessons and their separate freeze records. For a single edit, render
 just that file with the pinned binary before rebuilding the site. The usual
 `make render-post` and `make freeze-realign` targets look for `index.qmd`.
 
 For a browser check, run `make serve`. With Playwright and its Chromium browser
 installed, run `node posts/jepa-series/src/check-labs.cjs` in a second terminal.
 The optional argument is the site's base URL with a trailing slash. The check
-exercises all eleven widgets, including the four loss settings, every mask
-position and every pen trial.
+exercises all fifteen widgets, including the linear projections, gradient step,
+regularisation penalties, 64 feature errors on one image, every mask position and
+every pen trial.
 It also checks the maths and phone layouts. Playwright stays out of the Python
 environment and the published pages.
 
@@ -607,6 +606,44 @@ $py src/latency.py                                      # best on a quiet machin
   licence accepted, the model name `TabPFN` runs version 3.5 through the same scripts.
 - **Rerun one model at a time.** Each script writes one file per model, so a new version
   of one package does not disturb the others.
+
+## The How Machines Learn to Speak posts share one venv and one package
+
+The eleven parts (`how-machines-speak-*`) pin the kernel **`how-machines-speak-blog`**
+over `.venv-how-machines-speak`. Their shared assets live outside `posts/`, in
+`series/how-machines-speak/` (its `README.md` maps the folder): the `hmspeak` package,
+which the venv installs editable; the labs; the audio; the checks; and the cache. The
+hub, `series/how-machines-speak/index.qmd`, runs no Python.
+
+```bash
+uv venv .venv-how-machines-speak --python 3.12
+uv pip install --python .venv-how-machines-speak/bin/python \
+  -r posts/how-machines-speak-numbers-in-a-word/requirements.txt
+uv pip install --python .venv-how-machines-speak/bin/python -e series/how-machines-speak/python
+.venv-how-machines-speak/bin/python -m ipykernel install --user --name how-machines-speak-blog
+```
+
+That is all a render needs: NumPy, SciPy and Matplotlib, with the audio and every slow
+result committed. The speech models have a second venv, with no kernel, which no render
+touches:
+
+```bash
+uv venv .venv-how-machines-speak-synth --python 3.12
+uv pip install --python .venv-how-machines-speak-synth/bin/python \
+  -r series/how-machines-speak/python/requirements-synthesis.txt
+```
+
+- **A render downloads nothing and loads no model.** The 2.75 GB corpus archive and
+  470 MB of model files stay in the git-ignored `series/how-machines-speak/data/`. The
+  series `README.md` lists where each comes from and the command that reads it.
+- **Regenerating changes what the pages say.** `make_synth.py` draws new readings from
+  Piper on every run, and `bench_local.py` times this machine, so run either on purpose,
+  on a quiet machine, and render the parts that quote them afterwards.
+- **Install `hmspeak` editable.** `hmspeak.paths` finds the series folder from the
+  package's own location.
+- **Run the checks with `series/how-machines-speak/checks/run_all.sh`** (Python tests and
+  each lab's node check) and `browse_all.sh` (every page in headless Chrome under the
+  `/ml-blog/` prefix, one at a time).
 
 ## The AlphaTensor posts run no Python and share one model
 

@@ -16,9 +16,15 @@ number-sections: true
 
 ![Six recorded points of a pen stroke and the same two final points in opposite orders.](./traces.png)
 
-A network returning zero for every video predicts its targets perfectly. How can we tell whether a small error means it learned to follow a moving object?
+If the teacher and predictor both return zero for every video, the loss is zero. How can we tell whether a small error means it learned to follow a moving object?
 
 [Series guide](index.qmd) · [Break JEPA](#play-collapse) · [Follow digits](#play-flight) · [Finish a stroke](#play-trials)
+
+## The prediction task
+
+Imagine watching a pen draw a digit. We see six frames and hide frames 7 and 8. Our video network returns **32 numbers describing the missing pair**. During training we compare them with the teacher's 32 numbers for the true ending.
+
+At test time we can show the teacher two endings, the original pair and its reversal. The student still sees only frames 1 to 6. Which ending lies closer to its prediction? This test is useful only if the teacher gives different endings different vectors.
 
 ## Representation collapse
 
@@ -54,7 +60,7 @@ Subtract the column means, then dot every column with every other column. Dividi
 ### Two safeguards
 
 1. [Image JEPA](part-2-jepa-from-scratch.qmd) stops gradients through the target. The predictor must chase an answer it cannot directly change. An exponential moving average (EMA) slows changes to that answer. These choices can stabilise learning, but a constant solution still exists.
-2. **VICReg** explicitly penalises low standard deviation (the square root of variance) and large squared off-diagonal covariances. It also rewards agreement between two views of an image. The first penalty catches `zero` and the second catches `xx`.
+2. **VICReg** explicitly penalises low standard deviation (the square root of variance) and large squared off-diagonal covariances. It also rewards agreement between two views of an image. The first penalty catches `zero` and the second catches `xx`. [Part 2B](part-2b-regularization.qmd) trains a matrix with these penalties. Our video model uses only stop-gradient and EMA.
 
 ## Break the JEPA
 
@@ -63,8 +69,10 @@ Try two noisy scalar measurements $x,y$ of one signal. Both have mean zero and v
 Expanding the mean of $(pwx-vy)^2/2$ gives the loss. Scaling $x$ by $w$ scales variance by $w^2$.
 
 $$
-L=\tfrac12[(pw)^2-1.2pwv+v^2],\qquad
-\mathrm{Var}(wx)=w^2.
+\begin{aligned}
+2L&=(pw)^2-1.2pwv+v^2,\\
+\mathrm{Var}(wx)&=w^2.
+\end{aligned}
 $$
 
 Gradient descent starts at $w=v=1,\ p=0.9$ with step size 0.1. It uses the derivatives of this equation.
@@ -144,8 +152,10 @@ Turn both switches off. After 120 updates the loss and variance are both below $
 How do we rank two possible endings? An **energy-based model** gives compatible pairs low scores. One possible energy is the squared distance between the predicted vector $g(x)$ and the encoded continuation $f(y)$.
 
 $$
-E(x,y)=\|g(x)-f(y)\|_2^2,\qquad
-P(y\mid x)=\frac{\exp[-E(x,y)]}{Z(x)}.
+\begin{aligned}
+E(x,y)&=\|g(x)-f(y)\|_2^2,\\
+P(y\mid x)&=\frac{\exp[-E(x,y)]}{Z(x)}.
+\end{aligned}
 $$
 
 For continuous video, the probability density needs a **partition function** $Z(x)=\int \exp[-E(x,u)]\,du$ over possible videos. Even six tiny grayscale frames of $8\times8$ pixels have 384 brightness values to integrate over.
@@ -263,9 +273,16 @@ with torch.random.fork_rng():
 }
 ```
 
-### Prediction and scoring
+## Inside the video network
 
-A `Conv3d` filter spans two frames and half the height and width. Four quadrants times three visible pairs give 12 vectors. The predictor maps them to four vectors for the final pair.
+Take an $8\times8$ pen clip. A tubelet covers two frames of one $4\times4$ quadrant. Flatten those $2\times4\times4=32$ brightnesses into $u$. One `Conv3d` layer computes $Fu$, using the same learned $8\times32$ matrix $F$ at every location.
+
+1. **Context.** Three visible pairs times four quadrants give 12 vectors of length 8. Flatten the output into $c$ of length 96.
+2. **Predictor.** Compute $\hat y=W_2\,\mathrm{GELU}(W_1 c+b_1)+b_2$. The matrices have shapes $128\times96$ and $32\times128$. The 32 outputs correspond to eight features at four locations. Fixed output slots tell us which quadrant each number belongs to.
+3. **Target.** The teacher applies its own slowly updated filter $\bar F$ to the four tubelets in frames 7 and 8, then flattens the results in the same order to get $y$.
+4. **Loss.** Average $\|\hat y-y\|_2^2/32$ over clips. The ordering test compares two such losses after training. The predictor never receives a correct-order label.
+
+The $16\times16$ digit clips use $2\times8\times8=128$ inputs per filter. The predictor dimensions stay fixed. The original V-JEPA can hide regions anywhere in a clip and uses absolute errors. This CPU exercise always hides the end.
 
 Train separate models. Score both endings with the target filter. Lower error wins, ties earn half a point.
 
@@ -274,8 +291,8 @@ def experiment(train, test):
     patch = (2, train.size(-1)//2, train.size(-1)//2)
     context = nn.Conv3d(1, D, patch, stride=patch, bias=False)
     target = copy.deepcopy(context)
-    predictor = nn.Sequential(nn.Linear(12*D, 128), nn.GELU(),
-                              nn.Linear(128, 4*D))
+    predictor = nn.Sequential(nn.Linear(12*D, 128), nn.GELU(),  # (B,128)
+                              nn.Linear(128, 4*D))               # (B,32)
     opt = torch.optim.Adam([*context.parameters(), *predictor.parameters()],
                            lr=0.005)
 
@@ -405,7 +422,13 @@ Nearer first gets 96.1%. Even perfect ordering on bouncing clips does not establ
 
 ## Action-conditioned prediction
 
-The same view can precede different outcomes if a robot moves its gripper left or right. **V-JEPA 2-AC** takes proposed actions as input. A planner can compare predicted outcomes with the vector of a goal image.
+From the same camera image, a gripper can move left or right. **V-JEPA 2-AC** keeps a trained visual encoder fixed. Let $z_t$ denote its grid of patch vectors, $s_t$ the gripper state and $a_t$ a proposed action. The predictor learns
+
+$$
+\hat z_{t+1}=P_\phi((z_i,s_i,a_i)_{i\le t}).
+$$
+
+Training adds the average absolute error against the next observed features to a second absolute error after [feeding a prediction back for another step](index.qmd#two-steps-with-v-jepa-2-ac). During planning we compare the predicted final grid with the encoded **goal image**. An accurate forecast can still describe a bad move.
 
 [Try planning in Two Rooms](part-4-two-rooms.qmd). [Part 1](part-1-intuition.qmd) explains why the features used to measure progress matter.
 

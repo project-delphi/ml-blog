@@ -1494,7 +1494,7 @@ c.prose(
 # 10.8 and the three sentences repeat numbers that are checked above; make sure that they repeat them exactly
 for said in (
     "a dollar in the option became \\$1.75 on average, and nothing five times.",
-    "18 slips leave the best stake anywhere from 9% to 81%.",
+    "Eighteen slips are too few to know your chance of winning or the best stake: they leave the best stake anywhere from 9% to 81%.",
     "In a bag of 8,264 years cut from 34 real ones the option is worth \\$5.57 and costs \\$8,",
     "the best stake of the 18 Januaries is 48%",
     "they lost 54% of their money in one year.",
@@ -1577,7 +1577,7 @@ c.holds(
 )
 floor = {name: min(six[name, 1], six[name, 2]) for name in SIX}
 c.prose(
-    "With <> in options you are never the best, but you grow at <> a year or more in both bags, and no other split in the table does that.",
+    'And with <> in options, the "very few" of rule 5, you are never the best, but you grow at <> a year or more in both bags, and no other split in the table does that.',
     0.05,
     floor["95% in stocks, 5% in options"],
     about=True,
@@ -1591,11 +1591,326 @@ c.holds(
     "tbl-six-splits: 48% shrinks your money in both bags",
     max(six["48% in options, the rest in savings", k] for k in (1, 2)) < 0,
 )
+FORTY8 = "48% in options, the rest in savings"
+c.holds(
+    "the last row of tbl-six-splits is rule 4's 48%",
+    rows[-1][0] == FORTY8
+    and "4. **Don't take your stake from a good run of years.** The 18 Januaries said 48%."
+    in c.text
+    and "The last row is rule 4. With 48% your money shrinks in both bags." in c.text,
+)
+# the gambler in the middle after 34 years is the median of 34 independent years, and that is not exp(34 x rate)
+middle = {}
+for k, b in enumerate((years, wild), 1):
+    logs = np.log(
+        np.column_stack([np.ones(len(b)), b / b.mean() * 1.047, call_of(b)])
+        @ SIX[FORTY8]
+    )
+    middle[k] = [
+        100
+        * math.exp(
+            np.median(
+                np.random.default_rng(seed).choice(logs, size=(100_000, 34)).sum(axis=1)
+            )
+        )
+        for seed in (1961, 2026)
+    ]
+    middle[k].append(100 * math.exp(34 * six[FORTY8, k]))
+c.holds(
+    f"48% for 34 years, the years as they were: the middle holds between 5 and 6 cents ({min(middle[1]):.2f} to {max(middle[1]):.2f})",
+    all(5 < v < 6 for v in middle[1]),
+)
+c.holds(
+    f"48% for 34 years, wilder years: a little under half a dollar ({min(middle[2]):.1f} to {max(middle[2]):.1f} cents)",
+    all(44 < v < 50 for v in middle[2]),
+)
+c.holds(
+    "10.8 says where the gambler in the middle is after 34 years",
+    "After 34 years the gambler in the middle holds between 5 and 6 cents for every dollar of a saver, or a little under half a dollar if the years were wilder."
+    in c.text,
+)
+# the lighter page (2026-12-25): the rules are tried on the table, and the lab's world is built in dollars
+STOCKS, TWENTY, FIVE = (
+    "100% in stocks",
+    "20% in options, the rest in savings",
+    "95% in stocks, 5% in options",
+)
+c.holds(
+    "tbl-six-splits tries six splits, as the sentence above it says",
+    len(SIX) == 6 and "@tbl-six-splits tries six splits in both bags." in c.text,
+)
 c.prose(
-    "After 34 years the gambler in the middle holds <> cents for every dollar of a saver, or <> cents if the years were wilder.",
-    100 * math.exp(34 * six["48% in options, the rest in savings", 1]),
-    100 * math.exp(34 * six["48% in options, the rest in savings", 2]),
+    "Your edge is <>: you believe that stocks gain that much more than the savings account in an average year, half of what the past has shown. The option costs <>.",
+    past / 2,
+    100 * 0.08,
+)
+c.holds(
+    "the table's edge of 4.7% is half of the past's, and its option costs $8 of $100",
+    abs(past / 2 - 0.047) < 0.0005
+    and math.isclose(
+        rate_in(years, SIX[STOCKS]), np.log(years / years.mean() * 1.047).mean()
+    )
+    and math.isclose(
+        call_of(years).mean() * 0.08,
+        np.maximum(years / years.mean() * 1.047 - 1, 0).mean(),
+    ),
+)
+too_many = six[STOCKS, 1] - six[TWENTY, 1]
+printed6 = {
+    row[0]: row for row in rows
+}  # the cells of tbl-six-splits as the page prints them
+too_few = six[TWENTY, 2] - six[STOCKS, 2]
+c.prose(
+    "Too many options: with <> you grow at <> a year if the years stay as they were, <> behind stocks alone.",
+    SIX[TWENTY][2],
+    six[TWENTY, 1],
+    too_many,
+)
+c.prose(
+    "Stocks alone: you grow at <> if the years get wilder, only <> behind the <>.",
+    six[STOCKS, 2],
+    too_few,
+    SIX[TWENTY][2],
+)
+c.holds(
+    "rule 5 on the table: too many options is a costlier mistake than stocks alone, also with the printed rates",
+    too_many > too_few
+    and round(num(printed6[STOCKS][1]) - num(printed6[TWENTY][1]), 3) == 0.038
+    and round(num(printed6[TWENTY][2]) - num(printed6[STOCKS][2]), 3) == 0.015
+    and max(SIX, key=lambda name: six[name, 1]) == STOCKS
+    and max(SIX, key=lambda name: six[name, 2]) == TWENTY
+    and "Between our two bags, too many options was a costlier mistake than stocks alone."
+    in c.text
+    and "So compare the two mistakes of rule 5." in c.text,
+)
+c.holds(
+    "rule 1 on its own example: $8 pays for a much larger move than the years since 1993 made",
+    2 * 8 > 1.3 * move
+    and "So \\$8 pays for a much larger move than those years made." in c.text,
+)
+c.holds(
+    "one threshold in rule 1, in the bold line and in the last section, and the last section keeps the doubter's condition",
+    "If the price pays for a much larger move than you expect, leave the option alone."
+    in c.text
+    and "nothing if the price pays for a much larger move than you expect, and if you can't tell, none or very few.**"
+    in c.text
+    and "An option can have a place in your split. But if you don't trust a large edge, it has none when its price pays for a much larger move than the years will bring."
+    in c.text
+    and means[0.047][1].tolist() == [0, 1, 0],
+)
+worst_of = {}
+for name in (STOCKS, TWENTY, FIVE):
+    worst_of[name] = [
+        100
+        * (
+            np.column_stack([np.ones(len(b)), b / b.mean() * 1.047, call_of(b)])
+            @ SIX[name]
+        ).min()
+        for b in (years, wild)
+    ]
+c.prose(
+    "With <> in options and the rest in savings, no year leaves you less than <>, and this split is the best one if the years get wilder.",
+    SIX[TWENTY][2],
+    min(worst_of[TWENTY]),
+)
+c.prose(
+    "Next to <> in stocks, <> in options leave <> in the worst year, where stocks alone leave <>: the stocks fall as before, and the options are gone as well.",
+    SIX[FIVE][1],
+    SIX[FIVE][2],
+    worst_of[FIVE][0],
+    worst_of[STOCKS][0],
     about=True,
+)
+c.holds(
+    "next to stocks, 5% in options make the worst year worse in both bags: the stocks fall as before, and the options are gone",
+    all(a < b for a, b in zip(worst_of[FIVE], worst_of[STOCKS]))
+    and all(
+        math.isclose(a, SIX[FIVE][1] * b)
+        for a, b in zip(worst_of[FIVE], worst_of[STOCKS])
+    )
+    and "But the insurance covers only the options' own money." in c.text,
+)
+c.holds(
+    "rule 2: winning means that the option pays anything at all, as on 10.2",
+    "*Winning* means that the option pays anything at all." in c.text
+    and "*Winning* means here that the bet pays anything at all." in c.text,
+)
+# the small world of the lab, in dollars
+ends, chances3 = np.array([75, 100, 125]), np.array([0.25, 0.20, 0.55])
+begin = np.array([20, 70, 10])
+c.prose("You start with <> in savings, <> in stocks and <> in options.", *begin)
+have = begin[0] + begin[1] * ends / 100 + begin[2] * np.maximum(ends - 100, 0) / 10
+c.holds(
+    "the lab's world in dollars: $72.50, $90 and $132.50, the factors 0.725, 0.90 and 1.325",
+    np.allclose(have, [72.5, 90, 132.5])
+    and "$20 + 87.50 + 25 = 132.50$ dollars, so the year multiplies your money by 1.325."
+    in c.text
+    and "$20 + 70 + 0 = 90$ dollars, and your factor is 0.90." in c.text
+    and "$20 + 52.50 + 0 = 72.50$ dollars, and your factor is 0.725." in c.text
+    and "At the end of the year it costs \\$75 with a chance of 25%, \\$100 with 20%, or \\$125 with 55%."
+    in c.text
+    and "An option costs \\$10. It pays \\$25 if the fund ends at \\$125, and nothing otherwise."
+    in c.text,
+)
+# the best share of the option in the lab's world, from the three ends and their chances
+grid = np.arange(0, 0.80, 0.0001)
+
+
+def lab_rates(stocks, chances=chances3, price=10.0):
+    """The growth rate at every share of the option on the grid; the rest is in savings, or a loan."""
+    pays = np.maximum(ends - 100, 0) / price
+    factor = (1 - stocks - grid[:, None]) + stocks * ends / 100 + grid[:, None] * pays
+    return np.log(factor) @ chances
+
+
+def top_of(rates):
+    return float(grid[np.argmax(rates)])
+
+
+def below_from(rates):
+    """The first whole percent from which the curve stays below 0."""
+    whole = rates[::100]
+    first = int(np.argmax(whole < 0))
+    assert (whole[first:] < 0).all() and (whole[:first] >= 0).all()
+    return float(grid[::100][first])
+
+
+next_to, alone = lab_rates(0.70), lab_rates(0.0)
+c.prose(
+    "Its top is at <>, and from <> on it is below 0.",
+    top_of(next_to),
+    below_from(next_to),
+    about=True,
+)
+c.prose("(From <> on the lab lends you what is missing.)", 1 - begin[1] / 100)
+c.prose(
+    "So next to <> of stocks, <> in options grow fastest.",
+    begin[1],
+    top_of(next_to),
+    about=True,
+)
+c.prose(
+    "The top moves to <>, and the curve is below 0 from <> on.",
+    top_of(alone),
+    below_from(alone),
+    about=True,
+)
+c.prose(
+    "Next to <> of stocks the option deserves only <>, because the option and the stocks win in the same years.",
+    begin[1],
+    top_of(next_to),
+    about=True,
+)
+c.holds(
+    "the split of 10.5 grows at 0.053, and the lab's curve at 10% agrees",
+    abs(float(chances3 @ np.log(have / 100)) - next_to[1000]) < 1e-12
+    and round(float(next_to[1000]), 3) == 0.053,
+)
+# the warning before the lab: every fact in it, and what it concludes
+lab_edge = float(chances3 @ ends) / 100 - 1
+c.prose(
+    "Stocks gain <> in an average year, where the table had <>.",
+    lab_edge,
+    past / 2,
+)
+even = np.array([0.40, 0.20, 0.40])
+c.prose(
+    "And the option is not dear: with <> each for a rise and a fall, it would pay back just its <> on average.",
+    even[0],
+    float(even @ np.maximum(ends - 100, 0)),
+)
+c.holds(
+    "40% each for a rise and a fall is the lab's world without an edge: the quiet year keeps its 20%, and the fund ends at $100 on average",
+    math.isclose(float(even @ ends), 100)
+    and even[1] == chances3[1]
+    and even[0] == even[2]
+    and math.isclose(even.sum(), 1),
+)
+c.holds(
+    "the fund of the lab falls by a quarter at most, and the page says so",
+    ends.min() == 75
+    and "You know its chances, and how deep the fund can fall: by a quarter." in c.text,
+)
+doubter = np.array([0.306, 0.20, 0.494])  # the same ends, with the table's edge of 4.7%
+dear = 10 / means[0][0]  # as dear as the table's option: $8 for what is worth $5.57
+c.holds(
+    "the lab finds larger shares than rule 5's very few, and less of an edge or a dear option would shrink them",
+    min(top_of(next_to), top_of(alone)) > SIX[FIVE][2] + 0.05
+    and math.isclose(float(doubter @ ends) / 100 - 1, 0.047)
+    and top_of(lab_rates(0.70, doubter)) < top_of(next_to) - 0.05
+    and top_of(lab_rates(0.0, doubter)) < top_of(alone) - 0.05
+    and top_of(lab_rates(0.70, price=dear)) == 0
+    and top_of(lab_rates(0.0, price=dear)) == 0
+    and "This world is kinder than the years of the table." in c.text
+    and 'So the lab finds larger shares for the option than the "none, or very few" of rule 5.'
+    in c.text,
+)
+c.prose(
+    "So after four years your dollar is $0.725 \\times 0.725 \\times 1.325 \\times 0.90 = <>$ dollars, and the option has paid once.",
+    0.725 * 0.725 * 1.325 * 0.90,
+)
+c.prose(
+    "Your chance of winning is $p = <>$, and a winning dollar becomes $o = <>$ dollars, so $f^*(p, o) = (po - 1)/(o - 1) = <>/<> = <>$.",
+    0.55,
+    2.5,
+    0.55 * 2.5 - 1,
+    2.5 - 1,
+    (0.55 * 2.5 - 1) / (2.5 - 1),
+)
+c.holds(
+    "the option alone: the formula's 25% is the top of the lab's curve, below the chance of winning, 55%, and far below it",
+    abs(top_of(alone) - (0.55 * 2.5 - 1) / (2.5 - 1)) < 1e-4
+    and (0.55 * 2.5 - 1) / (2.5 - 1) < 0.55 / 2
+    and "That is below your chance of winning, as rule 2 demands, and far below it."
+    in c.text,
+)
+c.holds(
+    "eighteen slips don't fix the chance of winning either: give or take more than 20 points",
+    1.96 * math.sqrt(13 / 18 * 5 / 18 / 18) > 0.20 and len(won) == 13,
+)
+kit = (REPO / "series/favorable-games/widgets/playkit.js").read_text()
+c.holds(
+    "the lab follows 100 gamblers and you are number 1, as the lab's own caption says",
+    "The lab follows 100 gamblers, and you are gambler number 1." in c.text
+    and "After the rules, a lab plays a small world with a hundred gamblers, and you are one of them."
+    in c.text
+    and "Then a hundred gamblers split their money between savings, stocks and an option, and you are one of them."
+    in c.text
+    and "for each of 100 gamblers" in kit
+    and "for you, gambler number 1" in kit,
+)
+c.holds(
+    "the world with two ends is the one of 10.3, where the letter a is how far the fund can rise or fall",
+    "in the world with two ends a stake $f$ in options and $5f$ in stocks are the same function of $N_n$"
+    in c.text
+    and "in the world with two ends: how many dollars the fund can rise or fall"
+    in c.text,
+)
+
+
+page108 = c.posts[-1].read_text()
+
+
+def box_of(label):
+    """The text of the box with this label on 10.8."""
+    return page108.split("::: {#" + label, 1)[1].split("\n:::\n", 1)[0]
+
+
+c.holds(
+    "10.8 has four closed boxes: one with a line for each of the seven pages so far, and three more",
+    c.posts[-1].parent.name == "favorable-games-press-play-10"
+    and page108.count('collapse="true"') == 4
+    and len(re.findall(r"^\d+\. ", box_of("seven-lines"), re.M)) == len(PAGES) - 1 == 7
+    and "This closed box has one line for each page so far." in page108
+    and "Three more closed boxes: the letters that Part 10 added, a table with six of its random variables, and six things that the table's formulas hide."
+    in page108
+    and "Closed boxes at the end hold Part 10 in seven lines, its letters, and a table of its random variables."
+    in page108,
+)
+c.holds(
+    "the table of 10.8 has six random variables, and the box after it has six things",
+    len(c.table("tbl-rv")) == 6
+    and len(re.findall(r"^- \*\*", box_of("six-things"), re.M)) == 6,
 )
 
 

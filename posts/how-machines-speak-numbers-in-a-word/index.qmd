@@ -1,0 +1,276 @@
+---
+title: "How Machines Learn to Speak, Part 1: How Many Numbers Are in a Word?"
+subtitle: "A recording holds no words and no sounds, only whole numbers. One spoken word takes about ten thousand of them."
+description: "A recording of a voice is a list of whole numbers. We open one real three-second recording, zoom from the sentence to a vowel to single samples, and count: about ten thousand numbers for one word. Then we keep fewer bits per sample, measure the error, and find which sounds suffer most. With a lab, the sums for one second of audio, and the difference between the size of a file and the size of a sound."
+author: "Ravi Kalia"
+date: "2026-12-24"
+order: 1
+categories: [Voice, Deep Learning, Machine Learning]
+image: "./cover.png"
+tags: [text-to-speech, audio, pcm, sampling-rate, bit-depth, waveform]
+jupyter: how-machines-speak-blog
+series-dir: ../../series/how-machines-speak
+bibliography: ../../series/how-machines-speak/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![How Many Numbers Are in a Word?](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import matplotlib.pyplot as plt
+import numpy as np
+
+from hmspeak import audio as A
+from hmspeak import paths
+from hmspeak import plot as hp
+from hmspeak import stft as S
+from hmspeak.clip import LANDMARKS, WORDS
+
+hp.setup()
+
+wav = A.read_wav(paths.CLIP)
+fs, T, pcm = wav.fs, wav.samples, wav.pcm
+
+
+def n(x: float) -> str:
+    """A whole number with thousands separators."""
+    return f"{round(x):,}"
+
+
+master = WORDS[0]
+m_from, m_to = master.samples(fs)
+v_from, v_to = LANDMARKS["vowel"].samples(fs)
+c_from, c_to = LANDMARKS["cycles"].samples(fs)
+p_from, p_to = LANDMARKS["pause"].samples(fs)
+
+# the pitch of the "ee": how often the shape repeats, from the frame's autocorrelation
+f0, strength = S.f0_autocorrelation(A.pcm_to_float(pcm[c_from:c_to]), fs)
+period = fs / f0
+
+# what fewer bits do, measured on three stretches
+q8, q6 = A.requantise(pcm, 8), A.requantise(pcm, 6)
+snr8_master = A.snr_db(pcm[m_from:m_to], q8[m_from:m_to])
+snr8_pause = A.snr_db(pcm[p_from:p_to], q8[p_from:p_to])
+snr8_clip = A.snr_db(pcm, q8)
+snr6_pause = A.snr_db(pcm[p_from:p_to], q6[p_from:p_to])
+pause_peak = int(np.abs(pcm[p_from:p_to].astype(int)).max())
+loud_peak = int(np.abs(pcm.astype(int)).max())
+example_n = c_from
+example_v = int(pcm[example_n])
+
+assert np.all(q6[p_from:p_to] == 0), "at 6 bits the pause is rounded to zero"
+assert 9_000 < m_to - m_from < 11_000
+```
+
+A recording of a voice holds no words and no sounds. It holds whole numbers, about ten thousand of them for one spoken word, and by the end of this page you can open a sound file, find a word in it and count them yourself.
+
+When you press play on a voice message, the phone looks nothing up. It reads a long list of numbers and pushes a loudspeaker back and forth by those amounts. A program that speaks has the same job the other way round: it starts from text, and it has to write that list. So before we ask how a model writes the numbers, we look at what they are.
+
+## One sentence from a cookery book of 1893
+
+The recording that this series follows is three seconds long. Linda Johnson read Marion Harland's *Cookery for Beginners* (1893) aloud for LibriVox, and Keith Ito cut her readings into 13,100 short clips with a checked transcript each: the LJ Speech Dataset [@ito2017ljspeech]. The text and the audio are in the public domain. Our clip is number `LJ020-0104`, and its transcript reads:
+
+> Master these, and do not let them master you.
+
+We ask little of it here: how many numbers it holds, and what they mean. Every later page measures this one file.
+
+**Before you open the lab, guess.** How many numbers does the file spend on the first word, "Master"? A hundred? Ten thousand? A million?
+
+```{ojs}
+//| echo: false
+import {pcmLab} from "../../series/how-machines-speak/widgets/pcmlab.js"
+```
+
+```{ojs}
+//| echo: false
+pcmLab({wav: await FileAttachment("../../series/how-machines-speak/audio/LJ020-0104.wav").url()})
+```
+
+```{=html}
+<noscript><p><em>The lab needs JavaScript. The figure below shows the same recording at the same three zooms, and the Python box under it prints the same counts.</em></p></noscript>
+```
+
+Try three things.
+
+1. **Press *Play the whole clip*, then zoom in.** *One vowel* shows the "ee" of "these": `{python} n(v_to - v_from)` of the recording's numbers, which are called samples. *A few cycles* shows that the vowel is one shape, repeated. *48 samples* shows the single measurements as dots, and the table under the chart lists the first eight as numbers.
+2. **Click the word *Master*.** The lab counts `{python} n(m_to - m_from)` samples, which last `{python} f"{1000 * (m_to - m_from) / fs:.0f}"` milliseconds. That settles the guess: about ten thousand numbers for one word.
+3. **Leave the bits at 8, and compare two stretches.** The lab stores each sample more coarsely, in 8 bits, and measures the error that causes in decibels (dB): at 20 dB the sound is ten times the error, at 0 dB they are equal. With *Master* selected, the sound is `{python} f"{snr8_master:.0f}"` dB above the error that 8 bits cause. Now click *(the pause)*: `{python} f"{snr8_pause:.0f}"` dB, so the error is as large as the sound. Lower the bits to 6, and every sample of the pause becomes zero.
+
+@fig-zoom is the first of those steps as a still picture.
+
+```{python}
+#| label: fig-zoom
+#| fig-cap: "The clip at three zooms. Top: the whole sentence, with the estimated start and end of each word. Middle: the \"ee\" of \"these\", one shape repeated. Bottom: 48 samples of it, one dot per number in the file."
+def draw_zoom(axes, size=None):
+    t = np.arange(T) / fs
+    ax = axes[0]
+    ax.plot(t, pcm, color=hp.INK, lw=0.4)
+    for w in WORDS:
+        ax.text((w.start + w.end) / 2, 1.08 * loud_peak, w.name.strip(",."), ha="center", fontsize=size or 8, color=hp.MUTED)
+    ax.axvspan(v_from / fs, v_to / fs, color=hp.TEXT, alpha=0.18, lw=0)
+    ax.set_xlim(0, T / fs)
+    ax.set_xlabel("seconds")
+    ax = axes[1]
+    ax.plot(1000 * t[v_from:v_to], pcm[v_from:v_to], color=hp.INK, lw=0.8)
+    ax.axvspan(1000 * c_from / fs, 1000 * (c_from + 48) / fs, color=hp.TEXT, alpha=0.18, lw=0)
+    ax.set_xlim(1000 * v_from / fs, 1000 * v_to / fs)
+    ax.set_xlabel("milliseconds")
+    ax = axes[2]
+    k = np.arange(c_from, c_from + 48)
+    ax.plot(k, pcm[k], color=hp.INK, lw=0.6, alpha=0.5)
+    ax.plot(k, pcm[k], "o", color=hp.INK, ms=3.5)
+    ax.set_xlim(k[0] - 0.5, k[-1] + 0.5)
+    ax.set_xlabel("sample number")
+    for ax in axes:
+        ax.axhline(0, color=hp.RULE, lw=0.8, zorder=0)
+        ax.set_ylabel("sample value")
+
+
+fig, axes = plt.subplots(3, 1, figsize=(7.4, 5.6))
+draw_zoom(axes)
+fig.tight_layout()
+plt.show()
+```
+
+## A microphone measures air pressure, 22,050 times a second
+
+Speech is air pressure that rises and falls. A microphone turns the pressure at one point into a voltage, and a converter measures that voltage at a steady rate. The rate is the **sampling rate**, written $f_s$, and each measurement is a **sample**. This file has $f_s = 22{,}050$ samples a second.
+
+We write the samples $y[0], y[1], \dots, y[T-1]$, so $T$ is how many there are. Sample $n$ was taken $n / f_s$ seconds after the start, and the clip lasts $T / f_s$ seconds. Here $T$ is `{python} n(T)`, so the clip lasts `{python} n(T)` ÷ 22,050 = `{python} f"{T / fs:.3f}"` seconds. The word "Master" runs from about `{python} f"{master.start:.3f}"` s to about `{python} f"{master.end:.3f}"` s. That is `{python} f"{master.end - master.start:.3f}"` × 22,050, or `{python} n(m_to - m_from)` samples.
+
+A file may hold several lists side by side, and each list is a **channel**. Our file has one, which is called mono.
+
+## Each sample is a whole number that fits in 16 bits
+
+The converter does not store the voltage exactly. It rounds it to the nearest of $2^{16} = 65{,}536$ levels, numbered from −32,768 to 32,767, and stores the number of the level. Sixteen is the file's **bit depth**. The scheme is called 16-bit PCM, for pulse-code modulation. The size of a sample is its **amplitude**. In this clip the loudest sample is `{python} n(loud_peak)` away from zero, and in the pause after the comma no sample is more than `{python} n(pause_peak)` away.
+
+Programs that learn from audio divide every sample by 32,768, so that all values lie between −1 and 1:
+
+$$
+y_{\text{float}}[n] = \frac{y[n]}{32{,}768}.
+$$
+
+Sample `{python} n(example_n)` of our clip is `{python} n(example_v)`, which becomes `{python} n(example_v)` ÷ 32,768 = `{python} f"{example_v / 32768:.5f}"`.
+
+Fewer bits mean fewer levels and larger rounding errors. At 8 bits there are 256 levels, 256 of the file's levels apart, so a sample can move by up to 128. That error has the same size in a loud vowel and in a quiet pause. A vowel that swings by 20,000 hides it. A pause that swings by `{python} n(pause_peak)` does not, and this is what step 3 of the lab measured.
+
+## One second of audio, counted
+
+Keep one made-up case in mind for the whole series: one second of mono audio at 24,000 samples a second and 16 bits. It is not our file's rate. Many current models write 24,000 samples a second, and a round number is easier to carry from page to page.
+
+| What is counted | The sum | Result |
+|---|---|---:|
+| **Samples**: one channel, one second | 24,000 × 1 | 24,000 |
+| **Bytes of samples**: 16 bits is 2 bytes | 24,000 × 2 | 48,000 |
+| **A WAV file**: the samples after a 44-byte header that says how to read them | 48,000 + 44 | 48,044 |
+
+: The series' toy second. {#tbl-second .table-responsive}
+
+Our real file obeys the same sum: `{python} n(T)` × 2 = `{python} n(wav.payload_bytes)` bytes of samples, and `{python} n(wav.file_bytes)` bytes in all.
+
+## The sampling rate is not the pitch
+
+It is easy to read "22,050 Hz" and think of a very high note. But the sampling rate only says how often the microphone was read. The pitch of a voice is how often the *shape* of the waveform comes round again.
+
+Choose *A few cycles* in the lab and count the peaks. In the "ee" of "these" one cycle takes about `{python} f"{period:.0f}"` samples, which is `{python} f"{1000 * period / fs:.1f}"` milliseconds, so the shape comes round about `{python} f"{f0:.0f}"` times a second. Record the same voice at 24,000 samples a second, and one cycle takes about `{python} f"{24000 / f0:.0f}"` samples. The cycle still lasts `{python} f"{1000 * period / fs:.1f}"` milliseconds, so the pitch has not moved.
+
+::: {.callout-note collapse="true"}
+## The same counts in Python
+
+The standard library reads the file, and NumPy does the arithmetic. `hmspeak` is the small package that this series shares; `read_wav` and `requantise` are a dozen lines each.
+
+```{python}
+#| code-fold: false
+from hmspeak.audio import pcm_to_float, read_wav, requantise, snr_db
+from hmspeak.paths import CLIP
+
+wav = read_wav(CLIP)  # whole numbers, exactly as the file holds them
+print(f"{wav.fs:,} samples a second, {wav.bits} bits, {wav.channels} channel")
+print(f"{wav.samples:,} samples = {wav.seconds:.3f} s")
+print(f"{wav.payload_bytes:,} bytes of samples + {wav.header_bytes} of header = {wav.file_bytes:,}")
+print("first eight samples:", wav.pcm[:8].tolist())
+print("as fractions:      ", pcm_to_float(wav.pcm[:8]).round(5).tolist())
+
+kept = requantise(wav.pcm, 8)  # every sample moved to the nearest of 256 levels
+print(f"at 8 bits the whole clip is {snr_db(wav.pcm, kept):.1f} dB above the error")
+```
+:::
+
+::: {.callout-note collapse="true"}
+## The size of a file is not the size of the sound
+
+LibriVox first gave out Linda Johnson's readings as MP3 files of 128,000 bits a second [@ito2017ljspeech]. That is 16,000 bytes for a second of sound, where one second of our WAV file takes 44,100. A decoder turns those 16,000 bytes back into 22,050 samples before anybody hears them, and a model only ever meets the samples. Inside a model each sample is usually a 32-bit fraction, so our reference second takes 24,000 × 4 = 96,000 bytes of memory, twice its WAV file.
+:::
+
+::: {.callout-note collapse="true"}
+## Why each bit is worth about 6 dB
+
+Take away one bit, and the levels are twice as far apart. The rounding error is spread evenly over one step, so it doubles too. A decibel count of an amplitude ratio is 20 times its logarithm to base ten, and $20 \log_{10} 2 = 6.02$. So every bit that we drop brings the error 6 dB closer to the sound.
+
+For a pure tone that fills the whole range, the rule of thumb is $6.02\,b + 1.76$ dB at $b$ bits [@oppenheim2010discrete], which is 49.9 dB at 8 bits. Our clip measures `{python} f"{snr8_clip:.1f}"` dB at 8 bits. Speech is far quieter than a tone at full blast: most of its samples are small, and the error does not shrink with them.
+
+Check it in the lab. Between 12 bits and 8 bits the whole-clip tile falls by about 24 dB, 6 for each bit.
+:::
+
+::: {.callout-note collapse="true"}
+## What is in the 44 bytes of header
+
+A WAV file opens with a few labelled fields, and a program has to read them before it can make sense of the samples. For our clip they say: the letters `RIFF`, the length of the file, the letters `WAVE`; a block named `fmt ` that says the format is PCM, with 1 channel, 22,050 samples a second, 44,100 bytes a second, 2 bytes for each step in time and 16 bits a sample; and a block named `data` with its length, `{python} n(wav.payload_bytes)` bytes. The samples follow, lowest byte first.
+
+Nothing in the header says what was spoken, or by whom. That information has to come from somewhere else, and [Part 3](../how-machines-speak-where-labels-come-from/) is about where.
+:::
+
+::: {.callout-tip}
+## Try it yourself
+
+1. A podcast is recorded in stereo at 48,000 samples a second and 24 bits. How many bytes of samples does one minute take?
+2. A sample in a 16-bit file is −8,192. What fraction does a model see?
+3. At 4 bits, how far apart are the levels on the file's scale, and how far can a sample move?
+4. Your friend says: "This clip was recorded at 22,050 Hz, so the voice must be very high." What do you answer?
+:::
+
+::: {.callout-note collapse="true"}
+## Answers
+
+1. One minute is 60 × 48,000 = 2,880,000 samples in each channel, and 5,760,000 in both. Each takes 3 bytes, so the samples take 17,280,000 bytes, about 17 megabytes.
+2. −8,192 ÷ 32,768 = −0.25.
+3. There are $2^4 = 16$ levels, and they are $2^{16-4} = 4{,}096$ apart. A sample moves to the nearest one, so it can move by up to 2,048. Set the lab to 4 bits and *48 samples* to see the grid.
+4. 22,050 is how many times a second the microphone was read. The pitch is how often the shape of the wave repeats, and in the "ee" of "these" that is about `{python} f"{f0:.0f}"` times a second.
+:::
+
+## What the count leaves us with
+
+Our sentence has 45 characters, and the file spends `{python} n(T)` numbers on it: about `{python} n(T / 45)` for every character. A model that speaks has to write all of them, and each has to agree with its neighbours, or we hear a click.
+
+That is a hard target to aim at directly. So most systems aim at something smaller first: a picture of the sound with far fewer numbers, in which a vowel looks like a vowel wherever it starts. [Part 2](../how-machines-speak-waveform-to-image/) builds that picture from these same samples.
+
+A recording is a list of numbers, thousands of them for every word, and a model that speaks has to write each one.
+
+{{< series-nav bottom >}}
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| include: false
+# Cover: the claim of this page. One recording at three zooms, down to the single numbers.
+fig, axes = plt.subplots(3, 1, figsize=(1200 / 140, 630 / 140))
+draw_zoom(axes, size=8)
+fig.suptitle(f"One sentence, {T:,} numbers: about ten thousand for one word", fontsize=13, fontweight="bold")
+fig.tight_layout()
+hp.save_cover(fig, ".")
+```

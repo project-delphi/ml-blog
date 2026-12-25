@@ -16,7 +16,9 @@ number-sections: true
 
 ![A handwritten zero and eight with the four centre patches of the eight hidden.](./scans.png)
 
-Cover the middle of a handwritten 8. Can a network learn to predict the missing strokes without being told the digit? Does predicting hidden regions help us recognise the digit?
+Cover the middle of a handwritten zero. Can a neural network predict how another network will describe the missing square? We will check its answer one number at a time.
+
+The output has shape $4\times16$ for one image. Its rows correspond to four hidden patches. Its columns are learned measurements. A separate test asks whether those measurements help us identify digits.
 
 [Part 1](part-1-intuition.qmd) chose the features by hand. Here the **Joint Embedding Predictive Architecture** (JEPA) learns them.
 
@@ -31,6 +33,23 @@ Divide an $8\times8$ image into a $4\times4$ grid of patches. Hide a contiguous 
 3. The **predictor** gets the summary and four requests. Each request $z_j=m+p_j$ combines a learned placeholder $m$ (the **mask token**) with a vector $p_j$ for location $j$. This extra input, sometimes called a latent variable $z$, specifies *where* to predict. It contains no hidden pixels.
 
 Number the patches 0 to 15 and the nine possible block positions 1 to 9, both in row order. Position 5 hides patches 5, 6, 9 and 10. Position 1 hides 0, 1, 4 and 5. Without location information the predictor would get four identical inputs.
+
+## The neural network for one image
+
+Start with the [two-neuron example](part-1b-neural-network.qmd) if matrix derivatives are new. Here we reuse each neuron's weights at many locations. This is a **convolution**.
+
+- **First layer.** Lay out the four pixels of one patch as a column $x$. Compute $a=\mathrm{GELU}(Fx+b)$ with $F$ of shape $24\times4$. Each of the 24 rows is a filter. GELU is a smooth function that reduces the effect of negative inputs. We now have 24 values at each of 16 locations.
+- **Second layer.** Gather a $3\times3$ neighbourhood of those locations. Its $9\times24=216$ entries go through a $16\times216$ matrix plus a bias. Use zeros outside the grid. The result is a $4\times4$ grid of 16-number vectors.
+- **Predictor.** Zero the four hidden output slots. Join all 16 slots into a 256-number column $c$. Append a 16-number location request $z_j$ to get $q_j$. Two more learned matrices produce one answer.
+
+$$
+\begin{aligned}
+h_j &= \mathrm{GELU}(W_1q_j+b_1),\\
+\hat y_j &= W_2 h_j+b_2.
+\end{aligned}
+$$
+
+$W_1$ has shape $64\times272$ and $W_2$ has shape $16\times64$. Reuse them at all four requested positions. Each bias adds one learned offset per output. The original I-JEPA uses transformers, which learn how strongly patches should interact. Our small model uses fixed neighbourhoods in its encoders.
 
 ## One update
 
@@ -136,7 +155,7 @@ A reader that memorises handwriting could misread a new customer's cheque. We ke
 
 Each pixel counts up to 16 ink marks. Dividing by 16 puts brightness in $[0,1]$. `B` counts images, `D` features per patch.
 
-Our small **convolution** slides a filter over the image and computes a weighted sum in each window. A stride of 2 moves it two pixels. `GELU` bends the result so the next filter can learn nonlinear rules. We save the initial weights for comparison. Adam adjusts the trainable weights using gradients.
+In PyTorch, `Conv2d` implements the shared filters and `Linear` computes a matrix product plus a bias. A stride of 2 moves the first filter two pixels at a time. Adam uses gradients to set the size and direction of weight updates.
 
 ```{python}
 import copy
@@ -208,7 +227,13 @@ The second filter mixes neighbouring patches. Masking only the output vectors wo
 
 ### Loss and updates
 
-Average the squared errors of shape $(B,4,D)$ for squared $L_2$ per coordinate. Replacing `.square()` with `.abs()` gives mean $L_1$ error.
+For image $i$, requested patch $j$ and feature $k$, the prediction and standardised target give one error. Training averages over all $64\times4\times16=4096$ entries per batch.
+
+$$
+L=\frac{1}{4BD}\sum_{i,j,k}(\hat y_{ijk}-y_{ijk})^2.
+$$
+
+Only the context filters, predictor, mask token and position table receive gradients. No extra penalty appears in this loss. Replacing `.square()` with `.abs()` gives mean absolute error.
 
 PyTorch records operations for automatic differentiation. `detach()` cuts the path back to the target. `backward()` computes the remaining gradients. `no_grad()` keeps the EMA update outside the calculation.
 
@@ -255,8 +280,13 @@ def publish(**values):
     for name, value in values.items():
         print(f'<script type="application/json" id="jepa-{name}">{json.dumps(value)}</script>')
 
-publish(inkGrid=data["test"][:10, :64].tolist(),
-               patchErrors=scores[:, :10].tolist())
+with torch.no_grad():
+    pairs = [task(test[:10], r, c, ref) for r in range(3) for c in range(3)]
+    preds, answers = [torch.stack(xs) for xs in zip(*pairs)]  # two (9,10,4,16)
+    assert torch.allclose((preds-answers).square().mean(-1), scores[:, :10], atol=1e-5)
+publish(patchVectors=[preds.tolist(), answers.tolist()],
+        inkGrid=data["test"][:10, :64].tolist(),
+        patchErrors=scores[:, :10].tolist())
 ```
 
 []{#play-mask}
@@ -267,8 +297,9 @@ publish(inkGrid=data["test"][:10, :64].tolist(),
   const {frame,slider,el,svg,h,stat} = window.WK
   const inkGrid=window.WK.data("jepa-inkGrid")
   const patchErrors=window.WK.data("jepa-patchErrors")
+  const [guesses,targets]=window.WK.data("jepa-patchVectors")
   const f=frame({title:"Move the missing block",
-    note:"Choose a position with the slider or tap the context image. Each number is the measured mean squared error for one hidden patch. Stronger shading means larger error."})
+    note:"Choose a position with the slider or tap the context image. The selected patch has an outline. Each number in the grid is the mean squared error for one hidden patch. Stronger shading means larger error."})
   const digit=slider({label:"Test digit",min:0,max:9,step:1,value:0,oninput:draw})
   const pos=slider({label:"Block position",min:1,max:9,step:1,value:5,oninput:draw})
   f.controls.append(digit.root,pos.root)
@@ -276,7 +307,12 @@ publish(inkGrid=data["test"][:10, :64].tolist(),
   const input=svg(160,160,{"aria-label":"Visible ink with the selected square hidden",style:{cursor:"pointer"}})
   const grid=svg(160,160,{"aria-label":"Complete scan with hidden patch errors"})
   board.append(el("div",{},el("strong",{text:"Context"}),input),el("div",{},el("strong",{text:"Patch errors"}),grid))
-  f.body.append(board)
+  const slot=slider({label:"Hidden patch in reading order",min:1,max:4,step:1,value:1,oninput:draw})
+  const feature=slider({label:"Feature number",min:1,max:16,step:1,value:1,oninput:draw})
+  const vectors=svg(370,204,{"aria-label":"Predictions and targets for the 16 features of one hidden patch"})
+  Object.assign(vectors.style,{display:"block",maxWidth:"32rem",margin:"auto"})
+  const calc=el("div",{"aria-live":"polite",style:{textAlign:"center"}})
+  f.body.append(board,slot.root,feature.root,vectors,calc)
   const ids=stat({label:"Requested positions"}),mean=stat({label:"Mean error"})
   f.stats.append(ids.root,mean.root)
   input.addEventListener("click",e=>{
@@ -300,6 +336,25 @@ publish(inkGrid=data["test"][:10, :64].tolist(),
         }
       }
     }
+    const n=slot.get()-1,k=feature.get()-1,idx=patches[n]
+    grid.append(h("rect",{x:40*(idx%4)+1,y:40*Math.floor(idx/4)+1,width:38,height:38,fill:"none",stroke:"c1","stroke-width":2}))
+    const a=guesses[p][d][n],b=targets[p][d][n],limit=Math.max(1,...a.map(Math.abs),...b.map(Math.abs))
+    const label=(x,y,text,fill="ink")=>h("text",{x,y,text,fill,"font-size":14,"text-anchor":"middle"})
+    vectors.replaceChildren(label(115,16,"● Guess","c1"),label(254,16,"■ Target","c2"),
+      h("rect",{x:34+21*k,y:27,width:20,height:150,fill:"muted",opacity:.14}))
+    for(const sign of [-1,0,1]){
+      const y=102-sign*70
+      vectors.append(h("line",{x1:34,x2:370,y1:y,y2:y,stroke:sign?"rule":"muted"}),label(14,y+5,(sign*limit).toFixed(1)))
+    }
+    a.forEach((v,i)=>{
+      const x=44+21*i,y=102-70*v/limit,t=102-70*b[i]/limit
+      vectors.append(h("line",{x1:x-2,x2:x+2,y1:y,y2:t,stroke:"muted"}),
+        h("circle",{cx:x-2,cy:y,r:4,fill:"c1"}),h("rect",{x:x-2,y:t-4,width:8,height:8,fill:"c2"}),
+        label(x,197,i+1))
+    })
+    calc.replaceChildren(el("strong",{text:"Patch "+idx+" · feature "+(k+1)}),
+      el("div",{text:"("+a[k].toFixed(4)+" − ("+b[k].toFixed(4)+"))² ≈ "+((a[k]-b[k])**2).toFixed(3)}),
+      el("div",{text:"Mean of 16 squares = "+error[n].toFixed(3)}))
     ids.set(patches.join(" · "))
     mean.set((error.reduce((a,b)=>a+b,0)/4).toFixed(3))
   }
@@ -308,7 +363,23 @@ publish(inkGrid=data["test"][:10, :64].tolist(),
 }
 ```
 
-For the zero, move from position 5 to 1. The error drops from about 0.62 to 0.28. The corner contains more predictable blank space.
+Start with the zero at block position 5. The first feature of patch 5 contributes $(-0.4314+1.2009)^2\approx0.592$. The 16 squared errors average to 0.562. The four patch errors average to 0.619. The plot pairs each guess with its target. Change the patch or feature to check a different term.
+
+Move from position 5 to 1. The error drops from about 0.62 to 0.28. The corner contains more predictable blank space.
+
+## A check for collapse {#spread}
+
+Hold patch 5 fixed. Do different scans still give different **raw encoder outputs**? Compare the untouched network with the trained one before applying any target normalisation.
+
+```{python}
+with torch.no_grad():
+    for net in (before, context):
+        H = encode(net, test)[:, 5]                   # (1797,16)
+        C = torch.cov(H.T)                            # (16,16)
+        print(H.std(0).mean().item(), torch.linalg.matrix_rank(C).item())
+```
+
+Mean feature standard deviation rises from 0.044 to 0.349. Both covariance matrices have rank 16, meaning 16 linearly independent directions vary in this sample. The random encoder passes too. This rules out exact collapse here but says little about recognition. [Part 2B](part-2b-regularization.qmd) explains how to read this test.
 
 ## Does it help recognition?
 
@@ -404,7 +475,7 @@ plt.show()
 CIFAR-10 has $32\times32$ colour images. With three input channels and $4\times4$ patches we get $8\times8=64$ locations. The position table needs 64 rows and the predictor needs $65D$ inputs. The flattening step makes that growth expensive.
 :::
 
-[Part 3](part-3-collapse-and-vjepa.qmd) tests whether a video model uses the order of events.
+[Try regularising the encoder](part-2b-regularization.qmd). [Part 3](part-3-collapse-and-vjepa.qmd) tests whether a video model uses the order of events.
 
 Mask. Predict. Shuffle. Check. Change. Tasks. Check. Again.
 

@@ -1,0 +1,212 @@
+---
+title: "One JEPA Update by Hand"
+subtitle: "JEPA, Part 1B · Four pixels, three networks and one derivative at a time"
+description: "Change a hidden pixel and watch which network sees it. Multiply the matrices, compute the loss and update the weights."
+author: "Ravi Kalia"
+date: "2026-12-24"
+categories: [machine-learning, jepa, deep-learning]
+image: "./network.png"
+jupyter: jepa-series-blog
+format: html
+code-fold: false
+toc: true
+number-sections: true
+---
+
+![Two rows of pixels pass through separate encoders. A predictor turns the visible row's features into a guess for the hidden row.](./network.png)
+
+How does a wrong guess about a hidden stroke change the weights of a neural network? We can follow one training example using three $2\times2$ matrices.
+
+[Series guide](index.qmd) · [Try the network](#play-network) · [Train on handwriting](part-2-jepa-from-scratch.qmd)
+
+## One training example
+
+Draw a synthetic corner with three inked pixels. A 1 means ink, a 0 means paper. Pretend the bottom row of the scan is missing.
+
+$$
+X=\begin{bmatrix}1&0\\1&1\end{bmatrix}.
+$$
+
+We have two copies of the scan. One lets us make a prediction. The intact copy lets us check it. This is **self-supervision**. We never supply the word “corner”.
+
+- **Input to the student.** Read the top row as a column $u=(1,0)^\top$.
+- **Input to the teacher.** Read the bottom row as $v=(1,1)^\top$. Our tiny teacher processes rows independently, so we can skip computing the unused top row.
+- **Output.** Predict two measurements of the bottom row. We always hide the bottom, so the predictor already knows which location to answer for.
+
+## The neural network
+
+One neuron computes a weighted sum and applies a function. Use $R(s)=\max(0,s)$, called **ReLU**. It keeps positive values and clips negative values to zero. Apply it to vectors one entry at a time.
+
+In [Part 1A](part-1a-linear-jepa.qmd) we stored examples as rows to work with a whole dataset. Here each input is a column, so its weights multiply it from the left.
+
+Stack two neurons' weights into the rows of a matrix. We start the student encoder $A$ and teacher encoder $\bar A$ with identical weights. We omit the usual additive constants, called biases.
+
+$$
+A=\bar A=\begin{bmatrix}1&-1\\1&1\end{bmatrix}.
+$$
+
+The first neuron measures how much darker the left side is, keeping only positive differences. The second counts ink. We chose these starting weights so we can explain the numbers. Training can change both measurements.
+
+1. **Context encoder.** $c=R(Au)=(1,1)^\top$.
+2. **Target encoder.** $t=R(\bar A v)=(0,2)^\top$.
+3. **Predictor.** A second layer on the student side mixes the two features.
+
+$$
+\hat t=Pc=
+\begin{bmatrix}0.5&0.5\\0&1\end{bmatrix}
+\begin{bmatrix}1\\1\end{bmatrix}
+=\begin{bmatrix}1\\1\end{bmatrix}.
+$$
+
+The guess says the bottom row has one more inked pixel on the left and one inked pixel in total. The teacher counted two and found no imbalance.
+
+## From two errors to one loss
+
+Subtract in feature space. One error is positive, the other negative. Squaring stops them cancelling.
+
+$$
+\begin{aligned}
+e&=\hat t-t=(1,-1)^\top,\\
+L&=\tfrac12 e^\top e=(1^2+(-1)^2)/2=1.
+\end{aligned}
+$$
+
+This is the **mean squared error** for two coordinates. A Joint Embedding Predictive Architecture (JEPA) compares the guess with the teacher's features. Comparing with $v$ would train a pixel predictor.
+
+[]{#play-network}
+
+```{ojs}
+//| echo: false
+{
+  const {frame,slider,toggle,svg,h,stat,el}=window.WK
+  const f=frame({title:"Follow one example",
+    note:"The teacher stays fixed during this step. Every setting starts from the original weights."})
+  const bottom=toggle({label:"Hidden row",options:[
+    {label:"1 1",value:0},{label:"0 1",value:1},{label:"1 0",value:2}],value:0,onchange:draw})
+  const rate=slider({label:"Step size η",min:0,max:1.5,step:0.05,value:0.25,oninput:draw})
+  f.controls.append(bottom.root,rate.root)
+  const plot=svg(380,310,{"aria-label":"Student and teacher routes from pixels to prediction error"})
+  Object.assign(plot.style,{display:"block",margin:"auto",maxWidth:"30rem"})
+  const update=el("div",{"aria-live":"polite",style:{textAlign:"center"}})
+  f.body.append(plot,update)
+  const metrics=["Original loss","After one step"].map(label=>stat({label}))
+  f.stats.append(...metrics.map(m=>m.root))
+  function draw(){
+    const [l,r]=[[1,1],[0,1],[1,0]][bottom.get()]
+    const target=[Math.max(0,l-r),l+r],e=target.map(v=>1-v),eta=rate.get()
+    const grad=[e[0]/2,e[0]/2+e[1]]
+    const c=grad.map(g=>Math.max(0,1-eta*g))
+    const pred=[(.5-eta*e[0])*(c[0]+c[1]),c[1]-eta*e[1]*(c[0]+c[1])]
+    const loss=v=>(v[0]**2+v[1]**2)/2
+    const pair=v=>"("+v.map(n=>+n.toFixed(3)).join(", ")+")"
+    const text=(x,y,s,bold=false)=>h("text",{x,y,text:s,"text-anchor":"middle",fill:"ink",
+      "font-size":16,"font-weight":bold?700:400})
+    plot.replaceChildren()
+    function box(x,y,title,value,color){
+      plot.append(h("rect",{x:x-83,y,width:166,height:54,rx:7,stroke:color,fill:color,"fill-opacity":.09}),
+        text(x,y+21,title,true),text(x,y+43,value))
+    }
+    function arrow(x,y){
+      plot.append(h("path",{d:"M"+x+" "+y+"v22m-5 -6l5 6 5 -6",fill:"none",stroke:"muted","stroke-width":2}))
+    }
+    for(const [x,label,pixels] of [[95,"Visible row",[1,0]],[285,"Hidden row",[l,r]]]){
+      plot.append(text(x,18,label,true))
+      pixels.forEach((p,j)=>plot.append(h("rect",{x:x-39+40*j,y:27,width:38,height:32,fill:p?"ink":"paper",stroke:"muted"}),
+        h("text",{x:x-20+40*j,y:49,text:String(p),fill:p?"paper":"ink","font-size":16,"text-anchor":"middle"})))
+      arrow(x,64)
+    }
+    box(95,92,"Context · R(Au)","(1, 1)","c1")
+    box(285,92,"Target · R(Āv)",pair(target),"c2")
+    arrow(95,150)
+    box(95,178,"Predictor · Pc","(1, 1)","c1")
+    plot.append(text(285,180,"Hold fixed"),text(285,205,"No gradient"))
+    arrow(95,236)
+    arrow(285,236)
+    plot.append(text(190,277,"Guess − target = "+pair(e),true),text(190,300,"Mean squared error = "+loss(e)))
+    update.textContent="After the step, context = "+pair(c)+" and guess = "+pair(pred)+"."
+    metrics[0].set(loss(e).toFixed(3))
+    metrics[1].set(loss(pred.map((p,i)=>p-target[i])).toFixed(3))
+  }
+  draw()
+  return f.root
+}
+```
+
+::: {.callout-tip title="Intuition check"}
+Switch the hidden row to **0 1**. The teacher sees one inked pixel. The original guess stays $(1,1)$ because the student never saw that change. The updated guess can change because the loss used the answer.
+
+Try **1 0**. Both errors vanish, so neither student matrix changes. Restore **1 1** and a step size of 0.25.
+:::
+
+## Backpropagation through two layers
+
+A **gradient** lists how the loss changes with each weight. Start at the output and apply the chain rule backwards. The derivative of $e_i^2/2$ with respect to $\hat t_i$ is $e_i$.
+
+### Predictor
+
+Changing $P_{ij}$ changes guess $i$ at rate $c_j$. Multiply by its error to get $e_i c_j$. A column times a row collects all four products. This is an **outer product**.
+
+$$
+\nabla_P L=ec^\top=
+\begin{bmatrix}1&1\\-1&-1\end{bmatrix}.
+$$
+
+### Context encoder
+
+Multiply each output error by its connection to the context feature. Only the first output uses feature 1. Both use feature 2.
+
+$$
+\begin{aligned}
+\partial L/\partial c_1&=0.5(1)+0(-1)=0.5,\\
+\partial L/\partial c_2&=0.5(1)+1(-1)=-0.5.
+\end{aligned}
+$$
+
+These are the two entries of $P^\top e$. The transpose turns each column of connections into a row for the dot product.
+
+Both inputs to ReLU are positive, so its derivative is 1 here. Another outer product gives
+
+$$
+\nabla_A L=(P^\top e)u^\top
+=\begin{bmatrix}0.5&0\\-0.5&0\end{bmatrix}.
+$$
+
+The second column receives zero gradient because $u_2=0$. We deliberately stop differentiation through $t$. Otherwise the teacher could also change its answer to match the guess.
+
+### One gradient step
+
+Subtract each gradient times the step size $\eta=0.25$. Compute both gradients **before** changing either matrix.
+
+```{python}
+import numpy as np
+
+u, v = np.array([1., 0.]), np.array([1., 1.])  # two (2,)
+A = np.array([[1., -1.], [1., 1.]])           # (2,2)
+teacher = A.copy()                            # (2,2)
+P = np.array([[0.5, 0.5], [0., 1.]])          # (2,2)
+c = np.maximum(A @ u, 0)                      # (2,)
+t = np.maximum(teacher @ v, 0)                # (2,)
+e = P @ c - t                                 # (2,)
+dP = np.outer(e, c)                           # (2,2)
+dc = P.T @ e                                  # (2,)
+dA = np.outer(dc * (A @ u > 0), u)            # (2,2)
+P -= 0.25 * dP                                # (2,2)
+A -= 0.25 * dA                                # (2,2)
+guess = P @ np.maximum(A @ u, 0)              # (2,)
+print(A, P, guess, np.mean((guess - t)**2))    # two matrices, vector, scalar
+teacher = 0.9 * teacher + 0.1 * A             # (2,2)
+```
+
+The new guess is $(0.5,1.625)$. Its loss against the original teacher falls to $0.1953125$. Only then do we move the teacher 10% towards the new encoder. The next example uses that updated teacher.
+
+::: {.callout-warning title="A smaller training loss"}
+Set the step size to 1.5 with **1 1** hidden. The update overshoots. Even a good step on one corner tells us little about other drawings. If the next top row looks identical but the bottom differs, the student must make the same guess.
+:::
+
+[Part 2](part-2-jepa-from-scratch.qmd) replaces the two hand-set neurons with filters learned on handwriting. [Part 2B](part-2b-regularization.qmd) asks what happens if both encoders forget the drawing.
+
+Hide. Encode. Predict. Subtract. Differentiate. Update. Then. Average.
+
+## References
+
+- Assran et al. (2023), [Image JEPA](https://arxiv.org/abs/2301.08243).
