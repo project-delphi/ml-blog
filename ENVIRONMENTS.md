@@ -636,6 +636,25 @@ $py src/latency.py                                      # best on a quiet machin
 - **Rerun one model at a time.** Each script writes one file per model, so a new version
   of one package does not disturb the others.
 
+## The ensembles post trains its models outside the render
+
+`bagging-blending-stacking-moe` uses `.venv-ensembles` (kernel `ensembles-blog`, Python
+3.12). A render only counts mistakes in `cache/` and prints functions from
+`src/ensembles.py`, so it takes seconds. Three scripts write what it reads:
+
+```bash
+cd posts/bagging-blending-stacking-moe
+py=../../.venv-ensembles/bin/python
+$py src/fetch_data.py                          # MNIST and Fashion-MNIST from OpenML
+caffeinate -i $py src/run_experiments.py       # over an hour; resumes if stopped
+$py src/draw_diagrams.py                       # the four diagrams
+```
+
+- **Finished pieces stay in `data/parts/`**, one file per step, data set and seed, and
+  git ignores them. Delete a piece to train it again, or the folder to start over.
+- **Quarto hashes `index.qmd` alone**, so a change to `cache/`, `src/ensembles.py` or
+  `figures/` re-executes nothing. Run `make render-post` after one.
+
 ## The How Machines Learn to Speak posts share one venv and one package
 
 The eleven parts (`how-machines-speak-*`) pin the kernel **`how-machines-speak-blog`**

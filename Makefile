@@ -49,7 +49,7 @@ kernels-stub: install
 	          replearn-blog contrasting-clusters-blog stock-pairs-blog categorical-blog \
 	          binary-classifiers-blog variable-encoding-blog favorable-games-blog \
 	          ripleys-k-blog tabular-fm-blog jepa-series-blog bayesian-shrinkage-blog world-models-series-blog \
-	          bayes-pays-blog bma-blog \
+	          bayes-pays-blog bma-blog ensembles-blog \
 	          how-machines-speak-blog blog-base; do \
 	  if .venv/bin/python -c "import sys;from jupyter_client.kernelspec import KernelSpecManager as K;sys.exit(0 if '$$k' in K().find_kernel_specs() else 1)"; then \
 	    echo "kept     $$k (already registered)"; \
