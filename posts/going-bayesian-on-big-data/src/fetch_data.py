@@ -71,15 +71,15 @@ SOURCES = {  # name: address and SHA-256
 def download():
     for name, (address, digest) in SOURCES.items():
         path = DATA / name
-        if not path.exists():
+        file = path if path.exists() else DATA / f"{name}.part"
+        if file != path:
             print("downloading", name, flush=True)
-            part = path.with_suffix(".part")
-            urllib.request.urlretrieve(address, part)
-            part.rename(path)
-        with path.open("rb") as f:
+            urllib.request.urlretrieve(address, file)
+        with file.open("rb") as f:
             found = hashlib.file_digest(f, "sha256").hexdigest()
         if found != digest:
-            raise SystemExit(f"{name}: not the file this post was built on ({found})")
+            raise SystemExit(f"{file}: not the file this post was built on ({found})")
+        file.rename(path)  # only now, so that a bad download is fetched again
 
 
 def films():

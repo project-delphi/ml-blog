@@ -89,9 +89,7 @@ def flight_round(d, month):
     offered = later_n > 0
     choices = np.bincount(route, offered)[route]  # flights to choose from on the route
     block = np.where(offered & (choices > 1), route, -1)
-    busy = np.bincount(route, later_n)[route].astype(
-        float
-    )  # weight by the route's traffic
+    busy = np.bincount(route, later_n)[route].astype(float)  # the route's traffic
     names = known.index.to_frame(index=False)
     r = Round(names, n, yes / n, later, later_n, block, busy, busy, -1)
     near = hour.loc[known.index].to_numpy(int) - 5  # 5 am is 0
@@ -125,9 +123,7 @@ def headline_round(d, half):
     typical, share, own, before = by_story(story, y, m)
     _, _, later, after = by_story(story, y2, m2)
     scored = (np.minimum(typical, by_story(story, y2, m2)[0]) > 0) & (m > 0) & (m2 > 0)
-    whole = (
-        np.bincount(story, ~scored)[story] == 0
-    )  # keep a story with all its versions
+    whole = np.bincount(story, ~scored)[story] == 0  # a story with all its versions
     block = np.where(whole, story, -1)
     r = Round(d[["headline"]], typical, own, later, m2, block, before, after, 1)
     k = pool.fit_split(y[whole], share[whole], story[whole])
@@ -156,7 +152,11 @@ def choose(r, score, size, cut=0):
 
 
 def results(name, r):
-    """What every rule promised about its picks, and what they delivered."""
+    """What every rule promised about its picks, and what they delivered.
+
+    `gets` counts every film alike, and every route or story by its traffic. `by_row`
+    counts every later row alike, so that a film with many later ratings weighs more.
+    """
     size, on = PICKS[name], r.block >= 0
     options = np.bincount(r.block[on])[r.block[on]]
     rows = [
@@ -175,6 +175,7 @@ def results(name, r):
                 "rule": rule,
                 "says": np.average(score[p], weights=r.before[p]),
                 "gets": np.average(r.later[p], weights=r.after[p]),
+                "by_row": np.average(r.later[p], weights=r.later_n[p]),
                 "rows": np.median(r.n[p]),
                 "same": np.isin(p, own).mean(),  # share of picks the own average makes
             }
@@ -198,13 +199,9 @@ def layover(r, missed=4):
     for rule, score in ({"own": r.own} | r.rules).items():
         take = score[on] > 1 / missed
         cost = np.where(take, trips, missed * late)
+        same = trips[take == own].sum() / trips.sum()  # where the own average agrees
         rows.append(
-            {
-                "rule": rule,
-                "gets": 100 * cost.sum() / trips.sum(),
-                "same": trips[take == own].sum()
-                / trips.sum(),  # the own average's call
-            }
+            {"rule": rule, "gets": 100 * cost.sum() / trips.sum(), "same": same}
         )
     ratio = trips.sum() / r.n.sum()
     return [row | {"k": r.info["k"], "ratio": ratio} for row in rows]

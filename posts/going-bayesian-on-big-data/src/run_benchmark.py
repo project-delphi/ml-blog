@@ -4,13 +4,14 @@ From the post's folder, after src/fetch_data.py (about five minutes):
 
     caffeinate -i ../../.venv-going-bayesian/bin/python src/run_benchmark.py
 
-Writes four files into `cache/`:
+Writes five files into `cache/`:
 
     picks.csv      what every rule promised and delivered, by round
     curve.csv      squared error of a group's average, with and without its neighbours, by
                    the number of rows behind it (random halves of all rows)
+    quarters.csv   k for headlines, by quarter of the stories from few clicks to many
     route.csv      every flight on one route, with its record and its forecasts
-    examples.csv   a named film and two named headlines
+    examples.csv   a named film and a named headline
 """
 
 import choices
@@ -19,7 +20,7 @@ import pandas as pd
 import pool
 
 CACHE = choices.DATA.parent / "cache"
-EDGES = 2.0 ** np.arange(-4, 15)  # bins of n / k
+EDGES = 2.0 ** np.arange(18)  # bins of n: under 1, 1, 2 to 3, 4 to 7 and so on
 
 
 def errors(n, own, pooled, later, noise, k):
@@ -32,7 +33,7 @@ def errors(n, own, pooled, later, noise, k):
             "groups": 1,
         }
     )
-    by = frame.groupby(np.digitize(frame.x, EDGES))
+    by = frame.groupby(np.digitize(n, EDGES))
     out = by[["x", "own", "pooled"]].mean().assign(groups=by["groups"].sum(), k=k)
     return out.rename_axis("bin").reset_index()
 
@@ -54,9 +55,7 @@ def halve_stories(d, half):
     story, _, _, y2, m2 = choices.split_views(d, half)
     use = (r.block >= 0) & (m2 > 1)
     rate = y2 / np.maximum(m2, 1)
-    part = (
-        m2 / np.bincount(story, m2)[story]
-    )  # the version's share of the story's views
+    part = m2 / np.bincount(story, m2)[story]  # the version's share of the views
     var = np.where(m2 > 1, rate * (1 - rate) / np.maximum(m2 - 1, 1), 0)
     everyone = np.bincount(story, part**2 * var)[story]
     mine = (1 - r.later * part) ** 2 * var
@@ -83,6 +82,21 @@ def curve(films, flights, headlines):
         yield halve_stories(headlines, half).assign(choice="headlines", half=half)
 
 
+def quarters(d):
+    """The k of headlines, fitted on a quarter of the stories at a time.
+
+    A story's total says nothing about how its clicks split, so sorting by it is fair.
+    """
+    story, yes, n = d.story.factorize()[0], d.yes.to_numpy(int), d.n.to_numpy(int)
+    typical, share, _, _ = choices.by_story(story, yes, n)
+    clicks = pd.Series(typical).groupby(story).first()
+    quarter = pd.qcut(clicks, 4, labels=False).to_numpy()[story]
+    for q in range(4):
+        use = quarter == q
+        k = pool.fit_split(yes[use], share[use], story[use])
+        yield {"quarter": q + 1, "clicks": np.median(typical[use]), "k": k}
+
+
 def one_route(r):
     """The flights on offer on the busiest route where the own average picked one with
     fewer than ten trips.
@@ -96,33 +110,24 @@ def one_route(r):
 
 
 def examples(films, headline):
-    """Cases by rule, so that nobody picked them for their outcome.
+    """Two cases by rule, so that nobody picked them for their outcome.
 
-    film        of the perfect records of three ratings or more at the start of any of the
-                years, the one rated most often during that year
-    typical     in the first half of the views, the winner closest to the average one in its
-                clicks and in its promise
-    outlier     the biggest promise there, in a story with a typical number of clicks or more
+    film        of the own average's picks in all years, among those that 50 people or more
+                rated during the year, the one with the median share of likes
+    outlier     in the first half of the views, the biggest promise of a story's winner, in
+                a story with a typical number of clicks or more
     """
-    best = None
-    for year, r in films.items():
-        perfect = np.flatnonzero((r.own == 1) & (r.n >= 3))
-        row = perfect[np.argmax(r.later_n[perfect])]
-        if best is None or r.later_n[row] > best["later_rows"]:
-            best = case("film", r, row, r.names.title[row]) | {"round": year}
-    yield best
+    picked = [
+        case("film", r, i, r.names.title[i]) | {"round": year}
+        for year, r in films.items()
+        for i in choices.choose(r, r.own, choices.PICKS["films"])
+        if r.later_n[i] >= 50
+    ]
+    yield sorted(picked, key=lambda c: c["later"])[len(picked) // 2]
     won = choices.choose(headline, headline.own, 1)
-    clicks, promise = headline.n[won], headline.own[won]
-    average = np.average(promise, weights=headline.before[won])
-    far = np.abs(np.log(clicks / np.median(clicks))) + np.abs(np.log(promise / average))
-    big = np.where(clicks >= np.median(clicks), promise, 0)
-    for what, row in (
-        ("typical", won[np.argmin(far)]),
-        ("outlier", won[np.argmax(big)]),
-    ):
-        text = headline.names.headline.iloc[row]
-        yes = headline.info["yes"][row]
-        yield case(what, headline, row, text) | {"yes": yes, "round": 0}
+    clicks = headline.n[won]
+    i = won[np.argmax(np.where(clicks >= np.median(clicks), headline.own[won], 0))]
+    yield case("outlier", headline, i, headline.names.headline.iloc[i]) | {"round": 0}
 
 
 def case(what, r, i, name):
@@ -162,14 +167,15 @@ def main():
     print(named.to_string(), route.round(3).to_string(), sep="\n")
     errors_by_bin = pd.concat(curve(*data))
     errors_by_bin.to_csv(CACHE / "curve.csv", index=False, float_format="%.6g")
-    mean = errors_by_bin.groupby(
-        ["choice", pd.cut(errors_by_bin.x, EDGES)], observed=True
-    ).mean(numeric_only=True)
+    mean = errors_by_bin.groupby(["choice", "bin"]).mean(numeric_only=True)
     print(
         mean.assign(saved=1 - mean.pooled / mean.own, theory=1 / (1 + mean.x))
         .round(4)
         .to_string()
     )
+    by_clicks = pd.DataFrame(quarters(data[2]))
+    by_clicks.to_csv(CACHE / "quarters.csv", index=False, float_format="%.6g")
+    print(by_clicks.round(2).to_string())
 
 
 if __name__ == "__main__":

@@ -5,18 +5,20 @@ and `near` numbers its neighbourhood, whose average it is pulled towards:
 
     forecast = (n x own average + k x neighbours' average) / (n + k)
 
-`k` is how many rows the neighbours are worth. Stan learns it with a posterior (`PROGRAM`
+`k` is how many rows the neighbours are worth. Stan learns it with a posterior (`program`
 here, src/pool.R for brms). `fit` and `fit_split` find the likeliest value in a moment,
-and with this many groups that is the same number; src/run_stan.py checks it.
+and with this many groups that is the same number; src/run_stan.py checks it. The post
+prints the lines between `# [name]` and `# [end]`.
 """
 
 import numpy as np
 import pandas as pd
 from scipy.optimize import minimize, minimize_scalar
 from scipy.special import betaln, digamma, expit, gammaln, logit
+from scipy.stats import betabinom
 
 # [stan]
-PROGRAM = """
+program = """
 data {
   int J, H;                              // distinct rows, hours
   array[J] int yes, n, copies;           // liked or late, out of n
@@ -38,7 +40,7 @@ model {
 
 # How a story's clicks split among its versions, given their total. `share` is a
 # version's views over the story's mean, always close to 1.
-SPLIT = """
+split_program = """
 data {
   int S, V;
   array[S] int versions;
@@ -87,6 +89,22 @@ def fit(yes, n, near):
     start = np.r_[np.full(size, logit(c @ y / (c @ m))), 2.0]
     v = minimize(loss, start, jac=True, method="L-BFGS-B", tol=1e-10).x
     return expit(v[:size]), np.exp(v[size])
+
+
+def fit_films(liked, ratings, copies):
+    """`fit` for a single neighbourhood, short enough to print."""
+
+    # [quick]
+    # v holds the log-odds of the average film and the log of k
+    def loss(v):
+        rate, k = expit(v[0]), np.exp(v[1])
+        return -copies @ betabinom.logpmf(liked, ratings, rate * k, (1 - rate) * k)
+
+    v = minimize(loss, [0, 2], method="L-BFGS-B").x
+    rate, k = expit(v[0]), np.exp(v[1])
+    forecast = (liked + k * rate) / (ratings + k)
+    # [end]
+    return rate, k, forecast
 
 
 def fit_split(yes, share, story):

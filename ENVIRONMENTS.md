@@ -579,10 +579,10 @@ Five things are not obvious:
   made it compile the same model twice at once, which fails, and then never exited.
 - **brms runs on cmdstanr**, set by `options(brms.backend = "cmdstanr")`. The compiled
   models are kept in `cache/parts/stan/`, which git ignores.
-- **Give Stan a starting point on big counts.** The posterior for 31 million ratings is a
-  needle. From random starts, one PyStan chain in four was still stuck after nine minutes,
-  when the others had needed 26 seconds. `run_stan.py` starts every chain at the plain
-  average.
+- **Give PyStan a starting point on big counts.** The posterior for 31 million ratings is a
+  needle. In one run from random starts, one PyStan chain in four was still stuck after
+  nine minutes, when the others had needed 26 seconds. `run_stan.py` starts PyStan at the
+  plain average. brms keeps its own random starts and has not stuck so far.
 - **Timings need a quiet machine**, so run `run_tools.py`, `run_timing.py` and
   `run_stan.py` alone. Benchmarks can share the machine: they are resumable and record no
   times.

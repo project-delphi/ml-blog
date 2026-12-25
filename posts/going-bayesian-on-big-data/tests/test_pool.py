@@ -20,6 +20,8 @@ POST = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(POST / "src"))
 import choices  # noqa: E402
 import pool  # noqa: E402
+import run_benchmark  # noqa: E402
+import run_stan  # noqa: E402
 
 counted = pytest.mark.skipif(
     not (choices.DATA / "headlines.csv").exists(), reason="run src/fetch_data.py first"
@@ -79,12 +81,21 @@ def test_copies_do_not_change_the_fit():
     assert twice[1] == pytest.approx(pool.fit(yes, n, near)[1], rel=1e-4)
 
 
+def test_the_printed_fit_matches_the_full_one():
+    yes, n, near, _ = simulate(20_000, 7.0, [0.3])
+    t = pool.tally(yes, n, near)
+    rate, k, forecast = pool.fit_films(
+        *(t[c].to_numpy() for c in ("yes", "n", "copies"))
+    )
+    full_rate, full_k = pool.fit(yes, n, near)
+    assert (rate, k) == pytest.approx((full_rate[0], full_k), rel=1e-3)
+    np.testing.assert_allclose(forecast, pool.forecast(t.n, t.yes / t.n, rate, k))
+
+
 def test_fit_split_recovers_k_with_gaps_in_the_story_numbers():
     rng = np.random.default_rng(3)
     versions = rng.integers(2, 8, size=8_000)
-    story = np.repeat(
-        np.arange(8_000) * 3, versions
-    )  # numbers 1, 2, 4, 5 ... are unused
+    story = np.repeat(np.arange(8_000) * 3, versions)  # 1, 2, 4, 5 ... are unused
     lift = rng.gamma(19.0, 1 / 19.0, size=len(story))
     views = rng.integers(1_400, 1_700, size=len(story))
     yes = rng.poisson(0.013 * views * lift)
@@ -175,6 +186,27 @@ def test_halves_of_a_story_share_no_view():
     use = average > 0
     np.testing.assert_allclose((own * average)[use], (y / np.maximum(m, 1))[use])
     assert np.quantile(np.abs(share - 1), 0.99) < 0.1  # views are split evenly
+
+
+# ---- the summaries --------------------------------------------------------------------------
+
+
+def test_a_group_stays_in_its_bin_when_k_moves():
+    n, flat = np.array([1, 2, 3, 4, 7, 8]), np.zeros(6)
+    bins = [
+        run_benchmark.errors(n, flat, flat, flat, flat, k)["bin"].to_list()
+        for k in (15.9, 16.0, 16.1)
+    ]
+    assert bins == [[1, 2, 3, 4]] * 3
+
+
+def test_the_summary_of_a_posterior_meets_every_chain():
+    """One chain in four says 0.9 and the others 0.1, in either order of storage."""
+    n, own, near = np.array([0]), np.array([0.0]), np.array([0])
+    chain = np.array([0.9, 0.1, 0.1, 0.1])
+    for rate in (np.tile(chain, 1000), np.repeat(chain, 1000)):
+        found = run_stan.summary(n, own, near, np.ones(4000), rate[None], 0.3)
+        assert found["gap"] < 0.01
 
 
 # ---- the committed results --------------------------------------------------------------
