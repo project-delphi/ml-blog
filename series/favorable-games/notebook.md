@@ -6,10 +6,11 @@ up. Decisions and their reasons go in `progress.md`. The plan of record is `next
 
 ## Now
 
-**The Fable round runs tonight** (Ravi, 2026-12-24, 14:17: "improve the hell out of the series … ship to live site in
-the next 8 hours at most"). Its slices, its branches and what each one shipped are under "The Fable round" at the end
-of this file. Each slice is one branch and one pull request, stacked on the one before, and the thread that started the
-round merges them.
+**The Fable round ran on the evening of 2026-12-24** (Ravi, 14:17: "improve the hell out of the series … ship to live
+site in the next 8 hours at most"). It made three things: the distribution lab on the variables page (PR #354 and #359,
+merged), the page Count the Heads (PR #360, merged as `8710867b` at 20:18), and a lighter page 7.5 (PR #362, handed
+over for landing at about 21:00: look at its state before you believe this line). What each one shipped, what was
+measured and what is left (10.8, 5.4 and the slices 4 to 6) is under "The Fable round" at the end of this file.
 
 **The lighter pass is live** (Ravi on 2026-12-24: "Looks good"). It was PR #352, from the branch
 `feat/favorable-games-lighter`, head `26c1ea37`, reviewed in five rounds, and it was merged to `main` as `6f462ce9` at
@@ -1512,7 +1513,8 @@ measured again. The slices, by what a reader gains for an hour of work:
       chance of ever holding 20 times Kelly's money (4.2). So stop believing $p$ when the learner is 20 times ahead. A new
       page outside the numbers, with a lab, and the "count the heads" of 1.5 links to it.
 - [ ] **3. The three hardest pages, measured again and made lighter:** 7.5 (6/5/5), 10.8 (6/5/6), 5.4 (6/5/7). Fresh readers
-      before and after. Their cuts pay for the words of slice 2.
+      before and after. **7.5 is done** (PR #362, "Slice 3" below). 10.8 and 5.4 are not begun: the clock ended the round.
+      Slice 2 added no counted word, and 7.5 gave 15 back.
 - [ ] **4. The next group, the same way,** as far as the clock allows: 1.2, 2.4, 3.5, 5.3, 8.5, 10.6, 11.3 (all 7/5/x).
 - [ ] **5. One picture at a glance** on each page whose open text has none (count them first).
 - [ ] **6. The entrance,** only if a fresh reader finds a stumble on the landing page, 1.1 or 1.2.
@@ -1568,3 +1570,65 @@ measured again. The slices, by what a reader gains for an hour of work:
   words. The link on 1.5 adds no word, and the sentence on 5.3 is in a closed box.
 - **In the browser.** `page_steps.py series/favorable-games/count-the-heads` makes the generic steps. The page's own four
   steps were pressed on the real buttons, from the opening state, in light and dark.
+
+### Slice 3: page 7.5, lighter
+
+- **Where.** `posts/favorable-games-last-theorem/`, PR #362, branch `feat/favorable-games-lighter-7-5`. Only the page and
+  `checks/part7_prose.py` changed. The address, the anchors, the table, the lab and the three sentences are as they were.
+- **Measured, with one brief and the same four new problems each time** (clarity, ease, wish to go on, out of 10). The
+  five readers of the morning: 6/5/5. One fresh reader of the page as on `main` tonight: 6/6/7. After the first round:
+  7/6/7. After the third: 7/6/7, and no wrong number found. After the fourth, the final state: 7/6/7 again. The brief and the
+  reports are in `notes/reviews-2026-12-24/`: `_brief-fable-7.5.md` and `fable-7.5-*.md`. `checks/mk_review.py` builds a
+  reader's page from the frozen record.
+- **What the readers named, and what was done.**
+  1. The reader of `main` would have stopped at "Kelly buys a little of every ticket … 123 times as much money". That
+     paragraph is word for word in the closed box `#why-so-close` now.
+  2. Their first stumble was the paragraph with three tosses. The page now opens with that game worked out: a ticket costs
+     \$125, \$500 buy four, the best chance is 64.8% and Kelly's is 0. So the reader sees a worst start before the theorem
+     uses the word.
+  3. The second reader stopped at "a hundred times as much money", which came from nowhere. The third round answered
+     with a mechanism ("a third of the chance means a third of the money"), and the third reader stopped there: the open
+     text can't carry it, because the start is another one in every row. The fourth round gives facts that a calculator
+     checks. 40 tails leave Kelly with $28.44 \times 1.2^{60} \times 0.8^{40} \approx 213$ dollars, 4.7 times too little;
+     three tails less are not enough ($1.5^3 \approx 3.4$), four are. In the next two rows Kelly needs 13 and 41 times as
+     much, and seven and ten tails are enough (17 and 58 times). The mechanism stays in the closed box. **It did not move the
+     scores.** The fourth reader gave 7/6/7 as well and named the same paragraph, with the one on the race after
+     it: "a wall of numbers". Prose has now failed three times at this place. The next try is the small table
+     that the third reader proposed, in place of the prose: what the usual number of tails leaves Kelly (\$213,
+     \$76, \$24), how many times as much the goal is (4.7, 13, 41), and the tails that make up for it (4, 7, 10).
+  4. 32% at the hard start against 37 points in the first figure looked like a contradiction. The open text now says that
+     the 37 points belong to another start, about \$59. ("Five numbers count there" was cut again: its footnote named four,
+     and the fifth was a part of the tickets with 42 tails.) The hard start says why it is hard: its four numbers are
+     among the likeliest of all.
+  5. `fig-between` is new: three bells, for 100, 1,000 and 10,000 tosses, with the numbers of tails where only the best
+     plan wins in amber. Its titles are whole per cents like the table, and its caption says what the eye sees: more
+     amber numbers, and a thinner slice. It also says that the titles are exact and the table's column is a bound (30%
+     against 32%).
+  6. The race of $\log n$ against $1/\sqrt n$ stood before its two reasons and spoke of "the first number" and "the
+     second one". It comes after them now and says what each means: about three more numbers for every tenfold, as
+     binary search takes one more step for every doubling, and a third of the chance, because $\sqrt{10} \approx 3.2$.
+- **What the reviews found.** No wrong number, and three checks that would have let one through; all three are fixed
+  in `57689d89`. `c.prose` reads the first match only, so a sentence that moves into a box and is said again in the open
+  text is checked once: give each its own words in its own check. A `holds` that computes the right thing pins nothing
+  unless the sentence is in it. And the asserts of a figure cell must test the bars and not only the titles: the cell of
+  `fig-between` now computes the allowances from the hard start, where they had been typed in.
+- **Sentences that are not true, so don't write them.** "Each row adds three numbers": the three rows of the table do (4,
+  7, 10), but 100,000 tosses have 12, so write "about three". "Kelly needs a hundred times as much money": 123 times is
+  the bound for 10,000 tosses, and counted out 41 times are enough. "The worst start is the hard start": with 100 tosses
+  the worst start is about \$59 and the hard start is \$28.44. "From \$900 the best chance is 94.9%": a part of a ticket
+  wins nothing, so it is 93.6%, the chance from \$875.
+- **Words.** 7.5 has 1,861 open words (1,867 before), and the series 134,679 (134,685 before).
+- **Open on this page, from the third and the fourth reader** (`fable-7.5-round3.md` and `fable-7.5-round4.md` have
+  every place). "Worst start" and "hard start"
+  sound alike, and the paragraph on the other starts does not say why \$500, with six numbers in between (44 to 49
+  tails, 21% together), is not worse. The closing section gives no number for "near" and "far enough", and the fact that
+  a single dollar is enough in 98 games of 100 with 1,000 tosses left is in a footnote. The first figure says 19 points
+  for 1,000 tosses and the table "at most 18%"; only a closed box says why. The lab's tile "All of them together, at
+  most" is easy to take for the dashed line's value (30.5%), its axis runs from 0 to 1, and the text writes differences
+  in "points" and the lab in "%". The cover is the first figure again. On the 51% coin the counts go up by 16 and then
+  by 26, which does not look like $\log n$.
+- **A second worktree.** From 20:03 Ravi's thread "Preview Draft Posts Locally" landed PR #360 from
+  `ml-blog-wt-favorable-games` (a merge of `main` and a project render, on Ravi's "get this shipped"). Two sessions
+  can't switch branches in one checkout, so this slice was finished in `../ml-blog-wt-fg-7-5`, with the three
+  environments linked in as in the first worktree. Remove it once the branch is merged:
+  `git worktree remove ../ml-blog-wt-fg-7-5`.
