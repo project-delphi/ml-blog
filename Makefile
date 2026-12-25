@@ -48,7 +48,7 @@ kernels-stub: install
 	          when-umap-limits-blog pope-blog cluster-interpretation-blog deep-clustering-blog \
 	          replearn-blog contrasting-clusters-blog stock-pairs-blog categorical-blog \
 	          binary-classifiers-blog variable-encoding-blog favorable-games-blog \
-	          ripleys-k-blog tabular-fm-blog jepa-series-blog \
+	          ripleys-k-blog tabular-fm-blog jepa-series-blog bayesian-shrinkage-blog world-models-series-blog \
 	          how-machines-speak-blog blog-base; do \
 	  if .venv/bin/python -c "import sys;from jupyter_client.kernelspec import KernelSpecManager as K;sys.exit(0 if '$$k' in K().find_kernel_specs() else 1)"; then \
 	    echo "kept     $$k (already registered)"; \
@@ -152,9 +152,10 @@ render: check-quarto
 # One post, always executed (freeze is honoured only on a project render), so
 # it needs that post's real kernel registered. Iterate with this; ship with
 # `make render`, which is what refreshes search.json and listings.json.
+PAGE ?= index
 render-post: check-quarto
-	@test -n "$(SLUG)" || { echo "usage: make render-post SLUG=<slug>"; exit 2; }
-	QUARTO_PYTHON="$(CURDIR)/.venv/bin/python" "$(QUARTO)" render posts/$(SLUG)/index.qmd
+	@test -n "$(SLUG)" || { echo "usage: make render-post SLUG=<slug> [PAGE=<stem>]"; exit 2; }
+	QUARTO_PYTHON="$(CURDIR)/.venv/bin/python" "$(QUARTO)" render posts/$(SLUG)/$(PAGE).qmd
 # Live preview of one post, through the same pinned Quarto as the renders.
 preview: check-quarto
 	@test -n "$(SLUG)" || { echo "usage: make preview SLUG=<slug>"; exit 2; }
@@ -188,7 +189,7 @@ help:
 	@echo "quarto - install the pinned Quarto ($(QUARTO_VERSION)) beside the system copy"
 	@echo "which-quarto - print the Quarto the render targets use"
 	@echo "render - full project render to render.log, then the docs/ deletion check"
-	@echo "render-post SLUG=<slug> - execute and render one post"
+	@echo "render-post SLUG=<slug> [PAGE=<stem>] - execute and render one post"
 	@echo "preview SLUG=<slug> - live preview of one post with the pinned Quarto"
 	@echo "docs-deleted - list tracked docs/ files a render removed"
 	@echo "serve - static server for docs/ on :8000"
