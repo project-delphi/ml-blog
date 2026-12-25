@@ -41,7 +41,7 @@ WK.mount("widget-second-dial", function (root) {
   var key = LD.key([{ mark: "dot", token: "ink", label: "the slope a school shows on its own" }, { mark: "line", token: "c1", label: "average effect" }]);
   var ring = h("svg", { viewBox: "0 0 26 14", width: 26, height: 14, "aria-hidden": "true" }, h("circle", { cx: 13, cy: 7, r: 5, fill: "surface", stroke: "c1", "stroke-width": 2.4 }));
   Object.assign(ring.style, { display: "inline-block", width: "26px", height: "14px", flex: "none" });
-  key.appendChild(WK.el("span", { style: { display: "inline-flex", alignItems: "center", gap: "0.35rem" } }, ring, WK.el("span", { text: "the effect the model gives it" })));
+  key.appendChild(WK.el("span", { style: { display: "inline-flex", alignItems: "center", gap: "0.35rem" } }, ring, WK.el("span", { text: "the model\u2019s best guess at its true effect" })));
   f.body.appendChild(key);
   f.body.appendChild(p.svg);
 

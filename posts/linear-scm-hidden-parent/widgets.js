@@ -37,18 +37,18 @@ WK.mount("widget-hidden-parent", function (root) {
   }
 
   var f = WK.frame({ title: "Move the schools, watch the slopes",
-    note: "Twelve simulated schools with eight students each. The luck of the students is balanced, so the slope inside schools comes out at the true 2. In the real data, the dots are spread a little sideways, because the survey recorded the hours in bands." });
+    note: "The simulated worlds have twelve schools with eight students each. Their luck is balanced, so the slope inside schools comes out at the true 2. The real students are spread a little sideways, because the survey recorded their hours in bands." });
   root.appendChild(f.root);
   var worlds = WK.toggle({ label: "Which schools", value: "A", options: [
     { value: "A", label: "World A" }, { value: "B", label: "World B" }, { value: "flip", label: "Flipped" }, { value: "real", label: "Real students" }],
     onchange: function (w) { choose(w); } });
   var arrow = WK.slider({ label: "\u03b1, hours that one point of u\u2080 adds", min: -0.2, max: 0.4, step: 0.05, value: 0,
-    fmt: function (v) { return LD.num(v); },
+    fmt: function (v) { return state.world === "real" ? "unknown" : LD.num(v); },
     oninput: function (v) { state.alpha = v; worlds.set("own", true); draw(); } });
   f.controls.appendChild(worlds.root); f.controls.appendChild(arrow.root);
   worlds.root.style.flex = "2 1 330px";
 
-  var graph = LD.graph({ w: 230, h: 200, label: "The hidden school number points at the score, and at the hours if alpha is above 0",
+  var graph = LD.graph({ w: 230, h: 200, label: "The hidden school number points at the score, and at the hours unless alpha is 0",
     nodes: { U: { x: 115, y: 50, name: "u\u2080", words: "hidden, one per school", above: true, hidden: true },
       X: { x: 38, y: 148, name: "X", words: "study hours" }, Y: { x: 192, y: 148, name: "Y", words: "score" } },
     arrows: [{ from: "U", to: "X", token: "c3" }, { from: "U", to: "Y", side: -1 }, { from: "X", to: "Y", label: "2" }] });

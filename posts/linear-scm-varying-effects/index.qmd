@@ -23,11 +23,11 @@ format:
 
 {{< series-nav top >}}
 
-What if an hour of homework is worth more in one school than in the next? A mixed-effects model has a term for that. It hardly moves our best guess of the average effect, and it changes completely how far we can trust it.
+What if an hour of homework is worth more in one school than in the next? A mixed-effects model has a term for that. In our data it hardly moves the best guess of the average effect, and it changes completely how far we can trust it.
 
 Up to now, every hour was worth the same $\beta_1$ to every student. We wrote that into the program ourselves in {{< series-link 1 >}}, and pooled OLS, random effects, fixed effects and Mundlak all take it for granted. Nobody asked the students.
 
-So let us ask. The data are the 519 eighth-graders in 23 schools that we have used all along: the teaching cut that Kreft and de Leeuw made from the NELS:88 survey, with weekly hours of maths homework and a maths score.
+So let us ask. The data are the 519 eighth-graders in 23 American schools that we have used all along, from the NELS:88 survey, with their weekly hours of maths homework and a maths score.
 
 ```{python}
 #| code-fold: true
@@ -73,7 +73,7 @@ for name, j in [("lowest", slope.argmin()), ("highest", slope.argmax())]:
 print(f"{np.sum(slope < 0)} of the {len(slope)} slopes are negative")
 ```
 
-In one school, an extra hour goes with 13 points fewer. In another, it goes with 9 points more. Surely luck has a part in this. The lowest slope rests on 8 students, and its standard error is 4 points. But could luck be all of it? To answer that, we first need a model in which it is not.
+In one school, an extra hour goes with 13 points fewer. In another, it goes with 9 points more. Surely luck has a part in this. The lowest slope rests on 8 students, and its standard error is 4 points. But could luck be all of it? To answer that, we first need a model in which the slopes really can differ.
 
 ## A second hidden number sits on the arrow
 
@@ -97,7 +97,7 @@ w_j = \frac{1}{\tau_1^2 + \text{se}_j^2},
 \hat\beta_1 = \frac{\sum_j w_j\,\hat b_j}{\sum_j w_j},
 $$
 
-where $\hat b_j$ is the slope of school $j$. In code, and with the standard error of the average:
+where $\hat b_j$ is the slope we fitted in school $j$. (A hat marks a number that is worked out from data.) In code, and with the standard error of the average:
 
 ```{python}
 def average_effect(b, se, tau1):
@@ -111,25 +111,31 @@ def gaps(b, se, tau1):
     return np.sum((b - average)**2 / (tau1**2 + se**2)) / (len(b) - 1)
 ```
 
-The spread $\tau_1$ is a second dial, and here is how to set it. For any setting, we can predict how far the slopes should lie from their average, and compare that with how far they do lie. The function `gaps` returns the ratio of the two, in squares. A ratio near 1 means that the setting explains what we see.
+The spread $\tau_1$ is a second dial, and here is how to set it. For any setting, we can predict how far the slopes should lie from their average, and compare that with how far they do lie. The function `gaps` returns the ratio of the two, in squares. A ratio near 1 means that the setting explains what we see. So we turn the dial up until the ratio has come down to 1:
 
 ```{python}
-print(f"tau1 = 0:   squared gaps {gaps(slope, se, 0):.1f} x the prediction")
+def find_spread(b, se):
+    """Turn the dial up from 0 until the gaps are no larger than predicted."""
+    tau1 = 0
+    while gaps(b, se, tau1) > 1:
+        tau1 += 0.01
+    return tau1
 
-settings = np.linspace(0, 15, 1501)            # try 0.00, 0.01, 0.02, ...
-distance = [abs(gaps(slope, se, t) - 1) for t in settings]
-tau1 = settings[np.argmin(distance)]           # keep the one that comes closest to 1
-print(f"tau1 = {tau1:.1f}: squared gaps {gaps(slope, se, tau1):.1f} x the prediction")
+tau1 = find_spread(slope, se)
+for t in (0, tau1):
+    print(f"tau1 = {t:.1f}: squared gaps {gaps(slope, se, t):.1f} x the prediction")
 ```
 
-With one shared effect, the squared gaps are nearly eight times too large. Luck cannot do that. The ratio comes down to 1 when the true slopes spread by about 5 points around their average. (R's `nlme` package, which fits the whole model at once, puts the spread at 4.7.)
+With one shared effect, the squared gaps are nearly eight times too large. Luck cannot do that. The ratio comes down to 1 when the true slopes spread by about 5 points around their average.
 
-Turn the dial yourself. At $\tau_1 = 0$, all the hollow marks sit on one line, since every school is taken to have the same effect. As you raise it, each school is allowed to keep more of its own slope, the steady ones first.
+Turn the dial yourself. A solid dot is the slope that a school shows on its own. The hollow mark is the model's best guess at the true effect there. At $\tau_1 = 0$, all the hollow marks sit on the average, since every school is taken to have the same effect. As you raise the dial, they move out to their own dots, the steady schools first. Watch the purple band too. It is the average effect with two standard errors to either side, and it gets wider.
 
 ::: {#widget-second-dial}
 :::
 
 ## The average stays, the certainty goes
+
+Here are two settings of the dial side by side. The first is $\tau_1 = 0$, one effect for all. The second is the one we just found, a spread of `{python} f"{tau1:.1f}"` points.
 
 ```{python}
 #| label: tbl-second-dial
@@ -142,29 +148,28 @@ def dial_row(name, tau1):
 
 table(["", "Average effect", "Standard error", "Two standard errors either side",
        "Weight of the largest school"],
-      dial_row(r"One effect for all, $\tau_1 = 0$", 0),
-      dial_row(rf"Effects that vary, $\tau_1 = {tau1:.1f}$", tau1))
+      dial_row("One effect for all", 0), dial_row("Effects that vary", tau1))
 ```
 
-The first row is an old friend: `{python} f"{average_effect(slope, se, 0)[0]:.2f}"` is the fixed-effects slope from Parts 2 to 4. With $\tau_1 = 0$, a school's weight is simply how much its hours vary, and the average becomes the slope inside schools.
+The first row is an old friend: `{python} f"{average_effect(slope, se, 0)[0]:.2f}"` is the fixed-effects slope from Parts 2 to 4. With $\tau_1 = 0$, the weight of a school is $1/\text{se}_j^2$, which grows with the number of its students and with how much their hours differ. The average then becomes the slope inside schools. (Its standard error was 0.25 in Part 4. Here every school has a line of its own, its students lie closer to that line, and so there is less luck to allow for.)
 
-The second row has nearly the same average and a very different message. Its standard error is about `{python} f"{average_effect(slope, se, tau1)[1] / average_effect(slope, se, 0)[1]:.0f}"` times as large. In the first row, the average is clearly above 0. In the second, the data cannot even rule out 0.
+The second row has nearly the same average and a very different message. Its standard error is about `{python} f"{average_effect(slope, se, tau1)[1] / average_effect(slope, se, 0)[1]:.0f}"` times as large. In the first row, the average is clearly above 0. In the second, the data cannot quite rule out 0. (That the two averages agree is a coincidence. On the way from one setting to the other, the average climbs to `{python} f"{max(average_effect(slope, se, t)[0] for t in np.arange(0, 5, 0.1)):.1f}"` and comes back.)
 
 What happened? As long as one effect holds for all, 519 students vote on it, and a school with 67 of them, whose hours vary a lot, has a loud voice. Once effects differ, students in one school can only tell us about *that* school. To learn about the average over schools we have 23 votes, however many students stand behind each.
 
-So who is right? We can let a simulation decide. We keep the real schools and the real hours, make up scores with a true average effect of 2 and a spread of 4 between schools, and do that 500 times.
+So who is right? We can let a simulation decide. We keep the real schools and the real hours, and make up the scores. An hour is worth 2 points on average, and its worth differs between schools with a spread of 4. We do that 500 times, and neither method is told the 2 or the 4.
 
 ```{python}
 #| label: tbl-honest
 #| tbl-cap: "500 simulated surveys in which effects vary. How much the two averages really move from survey to survey, and how much their standard errors say they do."
-rng = np.random.default_rng(42)
+rng, beta1 = np.random.default_rng(42), 2      # the true average is 2 points
 one_for_all, varying = [], []                  # an average and its error per survey
 for _ in range(500):
     u0, u1 = rng.normal(0, 4, 23), rng.normal(0, 4, 23)      # two hidden numbers each
-    scores = 40 + (2 + u1[school])*X + u0[school] + rng.normal(0, 8, len(X))
+    scores = 40 + (beta1 + u1[school])*X + u0[school] + rng.normal(0, 8, len(X))
     b, b_se = school_slopes(scores, X, school)
     one_for_all.append(average_effect(b, b_se, tau1=0)[:2])
-    varying.append(average_effect(b, b_se, tau1=4)[:2])      # the spread we put in
+    varying.append(average_effect(b, b_se, find_spread(b, b_se))[:2])
 
 def moves(name, method):
     average, error = np.array(method).T
@@ -175,7 +180,7 @@ table(["", "Average answer", "Really moves by", "Says it moves by"],
       moves("One effect for all", one_for_all), moves("Effects that vary", varying))
 ```
 
-Both methods are right on average. But the first one says that it moves by about `{python} f"{np.mean(one_for_all, axis=0)[1]:.1f}"` points from survey to survey, when it really moves by `{python} f"{np.std(one_for_all, axis=0)[0]:.1f}"`. Its error bar answers a narrower question, about these 23 schools and no others. The second one knows how unsure it is.
+Both methods are right on average. But the first one says that it moves by about `{python} f"{np.mean(one_for_all, axis=0)[1]:.1f}"` points from survey to survey, when it really moves by `{python} f"{np.std(one_for_all, axis=0)[0]:.1f}"`. Its error bar answers a narrower question: how far would the answer move if we surveyed the same 23 schools again? The second one knows how unsure it is.
 
 ## Caveat: a negative slope does not mean that homework hurts
 
@@ -191,16 +196,16 @@ We set out with a three-line program and arrived at a mixed-effects model by add
 |:-------------------------------------|:-----------------------------------------|:----------------------------|
 | **Exogenous noise** $\varepsilon_{ij}$, a new draw for each student | Residual, with variance $\sigma^2$ | `rng.normal(0, sigma)` |
 | **Hidden parent** $u_{0j}$ of $Y$, shared by a group | Random intercept, with variance $\tau^2$ | `u0[school]` |
-| **No arrow** $u_{0j} \to X$ | The random-effects assumption | `alpha = 0` |
+| **No arrow** $u_{0j} \to X$, and no cause that the two share | The random-effects assumption | `alpha = 0` |
 | **Confounder**: the hidden parent has an arrow $u_{0j} \to X$ too | Correlated random effect. Use fixed effects, or add Mundlak's column $\overline X_j$ | `alpha = 0.25`, `school_mean(x, school)` |
-| **Effect heterogeneity**: the effect of $X$ differs between groups | Random slope $u_{1j}$, with variance $\tau_1^2$ | `(beta1 + u1[school]) * X` |
+| **Effect heterogeneity**: the effect of $X$ differs between groups | Random slope $u_{1j}$, with variance $\tau_1^2$ | `(beta1 + u1[school])*X` |
 | **Intervention** $do(X = x)$ | No entry | `do_x` |
 
 : From causal models to mixed-effects models, and back. {#tbl-dictionary}
 
-The empty entry in the last row matters most. A mixed-effects model describes how scores spread and how schoolmates resemble each other, and it does that well. It has no way to say "overwrite line 2". Whether its $\beta_1$ is the effect of *setting* the hours depends on arrows that are not in the model.
+The last row matters most. A mixed-effects model describes how scores spread and how schoolmates resemble each other, and it does that well. It has no way to say "overwrite line 2". Whether its $\beta_1$ is the effect of *setting* the hours depends on arrows that are not in the model.
 
-That is why "fixed or random effects?" is the wrong question to start with. Ask the causal one: **does the hidden parent also point at $X$?** If it may, and it usually may, add the column of averages. That costs a little spread and saves you from a bias that gives no warning. If the effect may differ between groups, add the random slope, so that the error bar tells the truth. Neither one can remove a cause that differs from student to student, so keep looking for those.
+That is why "fixed or random effects?" is the wrong question to start with. Ask the causal one: **is the hidden parent tied to $X$, by an arrow or by a cause that the two share?** If that is possible, and it usually is, add the column of averages. That costs some spread, as Part 4 showed, and saves you from a bias that gives no warning. If the effect may differ between groups, add the random slope, so that the error bar tells the truth. Neither one can remove a cause that differs among schoolmates, so keep looking for those.
 
 {{< series-nav bottom >}}
 
@@ -209,7 +214,7 @@ Hidden. Parents. Shift. Schools. Others. Bend. Slopes. Ask. Arrows. First.
 ## References
 
 - Ita Kreft and Jan de Leeuw (1998). *Introducing Multilevel Modeling*. Sage. The [data files at UCLA](https://stats.oarc.ucla.edu/other/examples/imm/) (`imm23`).
-- R. C. Paule and J. Mandel (1982). [Consensus Values and Weighting Factors](https://pmc.ncbi.nlm.nih.gov/articles/PMC6768160). *Journal of Research of the National Bureau of Standards* 87(5), 377–385. The recipe for $\tau_1$: raise it until the gaps are the size that you expect.
+- R. C. Paule and J. Mandel (1982). [Consensus Values and Weighting Factors](https://pmc.ncbi.nlm.nih.gov/articles/PMC6768160). *Journal of Research of the National Bureau of Standards* 87(5), 377–385. The recipe for $\tau_1$: raise it until the gaps are the size that you expect. Other recipes come out a little differently. R's `nlme` package, which fits the whole model at once, says 4.7 for our students.
 - Stephen Raudenbush and Anthony Bryk (2002). *Hierarchical Linear Models: Applications and Data Analysis Methods*, second edition. Sage. Random slopes as "slopes as outcomes".
 - Judea Pearl (2009). *Causality: Models, Reasoning, and Inference*, second edition. Cambridge University Press.
 

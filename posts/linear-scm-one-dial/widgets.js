@@ -21,13 +21,19 @@ WK.mount("widget-one-dial", function (root) {
   root.appendChild(f.root);
   var pick = WK.toggle({ label: "Which students", value: state.set, options: [
     { value: "A", label: "World A" }, { value: "B", label: "World B" }, { value: "nels", label: "Real students" }],
-    onchange: function (v) { state.set = v; build(); draw(); } });
-  var slide = WK.slider({ label: "\u03b8, the share of the school\u2019s average taken off", min: 0, max: 1, step: 0.01, value: 0,
-    fmt: function (v) { return v.toFixed(2); }, oninput: function (v) { state.theta = v; state.own = false; draw(); } });
-  var auto = LD.button("Random effects\u2019 setting", function () {
+    onchange: function (v) { state.set = v; build(); if (state.own) ownSetting(); else draw(); } });
+  /** Real schools of different sizes get a setting each, so there the dial shows a range. */
+  function range() { var c = cases[state.set]; return state.own && c.hi - c.lo > 0.01; }
+  function settings(c) { return c.hi - c.lo < 0.01 ? c.lo.toFixed(2) : c.lo.toFixed(2) + " to " + c.hi.toFixed(2); }
+  var slide = WK.slider({ label: "the share \u03b8", min: 0, max: 1, step: 0.01, value: 0,
+    fmt: function (v) { return range() ? settings(cases[state.set]) : v.toFixed(2); },
+    oninput: function (v) { state.theta = v; state.own = false; slide.set(v, true); draw(); } });
+  slide.root.querySelector(".widget-control-value").style.whiteSpace = "nowrap";
+  function ownSetting() {
     var c = cases[state.set];
     state.own = true; state.theta = (c.lo + c.hi) / 2; slide.set(state.theta, true); draw();
-  });
+  }
+  var auto = LD.button("Random effects\u2019 setting", ownSetting);
   [pick.root, slide.root, auto].forEach(function (e) { f.controls.appendChild(e); });
   pick.root.style.flex = "0 0 auto";
   var key = LD.key([{ mark: "dot", token: "muted", label: "a student" }, { mark: "diamond", token: "c4", label: "a school\u2019s average" },
@@ -87,8 +93,8 @@ WK.mount("widget-one-dial", function (root) {
     LD.through(p, fit, r.slope, c.mx, c.my, p.sx.domain[0] + 0.4, p.sx.domain[1] - 0.4);
     knob.setAttribute("cx", q.sx(state.theta)); knob.setAttribute("cy", q.sy(r.slope));
     LD.place(reading, q.sx(state.theta), q.box.y1, q.sx(state.theta), q.sy(r.slope) + 7);
-    tSlope.set(r.slope.toFixed(2)); tShare.set(WK.fmt.pct(r.share));
-    tAsk.set(c.hi - c.lo < 0.01 ? c.lo.toFixed(2) : c.lo.toFixed(2) + " to " + c.hi.toFixed(2));
+    knob.style.display = reading.style.display = range() ? "none" : "";   // the bar marks a range
+    tSlope.set(r.slope.toFixed(2)); tShare.set(WK.fmt.pct(r.share)); tAsk.set(settings(c));
   }
   build(); draw();
 });

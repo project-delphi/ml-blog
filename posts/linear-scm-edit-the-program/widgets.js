@@ -120,7 +120,7 @@ WK.mount("widget-edit-line-2", function (root) {
   draw(0);
 });
 
-// ------------------------------------------- 2. the bias is two arrows multiplied
+// ------------------------------------- 2. the bias has a formula, and needs two arrows
 WK.mount("widget-bias-staircase", function (root) {
   var N = 800, el = WK.el, h = WK.h, start = { alpha: 1, gamma: 3, beta: 2 };
   var s = Object.assign({}, start), luck = LS.balanced(N, 3, 42);

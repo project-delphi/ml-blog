@@ -23,7 +23,7 @@ WK.mount("widget-two-jobs", function (root) {
   var fmt = function (v) { return v.toFixed(2) + " points"; };
   var sIn = WK.slider({ label: "slope", min: 0, max: 5, step: 0.01, value: 1, fmt: fmt, oninput: function (v) { state.inside = v; if (!state.split) state.outside = v; draw(); } });
   var sOut = WK.slider({ label: "slope between schools, \u03b2\u2081 + \u03c0", min: 0, max: 5, step: 0.01, value: 1, fmt: fmt, oninput: function (v) { state.outside = v; draw(); } });
-  var best = LD.button("Least squares", function () {
+  var best = LD.button("Smallest miss", function () {
     var c = cases[state.set], a = [state.inside, state.outside], b = state.split ? [c.e.within, c.r.between] : [c.e.re, c.e.re];
     LD.tween(500, function (t) {
       state.inside = a[0] + t * (b[0] - a[0]); state.outside = a[1] + t * (b[1] - a[1]);
@@ -70,6 +70,7 @@ WK.mount("widget-two-jobs", function (root) {
   function show() {
     sOut.root.style.visibility = state.split ? "visible" : "hidden";
     sIn.root.querySelector(".widget-control-head span").textContent = state.split ? "slope inside schools, \u03b2\u2081" : "the one slope, \u03b2\u2081";
+    tIn.root.children[1].textContent = state.split ? "\u03b2\u2081, the slope inside schools" : "\u03b2\u2081, the one slope for both";
     sIn.set(state.inside, true); sOut.set(state.outside, true);
   }
 

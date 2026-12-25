@@ -25,7 +25,7 @@ format:
 
 Random effects can be repaired with one extra column, and once we see why it breaks, the repair is obvious.
 
-{{< series-link 3 >}} ended with a failure. In a simulated world where an hour of study is worth 2 points, random effects reported 2.83 and gave no warning. That was world B, where every school has a hidden number that raises its students' scores *and* their study hours. In world A, where the hidden number leaves the hours alone, random effects was fine. We cannot tell from the outside which world we are in. A method that works in both would save us from having to know.
+{{< series-link 3 >}} ended with a failure. In a simulated world where an hour of study is worth 2 points, random effects reported 2.83 and gave no warning. That was world B, where every school has a hidden number that raises or lowers its students' scores *and* their study hours. In world A, where the hidden number leaves the hours alone, random effects was fine. With real data, nobody tells us which world we are in. A method that works in both would save us from having to know.
 
 ```{python}
 #| code-fold: true
@@ -121,7 +121,7 @@ A mixed-effects model with one slope $\beta_1$ uses that number for two differen
 
 In world A, both answers are 2, so one number can serve for both. In world B, they differ. Schoolmates answer about 2, while the schools answer about 3.5, because the schools with more hours are also the better schools. One slope cannot be 2 and 3.5 at once.
 
-Try to find it a good value. The widget shows both comparisons for world B, and a bar for how badly the slope misses in each. Between 2 and 3.5, whatever helps one side hurts the other. Press **Least squares** to see the compromise that random effects settles for. Then switch to **Two slopes**, press it again, and both bars go to zero.
+Try to find a good value for it. The widget shows both comparisons for world B, and a bar for how badly the slope misses in each. Between 2 and 3.5, whatever helps one side hurts the other. Press **Smallest miss** to see the compromise that random effects settles for. Then switch to **Two slopes**, press **Smallest miss** again, and both bars go to zero.
 
 ::: {#widget-two-jobs}
 :::
@@ -174,7 +174,7 @@ table(["", "World A, no arrow", "World B, an arrow"],
       ["**True effect**", "**2**", "**2**"])
 ```
 
-If this were all, we would use fixed effects or Mundlak every time and stop here. But world A looks like a four-way tie only because we ran one survey. An estimator is a machine that turns a survey into a number, and to judge a machine we should feed it many surveys.
+If this were all, we would use fixed effects or Mundlak every time and stop here. But the four-way tie in world A is the luck of this one survey. An estimator is a machine that turns a survey into a number, and to judge a machine we should feed it many surveys.
 
 ## Five hundred surveys show the price
 
@@ -243,23 +243,28 @@ table(["", "Average answer", "Bias", "Spread", "Typical miss"],
 ```{python}
 #| include: false
 sd_a = many["World A, no arrow"].std(axis=0)
-assert (many["World B, an arrow"][:, 1] > beta1).all()   # "every one of the 500"
+as_steady = 100 * (sd_a[2] / sd_a[1])**2                 # schools, for equal spread
+re_b = many["World B, an arrow"][:, 1]
+assert (re_b > beta1).all()                              # "every one of the 500"
+assert (re_b <= random_effects(*B)).mean() < 0.2         # "one of the luckier ones"
 ```
 
-In **world A**, all four are centred on the truth, and now the tie breaks. The random-effects answers are packed about a fifth more tightly than those of fixed effects and Mundlak (`{python} f"{sd_a[1]:.2f}"` against `{python} f"{sd_a[2]:.2f}"`). That is the price of ignoring the comparisons between schools. To make up for it, fixed effects would need more than half as many schools again.
+In **world A**, all four are centred on the truth, and now the tie breaks. The random-effects answers are packed about a fifth more tightly than those of fixed effects and Mundlak (`{python} f"{sd_a[1]:.2f}"` against `{python} f"{sd_a[2]:.2f}"`). That is the price of ignoring the comparisons between schools. To be as steady as random effects is with 100 schools, fixed effects would need about `{python} f"{round(as_steady, -1):.0f}"`.
 
-In **world B**, the picture turns over. Pooled OLS and random effects are the tightest of all, around the wrong number. Every one of the 500 random-effects answers is above 2. Fixed effects and Mundlak are as wide as before and still in the right place. They do not even notice that the world has changed.
+In **world B**, the picture turns over. Pooled OLS and random effects are the tightest of all, around the wrong number. Every one of the 500 random-effects answers is above 2. (The 2.83 of our one survey was one of the luckier ones.) Fixed effects and Mundlak are as wide as before and still in the right place.
 
 So the choice is a trade: a steady hand with a bent ruler, or a shaky hand with a straight one. Which one misses by less depends on how strong the arrow is, and on how many schools there are. Set both yourself:
 
 ::: {#widget-many-surveys}
 :::
 
-Start where the figure left off, at $\alpha = 0.25$ with 100 schools, and raise the number of schools to 300. All the clouds get narrower, but the pooled and random-effects clouds narrow around the wrong value. **More data makes a biased method surer, not righter.** Then go to 10 schools and $\alpha = 0.05$. Random effects is still biased there, but by so little that it has the smallest typical miss of the three. With few groups and a weak arrow, the bent ruler wins.
+Start where the figure left off, at $\alpha = 0.25$ with 100 schools, and raise the number of schools to 300. All the clouds get narrower, but the pooled and random-effects clouds narrow around the wrong value. **More schools make a biased method surer, not righter.** (More *students* in each school are another matter. They push the dial towards 1, and random effects turns into fixed effects.)
+
+Then go to 10 schools and $\alpha = 0.05$. Random effects is still biased there, but by so little that it has the smallest typical miss of all. With few groups and a weak arrow, the bent ruler wins.
 
 ## The real data get a say on $\pi$
 
-The extra column gives us something else, and that is a question we can put to real data. If $\pi$ is 0, the averages climb no faster than schoolmates do, and there is no sign of an arrow. So how far is $\pi$ from 0? For that we need its standard error, which measures how much luck alone would move it.
+The extra column gives us something else, and that is a question we can put to real data. If $\pi$ is 0, the averages climb no faster than schoolmates do, and there is no sign of an arrow. So how far is $\pi$ from 0? For that we need its standard error, which measures how much luck alone would move it. (In another form, this check is the well-known **Hausman test**.)
 
 ```{python}
 def with_errors(y, x, school):
@@ -274,7 +279,7 @@ def with_errors(y, x, school):
     return slopes[1:], errors[1:]
 ```
 
-We ask two surveys. The first is the one from Parts 1 to 3: 519 eighth-graders in 23 schools, from NELS:88. The second is larger and a classic of the field: 7,185 students in 160 American high schools, from the 1982 round of High School and Beyond. Raudenbush and Bryk made it the running example of their textbook. It has no homework in it. It has a maths score, from about −3 to 25, and the family's **socioeconomic status** (SES), a single number made from the parents' schooling, jobs and income, from about −4 to 3. So the question changes to how maths scores climb with SES. An answer that mixes up families and schools would send help to the wrong one.
+We ask two surveys. The first is the one from Parts 1 to 3: 519 eighth-graders in 23 schools, from NELS:88. The second is larger and a classic of the field: 7,185 students in 160 American high schools, from the 1982 round of High School and Beyond (HSB). Raudenbush and Bryk made it the running example of their textbook. It has no homework in it. It has a maths score, from about −3 to 25, and the family's **socioeconomic status** (SES), a single number made from the parents' schooling, jobs and income, from about −4 to 3. So the question changes to how maths scores climb with SES.
 
 ```{python}
 #| label: tbl-real-pi
@@ -294,15 +299,15 @@ table(["", r"Inside schools, $\beta_1$", r"Extra between schools, $\pi$",
         for name, ((b1, pi), (e1, e_pi)) in fits.items()))
 ```
 
-The 23 schools cannot settle it. A $\pi$ of `{python} f"{nels_fit[0][1]:.1f}"` looks large, but it is less than two standard errors from 0, so luck could have made it.
+The 23 schools cannot settle it. A $\pi$ of `{python} f"{nels_fit[0][1]:.1f}"` looks large, but it is less than two standard errors from 0, so luck could have made it. (The two slopes add up to `{python} f"{sum(nels_fit[0]):.1f}"` points between schools, not to the 6.2 of Part 2. There, every student had a vote, and 67 of them sat in one school. Here, large and small schools count almost alike.)
 
 The 160 schools leave no doubt. Inside a school, a student one step up in SES scores about 2.2 points higher. Between two schools whose average SES is one step apart, the gap is `{python} f"{sum(hsb_fit[0]):.1f}"` points. One slope for both would have told neither story.
 
 ## Caveat: $\pi$ says that the slopes differ, not why
 
-A hidden parent is one explanation for a large $\pi$. There is another. Perhaps the classmates themselves matter, so that a school full of well-off families helps every student in it. That would be an arrow from the average $\overline X_j$ straight to the score, and nothing hidden at all. Both stories fill the same column, and the data cannot tell them apart. The same goes for the well-known **Hausman test**, which checks whether random and fixed effects disagree by more than luck. It rings a bell and names no culprit.
+A hidden parent is one explanation for a large $\pi$. There is another. Perhaps the classmates themselves matter, so that a school full of well-off families helps every student in it. That would be an arrow from the average $\overline X_j$ straight to the score, and nothing hidden at all. Both stories fill the same column, and the data cannot tell them apart. To anyone who wants to step in, they differ: only in the second story would raising the average of a whole school earn its students the extra $\pi$.
 
-Either way, $\beta_1$ is safe from anything that a school shares. That leaves one more assumption, and it has been with us since Part 1: that an hour is worth the same to everyone. {{< series-link 5 >}} lets it go.
+Either way, the school no longer biases $\beta_1$, the slope for a student's own hours. There is one more assumption to look at, and it has been with us since Part 1: that an hour is worth the same to everyone. {{< series-link 5 >}} lets it go.
 
 {{< series-nav bottom >}}
 
