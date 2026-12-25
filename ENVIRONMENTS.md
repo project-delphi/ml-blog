@@ -31,9 +31,13 @@ which is why none of them have a `_freeze/` record.
 ## Building a post venv
 
 ```bash
+# in the main checkout, so that the kernel outlives the worktree
 uv venv .venv-<slug>
 uv pip install --python .venv-<slug>/bin/python <post deps> ipykernel jupyter nbclient nbformat pyyaml
 .venv-<slug>/bin/python -m ipykernel install --user --name <kernel-name>
+ln -s "$PWD/.venv-<slug>" ../ml-blog-wt-<name>/.venv-<slug>
+
+# in the worktree, where the post is
 QUARTO_PYTHON="$(pwd)/.venv-<slug>/bin/python" "$(make -s which-quarto)" render posts/<slug>/index.qmd
 uv pip freeze --python .venv-<slug>/bin/python > posts/<slug>/requirements.txt
 ```
@@ -666,9 +670,12 @@ synthetic trials with no network access. The NumPy cells use a shared Python 3.1
 kernel with a separate freeze record for each lesson.
 
 ```bash
-uv venv .venv-world-models-series --python 3.12
+# From the worktree, keep the kernel environment in the main checkout.
+root="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
+uv venv "$root/.venv-world-models-series" --python 3.12
+ln -s "$root/.venv-world-models-series" .venv-world-models-series
 uv pip install --python .venv-world-models-series/bin/python -r posts/world-models-series/requirements.txt
-.venv-world-models-series/bin/python -m ipykernel install --user --name world-models-series-blog
+"$root/.venv-world-models-series/bin/python" -m ipykernel install --user --name world-models-series-blog
 make render-post SLUG=world-models-series PAGE=part-6-two-rooms
 make render
 make check

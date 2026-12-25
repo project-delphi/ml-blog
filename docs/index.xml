@@ -12,6 +12,908 @@
 <generator>quarto-1.6.40</generator>
 <lastBuildDate>Fri, 25 Dec 2026 05:00:00 GMT</lastBuildDate>
 <item>
+  <title>Bayesian Shrinkage: Why Two Perfect Reviews Don’t Impress You</title>
+  <dc:creator>Ravi Kalia</dc:creator>
+  <link>https://project-delphi.github.io/ml-blog/posts/bayesian-shrinkage/</link>
+  <description><![CDATA[ 
+
+
+
+
+
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://project-delphi.github.io/ml-blog/posts/bayesian-shrinkage/cover.png" class="img-fluid figure-img"></p>
+<figcaption>Bayesian Shrinkage: Why Two Perfect Reviews Don’t Impress You</figcaption>
+</figure>
+</div>
+<p>One product has 5.0 stars from 2 reviews, another 4.6 stars from 500. Most of us buy the second, and one short formula explains that instinct.</p>
+<p>Two reviews could be luck, or the seller’s cousins. So you mark the 5.0 down toward a typical score and leave the 4.6 almost alone. That markdown is <strong>Bayesian shrinkage</strong>: pull every estimate toward a baseline, hardest where the data is thinnest.</p>
+<section id="the-pull-is-a-weighted-average" class="level2">
+<h2 class="anchored" data-anchor-id="the-pull-is-a-weighted-average">The pull is a weighted average</h2>
+<p>Suppose single ratings have variance <img src="https://latex.codecogs.com/png.latex?%5Csigma%5E2"> around a product’s true quality <img src="https://latex.codecogs.com/png.latex?%5Ctheta">, and true quality varies between products with mean <img src="https://latex.codecogs.com/png.latex?%5Cmu_0"> and variance <img src="https://latex.codecogs.com/png.latex?%5Ctau%5E2">. If both distributions are normal, <img src="https://latex.codecogs.com/png.latex?n"> ratings averaging <img src="https://latex.codecogs.com/png.latex?%5Cbar%7Bx%7D"> give the posterior mean</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cmathbb%7BE%7D%5B%5Ctheta%20%5Cmid%20%5Cbar%7Bx%7D%5D%20=%20w%5C,%5Cbar%7Bx%7D%20+%20(1%20-%20w)%5C,%5Cmu_0,%0A%5Cqquad%0Aw%20=%20%5Cfrac%7Bn%7D%7Bn%20+%20%5Csigma%5E2/%5Ctau%5E2%7D.%0A"></p>
+<p>More ratings raise <img src="https://latex.codecogs.com/png.latex?w">, the trust in the data. Noisier ratings lower it. Products that truly differ more raise it.</p>
+<div id="setup" class="cell" data-execution_count="1">
+<details class="code-fold">
+<summary>Code</summary>
+<div class="sourceCode cell-code" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">import</span> matplotlib.pyplot <span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">as</span> plt</span>
+<span id="cb1-2"><span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">import</span> numpy <span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">as</span> np</span>
+<span id="cb1-3"><span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">import</span> pandas <span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">as</span> pd</span>
+<span id="cb1-4"><span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">import</span> statsmodels.formula.api <span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">as</span> smf</span>
+<span id="cb1-5"></span>
+<span id="cb1-6">INK, MUTED, RULE <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#1F2430"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#5F6672"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#D8DBE2"</span></span>
+<span id="cb1-7">RAW, SHRUNK, TRUTH <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#9A5B00"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#4A3AA7"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#009E73"</span></span>
+<span id="cb1-8">plt.rcParams.update({</span>
+<span id="cb1-9">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"figure.dpi"</span>: <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">140</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"savefig.dpi"</span>: <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">140</span>,</span>
+<span id="cb1-10">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"figure.facecolor"</span>: <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"white"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"axes.facecolor"</span>: <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"white"</span>,</span>
+<span id="cb1-11">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"font.size"</span>: <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">9</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"axes.labelcolor"</span>: INK, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"axes.edgecolor"</span>: MUTED,</span>
+<span id="cb1-12">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"xtick.color"</span>: MUTED, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"ytick.color"</span>: MUTED,</span>
+<span id="cb1-13">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"axes.spines.top"</span>: <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">False</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"axes.spines.right"</span>: <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">False</span>,</span>
+<span id="cb1-14">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"legend.frameon"</span>: <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">False</span>,</span>
+<span id="cb1-15">})</span>
+<span id="cb1-16"></span>
+<span id="cb1-17"></span>
+<span id="cb1-18"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> shrink(mean, n, baseline, ratio):</span>
+<span id="cb1-19">    <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">"""Posterior mean, where ratio is sigma^2 / tau^2."""</span></span>
+<span id="cb1-20">    w <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> n <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> (n <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> ratio)</span>
+<span id="cb1-21">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> w <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> mean <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> (<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> w) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> baseline</span>
+<span id="cb1-22"></span>
+<span id="cb1-23"></span>
+<span id="cb1-24">few <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> shrink(<span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5.0</span>, n<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, baseline<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4.2</span>, ratio<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">20</span>)</span>
+<span id="cb1-25">many <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> shrink(<span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4.6</span>, n<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">500</span>, baseline<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4.2</span>, ratio<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">20</span>)</span>
+<span id="cb1-26"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">assert</span> few <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&lt;</span> many</span></code></pre></div>
+</details>
+</div>
+<p>The ratio <img src="https://latex.codecogs.com/png.latex?%5Csigma%5E2/%5Ctau%5E2"> acts like a number of imaginary reviews at the baseline. Say it is 20, with a baseline of 4.2 (both invented). The 5.0 drops to 4.27, the 4.6 only to 4.58, and the ranking flips.</p>
+</section>
+<section id="radon-the-worst-county-was-one-house" class="level2">
+<h2 class="anchored" data-anchor-id="radon-the-worst-county-was-one-house">Radon: the worst county was one house</h2>
+<p>Radon is a radioactive gas that causes lung cancer. In 1987–88 Minnesota’s health department measured it in homes for the US Environmental Protection Agency. Misjudge a county and you send help to the wrong place. We use the 766 basement readings, averaged by county on the log scale. Some of the 85 counties have one reading.</p>
+<div id="radon-fit" class="cell" data-execution_count="2">
+<details class="code-fold">
+<summary>Code</summary>
+<div class="sourceCode cell-code" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1">homes <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> pd.read_csv(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"data/radon_mn_basements.csv"</span>)</span>
+<span id="cb2-2">homes[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"log_radon"</span>] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.log(homes[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"pci_per_litre"</span>])</span>
+<span id="cb2-3"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">assert</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">len</span>(homes) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">766</span> <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">and</span> homes[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"county"</span>].nunique() <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">85</span></span>
+<span id="cb2-4"></span>
+<span id="cb2-5"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># The fit estimates the baseline and both variances from the data.</span></span>
+<span id="cb2-6">fit <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> smf.mixedlm(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"log_radon ~ 1"</span>, homes, groups<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"county"</span>).fit()</span>
+<span id="cb2-7">radon_base <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> fit.fe_params[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Intercept"</span>]</span>
+<span id="cb2-8">radon_ratio <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> fit.scale <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> fit.cov_re.iloc[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>]</span>
+<span id="cb2-9"></span>
+<span id="cb2-10">county <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> homes.groupby(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"county"</span>)[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"log_radon"</span>].agg([<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"mean"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"size"</span>])</span>
+<span id="cb2-11">county[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"raw"</span>] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.exp(county[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"mean"</span>])</span>
+<span id="cb2-12">county[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"shrunk"</span>] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.exp(shrink(county[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"mean"</span>], county[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"size"</span>], radon_base, radon_ratio))</span>
+<span id="cb2-13">lac, hen <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> county.loc[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Lac Qui Parle"</span>], county.loc[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Hennepin"</span>]</span>
+<span id="cb2-14"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">assert</span> county[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"raw"</span>].idxmax() <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Lac Qui Parle"</span> <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">and</span> lac[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"size"</span>] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span></span>
+<span id="cb2-15"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">assert</span> county[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"shrunk"</span>].idxmax() <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">!=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Lac Qui Parle"</span></span></code></pre></div>
+</details>
+</div>
+<p>A <strong>hierarchical model</strong> learns the baseline and both variances from the counties themselves. Here the ratio is 3.7 homes.</p>
+<div id="cell-fig-radon" class="cell" data-execution_count="3">
+<details class="code-fold">
+<summary>Code</summary>
+<div class="sourceCode cell-code" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1">rng <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.random.default_rng(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>)</span>
+<span id="cb3-2">x <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> county[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"size"</span>] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> np.exp(rng.uniform(<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.09</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.09</span>, <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">len</span>(county)))</span>
+<span id="cb3-3">fig, ax <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> plt.subplots(figsize<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>(<span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">7.2</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3.8</span>))</span>
+<span id="cb3-4">ax.axhline(np.exp(radon_base), color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>MUTED, lw<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, ls<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"--"</span>)</span>
+<span id="cb3-5">ax.text(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">125</span>, np.exp(radon_base) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.05</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"baseline"</span>, color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>MUTED, ha<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"right"</span>)</span>
+<span id="cb3-6">ax.vlines(x, county[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"raw"</span>], county[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"shrunk"</span>], color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>RULE, lw<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.2</span>, zorder<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>)</span>
+<span id="cb3-7">ax.scatter(x, county[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"raw"</span>], s<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">18</span>, facecolor<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"white"</span>, edgecolor<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>RAW, label<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"raw"</span>, zorder<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>)</span>
+<span id="cb3-8">ax.scatter(x, county[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"shrunk"</span>], s<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">18</span>, color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>SHRUNK, label<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"shrunk"</span>, zorder<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>)</span>
+<span id="cb3-9">ax.annotate(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Lac qui Parle"</span>, (x[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Lac Qui Parle"</span>], lac[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"raw"</span>]), (<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">9</span>, <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>), textcoords<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"offset points"</span>, color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>INK)</span>
+<span id="cb3-10">ax.annotate(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Hennepin"</span>, (x[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Hennepin"</span>], hen[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"shrunk"</span>]), (<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">15</span>), textcoords<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"offset points"</span>, ha<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"center"</span>, color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>INK)</span>
+<span id="cb3-11">ax.set_xscale(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"log"</span>)</span>
+<span id="cb3-12">ax.set_yscale(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"log"</span>)</span>
+<span id="cb3-13">ax.set_xticks([<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">10</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">30</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">100</span>], [<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"1"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"3"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"10"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"30"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"100"</span>])</span>
+<span id="cb3-14">ax.set_yticks([<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">8</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">16</span>], [<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"1"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"2"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"4"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"8"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"16"</span>])</span>
+<span id="cb3-15">ax.minorticks_off()</span>
+<span id="cb3-16">ax.set_xlabel(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"homes measured in the county"</span>)</span>
+<span id="cb3-17">ax.set_ylabel(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"radon, pCi/L"</span>)</span>
+<span id="cb3-18">ax.legend(loc<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"upper right"</span>)</span>
+<span id="cb3-19">plt.show()</span></code></pre></div>
+</details>
+<div class="cell-output cell-output-display">
+<div id="fig-radon" class="quarto-float quarto-figure quarto-figure-center anchored" alt="Radon level against number of homes measured, one line per Minnesota county. Counties with one to five homes have raw averages from about 1.3 to 16 pCi/L and move a long way toward the baseline of about 4.3. Hennepin, with 94 homes, barely moves.">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-radon-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="https://project-delphi.github.io/ml-blog/posts/bayesian-shrinkage/index_files/figure-html/fig-radon-output-1.png" class="img-fluid figure-img" alt="Radon level against number of homes measured, one line per Minnesota county. Counties with one to five homes have raw averages from about 1.3 to 16 pCi/L and move a long way toward the baseline of about 4.3. Hennepin, with 94 homes, barely moves.">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-radon-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;1: Lines run from raw county averages to shrunk ones.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<p>Lac qui Parle ranks worst at 16.0 pCi/L, on one home. Shrunk, it is 5.7, and no longer worst. Hennepin, with 94 homes, stays at 4.0. This is <strong>partial pooling</strong>: small counties borrow from the rest, and large ones speak for themselves.</p>
+</section>
+<section id="baseball-bias-on-purpose-less-error" class="level2">
+<h2 class="anchored" data-anchor-id="baseball-bias-on-purpose-less-error">Baseball: bias on purpose, less error</h2>
+<p>Shrinkage biases estimates, and in return they jump around less: the <strong>bias-variance tradeoff</strong>. Checking that it pays needs the truth.</p>
+<p>Efron and Morris took 18 batters after 45 at-bats of the 1970 season, to predict their averages over the rest of it. A bad guess costs nothing, and the season supplies the answer.</p>
+<div id="baseball-fit" class="cell" data-execution_count="4">
+<details class="code-fold">
+<summary>Code</summary>
+<div class="sourceCode cell-code" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1">AT_BATS <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">45</span></span>
+<span id="cb4-2">bat <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> pd.read_csv(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"data/baseball_1970.csv"</span>)</span>
+<span id="cb4-3">bat[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"raw"</span>] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> bat[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"early_hits"</span>] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> AT_BATS</span>
+<span id="cb4-4">bat_base <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> bat[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"raw"</span>].mean()</span>
+<span id="cb4-5">noise <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> bat_base <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> (<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> bat_base)  <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># variance of one at-bat: hit or no hit</span></span>
+<span id="cb4-6">spread <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> bat[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"raw"</span>].var(ddof<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> noise <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> AT_BATS  <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># what luck does not explain</span></span>
+<span id="cb4-7">bat_ratio <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> noise <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> spread</span>
+<span id="cb4-8">bat[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"shrunk"</span>] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> shrink(bat[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"raw"</span>], AT_BATS, bat_base, bat_ratio)</span>
+<span id="cb4-9"></span>
+<span id="cb4-10">raw_error <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> ((bat[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"raw"</span>] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> bat[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"rest_average"</span>]) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">**</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>).<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">sum</span>()</span>
+<span id="cb4-11">shrunk_error <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> ((bat[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"shrunk"</span>] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> bat[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"rest_average"</span>]) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">**</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>).<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">sum</span>()</span>
+<span id="cb4-12">error_cut <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> shrunk_error <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> raw_error</span>
+<span id="cb4-13">clemente <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> bat.set_index(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"name"</span>).loc[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Roberto Clemente"</span>]</span>
+<span id="cb4-14"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">assert</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">abs</span>(clemente[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"shrunk"</span>] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> clemente[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"rest_average"</span>]) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">abs</span>(clemente[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"raw"</span>] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> clemente[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"rest_average"</span>])</span>
+<span id="cb4-15"></span>
+<span id="cb4-16"></span>
+<span id="cb4-17"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> avg(p):</span>
+<span id="cb4-18">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> <span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>p<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">:.3f}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"</span>.lstrip(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"0"</span>)</span></code></pre></div>
+</details>
+</div>
+<div id="cell-fig-baseball" class="cell" data-execution_count="5">
+<details class="code-fold">
+<summary>Code</summary>
+<div class="sourceCode cell-code" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1">fig, ax <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> plt.subplots(figsize<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>(<span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">7.2</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4.4</span>))</span>
+<span id="cb5-2">y <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.arange(<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">len</span>(bat))[::<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>]</span>
+<span id="cb5-3">ax.axvline(bat_base, color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>MUTED, lw<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, ls<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"--"</span>)</span>
+<span id="cb5-4">ax.hlines(y, bat[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"raw"</span>], bat[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"shrunk"</span>], color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>RULE, lw<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.2</span>, zorder<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>)</span>
+<span id="cb5-5">ax.scatter(bat[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"raw"</span>], y, s<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">22</span>, facecolor<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"white"</span>, edgecolor<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>RAW, label<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"raw, 45 at-bats"</span>, zorder<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>)</span>
+<span id="cb5-6">ax.scatter(bat[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"shrunk"</span>], y, s<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">22</span>, color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>SHRUNK, label<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"shrunk"</span>, zorder<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>)</span>
+<span id="cb5-7">ax.scatter(bat[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"rest_average"</span>], y, s<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">30</span>, color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>TRUTH, marker<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"D"</span>, label<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"rest of season"</span>, zorder<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>)</span>
+<span id="cb5-8">ax.set_yticks(y, bat[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"name"</span>])</span>
+<span id="cb5-9">ax.tick_params(axis<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"y"</span>, length<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>)</span>
+<span id="cb5-10">ticks <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> [<span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.15</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.20</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.25</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.30</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.35</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.40</span>]</span>
+<span id="cb5-11">ax.set_xticks(ticks, [avg(t) <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> t <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> ticks])</span>
+<span id="cb5-12">ax.set_xlabel(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"batting average"</span>)</span>
+<span id="cb5-13">ax.legend(loc<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"lower right"</span>)</span>
+<span id="cb5-14">plt.show()</span></code></pre></div>
+</details>
+<div class="cell-output cell-output-display">
+<div id="fig-baseball" class="quarto-float quarto-figure quarto-figure-center anchored" alt="Batting averages for 18 players. Raw averages after 45 at-bats run from .156 to .400. Shrunk averages sit between about .254 and .280. The averages over the rest of the season run from .200 to .346.">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-baseball-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="https://project-delphi.github.io/ml-blog/posts/bayesian-shrinkage/index_files/figure-html/fig-baseball-output-1.png" class="img-fluid figure-img" alt="Batting averages for 18 players. Raw averages after 45 at-bats run from .156 to .400. Shrunk averages sit between about .254 and .280. The averages over the rest of the season run from .200 to .346.">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-baseball-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;2: Raw averages scatter far wider than the rest of the season did.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<p>Luck dominates 45 at-bats: the ratio is 377 at-bats, so <img src="https://latex.codecogs.com/png.latex?w"> is only 0.11. Shrinking cuts total squared error by 71%. Roberto Clemente pays for it: he hit .400, shrinks to .280, then hits .346. Shrinkage wins on the total, and can lose on anyone truly unusual.</p>
+</section>
+<section id="ridge-and-lasso-shrink-too" class="level2">
+<h2 class="anchored" data-anchor-id="ridge-and-lasso-shrink-too">Ridge and Lasso shrink too</h2>
+<p>Ridge regression puts a normal prior centred at zero on the coefficients. Its penalty <img src="https://latex.codecogs.com/png.latex?%5Clambda"> is <img src="https://latex.codecogs.com/png.latex?%5Csigma%5E2/%5Ctau%5E2">, the same ratio again. Lasso swaps in a Laplace prior and reports the posterior mode, which can be exactly zero.</p>
+</section>
+<section id="takeaway" class="level2">
+<h2 class="anchored" data-anchor-id="takeaway">Takeaway</h2>
+<p>An extreme average from a small sample is a rumour. Shrink it until the data earns your belief.</p>
+<p>Small. Samples. Exaggerate. Baselines. Steady. Them. More. Data. Loosens. The. Pull.</p>
+</section>
+<section id="references" class="level2">
+<h2 class="anchored" data-anchor-id="references">References</h2>
+<ul>
+<li>Efron, B. and Morris, C. (1975). <a href="https://doi.org/10.1080/01621459.1975.10479864">Data Analysis Using Stein’s Estimator and Its Generalizations</a>. <em>Journal of the American Statistical Association</em> 70(350), 311–319. Data from <a href="https://vincentarelbundock.github.io/Rdatasets/doc/pscl/EfronMorris.html"><code>EfronMorris</code></a> in the R package <code>pscl</code>.</li>
+<li>Price, P. N., Nero, A. V. and Gelman, A. (1996). <a href="https://pubmed.ncbi.nlm.nih.gov/8919076/">Bayesian Prediction of Mean Indoor Radon Concentrations for Minnesota Counties</a>. <em>Health Physics</em> 71(6), 922–936. Survey file from <a href="https://github.com/pymc-devs/pymc-examples/blob/main/examples/data/srrs2.dat"><code>pymc-examples</code></a>.</li>
+</ul>
+
+
+</section>
+
+ ]]></description>
+  <category>Bayesian</category>
+  <category>Statistics</category>
+  <category>Machine Learning</category>
+  <guid>https://project-delphi.github.io/ml-blog/posts/bayesian-shrinkage/</guid>
+  <pubDate>Fri, 25 Dec 2026 05:00:00 GMT</pubDate>
+  <media:content url="https://project-delphi.github.io/ml-blog/posts/bayesian-shrinkage/cover.png" medium="image" type="image/png" height="76" width="144"/>
+</item>
+<item>
   <title>How Does an Agent Learn a World?</title>
   <dc:creator>Ravi Kalia</dc:creator>
   <link>https://project-delphi.github.io/ml-blog/posts/world-models-series/</link>
@@ -31674,2255 +32576,6 @@ Weinberger, Kilian, Anirban Dasgupta, John Langford, Alex Smola, and Josh Attenb
   <guid>https://project-delphi.github.io/ml-blog/posts/variable-encoding-many-levels/</guid>
   <pubDate>Sun, 13 Dec 2026 05:00:00 GMT</pubDate>
   <media:content url="https://project-delphi.github.io/ml-blog/posts/variable-encoding-many-levels/cover.png" medium="image" type="image/png" height="76" width="144"/>
-</item>
-<item>
-  <title>Variable Encoding, Part 4: Numbers That Need Encoding</title>
-  <dc:creator>Ravi Kalia</dc:creator>
-  <link>https://project-delphi.github.io/ml-blog/posts/variable-encoding-numeric-inputs/</link>
-  <description><![CDATA[ 
-
-
-
-
-
-<div class="quarto-figure quarto-figure-center">
-<figure class="figure">
-<p><img src="https://project-delphi.github.io/ml-blog/posts/variable-encoding-numeric-inputs/cover.png" class="img-fluid figure-img"></p>
-<figcaption>Numbers That Need Encoding</figcaption>
-</figure>
-</div>
-<div class="series-nav series-nav-top">
-<p><em>Part 4 of 8 in <a href="../../series/variable-encoding/">Variable Encoding</a></em></p>
-</div>
-<p>A number already looks like something a model can use. Part 2 had to invent numbers for a category such as marital status, and Part 3 had to invent them for a job with hundreds of levels, but age arrives as 37 and hours worked as 40. It’s tempting to hand them over as they are.</p>
-<p>The trouble is that a model doesn’t read 37 as an age. A network multiplies it by a weight, adds the product to the others, and nudges the weight by an amount proportional to the input. A logistic regression draws a straight line through it. A tree asks whether it is above some cut-off. Each of those operations cares about something different: the size of the number, its shape, or only its order. So the way a number is written changes what a model can learn from it, just as it did for categories.</p>
-<p>This part feeds models only the five numeric columns of the Adult census data and writes them six ways. One of the six stops gradient descent from training properly. Four of them make no difference at all to boosted trees. And one lets a straight-line model bend.</p>
-<section id="five-numeric-columns-on-wildly-different-scales" class="level2">
-<h2 class="anchored" data-anchor-id="five-numeric-columns-on-wildly-different-scales">Five numeric columns, on wildly different scales</h2>
-<p>The data is Adult again <span class="citation" data-cites="kohavi1996">(Kohavi 1996)</span>: 30,162 people from the 1994 US Census, and whether each earned over $50,000 a year. Its five numeric columns:</p>
-<div class="cell" data-execution_count="2">
-<details class="code-fold">
-<summary>Code</summary>
-<div class="sourceCode cell-code" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1">rows <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> {}</span>
-<span id="cb1-2"><span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> c <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> NUM:</span>
-<span id="cb1-3">    v <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> ad[c]</span>
-<span id="cb1-4">    rows[NAMES[c]] <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> {</span>
-<span id="cb1-5">        <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"median"</span>: <span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">{</span>v<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">.</span>median()<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:,.0f}</span><span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"</span>,</span>
-<span id="cb1-6">        <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"mean"</span>: <span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">{</span>v<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">.</span>mean()<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:,.0f}</span><span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"</span>,</span>
-<span id="cb1-7">        <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"smallest"</span>: <span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">{</span>v<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">.</span><span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">min</span>()<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:,.0f}</span><span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"</span>,</span>
-<span id="cb1-8">        <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"largest"</span>: <span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">{</span>v<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">.</span><span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">max</span>()<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:,.0f}</span><span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"</span>,</span>
-<span id="cb1-9">        <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"rows at 0"</span>: <span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">{</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">100</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> (v <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>)<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">.</span>mean()<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:.0f}</span><span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">%"</span>,</span>
-<span id="cb1-10">    }</span>
-<span id="cb1-11">R.md(pd.DataFrame(rows).T)</span></code></pre></div>
-</details>
-<div id="tbl-cols" class="cell quarto-float quarto-figure quarto-figure-center anchored" data-execution_count="2">
-<figure class="quarto-float quarto-float-tbl figure">
-<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-cols-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;1: The five numeric Adult columns, over all rows.
-</figcaption>
-<div aria-describedby="tbl-cols-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-<div class="cell-output cell-output-display cell-output-markdown" data-execution_count="2">
-<table class="do-not-create-environment cell caption-top table table-sm table-striped small">
-<colgroup>
-<col style="width: 27%">
-<col style="width: 13%">
-<col style="width: 10%">
-<col style="width: 16%">
-<col style="width: 14%">
-<col style="width: 17%">
-</colgroup>
-<thead>
-<tr class="header">
-<th style="text-align: left;"></th>
-<th style="text-align: left;">median</th>
-<th style="text-align: left;">mean</th>
-<th style="text-align: left;">smallest</th>
-<th style="text-align: left;">largest</th>
-<th style="text-align: left;">rows at 0</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td style="text-align: left;">age</td>
-<td style="text-align: left;">37</td>
-<td style="text-align: left;">38</td>
-<td style="text-align: left;">17</td>
-<td style="text-align: left;">90</td>
-<td style="text-align: left;">0%</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">years of education</td>
-<td style="text-align: left;">10</td>
-<td style="text-align: left;">10</td>
-<td style="text-align: left;">1</td>
-<td style="text-align: left;">16</td>
-<td style="text-align: left;">0%</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">hours a week</td>
-<td style="text-align: left;">40</td>
-<td style="text-align: left;">41</td>
-<td style="text-align: left;">1</td>
-<td style="text-align: left;">99</td>
-<td style="text-align: left;">0%</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">capital gain</td>
-<td style="text-align: left;">0</td>
-<td style="text-align: left;">1,092</td>
-<td style="text-align: left;">0</td>
-<td style="text-align: left;">99,999</td>
-<td style="text-align: left;">92%</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">capital loss</td>
-<td style="text-align: left;">0</td>
-<td style="text-align: left;">88</td>
-<td style="text-align: left;">0</td>
-<td style="text-align: left;">4,356</td>
-<td style="text-align: left;">95%</td>
-</tr>
-</tbody>
-</table>
-</div>
-</div>
-</figure>
-</div>
-</div>
-<p>Age and hours sit in the tens, but capital gain runs to $99,999. And 92% of people have no capital gain at all, so its median is 0 while its mean is in the thousands: a few large values pull the mean up and leave almost everyone bunched at zero. Capital loss has the same shape. Neither kind of column is wrong as data. Both are awkward as input.</p>
-</section>
-<section id="six-encodings-write-the-same-person-very-differently" class="level2">
-<h2 class="anchored" data-anchor-id="six-encodings-write-the-same-person-very-differently">Six encodings write the same person very differently</h2>
-<p>Take one person from the test rows: 48 years old, 10 years of education, 40 hours a week, and a capital gain of $5,178. Here are the numbers a model receives under the four encodings that keep one column per input:</p>
-<div class="cell" data-execution_count="4">
-<details class="code-fold">
-<summary>Code</summary>
-<div class="sourceCode cell-code" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1">R.md(pd.DataFrame(look).T)</span></code></pre></div>
-</details>
-<div id="tbl-person" class="cell quarto-float quarto-figure quarto-figure-center anchored" data-execution_count="4">
-<figure class="quarto-float quarto-float-tbl figure">
-<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-person-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;2: One person’s five numbers under four encodings. Every encoding is fitted on the training rows of one split.
-</figcaption>
-<div aria-describedby="tbl-person-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-<div class="cell-output cell-output-display cell-output-markdown" data-execution_count="4">
-<table class="do-not-create-environment cell caption-top table table-sm table-striped small">
-<colgroup>
-<col style="width: 28%">
-<col style="width: 6%">
-<col style="width: 20%">
-<col style="width: 14%">
-<col style="width: 14%">
-<col style="width: 14%">
-</colgroup>
-<thead>
-<tr class="header">
-<th style="text-align: left;"></th>
-<th style="text-align: left;">age</th>
-<th style="text-align: left;">years of education</th>
-<th style="text-align: left;">hours a week</th>
-<th style="text-align: left;">capital gain</th>
-<th style="text-align: left;">capital loss</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td style="text-align: left;">raw</td>
-<td style="text-align: left;">48</td>
-<td style="text-align: left;">10</td>
-<td style="text-align: left;">40</td>
-<td style="text-align: left;">5,178</td>
-<td style="text-align: left;">0</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">standardised</td>
-<td style="text-align: left;">0.73</td>
-<td style="text-align: left;">-0.04</td>
-<td style="text-align: left;">-0.08</td>
-<td style="text-align: left;">0.55</td>
-<td style="text-align: left;">-0.21</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">min-max, 0 to 1</td>
-<td style="text-align: left;">0.42</td>
-<td style="text-align: left;">0.60</td>
-<td style="text-align: left;">0.40</td>
-<td style="text-align: left;">0.05</td>
-<td style="text-align: left;">0.00</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">standardised, capital logged</td>
-<td style="text-align: left;">0.73</td>
-<td style="text-align: left;">-0.04</td>
-<td style="text-align: left;">-0.08</td>
-<td style="text-align: left;">3.14</td>
-<td style="text-align: left;">-0.22</td>
-</tr>
-</tbody>
-</table>
-</div>
-</div>
-</figure>
-</div>
-</div>
-<section id="scaling-changes-the-units-not-the-shape" class="level3">
-<h3 class="anchored" data-anchor-id="scaling-changes-the-units-not-the-shape">Scaling changes the units, not the shape</h3>
-<p><strong>Standardising</strong> subtracts each column’s training mean and divides by its standard deviation, so a value says how many standard deviations the person sits from the average. Age 48 becomes 0.73. <strong>Min-max scaling</strong> maps the smallest training value to 0 and the largest to 1. Both are straight-line rewrites: they move and stretch the numbers but keep their spacing, so whatever was bunched up stays bunched up.</p>
-<p>That matters for capital gain. Standardised, this person’s $5,178 is 0.55, and the largest gain in the data is 13. Min-max scaled, it is 0.05: almost everyone sits within a few hundredths of 0, and the column barely moves at all.</p>
-</section>
-<section id="a-log-squeezes-the-long-tail" class="level3">
-<h3 class="anchored" data-anchor-id="a-log-squeezes-the-long-tail">A log squeezes the long tail</h3>
-<p>The fourth encoding takes <code>log(1 + x)</code> of the two capital columns before standardising (the 1 keeps the zeros at zero, since the log of 0 is minus infinity). A log turns ratios into differences: a gain of $1,000 and one of $10,000 end up as far apart as $10,000 and $100,000. Under the log the person’s gain becomes 3.14, and the zeros sit together just below the mean. The other three columns are only standardised, which is why the person’s age is the same in both standardised rows of the table.</p>
-</section>
-<section id="bins-and-splines-turn-one-number-into-several-columns" class="level3">
-<h3 class="anchored" data-anchor-id="bins-and-splines-turn-one-number-into-several-columns">Bins and splines turn one number into several columns</h3>
-<p>The last two encodings don’t rescale a column. They replace it with several.</p>
-<p><strong>Binning</strong> cuts the column at its training quantiles into eight bins, then one-hot encodes the bin, so age 52 becomes a 1 in the “47 to 54” column and a 0 everywhere else. <strong>Splines</strong> cover the column with eight smooth bumps, each peaking at a different age and overlapping its neighbours, so age 52 becomes a few non-zero numbers that rise and fall smoothly as age changes <span class="citation" data-cites="harrell2015">(Harrell 2015)</span>. In both cases the model learns one weight per column, and the weights together trace a curve.</p>
-<div id="cell-fig-basis" class="cell" data-execution_count="5">
-<details class="code-fold">
-<summary>Code</summary>
-<div class="sourceCode cell-code" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1">fig, axes <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> plt.subplots(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>, figsize<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10</span>, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3.4</span>))</span>
-<span id="cb3-2">ages <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> pd.DataFrame({<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"age"</span>: np.arange(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">17</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">91</span>)})</span>
-<span id="cb3-3">palette <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> [ve.plot.BLUE, ve.plot.PINK, ve.plot.GREEN, ve.plot.AMBER, ve.plot.PURPLE, ve.plot.TEAL, ve.plot.MUTED, ve.plot.INK]</span>
-<span id="cb3-4"><span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> ax, name <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">zip</span>(axes, [<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"bins"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"spline"</span>]):</span>
-<span id="cb3-5">    B <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> make(name, [<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"age"</span>]).fit(train0).transform(ages)[<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>]</span>
-<span id="cb3-6">    <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> j <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">range</span>(B.shape[<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>]):</span>
-<span id="cb3-7">        colour <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> palette[j <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%</span> <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">len</span>(palette)]</span>
-<span id="cb3-8">        <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">if</span> name <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"bins"</span>:  <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># one row per column, filled where that column is 1</span></span>
-<span id="cb3-9">            ax.fill_between(ages.age, j <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.1</span>, j <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.1</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.8</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> B[:, j], step<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"mid"</span>, color<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>colour, lw<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>)</span>
-<span id="cb3-10">        <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">else</span>:</span>
-<span id="cb3-11">            ax.plot(ages.age, B[:, j], color<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>colour, lw<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1.8</span>)</span>
-<span id="cb3-12">    ax.set_title(<span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">{</span>R<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">.</span>LABELS[name]<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">}</span><span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">: </span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">{</span>B<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">.</span>shape[<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>]<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">}</span><span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;"> columns"</span>, fontsize<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">11</span>, loc<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"left"</span>)</span>
-<span id="cb3-13">    ax.set_xlabel(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"age"</span>)</span>
-<span id="cb3-14">axes[<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>].set_yticks(np.arange(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">8</span>) <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.5</span>, [<span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">f"column </span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">{</span>j <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">}</span><span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> j <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">range</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">8</span>)])</span>
-<span id="cb3-15">axes[<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>].set_ylabel(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"1 where the age falls in the bin"</span>)</span>
-<span id="cb3-16">axes[<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>].set_ylabel(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"value in each column"</span>)</span>
-<span id="cb3-17">fig.tight_layout()</span>
-<span id="cb3-18">plt.show()</span></code></pre></div>
-</details>
-<div class="cell-output cell-output-display">
-<div id="fig-basis" class="quarto-float quarto-figure quarto-figure-center anchored">
-<figure class="quarto-float quarto-float-fig figure">
-<div aria-describedby="fig-basis-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-<img src="https://project-delphi.github.io/ml-blog/posts/variable-encoding-numeric-inputs/index_files/figure-html/fig-basis-output-1.png" class="img-fluid figure-img">
-</div>
-<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-basis-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;1: Age written as eight quantile bins (left) and as eight cubic spline columns (right), each fitted on one split’s training rows. Left, each row is one column, filled over the ages where it is 1. Right, each line is one column; a person’s age picks out a value on each.
-</figcaption>
-</figure>
-</div>
-</div>
-</div>
-<p>Binning has a trap. Quantile bins cut a column where its rows are evenly shared, and when 92% of the rows are 0, every cut-point lands on 0. The bins collapse into one, and a column that is 1 for everybody carries no information. On these training rows, the eight bins asked for come out as 8 for age, 5 for hours, 4 for years of education (it has only 16 distinct values to cut), and 1 each for the two capital columns. The binned encoding has thrown both capital columns away.</p>
-<p>Splines fall into a milder version of the same trap, since their knots sit at the quantiles too. On the capital columns every knot inside the range lands on 0, so 4 of each one’s eight spline columns are 0 for every row, and the other four make a single cubic curve from 0 to the column’s largest value. That keeps the column, unlike the one bin, but the curve can’t bend where most of the gains are. Splines suit numbers that bend, such as age and hours; a skewed column wants the log, which is what the toolkit tabs at the end do.</p>
-</section>
-</section>
-<section id="raw-numbers-make-gradient-descent-lurch" class="level2">
-<h2 class="anchored" data-anchor-id="raw-numbers-make-gradient-descent-lurch">Raw numbers make gradient descent lurch</h2>
-<p>Each encoding was used to train the same three models as Parts 2 and 3, on five seeds: a logistic regression and an MLP (hidden layers of 64 and 32) in PyTorch, trained with Adam for 30 epochs, and gradient-boosted trees (<code>HistGradientBoostingClassifier</code>, 200 rounds). A seed reshuffles the 60/20/20 split and the starting weights, and every encoder is fitted on the training rows only.</p>
-<div id="cell-fig-curves" class="cell" data-execution_count="6">
-<details class="code-fold">
-<summary>Code</summary>
-<div class="sourceCode cell-code" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1">fig, axes <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> plt.subplots(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>, figsize<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10</span>, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3.8</span>), sharey<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">True</span>)</span>
-<span id="cb4-2"><span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> ax, model <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">zip</span>(axes, [<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"logistic"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"mlp"</span>]):</span>
-<span id="cb4-3">    <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> enc <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> ORDER:</span>
-<span id="cb4-4">        x, mean, lo, hi <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> R.curve_band(curves, model, enc)</span>
-<span id="cb4-5">        keep <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> x <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&gt;</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span></span>
-<span id="cb4-6">        ax.plot(x[keep], mean[keep], color<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>R.COLOURS[enc], lw<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>, label<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>R.LABELS[enc])</span>
-<span id="cb4-7">        ax.fill_between(x[keep], lo[keep], hi[keep], color<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>R.COLOURS[enc], alpha<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.12</span>, lw<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>)</span>
-<span id="cb4-8">    ax.set_yscale(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"log"</span>)</span>
-<span id="cb4-9">    ax.set_title(R.LABELS[model], fontsize<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">11</span>, loc<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"left"</span>)</span>
-<span id="cb4-10">    ax.set_xlabel(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"epoch"</span>)</span>
-<span id="cb4-11">axes[<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>].set_ylabel(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"validation log loss"</span>)</span>
-<span id="cb4-12">handles, labels <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> axes[<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>].get_legend_handles_labels()</span>
-<span id="cb4-13">fig.legend(handles, labels, loc<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"lower center"</span>, ncol<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3</span>, frameon<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">False</span>)</span>
-<span id="cb4-14">fig.tight_layout(rect<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.14</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>))</span>
-<span id="cb4-15">plt.show()</span></code></pre></div>
-</details>
-<div class="cell-output cell-output-display">
-<div id="fig-curves" class="quarto-float quarto-figure quarto-figure-center anchored">
-<figure class="quarto-float quarto-float-fig figure">
-<div aria-describedby="fig-curves-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-<img src="https://project-delphi.github.io/ml-blog/posts/variable-encoding-numeric-inputs/index_files/figure-html/fig-curves-output-1.png" class="img-fluid figure-img">
-</div>
-<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-curves-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;2: Validation loss (log loss, lower is better, log scale) after each epoch, averaged over five seeds; bands span the lowest and highest seed.
-</figcaption>
-</figure>
-</div>
-</div>
-</div>
-<p>Only three of the six curves settle within a few epochs. Splines take longer, min-max is still falling when training stops, and the raw one lurches from epoch to epoch.</p>
-<ul>
-<li><strong>Raw numbers swing the loss wildly.</strong> After one epoch the raw logistic regression’s validation loss averages 5.5, against 0.49 standardised, and from then on it jumps by 0.77 from one epoch to the next on average, against 0.003. Adam, the optimiser used here, moves each weight by roughly the same small amount per step, about its learning rate of 0.01. For age that is gentle: a change of 0.01 in age’s weight moves a 40-year-old’s log-odds by 0.4. For capital gain it is violent: the same change moves the log-odds of someone with a $99,999 gain by about 1,000. So the model overshoots back and forth. Where training happens to stop decides the score: the raw logistic regression’s F1 runs from 0.029 to 0.484 across the five seeds.</li>
-<li><strong>Min-max scaling is steady but slow.</strong> Squeezed onto 0 to 1, capital gain is within a few hundredths of 0 for nearly everyone, so its weight needs many more updates to grow large enough to matter. Logistic regression’s loss is still falling at epoch 30.</li>
-<li><strong>The rest settle quickly.</strong> Standardised, logged and binned inputs bring logistic regression’s validation loss within 1% of where it ends by epoch 5. Splines take until epoch 13, since there are 32 columns that vary, rather than five.</li>
-</ul>
-<p>The MLP shows the same pattern with smaller swings, and its raw version ends 9 points of F1 behind its standardised one.</p>
-</section>
-<section id="trees-give-identical-answers-for-any-rescaling" class="level2">
-<h2 class="anchored" data-anchor-id="trees-give-identical-answers-for-any-rescaling">Trees give identical answers for any rescaling</h2>
-<p>Scores on the test rows at the default threshold of 0.5, mean over five seeds with the lowest and highest seed in brackets. The last column is the number of columns the model sees.</p>
-<div class="tabset-margin-container"></div><div class="panel-tabset">
-<ul class="nav nav-tabs"><li class="nav-item"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" aria-controls="tabset-1-1" aria-selected="true">Logistic regression</a></li><li class="nav-item"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" aria-controls="tabset-1-2" aria-selected="false">MLP</a></li><li class="nav-item"><a class="nav-link" id="tabset-1-3-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-3" aria-controls="tabset-1-3" aria-selected="false">Boosted trees</a></li></ul>
-<div class="tab-content">
-<div id="tabset-1-1" class="tab-pane active" aria-labelledby="tabset-1-1-tab">
-<div id="086819d2" class="cell" data-execution_count="8">
-<details class="code-fold">
-<summary>Code</summary>
-<div class="sourceCode cell-code" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1">table(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"logistic"</span>)</span></code></pre></div>
-</details>
-<div class="cell-output cell-output-display cell-output-markdown" data-execution_count="8">
-<table class="caption-top table table-sm table-striped small">
-<colgroup>
-<col style="width: 23%">
-<col style="width: 16%">
-<col style="width: 16%">
-<col style="width: 16%">
-<col style="width: 16%">
-<col style="width: 8%">
-</colgroup>
-<thead>
-<tr class="header">
-<th style="text-align: left;">encoding</th>
-<th style="text-align: left;">accuracy</th>
-<th style="text-align: left;">precision</th>
-<th style="text-align: left;">recall</th>
-<th style="text-align: left;">f1</th>
-<th style="text-align: left;">columns</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td style="text-align: left;">raw</td>
-<td style="text-align: left;">0.775 (0.752–0.787)</td>
-<td style="text-align: left;">0.613 (0.588–0.664)</td>
-<td style="text-align: left;">0.276 (0.015–0.401)</td>
-<td style="text-align: left;">0.353 (0.029–0.484)</td>
-<td style="text-align: left;">5</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">standardised</td>
-<td style="text-align: left;">0.808 (0.805–0.810)</td>
-<td style="text-align: left;">0.704 (0.688–0.719)</td>
-<td style="text-align: left;">0.397 (0.391–0.413)</td>
-<td style="text-align: left;">0.507 (0.502–0.519)</td>
-<td style="text-align: left;">5</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">min-max, 0 to 1</td>
-<td style="text-align: left;">0.800 (0.797–0.805)</td>
-<td style="text-align: left;">0.725 (0.704–0.747)</td>
-<td style="text-align: left;">0.320 (0.284–0.342)</td>
-<td style="text-align: left;">0.444 (0.410–0.466)</td>
-<td style="text-align: left;">5</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">standardised, capital logged</td>
-<td style="text-align: left;">0.802 (0.799–0.805)</td>
-<td style="text-align: left;">0.673 (0.661–0.691)</td>
-<td style="text-align: left;">0.397 (0.386–0.415)</td>
-<td style="text-align: left;">0.499 (0.490–0.510)</td>
-<td style="text-align: left;">5</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">8 quantile bins</td>
-<td style="text-align: left;">0.791 (0.786–0.796)</td>
-<td style="text-align: left;">0.625 (0.604–0.642)</td>
-<td style="text-align: left;">0.408 (0.389–0.439)</td>
-<td style="text-align: left;">0.493 (0.485–0.518)</td>
-<td style="text-align: left;">20</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">cubic splines</td>
-<td style="text-align: left;">0.817 (0.814–0.822)</td>
-<td style="text-align: left;">0.712 (0.703–0.729)</td>
-<td style="text-align: left;">0.447 (0.430–0.481)</td>
-<td style="text-align: left;">0.549 (0.535–0.574)</td>
-<td style="text-align: left;">40</td>
-</tr>
-</tbody>
-</table>
-</div>
-</div>
-</div>
-<div id="tabset-1-2" class="tab-pane" aria-labelledby="tabset-1-2-tab">
-<div id="690acea5" class="cell" data-execution_count="9">
-<details class="code-fold">
-<summary>Code</summary>
-<div class="sourceCode cell-code" id="cb6" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1">table(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"mlp"</span>)</span></code></pre></div>
-</details>
-<div class="cell-output cell-output-display cell-output-markdown" data-execution_count="9">
-<table class="caption-top table table-sm table-striped small">
-<colgroup>
-<col style="width: 23%">
-<col style="width: 16%">
-<col style="width: 16%">
-<col style="width: 16%">
-<col style="width: 16%">
-<col style="width: 8%">
-</colgroup>
-<thead>
-<tr class="header">
-<th style="text-align: left;">encoding</th>
-<th style="text-align: left;">accuracy</th>
-<th style="text-align: left;">precision</th>
-<th style="text-align: left;">recall</th>
-<th style="text-align: left;">f1</th>
-<th style="text-align: left;">columns</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td style="text-align: left;">raw</td>
-<td style="text-align: left;">0.805 (0.803–0.807)</td>
-<td style="text-align: left;">0.732 (0.685–0.794)</td>
-<td style="text-align: left;">0.346 (0.293–0.416)</td>
-<td style="text-align: left;">0.467 (0.428–0.518)</td>
-<td style="text-align: left;">5</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">standardised</td>
-<td style="text-align: left;">0.819 (0.815–0.824)</td>
-<td style="text-align: left;">0.717 (0.703–0.732)</td>
-<td style="text-align: left;">0.454 (0.438–0.485)</td>
-<td style="text-align: left;">0.555 (0.541–0.579)</td>
-<td style="text-align: left;">5</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">min-max, 0 to 1</td>
-<td style="text-align: left;">0.817 (0.811–0.820)</td>
-<td style="text-align: left;">0.702 (0.685–0.722)</td>
-<td style="text-align: left;">0.458 (0.448–0.481)</td>
-<td style="text-align: left;">0.554 (0.542–0.565)</td>
-<td style="text-align: left;">5</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">standardised, capital logged</td>
-<td style="text-align: left;">0.817 (0.814–0.821)</td>
-<td style="text-align: left;">0.708 (0.694–0.737)</td>
-<td style="text-align: left;">0.453 (0.440–0.483)</td>
-<td style="text-align: left;">0.552 (0.544–0.573)</td>
-<td style="text-align: left;">5</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">8 quantile bins</td>
-<td style="text-align: left;">0.792 (0.789–0.796)</td>
-<td style="text-align: left;">0.639 (0.620–0.651)</td>
-<td style="text-align: left;">0.379 (0.362–0.394)</td>
-<td style="text-align: left;">0.476 (0.461–0.491)</td>
-<td style="text-align: left;">20</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">cubic splines</td>
-<td style="text-align: left;">0.818 (0.813–0.826)</td>
-<td style="text-align: left;">0.711 (0.685–0.736)</td>
-<td style="text-align: left;">0.456 (0.443–0.469)</td>
-<td style="text-align: left;">0.556 (0.542–0.573)</td>
-<td style="text-align: left;">40</td>
-</tr>
-</tbody>
-</table>
-</div>
-</div>
-</div>
-<div id="tabset-1-3" class="tab-pane" aria-labelledby="tabset-1-3-tab">
-<div id="c636717d" class="cell" data-execution_count="10">
-<details class="code-fold">
-<summary>Code</summary>
-<div class="sourceCode cell-code" id="cb7" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb7-1">table(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"gbdt"</span>)</span></code></pre></div>
-</details>
-<div class="cell-output cell-output-display cell-output-markdown" data-execution_count="10">
-<table class="caption-top table table-sm table-striped small">
-<colgroup>
-<col style="width: 23%">
-<col style="width: 16%">
-<col style="width: 16%">
-<col style="width: 16%">
-<col style="width: 16%">
-<col style="width: 8%">
-</colgroup>
-<thead>
-<tr class="header">
-<th style="text-align: left;">encoding</th>
-<th style="text-align: left;">accuracy</th>
-<th style="text-align: left;">precision</th>
-<th style="text-align: left;">recall</th>
-<th style="text-align: left;">f1</th>
-<th style="text-align: left;">columns</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td style="text-align: left;">raw</td>
-<td style="text-align: left;">0.837 (0.834–0.839)</td>
-<td style="text-align: left;">0.777 (0.770–0.786)</td>
-<td style="text-align: left;">0.483 (0.471–0.502)</td>
-<td style="text-align: left;">0.596 (0.585–0.608)</td>
-<td style="text-align: left;">5</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">standardised</td>
-<td style="text-align: left;">0.837 (0.834–0.839)</td>
-<td style="text-align: left;">0.777 (0.770–0.786)</td>
-<td style="text-align: left;">0.483 (0.471–0.502)</td>
-<td style="text-align: left;">0.596 (0.585–0.608)</td>
-<td style="text-align: left;">5</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">min-max, 0 to 1</td>
-<td style="text-align: left;">0.837 (0.834–0.839)</td>
-<td style="text-align: left;">0.777 (0.770–0.786)</td>
-<td style="text-align: left;">0.483 (0.471–0.502)</td>
-<td style="text-align: left;">0.596 (0.585–0.608)</td>
-<td style="text-align: left;">5</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">standardised, capital logged</td>
-<td style="text-align: left;">0.837 (0.834–0.839)</td>
-<td style="text-align: left;">0.777 (0.770–0.786)</td>
-<td style="text-align: left;">0.483 (0.471–0.502)</td>
-<td style="text-align: left;">0.596 (0.585–0.608)</td>
-<td style="text-align: left;">5</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">8 quantile bins</td>
-<td style="text-align: left;">0.792 (0.789–0.797)</td>
-<td style="text-align: left;">0.643 (0.624–0.653)</td>
-<td style="text-align: left;">0.371 (0.342–0.395)</td>
-<td style="text-align: left;">0.470 (0.449–0.493)</td>
-<td style="text-align: left;">20</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">cubic splines</td>
-<td style="text-align: left;">0.836 (0.834–0.837)</td>
-<td style="text-align: left;">0.774 (0.765–0.779)</td>
-<td style="text-align: left;">0.481 (0.469–0.494)</td>
-<td style="text-align: left;">0.594 (0.585–0.600)</td>
-<td style="text-align: left;">40</td>
-</tr>
-</tbody>
-</table>
-</div>
-</div>
-</div>
-</div>
-</div>
-<p>Recall is low across the board because the models see only five numbers per person, without the categorical columns of Parts 2 and 3. What matters here is the comparison.</p>
-<p>Look first at the boosted trees. Raw, standardised, min-max and logged give F1 0.596 all four, and not just on average: on every seed the four give the same F1, and their AUC and log loss agree to five decimal places. A tree split asks whether a value is above a cut-off, such as “is capital gain above $5,000?”. Standardising, scaling or logging the column moves the cut-off to a new number but sends exactly the same people left and right, because none of them changes which of two people has the larger value. Any rewrite that keeps the order keeps the tree.</p>
-<p>Bins are the exception, and they cost the trees 13 points of F1 (0.470). Binning throws away order within each bin, which a tree could have used, and here it threw away both capital columns outright.</p>
-</section>
-<section id="splines-let-a-straight-line-model-bend" class="level2">
-<h2 class="anchored" data-anchor-id="splines-let-a-straight-line-model-bend">Splines let a straight-line model bend</h2>
-<p>Logistic regression and the MLP tell a different story.</p>
-<ul>
-<li><strong>The MLP scores the same on everything except raw and binned numbers.</strong> Standardised, min-max, logged and splines all land between 0.552 and 0.556. Its hidden layers can bend a number however the data asks, so once the scale is tame the encoding has little left to do.</li>
-<li><strong>Logistic regression does best with splines</strong>: F1 0.549 against 0.507 standardised, better on every seed, and within a point of the MLP. Min-max (0.444) pays for its slow start, and logging the capital columns (0.499) makes no real difference to F1.</li>
-</ul>
-<p>Why do splines help a linear model so much? Figure&nbsp;3 shows what logistic regression learned about each input: how its log-odds of a high income change as one column moves and the others stay at their training medians.</p>
-<div id="cell-fig-effects" class="cell" data-execution_count="11">
-<details class="code-fold">
-<summary>Code</summary>
-<div class="sourceCode cell-code" id="cb8" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1">eff <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> effects.groupby([<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"column"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"encoding"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"x"</span>]).effect.mean().reset_index()</span>
-<span id="cb8-2">show <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> [<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"standard"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"log"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"bins"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"spline"</span>]</span>
-<span id="cb8-3"></span>
-<span id="cb8-4"></span>
-<span id="cb8-5"></span>
-<span id="cb8-6">fig, axes <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> plt.subplots(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3</span>, figsize<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">11</span>, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3.6</span>), sharey<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">True</span>)</span>
-<span id="cb8-7"><span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> ax, c <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">zip</span>(axes, [<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"age"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"hours_per_week"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"capital_gain"</span>]):</span>
-<span id="cb8-8">    <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">def</span> at(v):  <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># capital gain is drawn on log10(1 + dollars)</span></span>
-<span id="cb8-9">        <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">return</span> np.log10(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> np.asarray(v, <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">float</span>)) <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">if</span> c <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"capital_gain"</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">else</span> v</span>
-<span id="cb8-10">    ex, ey <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> empirical(train0, c)</span>
-<span id="cb8-11">    ax.scatter(at(ex), ey, s<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10</span>, color<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>ve.plot.MUTED, alpha<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.6</span>, zorder<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>)</span>
-<span id="cb8-12">    <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> enc <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> show:</span>
-<span id="cb8-13">        d <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> eff[(eff.column <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> c) <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&amp;</span> (eff.encoding <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> enc)]</span>
-<span id="cb8-14">        ax.plot(at(d.x), d.effect, color<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>R.COLOURS[enc], lw<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>, label<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>R.LABELS[enc], zorder<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>)</span>
-<span id="cb8-15">    ax.set_title(NAMES[c], fontsize<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">11</span>, loc<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"left"</span>)</span>
-<span id="cb8-16">    ax.set_xlabel(NAMES[c] <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> (<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">", log scale"</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">if</span> c <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"capital_gain"</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">else</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">""</span>))</span>
-<span id="cb8-17">    <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">if</span> c <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"capital_gain"</span>:</span>
-<span id="cb8-18">        ax.set_xticks(np.log10(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> np.array([<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">100</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1_000</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10_000</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">100_000</span>])))</span>
-<span id="cb8-19">        ax.set_xticklabels([<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"$0"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"$100"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"$1k"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"$10k"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"$100k"</span>])</span>
-<span id="cb8-20">ax.set_ylim(<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span><span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">4.5</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">6</span>)</span>
-<span id="cb8-21">axes[<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>].set_ylabel(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"change in log-odds"</span>)</span>
-<span id="cb8-22">handles, labels <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> axes[<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>].get_legend_handles_labels()</span>
-<span id="cb8-23">fig.legend(handles, labels, loc<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"lower center"</span>, ncol<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">4</span>, frameon<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">False</span>)</span>
-<span id="cb8-24">fig.tight_layout(rect<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.1</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>))</span>
-<span id="cb8-25">plt.show()</span>
-<span id="cb8-26"></span>
-<span id="cb8-27">AGE <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> {e: eff[(eff.column <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"age"</span>) <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&amp;</span> (eff.encoding <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> e)].set_index(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"x"</span>).effect <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> e <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> show}</span>
-<span id="cb8-28">PEAK <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">int</span>(AGE[<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"spline"</span>].loc[<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">30</span>:<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">80</span>].idxmax())</span>
-<span id="cb8-29">CG <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> eff[(eff.column <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"capital_gain"</span>)].pivot(index<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"x"</span>, columns<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"encoding"</span>, values<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"effect"</span>).iloc[<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>]</span>
-<span id="cb8-30">HRS <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> {e: eff[(eff.column <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"hours_per_week"</span>) <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&amp;</span> (eff.encoding <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> e)].set_index(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"x"</span>).effect <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> e <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> show}</span>
-<span id="cb8-31">HPEAK <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">int</span>(HRS[<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"spline"</span>].idxmax())</span>
-<span id="cb8-32">SHARE <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> train0.groupby(pd.cut(train0.age, [<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">16</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">25</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">45</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">55</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">65</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">90</span>])).income.mean()</span></code></pre></div>
-</details>
-<div class="cell-output cell-output-display">
-<div id="fig-effects" class="quarto-float quarto-figure quarto-figure-center anchored">
-<figure class="quarto-float quarto-float-fig figure">
-<div aria-describedby="fig-effects-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-<img src="https://project-delphi.github.io/ml-blog/posts/variable-encoding-numeric-inputs/index_files/figure-html/fig-effects-output-1.png" class="img-fluid figure-img">
-</div>
-<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-effects-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;3: What logistic regression learned: the change in log-odds of earning over $50,000 as one input moves, the others held at their training medians; mean over five seeds. Grey dots are the raw log-odds among training rows at each value (centred on the median), which mix in the other inputs.
-</figcaption>
-</figure>
-</div>
-</div>
-</div>
-<ul>
-<li><strong>A standardised age can only go one way.</strong> High earners peak in middle age: 40% of people aged 46 to 55 earn over $50,000, against 22% of those over 65. A straight line can’t rise and then fall, so logistic regression on standardised age keeps climbing, to +2.3 log-odds at 90. With splines it learns the hump: a peak near 53 and a fall to -1.3 by 90. Bins learn a staircase, flat beyond their last cut-point.</li>
-<li><strong>Hours a week bends too.</strong> In the data the log-odds climb until about 50 hours and then level off. The splines follow the climb and bend over after about 57 hours; a straight line keeps climbing, to +2.4 at 99 hours.</li>
-<li><strong>Capital gain needs its tail tamed.</strong> Standardised, a straight line through capital gain reaches +32 log-odds at $99,999, a certainty no data supports. The log bends that line into one that rises fast for the first few thousand dollars and then levels off, at +2.4. The bins learned nothing at all, because there was only one bin.</li>
-</ul>
-<p>So the log barely moved F1 (0.499 against 0.507), but it made the model’s beliefs about large gains sane, which a scorecard at one threshold can’t see.</p>
-</section>
-<section id="the-widget-shows-what-a-straight-line-can-learn-from-each-encoding" class="level2">
-<h2 class="anchored" data-anchor-id="the-widget-shows-what-a-straight-line-can-learn-from-each-encoding">The widget shows what a straight line can learn from each encoding</h2>
-<p>Pick an input and an encoding. The top panel draws the columns the model receives as the input moves across its range; the bottom panel draws what logistic regression learned from them, against the raw log-odds in the data. Three things to try:</p>
-<ul>
-<li><strong>Age, then switch from standardised to cubic splines.</strong> The straight line turns into the hump the grey dotted line traces.</li>
-<li><strong>Capital gain under 8 quantile bins.</strong> One column, flat at 1, and a learned effect of zero: the bins threw the column away.</li>
-<li><strong>Capital gain under raw, then standardised, then the log.</strong> The columns differ only in scale until the log. Raw and standardised, the learned line runs off the top of the chart, and the panel’s title says how far; under the log it levels off at +2.4.</li>
-</ul>
-<div id="widget-numeric">
-
-</div>
-<script src="../../series/variable-encoding/widgets/vekit.js"></script>
-<script src="widget-data/data.js"></script>
-<script src="widgets.js"></script>
-</section>
-<section id="five-toolkits-five-names-for-the-same-rescaling" class="level2">
-<h2 class="anchored" data-anchor-id="five-toolkits-five-names-for-the-same-rescaling">Five toolkits, five names for the same rescaling</h2>
-<p>Every library can standardise. They disagree about what it’s called, about which standard deviation to use, and about what happens when you reach for a log or a bin.</p>
-<div class="table-responsive">
-<table class="caption-top table">
-<colgroup>
-<col style="width: 16%">
-<col style="width: 16%">
-<col style="width: 16%">
-<col style="width: 16%">
-<col style="width: 16%">
-<col style="width: 16%">
-</colgroup>
-<thead>
-<tr class="header">
-<th></th>
-<th>scikit-learn</th>
-<th>PyTorch</th>
-<th>Keras</th>
-<th>base R</th>
-<th>tidymodels</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>standardise</td>
-<td><code>StandardScaler</code> (divides by the population SD, n)</td>
-<td>none; <code>(x - mean) / std</code> by hand</td>
-<td><code>Normalization</code> layer, <code>adapt</code> on training data</td>
-<td><code>scale()</code> (sample SD, n − 1)</td>
-<td><code>step_normalize</code></td>
-</tr>
-<tr class="even">
-<td>min-max</td>
-<td><code>MinMaxScaler</code></td>
-<td>none</td>
-<td><code>Rescaling</code> (fixed numbers, not fitted)</td>
-<td>none; by hand</td>
-<td><code>step_range</code></td>
-</tr>
-<tr class="odd">
-<td>log</td>
-<td><code>FunctionTransformer(np.log1p)</code></td>
-<td><code>torch.log1p</code></td>
-<td>none; before the model, or <code>keras.ops.log1p</code></td>
-<td><code>log1p()</code></td>
-<td><code>step_log</code>, which gives <code>-Inf</code> for zeros unless <code>offset = 1</code></td>
-</tr>
-<tr class="even">
-<td>quantile bins</td>
-<td><code>KBinsDiscretizer</code> (5 bins by default; warns and drops bins that collapse)</td>
-<td>none</td>
-<td><code>Discretization(num_bins=...)</code> (collapses silently)</td>
-<td><code>cut()</code> with <code>quantile()</code> breaks</td>
-<td><code>step_discretize</code> (4 bins by default; warns when they collapse)</td>
-</tr>
-<tr class="odd">
-<td>splines</td>
-<td><code>SplineTransformer</code></td>
-<td>none</td>
-<td>none</td>
-<td><code>splines::ns()</code>, <code>bs()</code></td>
-<td><code>step_spline_natural</code>, <code>step_spline_b</code></td>
-</tr>
-</tbody>
-</table>
-</div>
-<p>Two rows deserve a second look. Every toolkit that bins by quantiles collapses capital gain, and only two of the three say so. And tidymodels’ <code>step_log</code> is the plain log, so a column of mostly zeros becomes a column of mostly minus infinity.</p>
-<section id="each-toolkit-fits-a-logistic-regression-its-own-way" class="level3">
-<h3 class="anchored" data-anchor-id="each-toolkit-fits-a-logistic-regression-its-own-way">Each toolkit fits a logistic regression its own way</h3>
-<p>Each tab fits a logistic regression, or its equivalent, on the five numbers and nothing else, with every fifth row held out for testing as in Parts 2 and 3. Where the toolkit offers splines, age and hours a week get them; the capital columns are logged; everything is standardised.</p>
-<div class="tabset-margin-container"></div><div class="panel-tabset">
-<ul class="nav nav-tabs"><li class="nav-item"><a class="nav-link active" id="tabset-2-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-2-1" aria-controls="tabset-2-1" aria-selected="true">scikit-learn</a></li><li class="nav-item"><a class="nav-link" id="tabset-2-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-2-2" aria-controls="tabset-2-2" aria-selected="false">PyTorch</a></li><li class="nav-item"><a class="nav-link" id="tabset-2-3-tab" data-bs-toggle="tab" data-bs-target="#tabset-2-3" aria-controls="tabset-2-3" aria-selected="false">Keras</a></li><li class="nav-item"><a class="nav-link" id="tabset-2-4-tab" data-bs-toggle="tab" data-bs-target="#tabset-2-4" aria-controls="tabset-2-4" aria-selected="false">base R</a></li><li class="nav-item"><a class="nav-link" id="tabset-2-5-tab" data-bs-toggle="tab" data-bs-target="#tabset-2-5" aria-controls="tabset-2-5" aria-selected="false">tidymodels</a></li></ul>
-<div class="tab-content">
-<div id="tabset-2-1" class="tab-pane active" aria-labelledby="tabset-2-1-tab">
-<div id="7f305c93" class="cell" data-execution_count="12">
-<div class="sourceCode cell-code" id="cb9" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb9-1"><span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">from</span> sklearn.compose <span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">import</span> ColumnTransformer</span>
-<span id="cb9-2"><span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">from</span> sklearn.linear_model <span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">import</span> LogisticRegression</span>
-<span id="cb9-3"><span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">from</span> sklearn.metrics <span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">import</span> f1_score</span>
-<span id="cb9-4"><span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">from</span> sklearn.pipeline <span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">import</span> make_pipeline</span>
-<span id="cb9-5"><span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">from</span> sklearn.preprocessing <span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">import</span> (FunctionTransformer, KBinsDiscretizer,</span>
-<span id="cb9-6">                                   SplineTransformer, StandardScaler)</span>
-<span id="cb9-7"></span>
-<span id="cb9-8">test <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> np.arange(<span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">len</span>(ad)) <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">5</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">4</span>          <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># every fifth row</span></span>
-<span id="cb9-9">train_df, test_df <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> ad[<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span>test], ad[test]</span>
-<span id="cb9-10"></span>
-<span id="cb9-11">model <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> make_pipeline(</span>
-<span id="cb9-12">    ColumnTransformer([</span>
-<span id="cb9-13">        (<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"bend"</span>, SplineTransformer(n_knots<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">6</span>, degree<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3</span>, knots<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"quantile"</span>),</span>
-<span id="cb9-14">         [<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"age"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"hours_per_week"</span>]),</span>
-<span id="cb9-15">        (<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"tail"</span>, make_pipeline(FunctionTransformer(np.log1p), StandardScaler()),</span>
-<span id="cb9-16">         [<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"capital_gain"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"capital_loss"</span>]),</span>
-<span id="cb9-17">        (<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"scale"</span>, StandardScaler(), [<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"education_num"</span>]),</span>
-<span id="cb9-18">    ]),</span>
-<span id="cb9-19">    LogisticRegression(max_iter<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1000</span>),</span>
-<span id="cb9-20">)</span>
-<span id="cb9-21">model.fit(train_df[NUM], train_df.income)</span>
-<span id="cb9-22">f1_sk <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> f1_score(test_df.income, model.predict(test_df[NUM]))</span>
-<span id="cb9-23"><span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">print</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"F1:"</span>, <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">round</span>(f1_sk, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3</span>))</span>
-<span id="cb9-24"></span>
-<span id="cb9-25"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># The trap: quantile bins of a column that is mostly zero.</span></span>
-<span id="cb9-26"><span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">with</span> warnings.catch_warnings(record<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">True</span>) <span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">as</span> caught:</span>
-<span id="cb9-27">    warnings.simplefilter(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"always"</span>)</span>
-<span id="cb9-28">    bins <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> KBinsDiscretizer(n_bins<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">8</span>, encode<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"onehot-dense"</span>, strategy<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"quantile"</span>,</span>
-<span id="cb9-29">                            quantile_method<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"averaged_inverted_cdf"</span>)</span>
-<span id="cb9-30">    bins.fit(train_df[[<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"capital_gain"</span>]])</span>
-<span id="cb9-31"><span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">print</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"bins kept for capital gain:"</span>, bins.n_bins_[<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>], <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">" warnings:"</span>, <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">len</span>(caught))</span></code></pre></div>
-<div class="cell-output cell-output-stdout">
-<pre><code>F1: 0.538
-bins kept for capital gain: 1  warnings: 1</code></pre>
-</div>
-</div>
-</div>
-<div id="tabset-2-2" class="tab-pane" aria-labelledby="tabset-2-2-tab">
-<div id="7706738c" class="cell" data-execution_count="13">
-<div class="sourceCode cell-code" id="cb11" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1"><span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">import</span> torch</span>
-<span id="cb11-2"><span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">from</span> torch <span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">import</span> nn</span>
-<span id="cb11-3"></span>
-<span id="cb11-4"><span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">def</span> tensors(df):</span>
-<span id="cb11-5">    x <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> torch.tensor(df[NUM].to_numpy(), dtype<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>torch.float32)</span>
-<span id="cb11-6">    <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">return</span> x, torch.tensor(df.income.to_numpy(), dtype<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>torch.float32)</span>
-<span id="cb11-7"></span>
-<span id="cb11-8"><span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">def</span> train(x_tr, x_te, epochs<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10</span>):</span>
-<span id="cb11-9">    torch.manual_seed(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>)</span>
-<span id="cb11-10">    net <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> nn.Linear(x_tr.shape[<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>], <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>)</span>
-<span id="cb11-11">    opt <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> torch.optim.Adam(net.parameters(), lr<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.01</span>)</span>
-<span id="cb11-12">    losses <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> []</span>
-<span id="cb11-13">    <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> epoch <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">range</span>(epochs):</span>
-<span id="cb11-14">        <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> idx <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> torch.randperm(<span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">len</span>(y_tr)).split(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">256</span>):</span>
-<span id="cb11-15">            opt.zero_grad()</span>
-<span id="cb11-16">            loss <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> nn.functional.binary_cross_entropy_with_logits(net(x_tr[idx]).squeeze(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>), y_tr[idx])</span>
-<span id="cb11-17">            loss.backward()</span>
-<span id="cb11-18">            opt.step()</span>
-<span id="cb11-19">        <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">with</span> torch.no_grad():</span>
-<span id="cb11-20">            losses.append(nn.functional.binary_cross_entropy_with_logits(</span>
-<span id="cb11-21">                net(x_tr).squeeze(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>), y_tr).item())</span>
-<span id="cb11-22">    <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">with</span> torch.no_grad():</span>
-<span id="cb11-23">        pred <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> (net(x_te).squeeze(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>) <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&gt;</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>).numpy()</span>
-<span id="cb11-24">    <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">return</span> losses, f1_score(test_df.income, pred)</span>
-<span id="cb11-25"></span>
-<span id="cb11-26">(x_tr, y_tr), (x_te, _) <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> tensors(train_df), tensors(test_df)</span>
-<span id="cb11-27">raw_losses, f1_raw <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> train(x_tr, x_te)</span>
-<span id="cb11-28"></span>
-<span id="cb11-29"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># PyTorch leaves the encoding to you: log the tails, then standardise with</span></span>
-<span id="cb11-30"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># the training rows' mean and standard deviation.</span></span>
-<span id="cb11-31">skew <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> [NUM.index(c) <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> c <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> SKEW]</span>
-<span id="cb11-32">x_tr[:, skew], x_te[:, skew] <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> torch.log1p(x_tr[:, skew]), torch.log1p(x_te[:, skew])</span>
-<span id="cb11-33">mean, sd <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> x_tr.mean(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>), x_tr.std(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>)</span>
-<span id="cb11-34">std_losses, f1_torch <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> train((x_tr <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span> mean) <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">/</span> sd, (x_te <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span> mean) <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">/</span> sd)</span>
-<span id="cb11-35"><span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">print</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"training loss by epoch, raw:         "</span>, [<span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">round</span>(v, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>) <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> v <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> raw_losses])</span>
-<span id="cb11-36"><span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">print</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"training loss by epoch, standardised:"</span>, [<span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">round</span>(v, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>) <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> v <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> std_losses])</span>
-<span id="cb11-37"><span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">print</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"F1, raw:"</span>, <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">round</span>(f1_raw, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3</span>), <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">" standardised:"</span>, <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">round</span>(f1_torch, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3</span>))</span></code></pre></div>
-<div class="cell-output cell-output-stdout">
-<pre><code>training loss by epoch, raw:          [1.08, 0.93, 0.89, 2.09, 0.53, 0.74, 1.28, 1.06, 1.35, 0.62]
-training loss by epoch, standardised: [0.47, 0.44, 0.43, 0.43, 0.43, 0.43, 0.43, 0.43, 0.43, 0.43]
-F1, raw: 0.336  standardised: 0.512</code></pre>
-</div>
-</div>
-</div>
-<div id="tabset-2-3" class="tab-pane" aria-labelledby="tabset-2-3-tab">
-<div id="f38360fe" class="cell" data-execution_count="14">
-<div class="sourceCode cell-code" id="cb13" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb13-1"><span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">import</span> keras</span>
-<span id="cb13-2"></span>
-<span id="cb13-3">keras.utils.set_random_seed(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>)</span>
-<span id="cb13-4"><span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">def</span> logged(df):                                       <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># Keras has no log layer</span></span>
-<span id="cb13-5">    x <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> df[NUM].to_numpy(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"float32"</span>).copy()</span>
-<span id="cb13-6">    x[:, [NUM.index(c) <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> c <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> SKEW]] <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> np.log1p(x[:, [NUM.index(c) <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> c <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> SKEW]])</span>
-<span id="cb13-7">    <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">return</span> x</span>
-<span id="cb13-8"></span>
-<span id="cb13-9">norm <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> keras.layers.Normalization()                   <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># learns mean and variance...</span></span>
-<span id="cb13-10">norm.adapt(logged(train_df))                          <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># ...from the training rows only</span></span>
-<span id="cb13-11">kmodel <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> keras.Sequential([keras.Input(shape<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>(<span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">len</span>(NUM),)), norm,</span>
-<span id="cb13-12">                           keras.layers.Dense(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, activation<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"sigmoid"</span>)])</span>
-<span id="cb13-13">kmodel.<span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">compile</span>(optimizer<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>keras.optimizers.Adam(<span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.01</span>), loss<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"binary_crossentropy"</span>)</span>
-<span id="cb13-14">kmodel.fit(logged(train_df), train_df.income.to_numpy(), epochs<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10</span>, batch_size<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">256</span>, verbose<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>)</span>
-<span id="cb13-15">f1_keras <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> f1_score(test_df.income, kmodel.predict(logged(test_df), verbose<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>).ravel() <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&gt;=</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.5</span>)</span>
-<span id="cb13-16"><span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">print</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"F1:"</span>, <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">round</span>(f1_keras, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3</span>))</span>
-<span id="cb13-17"></span>
-<span id="cb13-18"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># The trap: Discretization collapses capital gain without a word.</span></span>
-<span id="cb13-19">disc <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> keras.layers.Discretization(num_bins<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">8</span>)</span>
-<span id="cb13-20">disc.adapt(train_df.capital_gain.to_numpy(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"float32"</span>))</span>
-<span id="cb13-21"><span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">print</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"bin boundaries for capital gain:"</span>, disc.bin_boundaries)</span></code></pre></div>
-<div class="cell-output cell-output-stdout">
-<pre><code>F1: 0.504
-bin boundaries for capital gain: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]</code></pre>
-</div>
-</div>
-</div>
-<div id="tabset-2-4" class="tab-pane" aria-labelledby="tabset-2-4-tab">
-<div class="sourceCode" id="cb15" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb15-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(splines)</span>
-<span id="cb15-2">d <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">read.csv</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"adult.csv.gz"</span>)</span>
-<span id="cb15-3">test <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">seq_len</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">nrow</span>(d)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%%</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">5</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>            <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># every fifth row</span></span>
-<span id="cb15-4">tr <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> d[<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">!</span>test, ]</span>
-<span id="cb15-5">te <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> d[test, ]</span>
-<span id="cb15-6"></span>
-<span id="cb15-7">fit <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">glm</span>(income <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">ns</span>(age, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">df =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">8</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">ns</span>(hours_per_week, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">df =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">8</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb15-8">             <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">scale</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">log1p</span>(capital_gain)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">scale</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">log1p</span>(capital_loss)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">scale</span>(education_num),</span>
-<span id="cb15-9">           <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">family =</span> binomial, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">data =</span> tr)</span>
-<span id="cb15-10">pred <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">predict</span>(fit, te, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">type =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"response"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&gt;=</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.5</span></span>
-<span id="cb15-11">truth <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> te<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>income <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span></span>
-<span id="cb15-12">precision <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sum</span>(pred <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&amp;</span> truth) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">/</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sum</span>(pred)</span>
-<span id="cb15-13">recall <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sum</span>(pred <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&amp;</span> truth) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">/</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sum</span>(truth)</span>
-<span id="cb15-14"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">cat</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"F1:"</span>, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">round</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> precision <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> recall <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">/</span> (precision <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> recall), <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3</span>), <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">\n</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"</span>)</span>
-<span id="cb15-15"></span>
-<span id="cb15-16"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># Inside a formula, scale() and ns() remember the training rows when predicting.</span></span>
-<span id="cb15-17"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># Outside it, scale() uses whatever rows it is given:</span></span>
-<span id="cb15-18"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">cat</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"mean age, training rows:"</span>, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">round</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">attr</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">scale</span>(tr<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>age), <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"scaled:center"</span>), <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>),</span>
-<span id="cb15-19">    <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">" test rows:"</span>, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">round</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">attr</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">scale</span>(te<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>age), <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"scaled:center"</span>), <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>), <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">\n</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"</span>)</span></code></pre></div>
-<pre><code>F1: 0.535 
-mean age, training rows: 38.44  test rows: 38.41</code></pre>
-</div>
-<div id="tabset-2-5" class="tab-pane" aria-labelledby="tabset-2-5-tab">
-<div class="sourceCode" id="cb17" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb17-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">suppressPackageStartupMessages</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(tidymodels))</span>
-<span id="cb17-2">d <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">read.csv</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"adult.csv.gz"</span>)</span>
-<span id="cb17-3">d<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>income <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">factor</span>(d<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>income, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">levels =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>))   <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># first level = the event</span></span>
-<span id="cb17-4">test <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">seq_len</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">nrow</span>(d)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%%</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">5</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span></span>
-<span id="cb17-5"></span>
-<span id="cb17-6">rec <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">recipe</span>(income <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> age <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> education_num <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> hours_per_week <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> capital_gain <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> capital_loss,</span>
-<span id="cb17-7">              <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">data =</span> d[<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">!</span>test, ]) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb17-8">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">step_log</span>(capital_gain, capital_loss, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">offset =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb17-9">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">step_spline_natural</span>(age, hours_per_week, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">deg_free =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">8</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb17-10">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">step_normalize</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">all_numeric_predictors</span>())</span>
-<span id="cb17-11">fit <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">workflow</span>(rec, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">logistic_reg</span>()) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">fit</span>(d[<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">!</span>test, ])</span>
-<span id="cb17-12"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">augment</span>(fit, d[test, ]) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">f_meas</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">truth =</span> income, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">estimate =</span> .pred_class)</span>
-<span id="cb17-13"></span>
-<span id="cb17-14"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># The trap: step_log without an offset.</span></span>
-<span id="cb17-15">plain <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">recipe</span>(income <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> capital_gain, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">data =</span> d[<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">!</span>test, ]) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">step_log</span>(capital_gain) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">prep</span>()</span>
-<span id="cb17-16"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">cat</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"rows with capital gain -Inf:"</span>, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sum</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">is.infinite</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">bake</span>(plain, <span class="cn" style="color: #8f5902;
-background-color: null;
-font-style: inherit;">NULL</span>)<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>capital_gain)), <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">\n</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"</span>)</span></code></pre></div>
-<pre><code># A tibble: 1 × 3
-  .metric .estimator .estimate
-  &lt;chr&gt;   &lt;chr&gt;          &lt;dbl&gt;
-1 f_meas  binary         0.534
-rows with capital gain -Inf: 22116</code></pre>
-</div>
-</div>
-</div>
-<p>The three toolkits with splines score 0.534 to 0.538; PyTorch and Keras, which have no spline and so fit straight lines, score 0.504 to 0.512, as in the experiment. The more useful output is each toolkit’s trap:</p>
-<ul>
-<li><strong>scikit-learn warns, then drops the bins.</strong> <code>KBinsDiscretizer</code> keeps np.int64(1) bin of the eight asked for, and says why.</li>
-<li><strong>PyTorch trains on whatever it is given.</strong> Raw, the training loss swings from epoch to epoch; standardised, it falls smoothly. Nothing in PyTorch suggests the second.</li>
-<li><strong>Keras collapses capital gain silently.</strong> Every boundary <code>Discretization</code> learns is 0, so every person, with or without a gain, lands in the same bin.</li>
-<li><strong>Base R remembers, but only inside a formula.</strong> <code>scale()</code> and <code>ns()</code> written in a model formula reuse the training rows’ mean and knots when predicting new rows. Called on the test rows directly, <code>scale()</code> centres them on their own mean, a slightly different number.</li>
-<li><strong>tidymodels logs zeros to minus infinity.</strong> Without <code>offset = 1</code>, <code>step_log</code> turns 22,116 of the 24,130 training rows’ capital gain into <code>-Inf</code>.</li>
-</ul>
-</section>
-</section>
-<section id="standardise-for-gradient-descent-spline-for-a-straight-line-and-leave-trees-alone" class="level2">
-<h2 class="anchored" data-anchor-id="standardise-for-gradient-descent-spline-for-a-straight-line-and-leave-trees-alone">Standardise for gradient descent, spline for a straight line, and leave trees alone</h2>
-<ul>
-<li><strong>For anything trained by gradient descent, standardise.</strong> Raw numbers on different scales made the loss jump from epoch to epoch and left the score to chance. Min-max scaling is steady but slow when a column has a long tail.</li>
-<li><strong>For a linear model, give it a way to bend.</strong> Splines let logistic regression learn that income rises and then falls with age, and closed most of the gap to the MLP. An MLP bends by itself.</li>
-<li><strong>Log a long-tailed column</strong>, mainly so the model’s beliefs about the largest values stay sane.</li>
-<li><strong>Don’t bin by quantiles without looking at the bins.</strong> A column that is mostly one value collapses to a single bin in every toolkit, and the column is gone.</li>
-<li><strong>For trees, any rescaling is wasted effort.</strong> Order is all a tree reads, so raw, standardised and logged give identical predictions.</li>
-</ul>
-<p>Scale. Or. Lurch. Bend. With. Splines. Trees. Shrug.</p>
-</section>
-<section id="references" class="level2">
-<h2 class="anchored" data-anchor-id="references">References</h2>
-<div id="refs" class="references csl-bib-body hanging-indent" data-entry-spacing="0">
-<div id="ref-harrell2015" class="csl-entry">
-Harrell, Frank E. 2015. <em>Regression Modeling Strategies</em>. 2nd ed. Springer. <a href="https://doi.org/10.1007/978-3-319-19425-7">https://doi.org/10.1007/978-3-319-19425-7</a>.
-</div>
-<div id="ref-kohavi1996" class="csl-entry">
-Kohavi, Ron. 1996. <span>“Scaling up the Accuracy of Naive-Bayes Classifiers: A Decision-Tree Hybrid.”</span> In <em>Proceedings of the Second International Conference on Knowledge Discovery and Data Mining</em>, 202–7.
-</div>
-</div>
-
-
-</section>
-
- ]]></description>
-  <category>Variable Encoding</category>
-  <category>Machine Learning</category>
-  <category>Statistics</category>
-  <guid>https://project-delphi.github.io/ml-blog/posts/variable-encoding-numeric-inputs/</guid>
-  <pubDate>Sun, 13 Dec 2026 05:00:00 GMT</pubDate>
-  <media:content url="https://project-delphi.github.io/ml-blog/posts/variable-encoding-numeric-inputs/cover.png" medium="image" type="image/png" height="76" width="144"/>
 </item>
 </channel>
 </rss>
