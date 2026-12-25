@@ -1,0 +1,99 @@
+---
+title: "How Much of the World Must We Predict?"
+subtitle: "World Models · Part 5 · Reconstruction, V-JEPA 2-AC and MuZero"
+description: "Change a lamp, a target and a reward to test which differences three prediction objectives preserve."
+author: "Ravi Kalia"
+date: "2026-12-25"
+categories: [machine-learning, world-models, deep-learning]
+image: "./lamp.png"
+jupyter: world-models-series-blog
+format: html
+code-fold: false
+toc: true
+number-sections: true
+resources: [widgets.js]
+---
+
+![Four observations pair two cart positions with two lamp settings.](./lamp.png)
+
+A robot reaches the correct bay just as a lamp switches off. Should the model pay for predicting the wrong light?
+
+We generate four synthetic camera readings. A cart sits at the left or right bay, $x=0$ or $1$. A lamp is off or on, $l=0$ or $1$. We vary both independently so we can tell whether a score depends on the lamp. A planner that chases the light may send a delivery to the wrong bay.
+
+## Three prediction targets
+
+The reference picture shows the right bay with the light on. Write the two camera channels as $(x,2l)$ to model a very bright lamp.
+
+1. **Reconstruction.** Predict both channels. Squared distance to the reference is $(x-1)^2+4(l-1)^2$.
+2. **Goal features.** Choose an encoder $e(x,l)=x$. Squared feature distance to the reference is $(x-1)^2$.
+3. **Task reward.** Pay 1 at the right bay. A model that predicts this reward can score a final action without producing a picture.
+
+Compare a right move that leads to a dark bay with a left move that leads to a lit one. We stipulate the two outcomes to isolate the choice of score. The forecasts themselves are perfect.
+
+::: {#wm-lamp}
+:::
+
+```{=html}
+<script src="widgets.js"></script>
+```
+
+With **Delivery** selected, the camera score favours the left bay. Its error is 1. The right bay pays 4 for the lamp alone. The position score and reward both favour the right bay.
+
+## The cost of throwing a feature away
+
+Select **Inspection**. The task is now to inspect a lit lamp. The reward is now $l$. Our position encoder maps both right-bay readings to 1. No function of that code can predict both possible lamp rewards correctly.
+
+```{python}
+from itertools import product
+from collections import defaultdict
+
+states = list(product([0, 1], repeat=2))
+def best_error(encode, reward):
+    groups = defaultdict(list)
+    for state in states:
+        groups[encode(*state)].append(reward(*state))
+    # The group mean minimises squared prediction error.
+    return sum((r - sum(rs)/len(rs))**2
+               for rs in groups.values() for r in rs) / len(states)
+
+position = lambda x, light: x
+lamp = lambda x, light: light
+both = lambda x, light: (x, light)
+for encoder in [position, lamp, both]:
+    print("Delivery, inspection", best_error(encoder, position),
+          best_error(encoder, lamp))
+```
+
+For a given position the best lamp prediction is $0.5$. Both possible errors have square $0.25$. Keeping the two channels makes zero error possible for both tasks. We still need a score that gives the correct channel priority.
+
+## Planning with goal features
+
+[JEPA](../jepa-series/index.qmd) trains predictors of representations. In V-JEPA 2-AC, the action-conditioned predictor uses visual features, robot state and candidate actions to forecast future features. A goal image supplies features for comparison during planning.
+
+We chose the position encoder by hand. The example gives a test for a learned encoder. Hold the bay fixed and change the lamp. Then hold the lamp fixed and change the bay. Compare the change in goal distance with the change in task success.
+
+## Planning with reward and value
+
+MuZero trains a model to supply search with predicted rewards, values and policy probabilities. For a candidate action, its dynamics function produces a successor representation and an immediate reward. A prediction function supplies a value and a prior over actions at that successor.
+
+Suppose delivering to the lit bay pays 1 one tick later, while parking now pays $0.6$. Compare a one-step score with a score that includes the value of the successor, using discount $0.9$.
+
+```{python}
+for action, reward, value in [("park", 0.6, 0), ("approach", 0, 1)]:
+    print(action, "now", reward, "with continuation", reward + 0.9*value)
+```
+
+The continuation changes the preferred action from parking to approaching. A policy prior can guide which branches the search tries first. Neither score asks for a reconstructed camera image.
+
+### Limits of the analogy
+
+The lamp experiment compares three possible objectives. It does not measure the features of a trained V-JEPA or MuZero network. A reward-trained network may retain the lamp even when the original reward ignores it. We can test whether the information survived by trying to read the lamp setting from the trained representation.
+
+[Series guide](index.qmd) · [Previous](part-4-imagination.qmd) · [Next · Can a Robot Remember a Doorway?](part-6-two-rooms.qmd)
+
+Goals. Select. Features. Changed. Rewards. Expose. Missing. Information.
+
+## References
+
+- Assran et al. (2025), [V-JEPA 2](https://arxiv.org/abs/2506.09985).
+- Schrittwieser et al. (2020), [Mastering Atari, Go, Chess and Shogi by Planning with a Learned Model](https://arxiv.org/abs/1911.08265).
