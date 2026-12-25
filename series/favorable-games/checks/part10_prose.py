@@ -1494,7 +1494,7 @@ c.prose(
 # 10.8 and the three sentences repeat numbers that are checked above; make sure that they repeat them exactly
 for said in (
     "a dollar in the option became \\$1.75 on average, and nothing five times.",
-    "18 slips leave the best stake anywhere from 9% to 81%.",
+    "Eighteen slips are too few to know either of the two: they leave the best stake anywhere from 9% to 81%.",
     "In a bag of 8,264 years cut from 34 real ones the option is worth \\$5.57 and costs \\$8,",
     "the best stake of the 18 Januaries is 48%",
     "they lost 54% of their money in one year.",
@@ -1592,10 +1592,118 @@ c.holds(
     max(six["48% in options, the rest in savings", k] for k in (1, 2)) < 0,
 )
 c.prose(
-    "After 34 years the gambler in the middle holds <> cents for every dollar of a saver, or <> cents if the years were wilder.",
+    "Of a hundred gamblers with 48%, the one in the middle holds <> cents for every dollar of a saver after 34 years, or <> cents if the years were wilder.",
     100 * math.exp(34 * six["48% in options, the rest in savings", 1]),
     100 * math.exp(34 * six["48% in options, the rest in savings", 2]),
     about=True,
+)
+# the lighter page (2026-12-25): the rules are tried on the table, and the lab's world is built in dollars
+STOCKS, TWENTY, FIVE = (
+    "100% in stocks",
+    "20% in options, the rest in savings",
+    "95% in stocks, 5% in options",
+)
+too_many = six[STOCKS, 1] - six[TWENTY, 1]
+too_few = six[TWENTY, 2] - six[STOCKS, 2]
+c.prose(
+    "you grow <> a year more slowly than the best split. With stocks alone and wilder years, it is only <> a year.",
+    too_many,
+    too_few,
+)
+c.holds(
+    "rule 5 on the table: too many options is the costlier mistake, also with the printed rates",
+    too_many > too_few
+    and round(0.034 + 0.004, 3) == 0.038
+    and round(0.035 - 0.020, 3) == 0.015
+    and "So compare the two mistakes of rule 5." in c.text,
+)
+c.holds(
+    "rule 1 on its own example: $8 pays for a much larger move than the years since 1993 made",
+    2 * 8 > 1.4 * move
+    and "So \\$8 pays for a much larger move than those years made." in c.text,
+)
+c.holds(
+    "one threshold in rule 1, in the bold line and in the last section",
+    "If the price pays for a much larger move than you expect, leave the option alone."
+    in c.text
+    and "nothing if the price pays for a much larger move than you expect, and if you can't tell, none or very few.**"
+    in c.text
+    and "but not if its price pays for a much larger move than the years will bring."
+    in c.text,
+)
+worst_of = {}
+for name in (STOCKS, TWENTY, FIVE):
+    worst_of[name] = [
+        100
+        * (
+            np.column_stack([np.ones(len(b)), b / b.mean() * 1.047, call_of(b)])
+            @ SIX[name]
+        ).min()
+        for b in (years, wild)
+    ]
+c.prose(
+    "With 20% in options and the rest in savings, no year leaves you less than <>, and this split is the best one if the years get wilder.",
+    min(worst_of[TWENTY]),
+)
+c.prose(
+    "Next to 95% in stocks, 5% in options leave <> in the worst year, where stocks alone leave <>.",
+    worst_of[FIVE][0],
+    worst_of[STOCKS][0],
+    about=True,
+)
+c.holds(
+    "next to stocks, 5% in options make the worst year worse in both bags",
+    all(a < b for a, b in zip(worst_of[FIVE], worst_of[STOCKS])),
+)
+c.holds(
+    "rule 2: winning means that the option pays anything at all, as on 10.2",
+    "*Winning* means that the option pays anything at all." in c.text
+    and "*Winning* means here that the bet pays anything at all." in c.text,
+)
+# the small world of the lab, in dollars
+ends, chances3 = np.array([75, 100, 125]), np.array([0.25, 0.20, 0.55])
+have = 20 + 70 * ends / 100 + 10 * np.maximum(ends - 100, 0) / 10
+c.holds(
+    "the lab's world in dollars: $72.50, $90 and $132.50, the factors 0.725, 0.90 and 1.325",
+    np.allclose(have, [72.5, 90, 132.5])
+    and "$20 + 87.50 + 25 = 132.50$ dollars, so the year multiplies your money by 1.325."
+    in c.text
+    and "$20 + 70 + 0 = 90$ dollars, and your factor is 0.90." in c.text
+    and "$20 + 52.50 + 0 = 72.50$ dollars, and your factor is 0.725." in c.text
+    and "At the end of the year it costs \\$75 with a chance of 25%, \\$100 with 20%, or \\$125 with 55%."
+    in c.text
+    and "An option costs \\$10. It pays \\$25 if the fund ends at \\$125, and nothing otherwise."
+    in c.text,
+)
+c.prose(
+    "you know its chances, stocks gain <> in an average year, and no year is worse than a quarter down.",
+    float(chances3 @ ends) / 100 - 1,
+)
+c.holds(
+    "the lab's world is kinder: no year is worse than a quarter down, and its best shares are above the rules' 5%",
+    ends.min() == 75 and min(0.14, 0.25) > 0.05,
+)
+c.prose(
+    "So after four years your dollar is $0.725 \\times 0.725 \\times 1.325 \\times 0.90 = <>$ dollars, and the option has paid once.",
+    0.725 * 0.725 * 1.325 * 0.90,
+)
+c.prose(
+    "Your chance of winning is $p = <>$, and a winning dollar becomes $o = <>$ dollars, so $f^*(p, o) = (po - 1)/(o - 1) = <>/<> = <>$.",
+    0.55,
+    2.5,
+    0.55 * 2.5 - 1,
+    2.5 - 1,
+    (0.55 * 2.5 - 1) / (2.5 - 1),
+)
+c.holds(
+    "the option alone: 25% is below the chance of winning, 55%, and far below it",
+    (0.55 * 2.5 - 1) / (2.5 - 1) < 0.55 / 2
+    and "That is below your chance of winning, as rule 2 demands, and far below it."
+    in c.text,
+)
+c.holds(
+    "eighteen slips don't fix the chance of winning either: give or take more than 20 points",
+    1.96 * math.sqrt(13 / 18 * 5 / 18 / 18) > 0.20 and len(won) == 13,
 )
 
 
