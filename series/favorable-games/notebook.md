@@ -8,9 +8,12 @@ up. Decisions and their reasons go in `progress.md`. The plan of record is `next
 
 **The Fable round ran on the evening of 2026-12-24** (Ravi, 14:17: "improve the hell out of the series … ship to live
 site in the next 8 hours at most"). It made three things: the distribution lab on the variables page (PR #354 and #359,
-merged), the page Count the Heads (PR #360, merged as `8710867b` at 20:18), and a lighter page 7.5 (PR #362, handed
-over for landing at about 21:00: look at its state before you believe this line). What each one shipped, what was
-measured and what is left (10.8, 5.4 and the slices 4 to 6) is under "The Fable round" at the end of this file.
+merged), the page Count the Heads (PR #360, merged as `8710867b` at 20:18), and a lighter page 7.5 (PR #362, merged
+as `ea1b6e0e`, live since 21:02). After midnight it went on with the two pages that were left (the supervisor at 0:11
+on 25 December: "Ravi answered just now: go on with pages 10.8 and 5.4"). Page 10.8 is lighter in PR #364, handed over
+for landing at about 1:10: look at its state before you believe this line. Page 5.4 was to follow on a branch of its
+own, `feat/favorable-games-lighter-5-4`: look whether it exists. What each one shipped, what was measured and what is
+left (the next group of pages, the pictures and the entrance) is under "The Fable round" at the end of this file.
 
 **The lighter pass is live** (Ravi on 2026-12-24: "Looks good"). It was PR #352, from the branch
 `feat/favorable-games-lighter`, head `26c1ea37`, reviewed in five rounds, and it was merged to `main` as `6f462ce9` at
@@ -1513,7 +1516,9 @@ measured again. The slices, by what a reader gains for an hour of work:
       chance of ever holding 20 times Kelly's money (4.2). So stop believing $p$ when the learner is 20 times ahead. A new
       page outside the numbers, with a lab, and the "count the heads" of 1.5 links to it.
 - [ ] **3. The three hardest pages, measured again and made lighter:** 7.5 (6/5/5), 10.8 (6/5/6), 5.4 (6/5/7). Fresh readers
-      before and after. **7.5 is done** (PR #362, "Slice 3" below). 10.8 and 5.4 are not begun: the clock ended the round.
+      before and after. **7.5 is done** (PR #362, merged as `ea1b6e0e`, "Slice 3" below). **10.8 is done** (PR #364,
+      "Slice 4" below). For 5.4 a fresh reader of the page as on `main` gave 6/5/6 (`fable-5.4-before.md`, with the three
+      places that need work most); its round belongs on `feat/favorable-games-lighter-5-4`, cut from `origin/main`.
       Slice 2 added no counted word, and 7.5 gave 15 back.
 - [ ] **4. The next group, the same way,** as far as the clock allows: 1.2, 2.4, 3.5, 5.3, 8.5, 10.6, 11.3 (all 7/5/x).
 - [ ] **5. One picture at a glance** on each page whose open text has none (count them first).
@@ -1635,5 +1640,68 @@ measured again. The slices, by what a reader gains for an hour of work:
 - **A second worktree.** From 20:03 Ravi's thread "Preview Draft Posts Locally" landed PR #360 from
   `ml-blog-wt-favorable-games` (a merge of `main` and a project render, on Ravi's "get this shipped"). Two sessions
   can't switch branches in one checkout, so this slice was finished in `../ml-blog-wt-fg-7-5`, with the three
-  environments linked in as in the first worktree. Remove it once the branch is merged:
-  `git worktree remove ../ml-blog-wt-fg-7-5`.
+  environments linked in as in the first worktree. It was removed after the merge, and the branch is kept.
+
+### Slice 4: page 10.8, lighter (2026-12-25)
+
+- **Where.** `posts/favorable-games-press-play-10/`, PR #364, branch `feat/favorable-games-lighter-10-8`, cut from
+  `origin/main` (`517189ef`) and not stacked. The page, `checks/part10_prose.py` and the page's line in `parts.yml`
+  changed, so the landing page is rendered again. The address, the anchors, the table of random variables, the lab and
+  its three steps are as they were.
+- **One round, by the clock.** The order for the night was one round for a page: the places that the readers named, one
+  measurement, and stop there whatever the score is. With one brief and the same four new problems (clarity, ease, wish
+  to go on, out of 10): the five readers of the morning 6/5/6; a fresh reader of the page as on `main` 6/4/6; a fresh
+  reader of the first commit, `1282f4fe`, 6/5/6. **Nobody has read the final state** (`0ac5ec6b`): what the review and
+  that second reader named went in after the measurement. The brief and the reports are in `notes/reviews-2026-12-24/`:
+  `_brief-fable-10.8.md`, `fable-10.8-before.md` and `fable-10.8-after.md`.
+- **The order now.** The five rules. The table of six splits, with four paragraphs that try the rules on it. The lab,
+  with its small world built in dollars and a warning before it. The ending ("Up to now you were the buyer" and the
+  closer). Then four closed boxes for looking things up: Part 10 in seven lines, the letters, the random variables, six
+  things. On `main` "Part 10 in seven lines" and "Six random variables" stood between the rules and the lab, and the
+  first reader would have stopped there. In `1282f4fe` the boxes stood between the lab and the ending, and the second
+  reader would have stopped there. So on this page the closer is not the last line before the navigation.
+- **What the readers named, and what was done.**
+  1. Both stumbled first at rule 1, "the move that you expect yourself, with the edge taken out". The rule now says what
+     that is (how far the fund ends from \$100, if on average it ends where it began), gives the \$11 of the years since
+     1993, and draws the conclusion for the \$8. It is still the first stumble.
+  2. The rules were stated and never tried. The paragraphs under the table do that: the two mistakes of rule 5 with
+     their sums (0.038 a year behind with too many options, 0.015 with stocks alone), the 5% row as the rule's "very
+     few", and the last row as rule 4.
+  3. Rule 5 said "the costlier mistake" and named one. It ends "a costlier mistake than stocks alone" now. That also
+     says what "buy none" means: next to savings the table says the opposite, since 10% in options and the rest in
+     savings beat savings alone in both bags.
+  4. "It is by its insurance" stood against the row with 95% in stocks, where 5% in options make the worst year worse.
+     The paragraph turns there with a "But", and gives the reason: the stocks fall as before, and the options are gone
+     as well (\$47.41 is 0.95 times \$49.90).
+  5. The lab's world came as three factors. It is built in dollars now (\$20, \$70 and \$10 become \$132.50, \$90 or
+     \$72.50), and step 3 works the option's 25% out with the rule of Part 2.1.
+- **What the reviews found.** The first one, at high effort on `1282f4fe`, found five important things.
+  (1) The warning before the lab named causes that were not the causes. (2) "The one in the middle holds 49 cents" was
+  $e^{34 \times \text{rate}}$, and not the middle. (3) The last section had become a flat ban, "but not if its price pays
+  for a much larger move", which is false with the edge of the past. That is the mistake of 7.5 again, a lost condition,
+  this time made in a rewrite and not in a cut. (4) Eight new sentences that no check would catch. (5) The description
+  and `parts.yml` still gave the old order. All five are fixed in `0f265684`. The second review, on that commit, found
+  the five closed, no false sentence and no wrong number, and five words without a check. Those are pinned in
+  `0ac5ec6b`, which also gives the ending its link to Part 11 back and makes one condition exact ("with 40% each for a
+  rise and a fall"). **No fresh agent has read `0ac5ec6b`.** Both reviews are on the pull request.
+- **Sentences that are not true, so don't write them.**
+  "The lab's world is kinder than the real years, because stocks gain 7.5%": the bag of real years gains 9.4%, and 7.5%
+  is more than the doubter's 4.7% only.
+  "No year is worse than a quarter down, so the option gets more": the option alone gets 25% however deep the fall is.
+  "The gambler in the middle holds $e^{34\mu}$": the sum of 34 logs is skewed, so the median is lower, 5.5 and not 5.7
+  cents, and 46 to 47 and not 49.
+  "An option has no place if its price pays for a much larger move": only for somebody who doesn't trust a large edge.
+  With the edge of the past the best split of the same bag has 31% in options.
+  "The option of the lab is cheap": by Part 10.5's own construction (40% each for a rise and a fall) \$10 is exactly
+  its right price. If you scale the three ends to an average of \$100 instead, the average move is \$17.90 against the
+  \$20 that \$10 pays for.
+  "If the fund rose as often as it fell, the option would pay back \$10": only with the quiet year kept at 20%. Without
+  quiet years it is \$12.50.
+  "Buy none" in rule 5 means stocks alone. Next to savings a few options are better than none in both bags.
+- **Words.** 10.8 has 1,544 open words (1,545 on `main`), and the series 134,682.
+- **Open on this page.** Rule 1's third sentence is still the first stumble: a small picture of "the move with the edge
+  taken out" would do more than a fourth wording. The heading "Six random variables of Part 10, side by side" stands
+  over three boxes, and the letters come first. The sixth bullet of "Six things" is one sentence of about 90 words. The
+  cover's title, "Part 10 in one table, and in a hundred games", still has the old order. The lab's small print "Moving
+  a slider keeps the coins." is shared lab code. The check of "a much larger move" asks for 1.3 times, and it is 1.44
+  times: the first review found 1.4 too near, the second found 1.3 too loose.
