@@ -1,6 +1,6 @@
 ---
 title: "When a JEPA Predicts the Wrong Thing Well"
-subtitle: "JEPA lab · Wine chemistry, sonar and satellite images"
+subtitle: "JEPA · Short route 3 of 3 · Failure cases"
 description: "Hide different measurements, add a shared random number and count how often lower prediction error helps a classifier."
 author: "Ravi Kalia"
 date: "2026-12-24"
@@ -13,52 +13,45 @@ css: post.css
 code-fold: true
 toc: true
 number-sections: true
-resources: [limits.js]
+resources: [compare.js, limits.js]
 ---
 
 ![Prediction error and classification accuracy with one feature, a block split and an optional shared random tag.](./limits.png)
 
 A camera records a field in four bands of light. If an encoder gets better at predicting the missing bands, can we trust it to tell cotton from bare soil?
 
-In the [handwriting experiment](part-2-jepa-from-scratch.qmd#play-matches), the trained encoder recognised 14 digits that raw pixels missed. Pixels recognised 26 that the encoder missed. We can use the same two counts to find out what a representation gains and loses on other tasks.
+```{=html}
+<script src="compare.js"></script>
+```
 
 [Series guide](index.qmd) · [Try the three datasets](#limit-lab) · [Reproduce the fits](#fits)
 
-## Three failure modes
+## Two scores for one code {#limit-lab}
 
-For a field, exposure and crop type can both affect a reading. Predicting exposure well might use up the only feature we allow the encoder to keep.
+Hide some measurements of a sample. Fit a [linear JEPA](part-1a-linear-jepa.qmd) to predict the hidden side’s code from the visible side. Both codes must vary on the training data, so a constant answer cannot win.
 
-1. **Collapse.** The encoder gives every field the same code. Check whether its outputs vary.
-2. **A shortcut.** The code varies, but it tracks a shared measurement that tells us little about the crop. Check what happens when we remove that measurement.
-3. **A poor choice of target.** Two bands can be easy to predict from one another while carrying little information about the distinction we want. Change which bands we hide and test the labels again.
+- **Prediction.** Average the squared differences between predicted and target features. A different mask can change the target.
+- **Recognition.** Average the visible codes for each class in training. Assign a test code to the nearest class average. Repeat with the original standardised visible readings.
 
-We can separate these failures in the [linear JEPA from Part 1A](part-1a-linear-jepa.qmd). We require unit variance on the training data, so a constant code is impossible. We can still get a perfect score for the wrong reason.
+The three UCI tasks use different measurements. The label stays hidden until we test recognition.
 
-## The observations
+| Sample | Label | Block shows | Alternating shows |
+|---|---|---|---|
+| Landsat neighbourhood | Central pixel’s land cover | Bands 1 and 2 | Bands 1 and 3 |
+| Sonar echo | Rock or metal cylinder | First 30 bands | Odd bands |
+| Wine sample | Grape variety | First 7 readings | Odd readings |
 
-We use three datasets from the UCI Machine Learning Repository. A row contains several measurements of one sample. We can hide some readings, fit the two encoders without labels and then test the visible code against a label that came with the row.
+::: {.callout-note collapse="true" title="Where the measurements come from"}
 
 - **Wine.** Aeberhard and Forina supplied 13 chemical measurements for 178 wines from three cultivars grown in one Italian region. We test whether the code preserves the cultivar. A mistake assigns a sample to the wrong variety.
 - **Sonar.** Gorman and Sejnowski recorded 208 echoes from a metal cylinder and rocks at different angles. The 60 readings measure energy in successive bands of a chirp. We test whether predicting one part of an echo preserves enough information to distinguish the objects.
 - **Landsat.** Srinivasan supplied neighbourhoods from a satellite scene for a land classification study. Each neighbourhood has nine pixels with four bands per pixel. We test the central pixel’s class. A mistake can put a field into a soil category on a map.
 
-The two **masks** specify what we can see. The remaining columns form the target. Number columns from 1.
-
-| Dataset | Block | Alternating |
-|---|---|---|
-| Wine | First 7 readings | Odd readings |
-| Sonar | First 30 bands | Odd bands |
-| Landsat | Bands 1 and 2 at all nine pixels | Bands 1 and 3 at all nine pixels |
-
 Wine columns follow the source file. Their order has no spatial meaning. In the sonar data, alternating leaves a nearby frequency visible for every hidden band. In Landsat, the block split exposes two visible bands and hides both near-infrared bands.
 
-## Two scores for one code {#limit-lab}
+:::
 
-The **prediction error** compares the predicted hidden code with the code the target encoder made from the hidden measurements. Lower is better. Changing the mask or the encoder can change what counts as a target.
-
-The **label test** asks a separate question. Average the training codes for each class. Assign a test code to the nearest class average by Euclidean distance. Count the correct labels. Repeat using all the standardised visible measurements as a baseline.
-
-Start with Landsat, one coordinate and no tag. With **Alternating**, the prediction error will fall by more than half. Will we classify more pixels correctly? Make a prediction, then change the mask.
+Start with Landsat and one feature. Suppose the prediction error falls from 0.0663 to 0.0153 when we switch masks.
 
 ::: {#jepa-limits}
 :::
@@ -67,33 +60,29 @@ Start with Landsat, one coordinate and no tag. With **Alternating**, the predict
 <script src="limits.js"></script>
 ```
 
-### A change of mask
+## Three comparisons
 
-The Landsat prediction error falls from $0.0663$ to $0.0153$. The code gets **1,129** labels right with the block mask and **720** with alternating bands. The baseline moves the other way, from 1,460 to 1,518. The new visible bands support a better classifier under our rule. The one-coordinate code loses much of that advantage.
+Keep **Extra tag** at **None**. Change one setting at a time.
 
-Choose **Sonar** and return to **Block**. With one coordinate we get 98 of 208 labels right. Alternating raises the count to 115. Here the change helps both scores. The Landsat result gives us a reason to measure both every time.
+| Experiment | Correct with the code | What to check |
+|---|---:|---|
+| Landsat · Block to Alternating, width 1 | 1,129 → 720 | The raw readings improve from 1,460 to 1,518. The code loses 409. |
+| Sonar · Same change | 98 → 115 | Here both scores improve. |
+| Wine · Block, width 1 to 2 | 143 → 167 | The readings score 158. A second feature reverses the result. |
 
-### A change of width
-
-Choose **Wine**, **Block** and **None**. With one coordinate the code gets 143 labels right. The uncompressed readings get 158 right. Look at the disagreements.
-
-- The code alone gets 9 right.
-- The readings alone get 24 right.
-- Starting from the baseline, $158+9-24=143$.
-
-Increase the width to 2. The count rises to 167. One more direction is enough to beat the baseline on these folds. With the alternating mask, even four coordinates give 166 correct against 170 for the readings.
+As in [handwriting](part-2-jepa-from-scratch.qmd#play-matches), count the disagreements. At width 1 in Wine the code alone gets 9 right and the readings alone get 24 right. That gives $158+9-24=143$.
 
 ## A shortcut with zero error
 
-Suppose a camera writes a random calibration number into two views of every field. We simulate that fault by drawing a standard normal number independently of the sample and its label. The original datasets contain no such added tag.
+**Reset**. We add a simulated camera tag, a random number independent of the class. The original readings stay fixed.
 
 1. Select **Landsat**, **Block**, width 1. Choose **Separate**. We draw unrelated numbers for the two views. The code gets 1,128 labels right.
 2. Choose **Shared**. Keep the context number and copy it into the target view. Prediction error falls to zero to numerical precision. Only 366 of 2,000 labels are correct.
 3. Inspect **First coordinate**. Every dot lies on the diagonal. The colours identify the classes. A perfect forecast of a number can leave the classes mixed together.
 
-The baseline always uses the original visible readings. The separate and shared runs have equal input widths and the same context tag. Only the target tag changes between them.
+Only the target tag changes. Copying a shared number gives a varying code with perfect predictions even on fresh samples. This is a **shortcut**. Complete collapse would give every sample the same code.
 
-### Why the model selects the tag
+::: {.callout-note collapse="true" title="Why the tag wins"}
 
 Write $z$ for the tag after subtracting its training mean and dividing by its training standard deviation. With a shared tag, the encoders can select $C=T=z$. A predictor that multiplies by 1 then gives
 
@@ -105,9 +94,11 @@ The training variance is 1. New samples have fresh tags, but the two copies stil
 
 The tag has no label information in the generating process. Its finite-sample accuracy need not equal the reciprocal of the number of classes. In Sonar, the shared tag happens to score 103 correct, five more than the one-coordinate block model without a tag. The full visible baseline gets 142 right.
 
-### Try the diagnosis on a new case
+:::
 
-Two cameras record the same conveyor belt. Both stamp the frame number on every image. A model learns to predict the second camera’s code almost perfectly. Its codes vary from frame to frame, yet a classifier misses most damaged packages. Which test would help us find out whether the number is the shortcut?
+## A new case
+
+Two cameras stamp the frame number on pictures of a conveyor belt. Prediction is excellent but a classifier misses damaged packages. Which test isolates the effect of the stamp?
 
 ::: {.callout-tip collapse="true"}
 ## Check the variance again
@@ -126,6 +117,16 @@ This breaks the agreement while keeping the images and the distribution of numbe
 
 An extra coordinate might carry the damage signal alongside the frame number. Even if recognition improves, we still need to test what the first coordinate copied.
 :::
+
+## Scope of the evidence
+
+- The shortcut is deliberate. This linear example gives no estimate of how often [I-JEPA](https://arxiv.org/abs/2301.08243) learns one.
+- A more flexible classifier may recover information the nearest class average misses.
+- Choosing a mask on these results calls for a fresh test set.
+
+**Three checks to keep** · Vary the input at a fixed location. Break a suspected shortcut. Compare the task score with a simple baseline.
+
+[Apply the checks to a robot →](part-4-two-rooms.qmd) · [Series guide](index.qmd)
 
 ## Reproduce the fits {#fits}
 
@@ -169,13 +170,15 @@ def standardise(train, test):
     return (train-mean)/sd, (test-mean)/sd
 ```
 
-### Encoders and predictor
+::: {.callout-note collapse="true" title="How the two encoders are fitted"}
 
 Let $X$ and $Y$ be the standardised training views. Canonical correlation analysis (CCA) chooses the pairs of directions that correlate most strongly between views, subject to the variance and decorrelation constraints in [Part 1A](part-1a-linear-jepa.qmd).
 
 Factor $X=Q_xR_x$ and $Y=Q_yR_y$. The columns of $Q_x$ and $Q_y$ have length 1. Multiplying by $\sqrt n$ gives unit variance with divisor $n$. A singular value decomposition of $Q_x^\top Q_y$ gives the rotations and their correlations $\rho_j$.
 
 For pair $j$, predict $\hat t_j=\rho_j c_j$. The training error is $1-\rho_j^2$. We average the fold training errors in proportion to the number of test rows in each fold. On a test row we compute the actual residual. With width $k$, average the squared residuals over all $k$ coordinates and all test rows.
+
+:::
 
 ```{python}
 #| code-summary: "Fit four canonical pairs"
@@ -254,19 +257,7 @@ limits_figure(results)
 print(f'<script type="application/json" id="jepa-limits-data">{json.dumps(results)}</script>')
 ```
 
-With Landsat and the block mask, widening the code from one to two coordinates adds seven correct labels. Four coordinates give 1,107 correct. Adding coordinates changes the distances to the class centres.
-
-The browser uses all 72 combinations of dataset, mask, tag and width. Each prediction plot shows the first coordinate for up to 60 randomly selected rows of the first test partition. The counts use all held-out rows. Wider codes add coordinates without changing the first one.
-
-## Scope of the evidence
-
-- This is a constrained linear model. [I-JEPA](https://arxiv.org/abs/2301.08243) uses image blocks, neural networks and a moving target encoder. The shared tag is a deliberate intervention. It shows that the loss alone cannot rule out the shortcut. It gives no frequency estimate for shortcuts in a trained image or video model.
-- A nearest-centre classifier can miss information a more flexible classifier could read. The baseline has more coordinates and a different distance geometry. A lower count establishes a failure of this particular readout.
-- The same held-out rows serve several comparisons. Choosing a mask after inspecting these results would require a fresh test set for an unbiased performance estimate.
-
-For an agent, a fourth test matters. Does the chosen action still work? The [World Models lab](../world-models-series/part-6-two-rooms.qmd) changes the precision of the controller’s memory and checks whether the robot reaches the goal.
-
-For a land map, count the pixels we classify correctly. A lower error on the hidden bands alone cannot tell us whether we can distinguish cotton from bare soil.
+Counts use all held-out rows. The scatter plot shows the first coordinate for up to 60 randomly chosen rows of the first test partition. Increasing width keeps that coordinate fixed.
 
 Change. The. Mask. Test. The. Code. Count. The. Mistakes.
 
