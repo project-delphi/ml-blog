@@ -1,0 +1,358 @@
+---
+title: "How Machines Learn to Speak, Part 11: Where Is Speech Synthesis Useful Today?"
+subtitle: "A screen reader and an audiobook want opposite things from a voice. Six uses, a failure you could observe in each, a test each must pass, and a filter that shows which options survive your own constraints."
+description: "Where synthetic speech is used today, across six settings: screen reading, long-form narration, lessons in another language, phone agents, offline devices and test speech for recognisers. For each, the task, an observable failure, a measurable test and an open problem, with documented adoption kept apart from makers' claims and from guesses. Ends with a constraint explorer over a small, sourced table of options that explains every exclusion and allows the answer no verified match."
+author: "Ravi Kalia"
+date: "2026-12-24"
+order: 11
+categories: [Voice, Machine Learning, Research]
+image: "./cover.png"
+tags: [text-to-speech, applications, accessibility, evaluation, open-weights, privacy, low-resource-languages]
+jupyter: how-machines-speak-blog
+series-dir: ../../series/how-machines-speak
+bibliography: ../../series/how-machines-speak/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![Where Is Speech Synthesis Useful Today?](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import json
+
+import matplotlib.pyplot as plt
+from IPython.display import Markdown
+
+from hmspeak import fit as F
+from hmspeak import paths
+from hmspeak import plot as hp
+
+hp.setup()
+
+table = F.options()
+opt = {o["id"]: o for o in table}
+work = {w["id"]: w for w in F.workloads()}
+bench = json.loads((paths.CACHE / "bench.json").read_text(encoding="utf-8"))
+
+
+def run(needs: dict, order: str = "listed") -> dict:
+    """The explorer's result, with the ids in each group for the asserts below."""
+    r = F.explore(needs, order, table)
+    r["by"] = {v: [x["id"] for x in r["rows"] if x["verdict"] == v] for v in ("match", "unverified", "excluded")}
+    return r
+
+
+def needs(**over) -> dict:
+    return {**F.START_NEEDS, **over}
+
+
+# measured on the laptop of Part 10
+assert bench["machine"]["chip"] == "Apple M1 Pro" and bench["systems"]["espeak"]["version"].endswith("1.52.0")
+assert (opt["espeak"]["facts"]["wait"]["v"], opt["piper"]["facts"]["wait"]["v"], opt["kokoro"]["facts"]["wait"]["v"]) == (15, 442, 632)
+assert F.timings("espeak")["first"] == 28 and F.timings("piper")["first"] == 538 and F.timings("kokoro")["first"] == 1642
+assert bench["systems"]["espeak"]["data_megabytes"] == 24.2 and opt["kokoro"]["facts"]["space"]["v"] == 353.7
+
+# the listening rate: 7 words at 334 words a minute, against 150 for reading aloud
+assert round(7 / 334 * 60, 2) == 1.26 and round(334 / 150, 1) == 2.2
+
+# the six uses, as the prose describes them
+screen = run(work["screen"]["needs"])
+assert screen["by"]["match"] == ["espeak"] and set(screen["by"]["excluded"]) == {"piper", "kokoro", "polly"} and screen["on"] == 5
+no_wait = run({**work["screen"]["needs"], "wait": None})
+assert no_wait["by"]["match"] == ["espeak", "piper", "kokoro"] and no_wait["by"]["excluded"] == ["polly"]
+dub = run(work["dub"]["needs"])
+assert dub["by"]["match"] == ["espeak", "kokoro", "polly"] and dub["by"]["excluded"] == ["qwen"]
+yoruba = run({**work["dub"]["needs"], "language": "yo"})
+assert yoruba["counts"] == {"match": 0, "unverified": 2, "excluded": 4} and set(yoruba["by"]["unverified"]) == {"piper", "mms"}
+yoruba_sold = run({**work["dub"]["needs"], "language": "yo", "sell": True})
+assert yoruba_sold["counts"] == {"match": 0, "unverified": 1, "excluded": 5} and "mms" in yoruba_sold["by"]["excluded"]
+asr = run(work["asr"]["needs"])
+assert asr["counts"]["match"] == 6 and all(run(work["asr"]["needs"], o["id"])["counts"]["match"] == 6 for o in F.ORDERS)
+assert run(work["narrate"]["needs"])["by"]["match"] == ["espeak", "kokoro"]
+agent = run(work["agent"]["needs"])
+assert agent["by"]["match"] == ["espeak", "qwen"] and agent["by"]["unverified"] == ["polly"] and set(agent["by"]["excluded"]) == {"piper", "kokoro", "mms"}
+home = run(work["home"]["needs"])
+assert home["by"]["match"] == ["espeak", "piper", "kokoro"] and set(home["by"]["excluded"]) == {"qwen", "polly"}
+
+# the exercise
+clinic = run(needs(offline=True, keep=True, nogpu=True))
+assert clinic["by"]["match"] == ["espeak", "piper", "kokoro"] and clinic["by"]["excluded"] == ["polly"] and set(clinic["by"]["unverified"]) == {"qwen", "mms"}
+assert "piper" in run(needs(wait=442))["by"]["match"] and "piper" in run(needs(wait=441))["by"]["excluded"]
+assert run(needs(space=0))["by"]["match"] == ["polly"]
+assert 49 / 50 == 0.98
+assert sorted(o["id"] for o in table if o["facts"]["fix"]["v"] is None) == ["mms", "piper", "qwen"]
+```
+
+A screen reader's voice and an audiobook's voice have different jobs. In one study of 453 people, listeners with a visual impairment followed synthetic speech at 334 words a minute on average, more than twice the pace of reading aloud [@bragg2018listening]. They want every word, fast, the moment a key is pressed. The listener to an audiobook wants a voice that is pleasant for ten hours.
+
+No single voice is best at both. So "which system is best?" has no answer until you say what the speech is for. This part looks at six uses, and ends with a filter that you can run on your own requirements.
+
+## Four roles, and a fifth person
+
+A spoken sentence passes through several hands.
+
+- A **model developer** trains the model. One developer publishes Kokoro's weights under an open licence [@kokoro_card].
+- A **hosting provider** runs a model and sells access to it. Three companies serve Kokoro's weights, and none of them wrote it [@hf_kokoro_providers].
+- An **application vendor** builds a product round a voice. The screen reader NVDA ships with the synthesiser eSpeak NG inside it [@nvda_userguide].
+- An **end user** chooses and tunes: which voice, how fast.
+
+One company can hold several roles. Amazon makes, hosts and sells Polly.
+
+The fifth person is the one whose voice it is. A South African news site hired a named actor for its reading voice [@news24_2022voice]. A Scottish rail operator's synthetic announcer was built from recordings of a voice artist who said, "I did not know. I was not asked. I did not consent." The supplier says it holds a contract [@stv2025scotrail].
+
+## Six uses
+
+| Use | The task | A failure you could observe |
+|---|---|---|
+| **Screen reading** | Read everything on the screen, at the listener's speed, at once | One user's test of two neural voices found skipped words and misread numbers [@proulx2026screenreader] |
+| **Long-form narration** | Read a whole book in one steady voice | In one Swedish course book the word "det" was replaced by "spaghetti" throughout [@svt2021spaghetti] |
+| **Lessons in another language** | Give a lecture a spoken track in the students' language | Five blind Yoruba-speaking students ranked synthetic speech last of three ways to sit an exam, as "robotic and unclear" [@moshood2026yoruba] |
+| **Phone agent** | Answer a caller aloud | Callers to one city's emergency line "are not explicitly told" that the voice is a machine [@govtech2026neworleans] |
+| **Embedded or offline device** | Speak from the device itself, with nothing sent out | A transit system changed how its voice said "avenue", and said that a new voice risked losing the street names it had right [@globalnews2019ttc] |
+| **Test speech for a recogniser** | Turn written test cases into speech | The recogniser fails on the synthetic voice where it passes on a person: 21% to 34% false alarms across five recognisers [@lau2023falsealarms] |
+
+: Six settings where synthetic speech is in use or on trial. Every failure is from the source cited, and none is this page's own finding. {#tbl-uses}
+
+Each failure can be seen or counted. So each use can have a test.
+
+| Use | A test it must pass | Where the test comes from | An open problem, as this page sees it |
+|---|---|---|---|
+| **Screen reading** | The fastest speed at which the listener still answers questions about what was said | Published [@bragg2018listening] | A neural voice that starts at once and survives 300 words a minute |
+| **Long-form narration** | A blind test on whole paragraphs, which sentence scores do not predict [@clark2019longform], and a count of wrong names | The first is published; no study of name errors over a whole book was found | Measure names |
+| **Lessons in another language** | Scores from listeners who speak the language, for each language separately [@prakash2022dubbing] | Published, on small samples | Voices that carry tone, tested by their own speakers |
+| **Phone agent** | The wait before the first audio, at the number of callers expected at once | The 400 ms budget borrows a telephone planning limit [@itu_g114]: this page's guess | Start speaking before the reply is fully planned, as people do: they answer within about 200 ms [@stivers2009turntaking; @levinson2015timing] |
+| **Embedded or offline device** | Seconds of speech made in a second of work, on the device itself | A maker's figure: 1.6 for Piper on a Raspberry Pi [@homeassistant_localassistant] | Timings that can be compared, on named small boards |
+| **Test speech for a recogniser** | The false-alarm rate against people reading the same text | Published [@lau2023falsealarms; @rosenberg2019augmented] | Predict which test cases will be false alarms |
+
+: A measurable test for each use. The last column is this page's view of what is missing, and not a finding. {#tbl-tests}
+
+Three kinds of evidence sit in these tables, and they deserve different trust.
+
+| Kind | What it is | An example on this page |
+|---|---|---|
+| **Documented** | A public record, a study or independent reporting | A UK benefits department lists its telephone assistant, in production, in a public register [@dwp2025conversational] |
+| **A maker's claim** | The owner's own figure for its own product | A bookshop says of its own tool that auto-narration "performs best on titles with limited dialogue and emotional content" [@google_autonarrated] |
+| **This page's guess** | A threshold or a need that nobody has published | That 400 ms is the right budget for an agent |
+
+: Three kinds of evidence. {#tbl-evidence}
+
+## A service, or your own machine?
+
+[Part 10](../how-machines-speak-laptop-or-gpu/index.qmd) compared the bills. Three other things decide first.
+
+**A hosted service is attractive when you need breadth.** Amazon Polly's reference lists 42 language codes [@polly_synthesizespeech], with nothing to install. For a Hindi lecture it passes every requirement in the lab below.
+
+**It is unsuitable when the text may not leave, or when there is no network.** A screen reader reads passwords and private letters, and must work on a train. A US regulator treats a cloud provider that handles patient data as bound by health-privacy law, so a contract has to come first [@hhs_cloud].
+
+**Open weights change the options.** You can run them offline and keep the text at home. But open is not one thing. Meta's MMS models cover 1,107 languages [@pratap2023mms] under a licence that forbids commercial use [@mms_tts_card]. And covering a language is not the same as speaking it well: of four Yoruba systems that one study tried, two were intelligible [@moshood2026yoruba].
+
+## Run your own constraints
+
+A **hard requirement** is one that an option must meet or be dropped: no network, a wait of at most 150 ms. A **soft preference** only puts the survivors in order.
+
+**Before the lab, a guess.** Six options are on the table: a rule-based program with no neural network, two small neural models, a large open model, a hosted service and a research model. A screen reader needs speech with no network, no graphics card and a wait of at most 150 ms. How many of the six pass?
+
+```{ojs}
+//| echo: false
+import {fitLab} from "../../series/how-machines-speak/widgets/fitlab.js"
+```
+
+```{ojs}
+//| echo: false
+fitLab()
+```
+
+```{=html}
+<noscript><p><em>The explorer needs JavaScript. The figure below shows its answer for the screen reader, and the table in “Where each fact comes from” holds everything it reads.</em></p></noscript>
+```
+
+Try three things.
+
+1. **Read the screen reader's result, then empty the wait box.** One option passes: eSpeak NG, which spoke a short sentence in 15 ms on this series' laptop. Piper took 442 ms and Kokoro 632 ms. With the box empty, all three pass. The wait decided it.
+2. **Choose *Lecture in another language*, then change the language to Yoruba.** For Hindi, three options pass and the hosted service is one of them. For Yoruba the lab says *No verified match*. Now tick *Must be allowed in a product you sell*: the research model is excluded by its licence.
+3. **Choose *Test speech for a recogniser*, then change the order.** All six pass, in any order. A filter cannot choose between them. The next experiment has to.
+
+```{python}
+#| label: fig-fit
+#| fig-cap: "The explorer's answer for a screen reader. A tick passes a requirement, a cross fails it, and a question mark means the fact is unverified. Grey dots are requirements that are switched off. Waits were measured on one laptop on 24 December 2026."
+#| fig-alt: "A grid with six options as rows and nine requirements as columns. eSpeak NG has ticks in all five columns that are switched on: no network, text stays, no graphics card, wait within 150 milliseconds and English. Piper and Kokoro have a cross under the wait. Qwen3-TTS has a question mark under no graphics card. Amazon Polly has crosses under no network and text stays and a question mark under the wait. MMS-TTS has question marks under no graphics card and the wait. The verdicts at the right read: verified match for eSpeak NG, excluded for Piper, Kokoro and Polly, and cannot be verified yet for Qwen3-TTS and MMS-TTS."
+MARK = {"pass": "✓", "fail": "✗", "unknown": "?", "off": "·"}
+COLOUR = {"pass": hp.FEATURE, "fail": hp.PREDICTED, "unknown": hp.LATENT, "off": hp.RULE}
+WORD = {"match": "verified match", "unverified": "cannot be verified yet", "excluded": "excluded"}
+
+
+def grid(ax, result: dict, needs_: dict, size: float = 13, labels: bool = True) -> None:
+    """Draw the explorer's table of marks for one set of requirements."""
+    keys = [c["key"] for c in F.CONSTRAINTS]
+    for r, row in enumerate(result["rows"]):
+        y = len(result["rows"]) - 1 - r
+        for c, chk in enumerate(row["checks"]):
+            ax.text(c, y, MARK[chk["state"]], ha="center", va="center", fontsize=size, color=COLOUR[chk["state"]], fontweight="bold", fontfamily="DejaVu Sans")
+        if labels:
+            ax.text(-0.7, y, opt[row["id"]]["name"].split(",")[0], ha="right", va="center", fontsize=8.5)
+            ax.text(len(keys) - 0.4, y, WORD[row["verdict"]], ha="left", va="center", fontsize=8.5, color=hp.MUTED)
+    if labels:
+        for c, con in enumerate(F.CONSTRAINTS):
+            text = con["short"] if con["key"] != "wait" else f"wait ≤ {needs_['wait']} ms"
+            text = "English" if con["key"] == "language" else text
+            ax.text(c, len(result["rows"]) - 0.35, text, ha="left", va="bottom", fontsize=8, rotation=35, color=hp.INK if F.active(con["key"], needs_) else hp.MUTED)
+    ax.set_xlim(-0.6, len(keys) - 0.4)
+    ax.set_ylim(-0.6, len(result["rows"]) - 0.4)
+    ax.axis("off")
+
+
+fig, ax = plt.subplots(figsize=(7.4, 3.1))
+fig.subplots_adjust(left=0.2, right=0.78, top=0.74, bottom=0.03)
+grid(ax, screen, work["screen"]["needs"])
+plt.show()
+```
+
+## "It passed every requirement, so it will do"
+
+Choose *Long-form narration*. eSpeak NG is a verified match for reading a book aloud. Its own makers say its speech is "not as natural or smooth" as voices built from recordings [@espeakng_readme].
+
+The filter reads facts. It does not listen. A match means that nothing you asked for has ruled the option out, and the listening test of [Part 9](../how-machines-speak-which-system-spoke/index.qmd) is still to come.
+
+Two things make that test harder than it looks. Automatic scores lean on speech recognisers, and recognisers make more errors on some accents, so a score can mislead for an accent that the recogniser hears badly [@koenecke20_pnas; @zhong25_accent]. And most voices come from a few data-rich places [@ogun2024afrotts]. Listeners from the place where the voice will be heard have to judge it.
+
+::: {.callout-note collapse="true"}
+## Where each fact in the lab comes from
+
+```{python}
+#| echo: false
+SOURCES = {
+    "espeak": "timed and listed on this series' laptop; [@espeakng_readme]",
+    "piper": "timed on this series' laptop; [@piper1gpl_readme; @homeassistant_localassistant]",
+    "kokoro": "timed on this series' laptop; [@kokoro_card; @kokoro_voices; @kokoro_onnx_card]",
+    "qwen": "[@qwen3tts_github; @qwen3tts_17b_customvoice; @hu2026qwen3tts]",
+    "polly": "[@polly_synthesizespeech; @polly_custom_voices]",
+    "mms": "[@pratap2023mms; @mms_tts_card; @moshood2026yoruba]",
+}
+HOW = {"measured": "measured", "sourced": "sourced", "unverified": "**unverified**"}
+
+
+def cell(f: dict, unit: str = "") -> str:
+    v = "?" if f["v"] is None else ("yes" if f["v"] is True else "no" if f["v"] is False else f"{f['v']:,g}{unit}")
+    return f"{v} ({HOW[f['how']]})"
+
+
+lines = [
+    "| Option | No network | Text stays | No graphics card | Wait | Download | English, Spanish, Hindi, Japanese, Yoruba | A person's voice | Fix a word | Commercial use | Read from |",
+    "|---|---|---|---|---|---|---|---|---|---|---|",
+]
+for o in table:
+    f = o["facts"]
+    langs = ", ".join("?" if f["language"][k]["v"] is None else ("yes" if f["language"][k]["v"] else "no") for k in F.LANGUAGES)
+    lines.append(
+        f"| **{o['name']}** | {cell(f['offline'])} | {cell(f['keep'])} | {cell(f['nogpu'])} | {cell(f['wait'], ' ms')} | {cell(f['space'], ' MB')} | {langs} | {cell(f['person'])} | {cell(f['fix'])} | {cell(f['sell'])} | {SOURCES[o['id']]} |"
+    )
+Markdown("::: {.table-responsive}\n" + "\n".join(lines) + "\n:::")
+```
+
+The six are examples. This series ran three of them and read the owners' documents for the other three, all on 24 December 2026. They are not ranked, and many other systems exist.
+
+*Measured* means timed on one Apple M1 Pro laptop, on its processor alone, for one 45-character sentence, while the machine was doing other work. Another machine is another measurement. The file sizes of the MMS checkpoints were read from the model hub's listing. A question mark means that nobody checked, and the lab shows for each one how you could.
+:::
+
+::: {.callout-note collapse="true"}
+## Fixing a pronunciation
+
+Two standards exist for telling a voice how to say a word. SSML, in the version that W3C made a standard in 2010, has an element that gives the sounds of a word [@w3c_ssml11]. The Pronunciation Lexicon Specification of 2008 stores such corrections in a file, and names "proper nouns such as surnames or business names" as its reason [@w3c_pls10].
+
+Support is partial. eSpeak NG says of its own SSML support that it is "not complete" [@espeakng_readme]. Amazon Polly accepts SSML and named lexicons [@polly_synthesizespeech]. For three of the six options in the lab, no way to fix a word was found.
+
+A correction also belongs to one voice. Toronto's transit agency changed how its announcer said "avenue" after complaints, and said that a new voice risked losing the street names it already said right [@globalnews2019ttc]. Place names carry weight. New Zealand's public broadcaster reported in 2024 on a navigation app that could not say Māori place names [@rnz2024maps]. Its maker says it built a new voice with the Māori Language Commission [@google_nz_tereo].
+:::
+
+::: {.callout-note collapse="true"}
+## Languages with few recordings
+
+MMS trained speech synthesis for 1,107 languages from readings of religious texts, and its authors warn that "speakers are often male" [@pratap2023mms]. That is one voice, one style and one kind of text for each language.
+
+Coverage on paper and usable speech are different. An article from the DAISY Consortium, which sets standards for talking books, reports "no widely usable text-to-speech voices for Sámi languages in accessible book production", and a Guaraní voice that is "not suitable for continuous reading" [@daisy2026missingvoices]. The Yoruba study above asks for voices that carry tone [@moshood2026yoruba].
+
+The Yoruba study and the Indian lecture project both judged voices with listeners who speak the language [@moshood2026yoruba; @prakash2022dubbing]. No project that this series read claims that an automatic score is enough.
+:::
+
+::: {.callout-note collapse="true"}
+## Consent, labels and the law
+
+**Whose voice.** A voice built from a person's recordings needs that person's agreement, in terms that cover synthesis. The Scottish case above turned on what a contract from 2021 allowed [@stv2025scotrail].
+
+**Labels.** Audiobook shops ask for a label. Apple's rules say that books narrated by artificial intelligence "must explicitly state this" [@apple_audiobook_styleguide], and Amazon's computer-narrated titles are "clearly labeled" [@kdp_virtualvoice]. YouTube marks dubbed tracks as "auto-dubbed" [@youtube_autodub_help].
+
+**Law.** The European Union's AI Act requires providers to mark synthetic audio as machine-made in a form that software can read. An unofficial consolidated copy gives 2 August 2026 as the date it applies, and 2 December 2026 for systems already on the market [@aiact_art50; @aiact_art111]. In the United States, the communications regulator ruled in 2024 that a call made with an AI voice counts as "artificial" under an existing law, so it needs the consent that law already asked for [@fcc2024robocalls]. Rules differ by country and change quickly, and this page is not legal advice.
+:::
+
+::: {.callout-note collapse="true"}
+## Privacy: what sending text out means
+
+A screen reader speaks whatever is on the screen. A letter-reading service speaks the letter. If the voice is hosted, that text goes to someone else's computer.
+
+For health text in the United States, the regulator's guidance says that a cloud provider which handles patient data on a clinic's behalf is bound by health-privacy law, "even if" it holds only encrypted data and no key, and that the two must sign an agreement first [@hhs_cloud]. The guidance does not mention speech. Applying it to a letter sent for synthesis is this page's reading. A provider can be inside such an agreement: Amazon lists Polly among its eligible services [@aws_hipaa].
+
+Running a provider's software on your own machine is not always the same as being offline. Microsoft's speech containers "aren't licensed to run without being connected to Azure for metering" [@azure_speech_containers].
+:::
+
+::: {.callout-note collapse="true"}
+## What this page could not find
+
+- **Industrial and workplace training.** No independent account of synthetic speech used to localise industrial training material was found. Sellers describe it; that is a maker's claim, and none is repeated here.
+- **Cars, wearables and places with poor connections.** No independent evidence of offline speech synthesis in these was found.
+- **A limit for a screen reader's start-up delay.** Users state the need. Nobody has published a number.
+- **Accents.** One study reports gaps between five English accents in two commercial voice services [@michel2025accent]. Only its summary was read, so no size is quoted.
+
+A missing source is not evidence that a use does not exist.
+:::
+
+## Try it yourself
+
+1. A clinic wants appointment letters read aloud on a tablet that has no network and no graphics card. Which requirements do you switch on, and which options are verified matches?
+2. Set a wait budget of 442 ms with nothing else on, then 441 ms. What happens to Piper, and what does that tell you about a budget set close to a measurement?
+3. Write a test that a station announcer must pass before it goes live.
+
+::: {.callout-tip collapse="true"}
+## Worked answer
+
+1. *No network*, *text stays* and *no graphics card*. Three options match: eSpeak NG, Piper and Kokoro, all of which ran on this series' laptop. The hosted service is excluded twice over. The two that were never run here stay unverified.
+2. At 442 ms Piper passes, because the requirement is "at most". At 441 ms it is excluded. The 442 ms is a middle value from eight runs on one busy laptop, so a budget this close needs a fresh measurement on your own machine before it decides anything.
+3. One possible test: write down 50 station names. Two listeners who live on the line mark each one right or wrong, without conferring. Pass at 49 of 50, which is 98%, with every miss corrected and heard again. Add one requirement that no score covers: a written right to use the voice.
+:::
+
+## The sentence, once more
+
+The series began with seven words: *I didn't say she stole the money.* Stress a different word and the meaning changes.
+
+A recogniser hears the same seven words whichever is stressed, so for test speech the stress hardly matters. A narrator has to pick the reading that the story needs. A screen reader at 334 words a minute says the sentence in $7 / 334 \times 60 = 1.26$ seconds, and a dropped word costs more than a flat one.
+
+So the last question is yours. For the use you chose in the lab, which error matters most: a wrong stress, a wrong name, a late start, or a missing word? Write it down, then test for that. The [series page](../../series/how-machines-speak/index.qmd) has the map of how the field got here.
+
+No voice is simply good. It is good for something, and the something has to be said first.
+
+{{< series-nav bottom >}}
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| label: cover
+#| include: false
+fig, ax = plt.subplots()
+grid(ax, screen, work["screen"]["needs"], size=40, labels=False)
+ax.set_title("Six options, nine requirements, one use", fontsize=18)
+fig.tight_layout(pad=2)
+hp.save_cover(fig)
+```

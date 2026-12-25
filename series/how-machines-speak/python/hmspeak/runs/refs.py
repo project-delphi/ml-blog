@@ -614,6 +614,79 @@ def cost_reference() -> dict:
     }
 
 
+def fit_reference() -> dict:
+    """Part 11: the explorer's verdicts for each workload and for edits at the boundaries."""
+    from hmspeak import fit as F
+
+    table = F.options()
+    by_id = {o["id"]: o for o in table}
+    piper_wait = by_id["piper"]["facts"]["wait"]["v"]
+    kokoro_space = by_id["kokoro"]["facts"]["space"]["v"]
+
+    def needs(**over: object) -> dict:
+        return {**F.START_NEEDS, **over}
+
+    cases: list[tuple[str, dict, str]] = [
+        (f"workload {w['id']}", w["needs"], "listed") for w in F.workloads()
+    ]
+    cases += [(f"asr, order {o['id']}", needs(), o["id"]) for o in F.ORDERS]
+    home = next(w for w in F.workloads() if w["id"] == "home")["needs"]
+    cases += [(f"home, order {o['id']}", home, o["id"]) for o in F.ORDERS]
+    cases += [
+        ("wait exactly at Piper's time", needs(wait=piper_wait), "listed"),
+        ("wait 1 ms under Piper's time", needs(wait=piper_wait - 1), "listed"),
+        ("space exactly at Kokoro's size", needs(space=kokoro_space), "listed"),
+        ("space just under Kokoro's size", needs(space=kokoro_space - 0.1), "listed"),
+        ("space of zero", needs(space=0), "listed"),
+        ("wait of zero", needs(wait=0), "listed"),
+        ("Yoruba", needs(language="yo"), "listed"),
+        ("Yoruba, for sale", needs(language="yo", sell=True), "listed"),
+        ("a named person's voice", needs(person=True), "listed"),
+        ("Japanese, text stays", needs(language="ja", keep=True), "wait"),
+        (
+            "everything on",
+            needs(
+                offline=True,
+                keep=True,
+                nogpu=True,
+                wait=100,
+                space=100,
+                person=True,
+                fix=True,
+                sell=True,
+            ),
+            "evidence",
+        ),
+    ]
+    out = []
+    for name, n, order in cases:
+        r = F.explore(n, order, table)
+        out.append(
+            {
+                "name": name,
+                "needs": n,
+                "order": order,
+                "counts": r["counts"],
+                "on": r["on"],
+                "rows": [
+                    {
+                        "id": x["id"],
+                        "verdict": x["verdict"],
+                        "measured": x["measured"],
+                        "states": {c["key"]: c["state"] for c in x["checks"]},
+                    }
+                    for x in r["rows"]
+                ],
+            }
+        )
+    return {
+        "cases": out,
+        "piper_wait": piper_wait,
+        "kokoro_space": kokoro_space,
+        "timings": {k: F.timings(k) for k in ("espeak", "piper", "kokoro")},
+    }
+
+
 def main() -> None:
     """Write every reference file."""
     _write("pcm.json", pcm_reference())
@@ -627,6 +700,7 @@ def main() -> None:
     _write("flow.json", flow_reference())
     _write("listen.json", listen_reference())
     _write("cost.json", cost_reference())
+    _write("fit.json", fit_reference())
 
 
 if __name__ == "__main__":

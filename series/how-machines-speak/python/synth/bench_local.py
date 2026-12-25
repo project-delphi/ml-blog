@@ -1,6 +1,10 @@
 """Time two small open speech models on this machine's CPU. Optional, and never run by a render.
 
     .venv-how-machines-speak-synth/bin/python series/how-machines-speak/python/synth/bench_local.py
+    .venv-how-machines-speak-synth/bin/python series/how-machines-speak/python/synth/bench_local.py --add espeak
+
+The second form times the ``espeak-ng`` program, if it is installed, and adds it to the
+record that is already there without touching the other two. Part 11 reads it.
 
 Each system is timed in its own fresh process, so that the cold start (importing the
 package, loading the model, the first sentence) is measured and not hidden by an earlier
@@ -27,10 +31,13 @@ import json
 import os
 import platform
 import resource
+import shutil
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
+import wave
 from pathlib import Path
 
 SERIES = Path(__file__).resolve().parents[2]
@@ -99,10 +106,65 @@ def one_system(system: str) -> dict:
     return out
 
 
+def espeak_system() -> dict:
+    """Time the ``espeak-ng`` program. Every call is a fresh process, as it is in use.
+
+    There is no model to keep loaded, so there is no load time and no warm state: the
+    first run and the later ones differ only by what the disk has cached.
+    """
+    program = shutil.which("espeak-ng")
+    if program is None:
+        raise SystemExit("espeak-ng is not installed; nothing was changed")
+    version = subprocess.run(
+        [program, "--version"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    data = Path(version.split("Data at:")[-1].strip())
+    size = sum(f.stat().st_size for f in data.rglob("*") if f.is_file())
+    out: dict = {
+        "made": time.strftime("%Y-%m-%d"),
+        "version": version.split("Data at:")[0].strip(),
+        "data_megabytes": round(size / 1e6, 1),
+        "load_average_before": [round(v, 2) for v in os.getloadavg()],
+        "voice": "en-us",
+        "texts": {},
+    }
+    with tempfile.TemporaryDirectory() as folder:
+        target = str(Path(folder) / "out.wav")
+        for key, text in TEXTS.items():
+            runs = []
+            for _ in range(REPEATS + 1):
+                t0 = time.perf_counter()
+                subprocess.run([program, "-v", "en-us", "-w", target, text], check=True)
+                wall = time.perf_counter() - t0
+                with wave.open(target, "rb") as w:
+                    runs.append((wall, w.getnframes() / w.getframerate()))
+            (first_wall, first_audio), warm = runs[0], runs[1:]
+            rtf = [w / a for w, a in warm]
+            out["texts"][key] = {
+                "characters": len(text),
+                "first_seconds": round(first_wall, 4),
+                "first_rtf": round(first_wall / first_audio, 5),
+                "warm_seconds": [round(w, 4) for w, _ in warm],
+                "audio_seconds": [round(a, 3) for _, a in warm],
+                "rtf_median": round(statistics.median(rtf), 5),
+                "rtf_min": round(min(rtf), 5),
+                "rtf_max": round(max(rtf), 5),
+            }
+    peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+    out["peak_memory_mb"] = round(peak / (1e6 if sys.platform == "darwin" else 1e3))
+    return out
+
+
 def main() -> None:
     """Time both systems, one after the other, and write the record."""
     if len(sys.argv) == 3 and sys.argv[1] == "--system":
         print(json.dumps(one_system(sys.argv[2])))
+        return
+    if sys.argv[1:] == ["--add", "espeak"]:
+        record = json.loads(RECORD.read_text(encoding="utf-8"))
+        record["systems"]["espeak"] = espeak_system()
+        RECORD.write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
+        print(json.dumps(record["systems"]["espeak"], indent=1))
         return
     record: dict = {
         "made": time.strftime("%Y-%m-%d"),
