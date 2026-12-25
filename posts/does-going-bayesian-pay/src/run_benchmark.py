@@ -7,7 +7,8 @@ From the post's folder:
 Writes `cache/cells.csv` (one row per data set, split, training size and method) and
 `cache/chances.csv.gz` (out-of-fold chances at the full training size, for the
 calibration plot). A finished split is kept in `cache/parts/`, so an interrupted run
-picks up where it stopped; `--fresh` starts again.
+picks up where it stopped. The folder is named after the code and the data, so a change
+to either starts again, as does `--fresh`.
 """
 
 import os
@@ -16,6 +17,7 @@ for _name in ("VECLIB_MAXIMUM", "OPENBLAS_NUM", "OMP_NUM", "NUMBA_NUM"):
     os.environ[f"{_name}_THREADS"] = "1"
 
 import argparse  # noqa: E402
+import hashlib  # noqa: E402
 import shutil  # noqa: E402
 import time  # noqa: E402
 from pathlib import Path  # noqa: E402
@@ -28,9 +30,18 @@ from bayespay.penalised import K_TUNE, design  # noqa: E402
 from bayespay.splits import make_folds, outer_splits  # noqa: E402
 from joblib import Parallel, delayed  # noqa: E402
 
-CACHE = Path(__file__).resolve().parents[1] / "cache"
-PARTS = CACHE / "parts"
+POST = Path(__file__).resolve().parents[1]
+CACHE = POST / "cache"
 REPEATS, FOLDS = 5, 5
+
+
+def fingerprint():
+    """A short name for the code and the data behind a result."""
+    files = [Path(__file__), *POST.glob("src/bayespay/*.py"), *POST.glob("data/*.csv")]
+    digest = hashlib.sha256()
+    for f in sorted(files):
+        digest.update(f.read_bytes())
+    return digest.hexdigest()[:12]
 
 
 class Baseline:
@@ -75,15 +86,15 @@ def methods(data, X, y, groups, folds, X_new, seed, full):
             yield "tree", side, pred, None
 
 
-def one_split(name, r, f):
-    done = PARTS / f"{name}-{r}-{f}.csv"
+def one_split(parts, name, r, f):
+    done = parts / f"{name}-{r}-{f}.csv"
     if done.exists():
         return
     start = time.time()
     data = LOADERS[name]()
     _, _, train, test = list(outer_splits(data, REPEATS, FOLDS))[r * FOLDS + f]
     y_test, cells = data.y[test], []
-    chances = {"data": name, "repeat": r, "row": test, "y": y_test}
+    chances = {"data": name, "repeat": r, "row": test, "y": y_test.astype(int)}
     for n in (*data.sizes, len(train)):
         rows, full = train[:n], n == len(train)
         X, y, groups = data.X[rows], data.y[rows], data.groups[rows]
@@ -109,7 +120,7 @@ def one_split(name, r, f):
             if full and data.binary:
                 chances[f"{family}_{side}"] = pred.mean
     if data.binary:
-        pd.DataFrame(chances).to_csv(PARTS / f"{name}-{r}-{f}.chances", index=False)
+        pd.DataFrame(chances).to_csv(parts / f"{name}-{r}-{f}.chances", index=False)
     temp = done.with_suffix(".tmp")
     pd.DataFrame(cells).to_csv(temp, index=False)
     temp.rename(done)
@@ -123,20 +134,22 @@ def main():
     parser.add_argument("--splits", type=int, default=REPEATS * FOLDS)
     parser.add_argument("--fresh", action="store_true")
     args = parser.parse_args()
+    parts = CACHE / "parts" / fingerprint()
     if args.fresh:
-        shutil.rmtree(PARTS, ignore_errors=True)
-    PARTS.mkdir(parents=True, exist_ok=True)
+        shutil.rmtree(parts, ignore_errors=True)
+    parts.mkdir(parents=True, exist_ok=True)
     jobs = [(d, *divmod(k, FOLDS)) for k in range(args.splits) for d in args.data]
-    Parallel(args.workers)(delayed(one_split)(*j) for j in jobs)
+    Parallel(args.workers)(delayed(one_split)(parts, *j) for j in jobs)
     if args.splits < REPEATS * FOLDS or set(args.data) != set(LOADERS):
         print("Partial run: the cache files are left as they were.")
         return
-    parts = [PARTS / f"{d}-{r}-{f}.csv" for d, r, f in sorted(jobs)]
-    cells = pd.concat([pd.read_csv(p) for p in parts])
+    done = [parts / f"{d}-{r}-{f}.csv" for d, r, f in sorted(jobs)]
+    cells = pd.concat([pd.read_csv(p) for p in done])
     cells.to_csv(CACHE / "cells.csv", index=False, float_format="%.6g")
-    chances = [p.with_suffix(".chances") for p in parts]
+    chances = [p.with_suffix(".chances") for p in done]
     chances = pd.concat([pd.read_csv(p) for p in chances if p.exists()])
-    chances.to_csv(CACHE / "chances.csv.gz", index=False, float_format="%.4g")
+    # fixed decimals: significant digits would round chances near 1 up to 1
+    chances.to_csv(CACHE / "chances.csv.gz", index=False, float_format="%.8f")
     print(f"{len(cells):,} cells, {len(chances):,} rows of chances")
 
 

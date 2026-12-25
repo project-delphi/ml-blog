@@ -67,6 +67,18 @@ def test_scaling_never_sees_held_out_rows(data):
     assert np.array_equal(before, after)
 
 
+@pytest.mark.parametrize("quadratic", [True, False])
+def test_constant_training_column_stays_silent_on_new_rows(quadratic):
+    """Both sides must ignore a predictor that never moved in training."""
+    rng = np.random.default_rng(0)
+    X, new = rng.normal(size=(30, 3)), rng.normal(size=(5, 3))
+    X[:, 1] = 4.0
+    prep, moved = Prep(quadratic).fit(X), new.copy()
+    moved[:, 1] += 100
+    assert np.isfinite(prep(new)).all()
+    assert np.array_equal(prep(new), prep(moved))
+
+
 # ---- penalties --------------------------------------------------------------
 
 

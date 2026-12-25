@@ -1,4 +1,4 @@
-"""Two side checks the post quotes, written to `cache/checks.json`.
+"""Two side checks behind the post's claims, written to `cache/checks.json`.
 
 From the post's folder:
 

@@ -84,7 +84,9 @@ class Prep:
     """Standardise; optionally add squares and pairwise products; standardise again.
 
     Every mean and spread comes from the rows passed to `fit`. A predictor with two
-    values has a square that is a copy of itself, so that square is left out.
+    values has a square that is a copy of itself, so that square is left out. One that
+    is constant in those rows becomes zero, on new rows too: a penalised fit gives it
+    no weight, and a Bayesian fit knows nothing about it but the prior.
     """
 
     def __init__(self, quadratic):
@@ -112,5 +114,5 @@ class Prep:
 
 
 def _safe(sd):
-    """A constant column stays at zero instead of dividing by zero."""
-    return np.where(sd > 1e-12, sd, 1.0)
+    """An infinite spread for a constant column, so that dividing by it gives zero."""
+    return np.where(sd > 1e-12, sd, np.inf)
