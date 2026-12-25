@@ -101,6 +101,7 @@ async function images([ema, mask, neighbours]) {
       lines.map(line => line.getAttribute("points")));
     assert.equal(a === b, tau === 0);
   }
+  await mask.locator("details summary").click();
   const errors = await mask.evaluate(() => window.WK.data("jepa-patchErrors"));
   const [guesses, targets] = await mask.evaluate(() => window.WK.data("jepa-patchVectors"));
   for (let n = 0; n < 4; n++) {
@@ -126,6 +127,7 @@ async function images([ema, mask, neighbours]) {
       ]);
     }
   }
+  await mask.locator("details summary").click();
   for (const [mode, count] of [["JEPA only", 14], ["Pixels only", 26]]) {
     await button(neighbours, mode).click();
     const index = neighbours.getByRole("slider");
@@ -242,6 +244,50 @@ async function limits([box]) {
   assert.equal(await plot.locator("rect").count(), 10);
 }
 
+// Verify every explanation and replay both cases against the live readouts.
+// These checks run last because a replay deliberately changes the controls.
+async function compareCases(page, i) {
+  const box = page.locator(".jp-experiment");
+  assert.equal(await box.count(), 1);
+  const groups = box.locator(".jp-check [role=group]");
+  const answers = groups.first().getByRole("button");
+  const presets = groups.last().getByRole("button");
+  const correct = ["Centre and dark", "Width and area", "Regression only",
+    "Only the teacher’s answer", "It falls", "Redundancy", "Both approach zero",
+    "5 moves", "No"][i];
+  assert.equal(await answers.count(), 3);
+  assert(await groups.last().isHidden());
+  const replies = new Set();
+  for (const answer of await answers.all()) {
+    await answer.press("Enter");
+    assert.equal(await answer.getAttribute("aria-pressed"), "true");
+    const reply = await box.locator(".jp-check [role=status]").innerText();
+    assert.equal(reply.startsWith("Correct."), await answer.innerText() === correct);
+    replies.add(reply);
+  }
+  assert.equal(replies.size, 3);
+  assert.equal(await presets.count(), 2);
+  for (const n of [0, 1]) {
+    await presets.nth(n).click();
+    assert.equal(await presets.nth(n).getAttribute("aria-pressed"), "true");
+    const values = await stats(box);
+    if (i === 6) {
+      assert(n ? Number(values[0]) < 1e-6 : Number(values[0]) > 0.5);
+    } else {
+      const [tile, before, after] = [
+        [1, "0.00", "1.00"], [0, "(4, 8, 15)", "(6, 8, 22)"],
+        [1, "u", "v"], [0, "1.000", "0.500"], [1, "0.619", "0.275"],
+        [3, "0.130", "0.835"], null, [1, "0", "5"],
+        [2, "1129 / 2000", "720 / 2000"],
+      ][i];
+      assert.equal(values[tile], n ? after : before, pages[i]);
+    }
+  }
+  const slider = box.getByRole("slider").first();
+  await slider.press(await slider.inputValue() === await slider.getAttribute("min") ? "End" : "Home");
+  assert.equal(await groups.last().locator('[aria-pressed="true"]').count(), 0);
+}
+
 async function check(browser, i) {
   const page = await browser.newPage();
   const errors = [];
@@ -265,6 +311,16 @@ async function check(browser, i) {
       await answer.locator(".callout-header").click();
       await answer.locator(".callout-body").waitFor({ state: "visible", timeout: 2500 });
     }
+  }
+  for (const pane of await page.locator("main .callout-note").all()) {
+    const contents = pane.locator(".callout-body").first();
+    assert(await contents.isHidden());
+    const heading = pane.locator(".callout-header").first();
+    await heading.click();
+    await contents.waitFor({state: "visible", timeout: 2500});
+    await pane.locator(".collapse.show").first().waitFor({timeout: 2500});
+    await heading.click();
+    await contents.waitFor({state: "hidden", timeout: 2500});
   }
   const widgets = page.locator(".widget-container");
   const count = [2, 2, 2, 1, 3, 1, 3, 1, 1][i];
@@ -296,6 +352,7 @@ async function check(browser, i) {
       }
     }
   }
+  await compareCases(page, i);
   assert.deepEqual(errors, []);
   await page.close();
   console.log("Passed", pages[i]);

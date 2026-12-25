@@ -502,7 +502,13 @@ caffeinate -i .venv-favorable-games/bin/python -m favgames.runs.race_best       
 
 Only `posts/jepa-series/index.qmd` appears in the listing. Its two Observable
 experiments run in the browser. The listing check follows links from that
-introduction to all eight rendered lessons.
+introduction to all eight rendered lessons. The short route visits the disk,
+handwriting and failure cases. The other lessons are independent extensions.
+
+The guide and each lesson use `compare.js` to attach a prediction question to
+one experiment. Both replay buttons set the experiment’s own controls, so a
+change to the model also changes what the reader sees. Keep the feedback and
+the expected readouts in `src/check-labs.cjs` in step with those settings.
 
 The eight named files in `posts/jepa-series/` share `requirements.txt`. Each runs
 independently on CPU. Parts 1, 1A, 1B, 4 and 5 use NumPy.
@@ -543,9 +549,11 @@ installed, run `node posts/jepa-series/src/check-labs.cjs` in a second terminal.
 The optional argument is the site's base URL with a trailing slash. The check
 exercises all sixteen widgets, including the linear projections, gradient step,
 regularisation penalties, 64 feature errors on one image, every mask position and
-every pen trial. It checks the lab scores across all 72 settings and tests the
-maths and layouts on laptops and desktops in both themes. Playwright stays out of the Python
-environment and the published pages.
+every pen trial. It opens the folded explanations, tries all 27 answers by
+keyboard and replays both cases for every question. It checks all 72 settings
+in the last lab and tests the maths and layouts on laptops and desktops in
+both themes. Playwright stays out of the Python environment and the published
+pages.
 
 ## The tabular foundation models post runs its benchmark outside the render
 
