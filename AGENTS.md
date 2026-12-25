@@ -15,6 +15,13 @@ a named kernel.
 The product here is prose. The tooling exists to get prose onto the web with its
 numbers intact; it is not the point of the repo.
 
+## Reading screens
+
+Readers use this blog on laptops and desktop computers. Design and check posts,
+charts and interactive controls at laptop and desktop sizes. Keep the controls and
+the result they change visible together where practical. Mobile layouts and phone
+testing are out of scope unless explicitly requested.
+
 ## Where the detail lives
 
 - **`STYLE.md`** — the prose rules. Read it as the reading index at its top directs.

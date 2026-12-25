@@ -498,24 +498,30 @@ caffeinate -i .venv-favorable-games/bin/python -m favgames.runs.race_best       
 - **The R tabs run real R** (R 4.5, base R only) through `favgames.rbridge`. The tests
   also need `jsonlite` and `testthat`, which `R/environment.yml` installs.
 
-## The JEPA lessons and Two Rooms lab share a directory and a kernel
+## The JEPA lessons and labs share a directory and a kernel
 
 Only `posts/jepa-series/index.qmd` appears in the listing. Its two Observable
 experiments run in the browser. The listing check follows links from that
-introduction to all seven rendered lessons.
+introduction to all eight rendered lessons.
 
-The seven named files in `posts/jepa-series/` share `requirements.txt`. Each runs
-independently on CPU. Parts 1, 1A, 1B and the bonus lab use NumPy.
-Parts 2, 2B and 3 also use PyTorch. Part 2 plots with Matplotlib. The Observable cells use the site's
+The eight named files in `posts/jepa-series/` share `requirements.txt`. Each runs
+independently on CPU. Parts 1, 1A, 1B, 4 and 5 use NumPy.
+Parts 2, 2B and 3 also use PyTorch. Parts 2 and 5 plot with Matplotlib. The Observable cells use the site's
 widget kit. The build requires no dataset downloads.
 
-The two committed NumPy archives retain UCI's training and test rows, with the
+The two handwriting archives retain UCI's training and test rows, with the
 digit label last. The [optical scans](https://doi.org/10.24432/C50P49) and
 [pen strokes](https://doi.org/10.24432/C5MG6K) both use CC BY 4.0. Each lesson
 links to its inputs. To verify and repack the raw files and rebuild the new cover
 plots, run `.venv-jepa-series/bin/python posts/jepa-series/src/prepare.py --download`.
 Omit `--download` to redraw from local data. A data change needs a fresh execution
 of the affected pages, since Quarto only hashes the source text.
+
+Part 5 reads `limits.npz` offline. To check the UCI archive hashes and repack
+Wine, Sonar and Landsat, run
+`.venv-jepa-series/bin/python posts/jepa-series/src/prepare_limits.py`.
+Then run `make render-post SLUG=jepa-series PAGE=part-5-limits` to recompute
+the 72 comparisons, regenerate the figure and embed the widget data.
 
 ```bash
 uv venv .venv-jepa-series --python 3.12
@@ -535,10 +541,10 @@ just that file with the pinned binary before rebuilding the site. For example,
 For a browser check, run `make serve`. With Playwright and its Chromium browser
 installed, run `node posts/jepa-series/src/check-labs.cjs` in a second terminal.
 The optional argument is the site's base URL with a trailing slash. The check
-exercises all fifteen widgets, including the linear projections, gradient step,
+exercises all sixteen widgets, including the linear projections, gradient step,
 regularisation penalties, 64 feature errors on one image, every mask position and
-every pen trial.
-It also checks the maths and phone layouts. Playwright stays out of the Python
+every pen trial. It checks the lab scores across all 72 settings and tests the
+maths and layouts on laptops and desktops in both themes. Playwright stays out of the Python
 environment and the published pages.
 
 ## The tabular foundation models post runs its benchmark outside the render
@@ -694,6 +700,6 @@ Playwright and Chromium installed. Pass the site base URL as the first argument
 when using a different port. The checks cover all thirteen experiments,
 including the prediction prompts, reward
 updates, simulated trips, policy training, hidden openings and memory readout.
-They also check maths, links, figures and phone layouts in both themes.
+They also check maths, links, figures and layouts on laptops and desktops in both themes.
 If the neuron training changes, update the rounded checkpoints
 in `widgets.js` and the expected values in the browser checks together.
