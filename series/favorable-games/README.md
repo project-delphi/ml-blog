@@ -7,7 +7,8 @@ everything that the posts share.
 | Path | What it is |
 |---|---|
 | `parts.yml` | Part order, titles, descriptions, slugs and status, and one answer per part |
-| `index.qmd`, `parts.ejs` | The landing page: a Quarto listing of `parts.yml`, one row per part. It is the series' only row on the home page |
+| `more-posts.yml` | The five posts that belong to the series and are not parts of it |
+| `index.qmd`, `parts.ejs` | The landing page: a Quarto listing of the two files, one row per part and one for the five posts. It is the series' only row on the home page |
 | `cover.png` | The landing page's cover. `favgames.runs.series_cover` draws it from the coins of the lab |
 | `references.bib` | The series bibliography |
 | `python/favgames/` | The mathematics (`kelly`, `ride`, `race`, `dp`, `learners`), the data (`elec`, `sp500`, `leaps`), the figure style, the covers and the R bridge |

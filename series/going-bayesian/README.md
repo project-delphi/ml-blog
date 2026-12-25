@@ -3,7 +3,7 @@
 | Path | What it is |
 |---|---|
 | `parts.yml` | Part order, titles, slugs and status |
-| `index.qmd`, `parts.ejs` | The landing page: a Quarto listing of `parts.yml` |
+| `index.qmd` | The landing page, which has the series' row on the home page: a Quarto listing of `parts.yml`, drawn by `../parts.ejs` |
 | `python/requirements.txt` | The Python tools behind Parts 2 to 4 (PyStan, PyMC, NumPyro, Bambi), with versions |
 | `R/environment.yml` | The R tools behind them (brms, rstanarm, glmnet, lme4), from conda-forge |
 

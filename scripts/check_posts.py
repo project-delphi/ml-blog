@@ -14,8 +14,8 @@
 4. Every post must appear in docs/listings.json, which only a *project*
    render writes. A single-document render publishes the post's own page
    and never touches the site index, so the post is live at its URL and
-   invisible from the home page. A long series may take one row there, its
-   landing page. Then each of its parts must be linked from that page.
+   invisible from the home page. A series takes one row there, its landing
+   page, and each of its parts must be linked from that page.
 
 Invariant 2 is the one that actually bit: the cover-image commits edited
 11 post sources without re-rendering, silently marking their frozen output
@@ -219,17 +219,22 @@ POST_LINK_RE = re.compile(r"""href=["'](?:\.\./)+posts/([\w-]+)/""")
 
 
 def series_slugs(name: str) -> set[str]:
-    """The parts of a series that its *built* landing page links to.
+    """The posts of a series that its *built* landing page links to.
 
-    Both halves are needed. parts.yml alone would pass a part that was added
-    without a project render, and the links alone would pass any post that the
-    landing page happens to mention.
+    The series names them in its YAML lists: parts.yml, and more-posts.yml for a
+    post that is no part. Both halves are needed. The lists alone would pass a
+    part that was added without a project render, and the links alone would pass
+    any post that the landing page happens to mention.
     """
-    parts, page = SERIES / name / "parts.yml", DOCS_SERIES / name / "index.html"
-    if not (parts.exists() and page.exists()):
+    page = DOCS_SERIES / name / "index.html"
+    if not page.exists():
         return set()
-    named = PART_SLUG_RE.findall(parts.read_text())
-    return set(named) & set(POST_LINK_RE.findall(page.read_text()))
+    named = {
+        slug
+        for listed in (SERIES / name).glob("*.yml")
+        for slug in PART_SLUG_RE.findall(listed.read_text())
+    }
+    return named & set(POST_LINK_RE.findall(page.read_text()))
 
 
 def listed_slugs() -> set[str] | None:
@@ -331,7 +336,7 @@ def main(argv: list[str] | None = None) -> int:
         ):
             slugs.append(notebook.parent.name)
     # Named lessons share a listing and environment, with separate freeze records.
-    sources = [*POSTS.glob("*/index.qmd"), *POSTS.glob("jepa-series/part-*.qmd")]
+    sources = [*POSTS.glob("*/index.qmd"), *POSTS.glob("*-series/part-*.qmd")]
     for source in sorted(sources):
         post_dir = source.parent
         path = source.relative_to(POSTS)

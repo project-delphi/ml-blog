@@ -1,0 +1,131 @@
+---
+title: "What Is a World Model?"
+subtitle: "World Models · Part 1 · Learning from real and simulated moves"
+description: "Fit a table of 192 moves. Follow one wrong prediction through a route and a Dyna update."
+author: "Ravi Kalia"
+date: "2026-12-25"
+categories: [machine-learning, world-models, deep-learning]
+image: "./moves.png"
+jupyter: world-models-series-blog
+format: html
+css: post.css
+code-fold: true
+toc: true
+number-sections: true
+resources: [widgets.js]
+---
+
+![The planned route crosses the wall. The observed route stops short of the goal.](./moves.png)
+
+If a robot has crossed a doorway once, how can it use that observation to evaluate a route it has never taken?
+
+We generate a log of moves in an eight-column, six-row building. A wall between columns 4 and 5 has one opening. This synthetic log lets us separate the cost of a wrong map from the cost of poor search.
+
+## Observations and actions
+
+Number the squares from $(1,1)$ at the top left. The robot knows its **state** $s$, the square it occupies. For a fixed building that square and an **action** $a$ determine the next square $s'$.
+
+A blocked move leaves the robot in place. We can collect training examples by placing the robot on every square and trying all four actions, resetting it before every trial.
+
+```{python}
+#| code-summary: "Build the transition table"
+from itertools import product
+
+moves = dict(U=(0, -1), D=(0, 1), L=(-1, 0), R=(1, 0))
+squares = list(product(range(1, 9), range(1, 7)))
+
+def observe(s, a, door):
+    x, y = s
+    dx, dy = moves[a]
+    end = x + dx, y + dy
+    if end not in squares or (x + end[0] == 9 and y != door):
+        return s
+    return end
+
+log = [(s, a, observe(s, a, 2)) for s in squares for a in moves]
+model = {(s, a): end for s, a, end in log}
+print(len(model), model[(4, 2), "R"], model[(4, 5), "R"])
+```
+
+The model stores 192 answers. The expression `x + end[0] == 9` picks out a horizontal crossing between columns 4 and 5. A vertical move gives an even sum.
+
+The **transition table** $M(s,a)$ now answers a question without another visit to the building. We memorised observed outcomes. An unvisited pair would have no entry.
+
+## A sequence of predictions
+
+Start at $(4,3)$ and aim for $(5,4)$. Give the model four letters, one move at a time. Its answer to the first query becomes the input to the second.
+
+The table still has its opening in row 2. We move the opening to row 5 in the building. Try to identify which action the table will get wrong on the lower route. U, D and R stand for up, down and right.
+
+::: {#wm-moves}
+:::
+
+```{=html}
+<script src="widgets.js"></script>
+```
+
+```{python}
+#| code-summary: "Trace both routes in two buildings"
+def trace(step, actions):
+    path = [(4, 3)]
+    for a in actions:
+        path.append(step(path[-1], a))
+    return path
+
+for route in ["URDD", "DDRU"]:
+    print(route, trace(lambda s, a: model[s, a], route))
+    print("real", trace(lambda s, a: observe(s, a, 5), route))
+```
+
+On the upper route the robot tries to turn right in row 2 and stays at $(4,2)$. Both remaining commands move it down on the wrong side of the wall.
+
+Select **Lower** and replay the four moves. The first two predictions agree with the test. On move three the model predicts a collision and the robot crosses. A planner using this table would reject a route that works.
+
+## A Dyna update
+
+An expensive way to learn a good first move is to send the robot back to the start every time we discover a useful square. Sutton's Dyna architecture also lets us update earlier decisions by querying the model.
+
+Let $Q(s,a)$ estimate the reward we can collect by taking $a$ and then acting well. Pay 1 on entering the goal, stop there and pay 0 on all other moves. Discount a reward by $0.9$ for every extra step we wait.
+
+For a full update, replace the old estimate with the immediate reward plus the discounted best estimate at the predicted successor. On entering the goal set the future term to zero.
+
+$$
+Q(s,a)\leftarrow r+0.9\max_b Q(M(s,a),b).
+$$
+
+Suppose the last move has already earned 1 in the original building. We know the value of moving down at $(5,3)$. All other entries start at zero. How many simulated updates does it take for the first move to get credit?
+
+::: {#wm-backup}
+:::
+
+Select **Next update** three times. The highlighted entry takes its value from the square the model says we will reach. Now select **Blocked** to replay those updates with one corrected observation. The upper crossing leads back to $(4,2)$, where every action still has value zero. The last reward can no longer reach the start through this route.
+
+```{python}
+#| code-summary: "Propagate the reward backwards"
+from collections import defaultdict
+
+path = trace(lambda s, a: model[s, a], "URDD")
+Q = defaultdict(float)
+Q[path[3], "D"] = 1.0
+for s, a in reversed(list(zip(path[:3], "URD"))):
+    successor = model[s, a]
+    Q[s, a] = 0.9 * max(Q[successor, b] for b in moves)
+    print(s, a, round(Q[s, a], 3))
+assert round(Q[(4, 3), "U"], 3) == 0.729
+```
+
+With the old table, the estimate at the start rises from 0 to $0.9^3=0.729$. The update at $(4,2)$ used the stale crossing. Its error reaches a square where the robot has yet to touch the wall.
+
+### Limits of the calculation
+
+- We chose three useful updates in reverse order. A Dyna agent also gathers new experience and chooses which simulated transitions to revisit.
+- The reward rule is known. The table only learns motion.
+- Repeating an update cannot discover the new opening. We need a fresh observation of the crossing.
+
+[Series guide](index.qmd) · [Next · A Linear World Model by Hand](part-1a-linear.qmd)
+
+Moves. Fill. Tables. Simulated. Updates. Spread. Value. And. Error.
+
+## References
+
+- Sutton (1990), [Integrated Architectures for Learning, Planning, and Reacting Based on Approximating Dynamic Programming](https://www.derongliu.org/adp/adp-cdrom/refs/sutton19900216.pdf).
