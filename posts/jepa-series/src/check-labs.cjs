@@ -3,7 +3,8 @@ const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
 
 const base = process.argv[2] || "http://localhost:8000/";
-const pages = ["index", "part-1-intuition", "part-2-jepa-from-scratch",
+const pages = ["index", "part-1-intuition", "part-1a-linear-jepa", "part-1b-neural-network",
+               "part-2-jepa-from-scratch", "part-2b-regularization",
                "part-3-collapse-and-vjepa", "part-4-two-rooms"];
 const button = (box, name) => box.getByRole("button", { name, exact: true });
 const stats = box => box.locator(".widget-stat-value").allTextContents();
@@ -49,6 +50,50 @@ async function intuition([pixels, scans]) {
   assert.deepEqual(await stats(scans), ["(6, 8, 22)", "(4, 8, 19)"]);
 }
 
+async function linear([units, rotation]) {
+  for (const [s, winner] of [[1, "u"], [1.8, "Tie"], [2, "v"]]) {
+    await slide(units, "Second sensor scale", s);
+    assert.deepEqual(await stats(units), ["u", winner]);
+  }
+  for (const angle of [0, 15, 45, 90]) {
+    await slide(rotation, "Rotation", angle);
+    const moment = Math.cos(2 * angle * Math.PI/180)**2;
+    assert.deepEqual(await stats(rotation), ["0.000", moment.toFixed(3)]);
+  }
+}
+
+async function network([net]) {
+  assert.deepEqual(await stats(net), ["1.000", "0.195"]);
+  assert.match(await net.innerText(), /guess = \(0.5, 1.625\)/);
+  await button(net, "0 1").click();
+  assert.equal((await stats(net))[0], "0.500");
+  await button(net, "1 0").click();
+  assert.deepEqual(await stats(net), ["0.000", "0.000"]);
+  await button(net, "1 1").click();
+  await slide(net, "Step size", 0);
+  assert.deepEqual(await stats(net), ["1.000", "1.000"]);
+  await slide(net, "Step size", 1.5);
+  assert(Number((await stats(net))[1]) > 1);
+}
+
+async function distribution([lab]) {
+  assert.deepEqual(await stats(lab), ["0.030", "0.100", "0.000", "0.030"]);
+  await slide(lab, "Scale s", 0);
+  assert.equal((await stats(lab))[3], "0.000");
+  assert.match(await lab.innerText(), /1 distinct vector/);
+  await slide(lab, "Spread weight", 1);
+  assert.equal((await stats(lab))[3], "1.000");
+  await slide(lab, "Scale s", 1);
+  assert.equal((await stats(lab))[3], "0.130");
+  await slide(lab, "Copy amount", 1);
+  assert.match(await lab.innerText(), /2 distinct vectors/);
+  await slide(lab, "Redundancy weight", 1);
+  assert.equal((await stats(lab))[3], "0.835");
+  await slide(lab, "Copy amount", 0);
+  assert.match(await lab.innerText(), /4 distinct vectors/);
+  assert.equal((await stats(lab))[3], "0.130");
+}
+
 async function images([ema, mask, neighbours]) {
   for (const tau of [0, 0.9, 0.999]) {
     await slide(ema, "Momentum", tau);
@@ -57,11 +102,24 @@ async function images([ema, mask, neighbours]) {
     assert.equal(a === b, tau === 0);
   }
   const errors = await mask.evaluate(() => window.WK.data("jepa-patchErrors"));
+  const [guesses, targets] = await mask.evaluate(() => window.WK.data("jepa-patchVectors"));
+  for (let n = 0; n < 4; n++) {
+    await slide(mask, "Hidden patch", n + 1);
+    for (let k = 0; k < 16; k++) {
+      await slide(mask, "Feature number", k + 1);
+      const squared = (guesses[4][0][n][k] - targets[4][0][n][k]) ** 2;
+      assert((await mask.innerText()).includes("≈ " + squared.toFixed(3)));
+    }
+  }
   for (let d = 0; d < 10; d++) {
     await slide(mask, "Test digit", d);
     for (let k = 0; k < 9; k++) {
       await slide(mask, "Block position", k + 1);
       const mean = errors[k][d].reduce((a, b) => a + b, 0) / 4;
+      for (let n = 0; n < 4; n++) {
+        const squares = guesses[k][d][n].map((v, i) => (v - targets[k][d][n][i])**2);
+        assert(Math.abs(squares.reduce((a, b) => a + b, 0)/16 - errors[k][d][n]) < 1e-5);
+      }
       const start = 4 * Math.floor(k / 3) + k % 3;
       assert.deepEqual(await stats(mask), [
         [0, 1, 4, 5].map(n => start + n).join(" · "), mean.toFixed(3)
@@ -145,14 +203,14 @@ async function check(browser, i) {
     assert(links.some(url => url === series.href || url === series.href + "index.html"));
   }
   const widgets = page.locator(".widget-container");
-  const count = [2, 2, 3, 3, 1][i];
+  const count = [2, 2, 2, 1, 3, 1, 3, 1][i];
   await widgets.nth(count - 1).waitFor();
   assert.equal(await widgets.count(), count);
   await page.evaluate(() => window.MathJax.startup.promise);
   assert.equal(await page.locator("main .math mjx-container").count(),
                await page.locator("main .math").count());
   assert.equal(await page.locator("mjx-merror, .observablehq--error").count(), 0);
-  await [guide, intuition, images, video, rooms][i](await widgets.all());
+  await [guide, intuition, linear, network, images, distribution, video, rooms][i](await widgets.all());
   for (const switchTheme of [false, true]) {
     if (switchTheme) await page.locator(".quarto-color-scheme-toggle").first().evaluate(b => b.click());
     for (const width of [1200, 375, 320]) {

@@ -22,6 +22,17 @@ We can isolate that question in **Two Rooms**, a synthetic navigation task. We c
 
 [Series guide](index.qmd)
 
+## What the model predicts
+
+At column 4, row 5, choose *right*. A wall stops us. Choose *up* from the same square and we reach column 4, row 4. A model given only our location would have to guess which action we took.
+
+- **Input.** A square and an action.
+- **Output.** Two numbers predicting the next square's column and row.
+- **Training target.** Where the robot landed, even if it stayed still.
+- **Planning target.** Where we want it to finish. This enters the search only after we fit the model.
+
+This lab uses a linear lookup table. We already know the coordinates. [V-JEPA 2-AC](part-3-collapse-and-vjepa.qmd#action-conditioned-prediction) needs a neural network because its observations are camera frames.
+
 ## Two rooms, four actions
 
 The robot starts in column 2, row 5. The goal is in column 7 of the same row. The wall between columns 4 and 5 has one opening, initially in row 2.
@@ -169,6 +180,15 @@ We generate one observation for every square and action, including collisions. W
 
 There are 48 positions and four actions, so we can give each pair a row in a table. The training target is the next position. For example, the same rightward action from column 4 succeeds in the doorway and fails against the wall.
 
+Put a 1 in the column for the chosen square and action, with zeros elsewhere. This **one-hot vector** $x$ has length 192. The model is one linear layer with no bias. Its prediction $x^\top W$ selects a row of the $192\times2$ matrix $W$.
+
+Stack all input rows into $X$ and all observed coordinates into $Y$. Let $E=XW-Y$ be the matrix of errors. Our training loss averages one squared error per coordinate.
+
+$$
+L(W)=\frac{1}{192\cdot2}\sum_{i=1}^{192}\sum_{j=1}^{2}
+E_{ij}^2.
+$$
+
 ```{python}
 import numpy as np
 
@@ -187,6 +207,7 @@ def observe(opening):
 targets = observe(opening=1)                          # (192,2)
 X = np.eye(192)                                      # (192,192)
 W = X.T @ targets                                    # (192,2)
+print("Training MSE", ((X @ W - targets)**2).mean())  # scalar
 print("Right through the door", W[4 * (8*1 + 3)])
 print("Right into the wall", W[4 * (8*4 + 3)])
 ```
@@ -195,7 +216,7 @@ print("Right into the wall", W[4 * (8*4 + 3)])
 Each row of $X$ has one 1, which selects a position and action. We want $XW$ to equal the observed targets. Since $X^\top X=I$, multiplying both sides by $X^\top$ gives $W=X^\top Y$. This amounts to copying the observed coordinates into the table.
 :::
 
-The two predictions are $(4,1)$ and $(3,4)$. This model memorises the transitions. It cannot infer an unobserved doorway change.
+The training loss is zero. The two predictions are $(4,1)$ and $(3,4)$. This model memorises the transitions. It cannot infer an unobserved doorway change.
 
 ## Planning with a learned table
 
