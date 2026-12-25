@@ -494,6 +494,49 @@ caffeinate -i .venv-favorable-games/bin/python -m favgames.runs.race_best       
 - **The R tabs run real R** (R 4.5, base R only) through `favgames.rbridge`. The tests
   also need `jsonlite` and `testthat`, which `R/environment.yml` installs.
 
+## The JEPA lessons and Two Rooms lab share a directory and a kernel
+
+Only `posts/jepa-series/index.qmd` appears in the listing. Its two Observable
+experiments run in the browser. The listing check follows links from that
+introduction to all four rendered lessons.
+
+The four named files in `posts/jepa-series/` share `requirements.txt`. Each runs
+independently on CPU. The first lesson and the bonus lab use NumPy. Parts 2 and 3
+also use PyTorch. Part 2 plots with Matplotlib. The Observable cells use the site's
+widget kit. The build requires no dataset downloads.
+
+The two committed NumPy archives retain UCI's training and test rows, with the
+digit label last. The [optical scans](https://doi.org/10.24432/C50P49) and
+[pen strokes](https://doi.org/10.24432/C5MG6K) both use CC BY 4.0. Each lesson
+links to its inputs. To verify and repack the raw files and rebuild the new cover
+plots, run `.venv-jepa-series/bin/python posts/jepa-series/src/prepare.py --download`.
+Omit `--download` to redraw from local data. A data change needs a fresh execution
+of the affected pages, since Quarto only hashes the source text.
+
+```bash
+uv venv .venv-jepa-series --python 3.12
+uv pip install --python .venv-jepa-series/bin/python -r posts/jepa-series/requirements.txt
+.venv-jepa-series/bin/python -m ipykernel install --user --name jepa-series-blog
+make check-quarto
+for page in posts/jepa-series/part-*.qmd; do
+  QUARTO_PYTHON="$PWD/.venv/bin/python" "$(make -s which-quarto)" render "$page" \
+    > render-post.log 2>&1 || { tail -40 render-post.log; break; }
+done
+make render
+```
+
+The loop refreshes the four separate freeze records. For a single edit, render
+just that file with the pinned binary before rebuilding the site. The usual
+`make render-post` and `make freeze-realign` targets look for `index.qmd`.
+
+For a browser check, run `make serve`. With Playwright and its Chromium browser
+installed, run `node posts/jepa-series/src/check-labs.cjs` in a second terminal.
+The optional argument is the site's base URL with a trailing slash. The check
+exercises all eleven widgets, including the four loss settings, every mask
+position and every pen trial.
+It also checks the maths and phone layouts. Playwright stays out of the Python
+environment and the published pages.
+
 ## The tabular foundation models post runs its benchmark outside the render
 
 `tabular-foundation-models` uses `.venv-tabular-fm` (kernel `tabular-fm-blog`, Python

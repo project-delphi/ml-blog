@@ -115,7 +115,7 @@ def check_environment(slug: str, text: str, post_dir: Path) -> list[str]:
 
 def check_freeze(slug: str, source: Path, executes: bool) -> list[str]:
     """Match frozen output against its source; drift means re-execution."""
-    record = FREEZE / slug / "index" / "execute-results" / "html.json"
+    record = FREEZE / slug / source.stem / "execute-results" / "html.json"
     if not record.exists():
         # For a legacy post the frozen output is the *only* reproducible copy
         # of what it computes -- there is no environment left to regenerate it
@@ -140,6 +140,11 @@ def check_freeze(slug: str, source: Path, executes: bool) -> list[str]:
     actual = hashlib.md5(source.read_bytes()).hexdigest()
     if stored == actual:
         return []
+    if source.stem != "index":
+        return [
+            f"frozen output is stale ({stored[:8]} != {actual[:8]}). "
+            f"Re-render posts/{slug}/{source.name} with the series kernel."
+        ]
     return [
         f"frozen output is stale ({stored[:8]} != {actual[:8]}): the source changed "
         "without a re-render, so a project render will try to re-execute this post. "
@@ -243,30 +248,46 @@ def listed_slugs() -> set[str] | None:
         for item in listing.get("items", []):
             parts = item.strip("/").split("/")
             if len(parts) >= 2 and parts[0] == "posts":
-                slugs.add(parts[1])
+                if len(parts) == 3 and parts[2].startswith("part-"):
+                    slugs.add(f"{parts[1]}/{parts[2]}")
+                else:
+                    slugs.add(parts[1])
             elif len(parts) >= 2 and parts[0] == "series":
                 slugs |= series_slugs(parts[1])
     return slugs
 
 
 def check_listed(slugs: list[str]) -> dict[str, list[str]]:
-    """Require every post to appear in the site index a project render writes."""
+    """Require one listing per post, with named lessons linked from its index."""
     listed = listed_slugs()
     if listed is None:
         return {}
-    return {
-        f"posts/{slug}/": [
-            "is missing from docs/listings.json (and from the landing page of any "
-            "series listed there), so it is published at its own "
-            "URL but absent from the home page and site search. Only a project "
-            "render writes the site index -- a single-document `quarto render "
-            "posts/<slug>/index.qmd` never touches it. Run "
-            '`QUARTO_PYTHON="$(pwd)/.venv/bin/python" quarto render .` and '
-            "commit docs/.",
-        ]
-        for slug in slugs
-        if slug not in listed
-    }
+    failures = {}
+    for slug in slugs:
+        folder, _, page = slug.partition("/")
+        if not page:
+            if slug not in listed:
+                failures[f"posts/{slug}/"] = [
+                    "is missing from docs/listings.json and any listed series. "
+                    "Run `make render` and commit docs/."
+                ]
+            continue
+        directory = LISTINGS.parent / "posts" / folder
+        index = directory / "index.html"
+        prefix = re.escape(f"../../posts/{folder}/")
+        link = rf"""href=["'](?:\./|{prefix})?{re.escape(page)}(?:#[^"']*)?["']"""
+        if slug in listed:
+            failures[f"posts/{slug}"] = [f"List only posts/{folder}/ on the home page."]
+        elif (
+            folder not in listed
+            or not index.is_file()
+            or not (directory / page).is_file()
+            or not re.search(link, index.read_text())
+        ):
+            failures[f"posts/{slug}"] = [
+                f"Link this lesson from posts/{folder}/index.qmd and run `make render`."
+            ]
+    return failures
 
 
 def stubbed_kernels() -> set[str]:
@@ -283,10 +304,10 @@ def check_kernel_stubs(pinned: dict[str, str]) -> list[str]:
     if not stubbed:
         return ["could not parse the kernel list out of the kernels-stub recipe."]
     return [
-        f"`{kernel}` is pinned by posts/{slug}/index.qmd but is not in the "
+        f"`{kernel}` is pinned by posts/{source} but is not in the "
         "kernels-stub list, so a fresh clone cannot render *any* page. Add it "
         "to the Makefile."
-        for slug, kernel in sorted(pinned.items())
+        for source, kernel in sorted(pinned.items())
         if kernel not in stubbed
     ]
 
@@ -304,29 +325,36 @@ def main(argv: list[str] | None = None) -> int:
     failures: dict[str, list[str]] = {}
     pinned: dict[str, str] = {}
     slugs: list[str] = []
-    for post_dir in sorted(p for p in POSTS.iterdir() if p.is_dir()):
-        source = post_dir / "index.qmd"
-        notebook = post_dir / "index.ipynb"
-        if not source.exists():
-            if notebook.exists() and not is_draft(notebook_frontmatter(notebook)):
-                slugs.append(post_dir.name)
-            continue  # .ipynb posts carry their own stored outputs
+    for notebook in sorted(POSTS.glob("*/index.ipynb")):
+        if not notebook.with_suffix(".qmd").exists() and not is_draft(
+            notebook_frontmatter(notebook)
+        ):
+            slugs.append(notebook.parent.name)
+    # Named lessons share a listing and environment, with separate freeze records.
+    sources = [*POSTS.glob("*/index.qmd"), *POSTS.glob("jepa-series/part-*.qmd")]
+    for source in sorted(sources):
+        post_dir = source.parent
+        path = source.relative_to(POSTS)
         text = source.read_text(errors="ignore")
         # `draft-mode: unlinked` (_quarto.yml) renders a draft but keeps it
         # out of the listing on purpose, so a draft is not a missing post.
         if not is_draft(text):
-            slugs.append(post_dir.name)
+            slugs.append(
+                post_dir.name
+                if source.stem == "index"
+                else str(path.with_suffix(".html"))
+            )
         executes = executes_code(text)
         kernel = KERNEL_RE.search(text)
         if kernel:
-            pinned[post_dir.name] = kernel.group(1)
+            pinned[str(path)] = kernel.group(1)
         problems = check_freeze(post_dir.name, source, executes)
         if executes:
             problems += check_environment(post_dir.name, text, post_dir)
         if with_categories:
             problems += check_categories(categories(text), canon)
         if problems:
-            failures[f"posts/{post_dir.name}/index.qmd"] = problems
+            failures[f"posts/{path}"] = problems
 
     if with_listing:
         failures.update(check_listed(slugs))
