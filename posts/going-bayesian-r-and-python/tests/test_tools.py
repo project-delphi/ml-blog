@@ -237,7 +237,9 @@ def test_my_glmnet_gives_rs_answer_in_the_datas_own_units(problem):
     if not shared.RSCRIPT.exists():
         pytest.skip("no R environment")
     X, _, raw, _ = problem
-    X = np.column_stack([3 + X * [1, 10, 0.1, 1, 5, 1], np.full(len(X), 4.0)])
+    still = np.full((len(X), 2), [4, 0.1])  # columns that never change
+    X = np.column_stack([3 + X * [1, 10, 0.1, 1, 5, 1], still])
+    assert X[:, -1].std() > 0  # rounding, which must not count as a spread
     pairs = [(alpha, lam) for alpha in (0, 0.3, 1) for lam in (0.5, 5)]
     theirs = my_glmnet.glmnet(X, raw, pairs, shared.RSCRIPT)
     unit = np.r_[1, X.std(0)] / raw.std()  # to standard deviations
@@ -246,7 +248,7 @@ def test_my_glmnet_gives_rs_answer_in_the_datas_own_units(problem):
         gap = np.r_[ours.intercept_, ours.coef_] - row
         np.testing.assert_allclose(gap[1:] * unit[1:], 0, atol=1e-5)
         np.testing.assert_allclose(ours.predict(X), row[0] + X @ row[1:], atol=1e-3)
-        assert ours.coef_[-1] == 0  # the column that never changes
+        assert (ours.coef_[-2:] == 0).all() and (row[-2:] == 0).all()
 
 
 def test_my_glmnet_follows_scikit_learns_rules():

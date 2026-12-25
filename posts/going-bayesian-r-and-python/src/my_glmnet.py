@@ -32,7 +32,8 @@ class MyGLMNET(RegressorMixin, BaseEstimator):
         X, y = validate_data(self, X, y, y_numeric=True)
         # glmnet first gives the inputs and the outcome a spread of 1
         x_sd, y_sd = X.std(axis=0), y.std() or 1
-        x_sd[x_sd == 0] = 1
+        # and skips any column that never changes
+        x_sd[(X == X[0]).all(axis=0)] = float("inf")
         net = ElasticNet(
             alpha=self.lam / y_sd, l1_ratio=self.alpha, tol=1e-8, max_iter=100_000
         )

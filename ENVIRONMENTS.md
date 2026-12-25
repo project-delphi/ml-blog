@@ -573,6 +573,7 @@ cd posts/going-bayesian-r-and-python       # then the same in going-bayesian-one
 caffeinate -i ../../.venv-going-bayesian/bin/python src/example.py
 caffeinate -i ../../.venv-going-bayesian/bin/python src/run_benchmark.py --workers 6
 caffeinate -i ../../.venv-going-bayesian/bin/python src/run_tools.py   # Part 3: run_timing.py
+../../.venv-going-bayesian/bin/python src/my_glmnet.py                 # Part 2 only
 cd ../going-bayesian-on-big-data
 ../../.venv-going-bayesian/bin/python src/fetch_data.py                # 1 GB, into data/
 caffeinate -i ../../.venv-going-bayesian/bin/python src/run_benchmark.py
