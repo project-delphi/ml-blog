@@ -1,0 +1,254 @@
+---
+title: "Can a Robot Plan Around a Wall?"
+subtitle: "JEPA bonus lab · An action-conditioned world model"
+description: "Teach a small model what four actions do. Plan a route, move the doorway and watch the first prediction fail."
+author: "Ravi Kalia"
+date: "2026-12-24"
+order: 4
+categories: [machine-learning, jepa, deep-learning]
+image: "./rooms.png"
+jupyter: jepa-series-blog
+format: html
+code-fold: false
+toc: true
+number-sections: true
+---
+
+![Two routes toward a goal across a wall.](./rooms.png)
+
+To reach a goal on the other side of a wall, a robot may have to move further from it first. How far ahead must it predict before that detour makes sense?
+
+We can isolate that question in **Two Rooms**, a synthetic navigation task. We choose a grid so we can check every predicted move by hand. A bad plan leaves the robot pushing against a wall.
+
+[Series guide](index.qmd)
+
+## What the model predicts
+
+At column 4, row 5, choose *right*. A wall stops us. Choose *up* from the same square and we reach column 4, row 4. A model given only our location would have to guess which action we took.
+
+- **Input.** A square and an action.
+- **Output.** Two numbers predicting the next square's column and row.
+- **Training target.** Where the robot landed, even if it stayed still.
+- **Planning target.** Where we want it to finish. This enters the search only after we fit the model.
+
+This lab uses a linear lookup table. We already know the coordinates. [V-JEPA 2-AC](part-3-collapse-and-vjepa.qmd#action-conditioned-prediction) needs a neural network because its observations are camera frames.
+
+## Two rooms, four actions
+
+The robot starts in column 2, row 5. The goal is in column 7 of the same row. The wall between columns 4 and 5 has one opening, initially in row 2.
+
+- An action moves the robot one square up, down, left or right. A blocked move leaves it in place.
+- The **horizon** is the maximum number of moves the planner considers. It prefers the endpoint nearest the goal, breaking ties in favour of fewer moves. It can choose to stay put.
+- A **world model** predicts where an action will take the robot. The planner tries actions in that model before spending a real move.
+
+::: {.callout-tip title="Try the short plan first"}
+Choose **Run plan** with the horizon at 1. The robot makes two moves, then stops. Increase the horizon to 12. Follow the dashed route and count the moves that take it further from the goal.
+:::
+
+```{ojs}
+//| echo: false
+{
+  const {frame,el,svg,h,slider,stat}=window.WK
+  const f=frame({title:"Find the doorway",
+    note:"The dot is the robot. The diamond is the goal. The dashed path is the plan. Tap an open square to move the goal, or use the arrow buttons to drive."})
+  const board=svg(408,312,{"aria-label":"Two rooms, a robot and a movable goal",style:{cursor:"crosshair",maxWidth:"34rem",margin:"auto"}})
+  const dirs=[[1,0],[0,-1],[0,1],[-1,0]]
+  const xy=s=>[s%8,Math.floor(s/8)]
+  const point=s=>xy(s).map(v=>36+48*v)
+  let robot=33,goal=38,belief=1,count=0,history=[robot]
+  const horizon=slider({label:"Look ahead · moves",min:1,max:16,step:1,value:1,oninput:()=>{pause();draw()}})
+  const door=slider({label:"Actual opening · row",min:1,max:6,step:1,value:2,oninput:()=>{pause();draw("The model uses row "+(belief+1)+".")}})
+  f.controls.append(horizon.root,door.root)
+  const info=el("div",{"aria-live":"polite",style:{textAlign:"center",minHeight:"3em",marginTop:".65rem"}})
+  const row=()=>el("div",{style:{display:"flex",gap:".4rem",flexWrap:"wrap",justifyContent:"center",marginTop:".6rem"}})
+  const actions=row(),manual=row()
+  const button=(text,fn,primary=false,label=text)=>el("button",{type:"button",text,"aria-label":label,
+    style:{background:primary?"var(--w-accent)":"var(--w-paper)",color:primary?"var(--w-surface)":"var(--w-ink)",
+      border:"1px solid var(--w-rule)",borderRadius:".45rem",padding:".36rem .8rem",fontWeight:600},onclick:fn})
+  const moves=stat({label:"Moves taken"}),length=stat({label:"Planned moves"}),model=stat({label:"Model opening"})
+  f.stats.append(moves.root,length.root,model.root)
+  function step(s,a,gap){
+    const [x,y]=xy(s),[dx,dy]=dirs[a],u=x+dx,v=y+dy
+    if(u<0||u>7||v<0||v>5||(x+u===7&&y!==gap))return s
+    return 8*v+u
+  }
+  function learn(gap){
+    belief=gap
+    return Array.from({length:48},(_,s)=>dirs.map((_,a)=>step(s,a,gap)))
+  }
+  let table=learn(1)
+  function energy(s){
+    const [x,y]=xy(s),[u,v]=xy(goal)
+    return (x-u)**2+(y-v)**2
+  }
+  function plan(){
+    const queue=[{s:robot,path:[],states:[robot]}],visited=new Set([robot])
+    let best=queue[0]
+    for(const item of queue){
+      if(energy(item.s)<energy(best.s))best=item
+      if(item.path.length>=horizon.get())continue
+      table[item.s].forEach((s,a)=>{
+        if(visited.has(s))return
+        visited.add(s)
+        queue.push({s,path:[...item.path,a],states:[...item.states,s]})
+      })
+    }
+    return best
+  }
+  function drive(a){
+    const expected=table[robot][a]
+    robot=step(robot,a,door.get()-1)
+    history.push(robot)
+    count++
+    return expected!==robot
+  }
+  let timer=null
+  const play=button("Run plan",()=>{
+    if(timer!==null){pause();return}
+    play.textContent="Pause"
+    play.setAttribute("aria-label","Pause")
+    timer=setInterval(()=>execute(),300)
+    execute()
+  },true)
+  function pause(){
+    clearInterval(timer)
+    timer=null
+    play.textContent="Run plan"
+    play.setAttribute("aria-label","Run plan")
+  }
+  invalidation.then(pause)
+  function execute(){
+    const action=plan().path[0]
+    if(action!==undefined && drive(action)){
+      pause()
+      return draw("Prediction missed. The wall blocked a crossing. Learn the layout and try again.")
+    }
+    if(!plan().path.length)pause()
+    draw()
+  }
+  function reset(){
+    pause();robot=33;goal=38;count=0;history=[robot]
+    horizon.set(1,true);door.set(2,true);table=learn(1);draw()
+  }
+  actions.append(play,button("Step",()=>{pause();execute()}),
+    button("Learn layout",()=>{pause();table=learn(door.get()-1);draw("Replayed all 192 moves. The model now uses row "+(belief+1)+".")}),
+    button("Reset",reset))
+  for(const [i,s] of ["→","↑","↓","←"].entries())manual.append(button(s,()=>{
+    pause()
+    const old=robot,miss=drive(i)
+    draw(miss?"Model and room disagree.":old===robot?"Blocked.":undefined)
+  },false,["Right","Up","Down","Left"][i]))
+  board.addEventListener("click",e=>{
+    const pt=new DOMPoint(e.clientX,e.clientY).matrixTransform(board.getScreenCTM().inverse())
+    const x=Math.floor((pt.x-12)/48),y=Math.floor((pt.y-12)/48)
+    if(x>=0&&x<8&&y>=0&&y<6){pause();goal=8*y+x;draw()}
+  })
+  f.body.append(board,actions,manual,info)
+  function draw(message){
+    const choice=plan()
+    board.replaceChildren()
+    for(let i=0;i<48;i++){
+      const [x,y]=point(i)
+      board.append(h("rect",{x:x-23,y:y-23,width:46,height:46,rx:4,fill:"paper",stroke:"rule"}))
+    }
+    const route=(states,color,dash)=>h("polyline",{points:states.map(s=>point(s).join(",")).join(" "),
+      fill:"none",stroke:color,"stroke-width":4,"stroke-linecap":"round","stroke-linejoin":"round","stroke-dasharray":dash})
+    board.append(route(history,"muted","none"),route(choice.states,"c1","7 7"))
+    for(let y=0;y<6;y++){
+      if(y!==door.get()-1)board.append(h("rect",{x:200,y:12+y*48,width:8,height:48,fill:"ink"}))
+      else board.append(h("rect",{x:198,y:15+y*48,width:12,height:42,rx:5,stroke:"c2",fill:"none","stroke-width":2}))
+    }
+    const [x,y]=point(goal),[u,v]=point(robot)
+    board.append(h("path",{d:"M"+x+" "+(y-16)+"l16 16 -16 16 -16 -16Z",fill:"c2"}),
+      h("circle",{cx:u,cy:v,r:11,fill:"c1",stroke:"surface","stroke-width":3}))
+    moves.set(count);length.set(choice.path.length);model.set("Row "+(belief+1))
+    info.textContent=robot===goal?"Goal reached in "+count+" moves.":message||
+      (choice.path.length?"Next move · "+["right","up","down","left"][choice.path[0]]:"No closer square within reach. Increase the horizon or drive manually.")
+  }
+  draw()
+  return f.root
+}
+```
+
+::: {.callout-warning title="Change the world after training"}
+Reset, set the horizon to 12 and move the opening to row 5. Run the plan. The model still predicts a crossing in row 2. Select **Learn layout**, then **Run plan** again. The route changes because the model saw new outcomes. The goal stayed fixed.
+:::
+
+## How the model learns
+
+We generate one observation for every square and action, including collisions. We keep the position as a two-number **embedding** $z=(x,y)$, counting from zero in Python. An **action-conditioned** predictor takes both $z$ and the proposed action $a$ as inputs.
+
+There are 48 positions and four actions, so we can give each pair a row in a table. The training target is the next position. For example, the same rightward action from column 4 succeeds in the doorway and fails against the wall.
+
+Put a 1 in the column for the chosen square and action, with zeros elsewhere. This **one-hot vector** $x$ has length 192. The model is one linear layer with no bias. Its prediction $x^\top W$ selects a row of the $192\times2$ matrix $W$.
+
+Stack all input rows into $X$ and all observed coordinates into $Y$. Let $E=XW-Y$ be the matrix of errors. Our training loss averages one squared error per coordinate.
+
+$$
+L(W)=\frac{1}{192\cdot2}\sum_{i=1}^{192}\sum_{j=1}^{2}
+E_{ij}^2.
+$$
+
+```{python}
+import numpy as np
+
+positions = np.array([(x, y) for y in range(6) for x in range(8)])  # (48,2)
+moves = np.array([[1, 0], [0, -1], [0, 1], [-1, 0]])              # (4,2)
+
+def observe(opening):
+    start = np.repeat(positions, 4, axis=0)            # (192,2)
+    end = start + np.tile(moves, (48, 1))             # (192,2)
+    outside = ((end < 0) | (end >= [8, 6])).any(1)   # (192,)
+    crosses = start[:, 0] + end[:, 0] == 7            # (192,)
+    blocked = outside | (crosses & (start[:, 1] != opening))
+    end[blocked] = start[blocked]                      # (192,2)
+    return end
+
+targets = observe(opening=1)                          # (192,2)
+X = np.eye(192)                                      # (192,192)
+W = X.T @ targets                                    # (192,2)
+print("Training MSE", ((X @ W - targets)**2).mean())  # scalar
+print("Right through the door", W[4 * (8*1 + 3)])
+print("Right into the wall", W[4 * (8*4 + 3)])
+```
+
+::: {.callout-note title="Why is training one multiplication?"}
+Each row of $X$ has one 1, which selects a position and action. We want $XW$ to equal the observed targets. Since $X^\top X=I$, multiplying both sides by $X^\top$ gives $W=X^\top Y$. This amounts to copying the observed coordinates into the table.
+:::
+
+The training loss is zero. The two predictions are $(4,1)$ and $(3,4)$. This model memorises the transitions. It cannot infer an unobserved doorway change.
+
+## Planning with a learned table
+
+Starting at the robot, the planner checks the four possible successors. It checks their successors next, skipping any square it already reached in fewer moves. This is **breadth-first search**. It stops expanding paths at the horizon.
+
+The planner scores an endpoint $z$ against the goal $g$ using $E(z,g)=\|z-g\|_2^2$. It takes the first action on the best path, observes where it landed and plans again.
+
+::: {.callout-tip title="Why does one step fail?"}
+At column 4, row 5, the goal is three squares to the right. Staying costs $3^2=9$. Going up costs $3^2+1^2=10$. The first move of the shortest route looks worse. A horizon of 9 from the wall can see the goal itself.
+
+How short can the horizon be? Reset and try 4, then 5. Four moves can just cross to $(5,2)$, at cost $2^2+3^2=13$. Five can reach $(5,3)$, at cost $2^2+2^2=8$. This is the first horizon that beats staying put. The robot can now take the detour.
+:::
+
+Moving the opening from row 2 to row 5 changes only four table entries. Test how well the old model still predicts individual moves.
+
+```{python}
+changed = observe(opening=4)                           # (192,2)
+correct = (W == changed).all(axis=1)                   # (192,)
+print(f"{correct.sum()}/192 correct ({correct.mean():.1%})")
+```
+
+Even at 97.9% accuracy, the old model misses the crossing that the selected plan needs. This is why the lab stops at the first unexpected outcome.
+
+## From coordinates to images
+
+The lab isolates planning with fixed coordinates and a learned transition table. In V-JEPA 2-AC the robot must predict the consequences of actions in a feature space learned from video. A goal image supplies the target features. A planner compares candidate action sequences using those features.
+
+[Part 3](part-3-collapse-and-vjepa.qmd) tests how much motion a representation captures. [Part 1](part-1-intuition.qmd) gives a warning for planners. An encoder that forgets position cannot tell whether a robot arrived.
+
+Predict. Act. Observe. Replan. Four. Errors. Block. Passage.
+
+## References
+
+- Assran et al. (2025), [V-JEPA 2](https://arxiv.org/abs/2506.09985).
+- Meta, [V-JEPA 2 and robotic planning](https://ai.meta.com/research/vjepa).

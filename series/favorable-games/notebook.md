@@ -6,11 +6,17 @@ up. Decisions and their reasons go in `progress.md`. The plan of record is `next
 
 ## Now
 
-**The lighter pass is done** (approved by Ravi on 2026-12-24) and is PR #352, from the branch
-`feat/favorable-games-lighter`: one commit per part, with five fresh readers over Parts 2 to 11 and their findings
-worked in. Read "The lighter pass" at the end of this file before you edit a page: it has the page shape, the fixed
-words, and the claims that are not true. **Next:** the third job below, the distribution explorer, when Ravi asks for
-it. The series was published on 2026-12-22; the list that follows is how it got there.
+**The Fable round ran on the evening of 2026-12-24** (Ravi, 14:17: "improve the hell out of the series … ship to live
+site in the next 8 hours at most"). It made three things: the distribution lab on the variables page (PR #354 and #359,
+merged), the page Count the Heads (PR #360, merged as `8710867b` at 20:18), and a lighter page 7.5 (PR #362, handed
+over for landing at about 21:00: look at its state before you believe this line). What each one shipped, what was
+measured and what is left (10.8, 5.4 and the slices 4 to 6) is under "The Fable round" at the end of this file.
+
+**The lighter pass is live** (Ravi on 2026-12-24: "Looks good"). It was PR #352, from the branch
+`feat/favorable-games-lighter`, head `26c1ea37`, reviewed in five rounds, and it was merged to `main` as `6f462ce9` at
+14:38 on 2026-12-24. Its `render` job never got a Mac runner at GitHub, so it went in on Ravi's word for that one
+merge. Read "The lighter pass" at the end of this file before you edit a page: it has the page shape, the fixed words,
+and the claims that are not true. The series was published on 2026-12-22; the list that follows is how it got there.
 
 The clarity pass (decision 18): rewrite Parts 1–6 and the landing page for a second-year
 computer science student at a middle-ranked university. Ravi: "The concepts should be
@@ -1485,3 +1491,149 @@ ever saw them.
   this coin", as on 5.1, 5.2 and 5.3. `check_nlab.mjs` asks this of every tile that turns a gap into tosses.
 - **The lesson.** Both numbers were right on the setting in which the lab opens, and wrong elsewhere. A check of a lab has to go
   over the whole range of its controls.
+
+## The Fable round (2026-12-24)
+
+Ravi, 14:17: "use a Fable 5.2 max agent to improve the hell out of the series until the Fable tokens are exhausted … ship to
+live site in the next 8 hours at most." The rule of the round: a change counts if a reader feels it. Everything is live by
+22:15, or is left on its branch and named.
+
+**How the list was made.** I read the landing page, 1.1 and 1.6 as a reader sees them, with their labs. The entrance reads
+well now (five readers gave 1.1 8/8/8), so it is last on the list. What is missing is what Ravi asked for on 2026-12-20 and
+never got, the "third job". After that, the pages with the lowest scores of the five fresh readers, which nobody has
+measured again. The slices, by what a reader gains for an hour of work:
+
+- [x] **1. The distribution explorer** (the third job, first half). Branch `feat/favorable-games-explorer`. Pick a random
+      variable ($H$, $N_n$, $V$, $W$, $\overline{W}_n$, $L_n$, $Z_n$, $S_n$), set $n$, $p$, $o$ and $f$ with buttons, and see its
+      whole distribution with mean, median, mode, support, quartiles, variance, SD, coefficient of variation, skewness and
+      kurtosis, each with its formula in letters. It stands on the variables page, and 1.6, 2.4 and the landing page link to it.
+- [x] **2. Count the heads** (the third job, second half), PR #360: how do I notice that my chances are wrong? The test is already in
+      the series, in three pieces. If your chance is right, you are the Kelly gambler. The learner of 5.3 holds
+      $1/((n+1)\operatorname{binom}(n, h, p))$ times your money after $h$ heads in $n$ tosses. And nobody has more than a 1 in 20
+      chance of ever holding 20 times Kelly's money (4.2). So stop believing $p$ when the learner is 20 times ahead. A new
+      page outside the numbers, with a lab, and the "count the heads" of 1.5 links to it.
+- [ ] **3. The three hardest pages, measured again and made lighter:** 7.5 (6/5/5), 10.8 (6/5/6), 5.4 (6/5/7). Fresh readers
+      before and after. **7.5 is done** (PR #362, "Slice 3" below). 10.8 and 5.4 are not begun: the clock ended the round.
+      Slice 2 added no counted word, and 7.5 gave 15 back.
+- [ ] **4. The next group, the same way,** as far as the clock allows: 1.2, 2.4, 3.5, 5.3, 8.5, 10.6, 11.3 (all 7/5/x).
+- [ ] **5. One picture at a glance** on each page whose open text has none (count them first).
+- [ ] **6. The entrance,** only if a fresh reader finds a stumble on the landing page, 1.1 or 1.2.
+
+### Slice 1: the distribution lab
+
+- **Where.** `variables/index.qmd`, the section "See one random variable whole" (`#whole-distribution`), at the end of the
+  page's head and before the tables. The page is written by `checks/rv_tables.py write`, so the section's text is in that
+  script's `HEAD`. Never edit the page by hand.
+- **Files.** `widgets/distkit.js` is the model, `distlab.js` the drawing, `check_distlab.mjs` the check. The check goes
+  over all 15,680 settings of the buttons (8 variables, 10 numbers of tosses, 7 coins, 4 odds, 7 stakes): a plain count
+  for games of up to 20 tosses, sums in logs for money, and every number and comparing sentence of the five steps.
+  `checks/run_all.sh` runs it.
+- **Money is drawn on a log scale, and there is no switch to a plain one.** On a plain scale the picture of $Z_{100}$ is one
+  bar at the left edge. What shows the lopsided money is the mean far to the right of the median, the row "the chance of
+  the mean or more", the skewness and the kurtosis.
+- **A sentence that the picture contradicted.** The first draft of step 2 said that a click on $L_n$ turns "the lopsided
+  fortune" into "a bell". The bars do not move at all, because $Z_n$ is on a log scale already. What moves is the mean.
+  The step now says that, and the check holds it: the same bars, the same chances.
+- **A sentence that was true only on part of the buttons.** "The longer the game, the less the mean says about your own
+  game." The chance of the mean or more does not fall from every $n$ to the next: with few tosses it jumps about (0.34
+  after 5 tosses, 0.42 after 20). From 20 tosses on it falls. The step now compares 100 tosses with 1,000, and the check
+  holds the fall from 20 on.
+- **Words.** The 66 pages have 134,685 words, one fewer than before. The two link sentences on 1.6 and 2.4 are paid for on
+  those pages. The variables page is outside the count; its new section has about 540 words.
+- **`checks/page_steps.py` takes a page that is no post,** named by its folder: `page_steps.py series/favorable-games/variables`.
+  The address for `page_shots.sh` is then `http://localhost:8766/series/favorable-games/variables/`.
+
+### Slice 2: Count the Heads
+
+- **Where.** `count-the-heads/index.qmd`, a page outside the numbers, like the variables page. The words "count the heads"
+  on 1.5 link to it, and so do the closed box `#exact-gap` on 5.3 and a paragraph on the landing page. Its lab is
+  `widgets/headslab.js` on `headskit.js`. `check_headslab.mjs` holds the model over all 54 settings and every number and
+  comparing sentence of the page. `checks/heads_page.py` runs the page's Python block. `run_all.sh` runs both.
+- **The letters of the page.** $g$ is the chance of heads that you believe in, and $p$ is the coin's chance in truth, as
+  in Part 8, where $g$ is the chance that a forecaster names. In the box on 5.3 the letter $g$ is the learner's guess; the
+  page says so at its link, and writes the learner's guess as the fraction $(h + 1)/(n + 2)$, without a letter.
+- **The rule has a condition, and the first draft lost it.** "If the learner ever holds 20 times your money, stop
+  believing your number" is right only when "your money" is the money of Kelly's full stake for $g$. The page also sends
+  an unsure reader to half of that stake. A gambler who is right about the 60% coin and stakes 10% sees the learner hold
+  20 times their own money in 52 games in 100 within 1,000 tosses. The review found it. The page now says it under the
+  rule, with that number, and the subtitle, the three sentences and the limits carry the condition.
+- **Sentences that are not true, so don't write them.** "The rule of two standard deviations stops 5 games in 100": only
+  for one look after a number of tosses that was fixed before the game. Looked at after every toss it stops 34 in 100
+  within 100 tosses and 50 in 100 within 1,000, on the coin that you believe in. "The test is the same whatever you
+  stake": the arithmetic is, but the comparison is with a gambler on paper who stakes the whole of Kelly's stake.
+  "A small mistake costs little": on a 55% coin a stake of 20% is twice Kelly's, and the gambler in the middle no
+  longer grows.
+- **A step that the picture contradicted.** Step 4 said that a small mistake is hard to see, while the reader's own game,
+  the green line, was the first of the hundred to be stopped (toss 19; the next at toss 45). The step now names it.
+- **None of it is Breiman's.** The page says so, and cites Ville 1939 and Shafer 2021 ("testing by betting").
+- **Words.** The page is outside the count of `reading_time.py`, like the variables page. Its open text has about 1,700
+  words. The link on 1.5 adds no word, and the sentence on 5.3 is in a closed box.
+- **In the browser.** `page_steps.py series/favorable-games/count-the-heads` makes the generic steps. The page's own four
+  steps were pressed on the real buttons, from the opening state, in light and dark.
+
+### Slice 3: page 7.5, lighter
+
+- **Where.** `posts/favorable-games-last-theorem/`, PR #362, branch `feat/favorable-games-lighter-7-5`. Only the page and
+  `checks/part7_prose.py` changed. The address, the anchors, the table, the lab and the three sentences are as they were.
+- **Measured, with one brief and the same four new problems each time** (clarity, ease, wish to go on, out of 10). The
+  five readers of the morning: 6/5/5. One fresh reader of the page as on `main` tonight: 6/6/7. After the first round:
+  7/6/7. After the third: 7/6/7, and no wrong number found. After the fourth, the final state: 7/6/7 again. The brief and the
+  reports are in `notes/reviews-2026-12-24/`: `_brief-fable-7.5.md` and `fable-7.5-*.md`. `checks/mk_review.py` builds a
+  reader's page from the frozen record.
+- **What the readers named, and what was done.**
+  1. The reader of `main` would have stopped at "Kelly buys a little of every ticket … 123 times as much money". That
+     paragraph is word for word in the closed box `#why-so-close` now.
+  2. Their first stumble was the paragraph with three tosses. The page now opens with that game worked out: a ticket costs
+     \$125, \$500 buy four, the best chance is 64.8% and Kelly's is 0. So the reader sees a worst start before the theorem
+     uses the word.
+  3. The second reader stopped at "a hundred times as much money", which came from nowhere. The third round answered
+     with a mechanism ("a third of the chance means a third of the money"), and the third reader stopped there: the open
+     text can't carry it, because the start is another one in every row. The fourth round gives facts that a calculator
+     checks. 40 tails leave Kelly with $28.44 \times 1.2^{60} \times 0.8^{40} \approx 213$ dollars, 4.7 times too little;
+     three tails less are not enough ($1.5^3 \approx 3.4$), four are. In the next two rows Kelly needs 13 and 41 times as
+     much, and seven and ten tails are enough (17 and 58 times). The mechanism stays in the closed box. **It did not move the
+     scores.** The fourth reader gave 7/6/7 as well and named the same paragraph, with the one on the race after
+     it: "a wall of numbers". Prose has now failed three times at this place. The next try is the small table
+     that the third reader proposed, in place of the prose: what the usual number of tails leaves Kelly (\$213,
+     \$76, \$24), how many times as much the goal is (4.7, 13, 41), and the tails that make up for it (4, 7, 10).
+  4. 32% at the hard start against 37 points in the first figure looked like a contradiction. The open text now says that
+     the 37 points belong to another start, about \$59. ("Five numbers count there" was cut again: its footnote named four,
+     and the fifth was a part of the tickets with 42 tails.) The hard start says why it is hard: its four numbers are
+     among the likeliest of all.
+  5. `fig-between` is new: three bells, for 100, 1,000 and 10,000 tosses, with the numbers of tails where only the best
+     plan wins in amber. Its titles are whole per cents like the table, and its caption says what the eye sees: more
+     amber numbers, and a thinner slice. It also says that the titles are exact and the table's column is a bound (30%
+     against 32%).
+  6. The race of $\log n$ against $1/\sqrt n$ stood before its two reasons and spoke of "the first number" and "the
+     second one". It comes after them now and says what each means: about three more numbers for every tenfold, as
+     binary search takes one more step for every doubling, and a third of the chance, because $\sqrt{10} \approx 3.2$.
+- **What the reviews found.** No wrong number, and three checks that would have let one through; all three are fixed
+  in `57689d89`. `c.prose` reads the first match only, so a sentence that moves into a box and is said again in the open
+  text is checked once: give each its own words in its own check. A `holds` that computes the right thing pins nothing
+  unless the sentence is in it. And the asserts of a figure cell must test the bars and not only the titles: the cell of
+  `fig-between` now computes the allowances from the hard start, where they had been typed in. The second review, on
+  `57689d89`, found those three closed and one sentence that had lost its condition in the cutting: "another start,
+  about \$59, where the argument is the same". At that start four numbers are between the two allowances (38 to 41), and
+  $4 \times 8.1\% \approx 32\%$ does not reach the 37 points. The best plan also holds a part of the tickets with 42
+  tails, and that fifth number makes the bound 41%. The words "five numbers count" are back, with a check that four are
+  too few and five are enough. A cut for the word count must not take a condition with it.
+- **Sentences that are not true, so don't write them.** "Each row adds three numbers": the three rows of the table do (4,
+  7, 10), but 100,000 tosses have 12, so write "about three". "Kelly needs a hundred times as much money": 123 times is
+  the bound for 10,000 tosses, and counted out 41 times are enough. "The worst start is the hard start": with 100 tosses
+  the worst start is about \$59 and the hard start is \$28.44. "From \$900 the best chance is 94.9%": a part of a ticket
+  wins nothing, so it is 93.6%, the chance from \$875.
+- **Words.** 7.5 has 1,865 open words (1,867 before), and the series 134,683 (134,685 before).
+- **Open on this page, from the third and the fourth reader** (`fable-7.5-round3.md` and `fable-7.5-round4.md` have
+  every place). "Worst start" and "hard start"
+  sound alike, and the paragraph on the other starts does not say why \$500, with six numbers in between (44 to 49
+  tails, 21% together), is not worse. The closing section gives no number for "near" and "far enough", and the fact that
+  a single dollar is enough in 98 games of 100 with 1,000 tosses left is in a footnote. The first figure says 19 points
+  for 1,000 tosses and the table "at most 18%"; only a closed box says why. The lab's tile "All of them together, at
+  most" is easy to take for the dashed line's value (30.5%), its axis runs from 0 to 1, and the text writes differences
+  in "points" and the lab in "%". The cover is the first figure again. On the 51% coin the counts go up by 16 and then
+  by 26, which does not look like $\log n$.
+- **A second worktree.** From 20:03 Ravi's thread "Preview Draft Posts Locally" landed PR #360 from
+  `ml-blog-wt-favorable-games` (a merge of `main` and a project render, on Ravi's "get this shipped"). Two sessions
+  can't switch branches in one checkout, so this slice was finished in `../ml-blog-wt-fg-7-5`, with the three
+  environments linked in as in the first worktree. Remove it once the branch is merged:
+  `git worktree remove ../ml-blog-wt-fg-7-5`.

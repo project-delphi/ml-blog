@@ -25,7 +25,8 @@ done) &
 # The play labs under the tables of random variables, and the tables themselves, for all
 # fifteen posts at once. The tables are read from the frozen records. Then the labs that
 # follow the number of tosses, for every page that has one, the betting game of page 1.1, the
-# ride of page 1.5, and the ticket game of page 7.2.
+# ride of page 1.5, the ticket game of page 7.2, the distribution lab of the variables page, and
+# the page that counts the heads, with its lab and its Python.
 (nice -n 10 node $F/widgets/check_play.mjs >"$LOGS/play.log" 2>&1
   echo $? >"$LOGS/play.code"
   nice -n 10 "$PY" $F/checks/rv_tables.py >"$LOGS/tables.log" 2>&1
@@ -41,7 +42,13 @@ done) &
   nice -n 10 node $F/widgets/check_ridelab.mjs >"$LOGS/ridelab.log" 2>&1
   echo $? >"$LOGS/ridelab.code"
   nice -n 10 node $F/widgets/check_ticketgame.mjs >"$LOGS/ticketgame.log" 2>&1
-  echo $? >"$LOGS/ticketgame.code") &
+  echo $? >"$LOGS/ticketgame.code"
+  nice -n 10 node $F/widgets/check_distlab.mjs >"$LOGS/distlab.log" 2>&1
+  echo $? >"$LOGS/distlab.code"
+  nice -n 10 node $F/widgets/check_headslab.mjs >"$LOGS/headslab.log" 2>&1
+  echo $? >"$LOGS/headslab.code"
+  nice -n 10 "$PY" $F/checks/heads_page.py >"$LOGS/headspage.log" 2>&1
+  echo $? >"$LOGS/headspage.code") &
 wait
 
 BAD=0
@@ -64,4 +71,7 @@ report "labs over the tosses" nlab
 report "betting game" betgame
 report "ride lab" ridelab
 report "ticket game" ticketgame
+report "distribution lab" distlab
+report "count the heads" headslab
+report "count the heads, its Python" headspage
 exit $BAD

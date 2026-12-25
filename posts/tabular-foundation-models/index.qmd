@@ -1,0 +1,520 @@
+---
+title: "Tabular Foundation Models: How They Learn and When They Fail"
+description: "TabPFN, TabICL, TabDPT and Causilo predict your labels without training on your table. Eight synthetic patients show how; 920 real ones show where it breaks."
+author: "Ravi Kalia"
+date: "2026-12-24"
+categories: [Machine Learning, Deep Learning, Causality]
+image: "./cover.png"
+tags: [tabular foundation models, TabPFN, TabICL, TabDPT, Causilo, CatBoost, in-context learning, prior-data fitted networks, structural causal models, distribution shift, grouped split, log loss, calibration]
+jupyter: tabular-fm-blog
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+    number-sections: true
+    css: post.css
+execute:
+  warning: false
+---
+
+![Tabular Foundation Models: How They Learn and When They Fail](./cover.png)
+
+Call `fit` on CatBoost and it grows a thousand trees for your data. Call `fit` on a **tabular foundation model** such as TabPFN and no weight changes: the model keeps your table, and `predict_proba` reads it the way a chatbot reads a prompt.
+
+Its learning happened earlier, on other tables.
+
+```{python}
+#| label: setup
+#| echo: false
+import json
+import sys
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import torch
+from IPython.display import Markdown
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import roc_auc_score
+from sklearn.model_selection import StratifiedKFold, cross_val_score
+from torch.nn.functional import binary_cross_entropy
+
+sys.path.insert(0, "src")
+from heart import FEATURES, load
+
+plt.rcParams.update(
+    {
+        "figure.dpi": 140,
+        "savefig.dpi": 140,
+        "figure.facecolor": "white",
+        "axes.facecolor": "white",
+        "font.size": 10,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "axes.spines.left": False,
+        "axes.grid": True,
+        "axes.grid.axis": "x",
+        "axes.axisbelow": True,
+        "grid.color": "#E6E8EC",
+        "grid.linewidth": 0.8,
+        "ytick.major.size": 0,
+    }
+)
+INK, MUTED, PURPLE = "#1F2430", "#5F6672", "#4A3AA7"
+tiny = json.loads(Path("cache/tiny.json").read_text())
+
+
+def table(frame, **options):
+    return Markdown(frame.to_markdown(disable_numparse=True, **options))
+```
+
+## One synthetic table
+
+A **structural causal model** is a recipe that computes each column from its causes, plus chance. This one stands in for a heart clinic:
+
+- **Disease**, the label, is a fair coin.
+- **Angina** (chest pain) copies disease, but each patient has a one-in-four chance of being flipped.
+
+```{python}
+#| label: eight-patients
+#| code-fold: false
+rng = np.random.default_rng(117)  # a seed picked for round counts
+disease = rng.integers(2, size=8)
+flipped = rng.random(8) < 1 / 4
+angina = np.where(flipped, 1 - disease, disease)
+```
+
+```{python}
+#| label: tbl-eight
+#| tbl-cap: "Eight synthetic patients. The model never sees the last two labels."
+#| echo: false
+word = np.array(["no", "yes"])
+shown = pd.DataFrame(
+    [word[angina], [*word[disease[:6]], "?", "?"]],
+    index=["**angina**", "**disease**"],
+    columns=range(1, 9),
+)
+table(shown, colalign=["left"] + ["center"] * 8)
+```
+
+## One loss by hand
+
+To predict a hidden label, look at the revealed patients with the same angina value. Add two imaginary ones, one sick and one healthy, so that a few rows never give certainty.
+
+- **Patient 7**, angina: 2 of 3 are sick, so $(2+1)/(3+2) = 0.6$.
+- **Patient 8**, no angina: 0 of 3 are sick, so $(0+1)/(3+2) = 0.2$.
+
+Patient 7 turns out sick and patient 8 healthy. Cross-entropy, or [log loss](../calibration-and-proper-scoring-rules/), averages $-\ln$ of the probability given to what happened:
+
+$$
+\frac{-\ln 0.6 - \ln 0.8}{2} = \frac{0.511 + 0.223}{2} = 0.367
+$$
+
+A coin flip scores $\ln 2 = 0.693$.
+
+## Where backpropagation happens
+
+Pretraining repeats that exercise on synthetic tables, each from a newly drawn causal model. Backpropagation adjusts the network's weights to lower the loss.
+
+Three weights are enough to learn this rule:
+
+- how much a patient with the other angina value counts;
+- how many imaginary patients to add;
+- what share of those are sick.
+
+```{python}
+#| label: pretrain
+#| code-fold: false
+def draw_tables(n, rng, disease_first=True):
+    """Draw n tables of 8 patients, each from its own causal model."""
+    cause_rate = rng.beta(2, 2, (n, 1))
+    effect_rate = rng.random((n, 2))
+    cause = rng.random((n, 8)) < cause_rate
+    rate = np.where(cause, effect_rate[:, :1], effect_rate[:, 1:])
+    effect = rng.random((n, 8)) < rate
+    angina, disease = (effect, cause) if disease_first else (cause, effect)
+    return torch.tensor(angina), torch.tensor(disease).float()
+
+
+def network(w, angina, disease, new_angina):
+    """Average the revealed labels, weighted by similarity to each new patient."""
+    same = new_angina[:, :, None] == angina[:, None, :]
+    count = torch.where(same, 1.0, w[0].exp())
+    imaginary, share_sick = w[1].exp(), w[2].sigmoid()
+    sick = (count * disease[:, None, :]).sum(-1) + imaginary * share_sick
+    return sick / (count.sum(-1) + imaginary)
+
+
+def pretrain(disease_first=True, steps=3000):
+    rng = np.random.default_rng(0)
+    w = torch.zeros(3, requires_grad=True)
+    optimizer = torch.optim.Adam([w], lr=0.05)
+    schedule = torch.optim.lr_scheduler.LinearLR(optimizer, 1.0, 0.01, steps)
+    for _ in range(steps):
+        angina, disease = draw_tables(1024, rng, disease_first)
+        p = network(w, angina[:, :6], disease[:, :6], angina[:, 6:])
+        loss = binary_cross_entropy(p, disease[:, 6:])  # hidden labels only
+        optimizer.zero_grad()
+        loss.backward()  # backpropagation: here, and only here
+        optimizer.step()  # the weights move
+        schedule.step()
+    return w.detach()  # frozen from now on
+
+
+weights = pretrain()
+```
+
+```{python}
+#| label: learnt-rule
+#| echo: false
+other, imaginary, share = weights[0].exp(), weights[1].exp(), weights[2].sigmoid()
+assert other < 0.02 and abs(imaginary - 2) < 0.1 and abs(share - 0.5) < 0.01
+```
+
+Nobody told the network the rule. It settles on `{python} f"{imaginary:.1f}"` imaginary patients, `{python} f"{share:.0%}"` of them sick, and all but ignores the other angina group.
+
+::: {#fig-phases}
+
+```{=html}
+<svg class="phases" viewBox="0 0 760 262" role="img" aria-label="Two lanes. In pretraining, synthetic tables pass through the weights to a loss, and backpropagation returns from the loss to change the weights. The weights are then frozen. On your table, fit stores the rows and predict_proba passes them once through the frozen weights; nothing returns.">
+  <defs>
+    <marker id="phases-flow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path class="flow-tip" d="M0 0 L8 4 L0 8 z"/></marker>
+    <marker id="phases-back" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5.5" markerHeight="5.5" orient="auto"><path class="back-tip" d="M0 0 L8 4 L0 8 z"/></marker>
+    <marker id="phases-copy" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path class="copy-tip" d="M0 0 L8 4 L0 8 z"/></marker>
+  </defs>
+  <text class="lane" x="4" y="16">Pretraining: once, by the model's makers</text>
+  <rect class="box" x="4" y="28" width="208" height="56" rx="7"/>
+  <text class="name" x="108" y="52" text-anchor="middle">synthetic tables</text>
+  <text class="note" x="108" y="71" text-anchor="middle">some labels hidden</text>
+  <path class="flow" d="M212 56 H288" marker-end="url(#phases-flow)"/>
+  <rect class="box moving" x="292" y="28" width="176" height="56" rx="7"/>
+  <text class="name" x="380" y="52" text-anchor="middle">weights</text>
+  <text class="note" x="380" y="71" text-anchor="middle">changing</text>
+  <path class="flow" d="M468 56 H544" marker-end="url(#phases-flow)"/>
+  <rect class="box" x="548" y="28" width="208" height="56" rx="7"/>
+  <text class="name" x="652" y="52" text-anchor="middle">loss</text>
+  <text class="note" x="652" y="71" text-anchor="middle">on the hidden labels</text>
+  <path class="back" d="M652 84 V118 H412 V89" marker-end="url(#phases-back)"/>
+  <text class="back-label" x="532" y="137" text-anchor="middle">backpropagation</text>
+  <path class="copy" d="M346 84 V200" marker-end="url(#phases-copy)"/>
+  <text class="copy-label" x="336" y="146" text-anchor="end">frozen</text>
+  <text class="lane" x="4" y="192">Your table: every call</text>
+  <rect class="box" x="4" y="204" width="208" height="56" rx="7"/>
+  <text class="name code" x="108" y="228" text-anchor="middle">fit(X, y)</text>
+  <text class="note" x="108" y="247" text-anchor="middle">stores your rows</text>
+  <path class="flow" d="M212 232 H288" marker-end="url(#phases-flow)"/>
+  <rect class="box frozen" x="292" y="204" width="176" height="56" rx="7"/>
+  <text class="name" x="380" y="228" text-anchor="middle">weights</text>
+  <text class="note" x="380" y="247" text-anchor="middle">the same numbers</text>
+  <path class="flow" d="M468 232 H544" marker-end="url(#phases-flow)"/>
+  <rect class="box" x="548" y="204" width="208" height="56" rx="7"/>
+  <text class="name code" x="652" y="228" text-anchor="middle">predict_proba(X_new)</text>
+  <text class="note" x="652" y="247" text-anchor="middle">one forward pass</text>
+</svg>
+```
+
+Backpropagation runs in the first lane only.
+:::
+
+Then the weights freeze. `fit` stores the revealed rows, called the **context**. `predict_proba` makes a forward pass: no loss, no backpropagation.
+
+```{python}
+#| label: frozen
+#| code-fold: false
+class TinyPFN:
+    def __init__(self, weights):
+        self.weights = weights  # frozen
+
+    def fit(self, X, y):
+        self.context = torch.tensor(X)[None], torch.tensor(y)[None]  # stored
+        return self
+
+    def predict_proba(self, X):
+        p = network(self.weights, *self.context, torch.tensor(X)[None])[0]
+        return torch.stack([1 - p, p], dim=1).numpy()
+
+
+model = TinyPFN(weights).fit(angina[:6], disease[:6])
+model.predict_proba(angina[6:]).round(2)
+```
+
+```{python}
+#| label: real-weights
+#| echo: false
+assert all(m["weights_unchanged"] for m in tiny.values())
+millions = [m["parameters"] / 1e6 for m in tiny.values()]
+eighth = [m["p_sick"][1] for m in tiny.values()]
+```
+
+The second column repeats the hand calculation. The real networks hold `{python} f"{min(millions):.0f}"` to `{python} f"{max(millions):.0f}"` million weights. I hashed them after every `fit` and `predict_proba` on two tables: none changed. Their answers for patient 8 run from `{python} f"{min(eighth):.2f}"` to `{python} f"{max(eighth):.2f}"`, because each learnt its own rule.
+
+## Causal graphs and interventions
+
+Suppose a painkiller removes every patient's angina. Does heart disease become rarer? Two recipes make the same tables and disagree:
+
+| Recipe | Sick, among patients without angina | Sick, once the painkiller removes angina |
+|:--|:-:|:-:|
+| disease → angina | 1/4 | 1/2 |
+| angina → disease | 1/4 | 1/4 |
+
+: The same table, two effects of the same drug. {#tbl-arrows}
+
+```{python}
+#| label: reversed-arrow
+#| echo: false
+reverse = TinyPFN(pretrain(disease_first=False)).fit(angina[:6], disease[:6])
+back = reverse.predict_proba(angina[6:])[:, 1]
+assert np.allclose(back, [0.6, 0.2], atol=0.005)
+```
+
+- Both recipes make any given table equally often. Pretrained on the reversed arrow, the network answers `{python} f"{back[0]:.2f}"` and `{python} f"{back[1]:.2f}"` again.
+- `predict_proba` estimates the first column. The second depends on the arrow, which neither your table nor the synthetic graphs reveal. That takes an experiment, or [causal assumptions](../practical-causal-inference/) you can defend.
+- The first TabPFN paper says so: "we do not perform causal reasoning".
+
+## Four models
+
+| Model | Key researchers | Pretrained on | Python class | Weights |
+|:--|:--|:--|:--|:--|
+| TabPFN | Noah Hollmann, Samuel Müller, Frank Hutter (University of Freiburg, Prior Labs) | synthetic tables | `tabpfn.TabPFNClassifier` | version 2 open, 3.5 non-commercial |
+| TabICL | Jingang Qu, David Holzmüller, Gaël Varoquaux, Marine Le Morvan (Inria) | 35 million synthetic tables | `tabicl.TabICLClassifier` | open |
+| TabDPT | Junwei Ma, Valentin Thomas, Anthony Caterini, Maksims Volkovs (Layer 6 AI) | real tables; version 1 used 123 | `tabdpt.TabDPTClassifier` | open |
+| Causilo | Minho Jeong, Dooho Lee, Jinmo Lee, Jaemin Yoo (Nums AI) | 82 million synthetic tables | `causilo.CausiloClassifier` | non-commercial |
+
+: The synthetic tables all come from structural causal models. {#tbl-models tbl-colwidths="[11,32,24,20,13]"}
+
+All four follow scikit-learn:
+
+```python
+from tabicl import TabICLClassifier
+
+model = TabICLClassifier()        # loads the pretrained weights at the first fit
+model.fit(X_train, y_train)       # stores the context
+p = model.predict_proba(X_test)
+```
+
+- TabDPT's `predict_proba` makes one pass. The benchmark averages eight with `ensemble_predict_proba`.
+- TabPFN and TabICL also ship fine-tuning classes, which do change weights.
+
+## Random split versus new site
+
+The counting rule assumes that new patients follow the recipe behind the revealed ones. A new hospital breaks that assumption.
+
+The UCI heart-disease data holds 920 patients sent for coronary angiography in the 1980s, in Cleveland, Budapest, Long Beach and Switzerland. The task is to predict a narrowed artery from 13 clinical measurements.
+
+- **Random split**: shuffle all patients into four folds.
+- **New site**: train on three sites and predict the fourth, as a deployed model must.
+
+Both designs use the same fold sizes and ten repeats. [AUROC](../evaluating-binary-classifiers/) compares sick and healthy patients within a site, so recognising the site earns nothing.
+
+```{python}
+#| label: score
+#| code-summary: "Score the cached predictions"
+MODELS = {  # label: (cache file, latency entry)
+    "CatBoost": ("catboost", "CatBoost"),
+    "CatBoost, tuned": ("catboost-tuned", None),
+    "TabPFN-2": ("tabpfn-2", "TabPFN-2"),
+    "TabICLv2": ("tabicl", "TabICL"),
+    "TabDPT 1.3": ("tabdpt", "TabDPT"),
+    "Causilo 1.5": ("causilo", "Causilo"),
+}
+SITES = ["Budapest", "Cleveland", "Long Beach", "Switzerland"]
+patients = load()
+y, site = patients.sick.to_numpy(), patients.hospital.to_numpy()
+
+
+def log_loss(p):
+    """Return each patient's log loss, averaged over the ten repeats."""
+    p = np.clip(p, 1e-6, 1 - 1e-6)
+    return -np.where(y[:, None] == 1, np.log(p), np.log1p(-p)).mean(axis=1)
+
+
+def auroc_within_sites(p):
+    """Return the share of same-site sick-healthy pairs ranked the right way round."""
+    pairs = {s: y[site == s].sum() * (1 - y[site == s]).sum() for s in SITES}
+    right = sum(n * roc_auc_score(y[site == s], p[site == s]) for s, n in pairs.items())
+    return right / sum(pairs.values())
+
+
+risk, loss, auroc = {}, {}, {}  # keyed by (model, design)
+for name, (stem, _) in MODELS.items():
+    cached = pd.read_csv(f"cache/predictions-{stem}.csv.gz")
+    for design, part in cached.groupby("design"):
+        p = part.pivot(index="patient", columns="repeat", values="p").to_numpy()
+        assert p.shape == (920, 10) and np.isfinite(p).all()
+        risk[name, design], loss[name, design] = p, log_loss(p)
+        auroc[name, design] = np.mean([auroc_within_sites(column) for column in p.T])
+```
+
+```{python}
+#| label: tbl-results
+#| tbl-cap: "Means over ten repeats. Latency: fastest of 20 calls, CatBoost on the CPU, the others on the GPU."
+#| code-summary: "Build the table"
+speed = json.loads(Path("cache/latency.json").read_text())
+
+
+def fastest(entry, task, cached=""):
+    device = "cpu" if entry == "CatBoost" else "mps"
+    return speed[entry][device + cached][task]["min"]
+
+
+def clock(ms):
+    if ms >= 1000:
+        return f"{ms / 1000:.1f} s"
+    return f"{ms:.0f} ms" if ms >= 10 else f"{ms:.2f} ms"
+
+
+rows = [
+    [
+        name,
+        *(f"{loss[name, d].mean():.3f}" for d in ("random", "new site")),
+        *(f"{auroc[name, d]:.3f}" for d in ("random", "new site")),
+        *(clock(fastest(entry, t)) if entry else "–" for t in ("one_ms", "all_ms")),
+    ]
+    for name, (_, entry) in MODELS.items()
+]
+columns = [
+    "Model",
+    "Log loss, random",
+    "Log loss, new site",
+    "AUROC, random",
+    "AUROC, new site",
+    "Score 1 patient",
+    "Score 303",
+]
+table(pd.DataFrame(rows, columns=columns), index=False, colalign=["left"] + ["right"] * 6)
+```
+
+```{python}
+#| label: machine
+#| echo: false
+run = json.loads(Path("cache/run-causilo.json").read_text())["machine"]
+packages = ", ".join(f"{name} {number}" for name, number in run["packages"].items())
+Markdown(
+    f"*{run['chip']}, {run['cpu_cores']} cores, {run['memory_gb']} GB, "
+    f"macOS {run['system'].split()[-1]}, Python {run['python']}: {packages}.*"
+)
+```
+
+```{python}
+#| label: fig-results
+#| fig-cap: "Left: log loss by model. Right: at a new site, average predicted risk drifts from the true rate towards the middle."
+#| fig-alt: "Two dot plots. Left, log loss for six models: all move right, to higher loss, from the random split to the new site. Right, average predicted risk at four sites with true disease rates of 36, 46, 75 and 93 percent: random-split dots sit near the true rates, new-site dots are too high in Budapest and Cleveland and too low in Long Beach and Switzerland."
+#| code-summary: "Draw the figure"
+fig, (left, right) = plt.subplots(1, 2, figsize=(8.4, 4.41), gridspec_kw={"wspace": 0.42})
+hollow = {"facecolor": "white", "edgecolor": MUTED, "zorder": 3}
+order = sorted(MODELS, key=lambda name: -loss[name, "new site"].mean())
+for row, name in enumerate(order):
+    ends = [loss[name, "random"].mean(), loss[name, "new site"].mean()]
+    left.plot(ends, [row, row], color="#C9CDD6", lw=3, zorder=1)
+    left.scatter(ends[0], row, s=70, lw=1.8, **hollow)
+    left.scatter(ends[1], row, s=70, color=PURPLE, zorder=3)
+for x, text, colour in zip(ends, ["random split", "new site"], [MUTED, PURPLE]):
+    left.annotate(
+        text, (x, row), (0, 11), textcoords="offset points", ha="center", color=colour
+    )
+left.set_yticks(range(len(order)), order)
+left.set_xticks([0.40, 0.45, 0.50])
+left.set_ylim(-0.6, len(order) - 0.3)
+left.set_xlabel("log loss (lower is better)")
+
+for row, s in enumerate(SITES):
+    here = site == s
+    rate = 100 * y[here].mean()
+    right.plot([rate, rate], [row - 0.33, row + 0.33], color=INK, lw=2.5, zorder=1)
+    for name in MODELS:
+        dots = [100 * risk[name, d][here].mean() for d in ("random", "new site")]
+        right.scatter(dots[0], row + 0.17, s=45, lw=1.5, **hollow)
+        right.scatter(dots[1], row - 0.17, s=45, color=PURPLE, alpha=0.75, lw=0, zorder=3)
+right.annotate(
+    "true rate", (rate, 3.33), (0, 4), textcoords="offset points", ha="center", color=INK
+)
+right.set_yticks(range(4), SITES)
+right.set_xlim(20, 100)
+right.set_ylim(-0.6, 3.7)
+right.set_xlabel("average predicted risk, one dot per model (%)")
+plt.show()
+```
+
+```{python}
+#| label: claims
+#| echo: false
+def logit(p):
+    return np.log(p / (1 - p))
+
+
+def mean(metric, design, names=MODELS):
+    return np.array([np.mean(metric[name, design]) for name in names])
+
+
+FOUNDATION = list(MODELS)[2:]
+rate = {s: y[site == s].mean() for s in SITES}
+gap = mean(loss, "new site") - mean(loss, "random")
+rise = gap / mean(loss, "random")
+lead = {
+    d: np.mean(loss["CatBoost", d]) - mean(loss, d, FOUNDATION)
+    for d in ("random", "new site")
+}
+drop = mean(auroc, "random") - mean(auroc, "new site")
+assert gap.min() > np.ptp(mean(loss, "new site")) and drop.max() < 0.025
+# TabPFN-2 beats CatBoost, then comes last; Causilo leads twice, then by more.
+assert lead["random"][0] > 0 and mean(loss, "new site").argmax() == 2
+margin = {d: np.diff(np.sort(mean(loss, d))[:2])[0] for d in lead}
+assert all(mean(loss, d).argmin() == 5 for d in lead)
+assert margin["new site"] > margin["random"] and lead["new site"][3] > lead["random"][3]
+
+# How often do the blanks alone give the site away?
+blank = patients[FEATURES].isna().astype(int)
+cv = StratifiedKFold(5, shuffle=True, random_state=0)
+named = cross_val_score(RandomForestClassifier(random_state=0), blank, site, cv=cv).mean()
+
+# How much of the gap closes if the new site's own disease rate is known?
+offset = np.array([logit(rate[s]) - logit(y[site != s].mean()) for s in site])
+closed = []
+for k, name in enumerate(MODELS):
+    z = logit(np.clip(risk[name, "new site"], 1e-6, 1 - 1e-6)) + offset[:, None]
+    shifted = log_loss(1 / (1 + np.exp(-z))).mean()
+    closed.append((mean(loss, "new site")[k] - shifted) / gap[k])
+assert min(closed) > 0.5
+
+budapest = site == "Budapest"
+over = [100 * (risk[m, "new site"][budapest].mean() - rate["Budapest"]) for m in MODELS]
+
+caching = ["TabPFN-2", "TabICL", "Causilo"]
+reread = [fastest(m, "one_ms") for m in [*caching, "TabDPT"]]
+kept = [fastest(m, "one_ms", " cached") for m in caching]
+assert all(k < r / 2 for k, r in zip(kept, reread))
+```
+
+- **The split matters more than the model.** At a new site, log loss rises `{python} f"{rise.min():.0%}"` to `{python} f"{rise.max():.0%}"`, more than the gap between best and worst model.
+- **A random split can mislead.** It puts TabPFN-2 ahead of CatBoost; at a new site TabPFN-2 comes last. Causilo leads both times, by more at the new site.
+- **Rankings travel; probabilities do not.** AUROC falls by `{python} f"{drop.max():.2f}"` at most.
+- **Why.** Disease rates run from `{python} f"{rate['Budapest']:.0%}"` in Budapest to `{python} f"{rate['Switzerland']:.0%}"` in Switzerland. The pattern of missing tests gives away the site for `{python} f"{named:.0%}"` of patients, so a random split lets a model look up the local rate. At a new site, every model overestimates Budapest's risk, by `{python} f"{min(over):.0f}"` to `{python} f"{max(over):.0f}"` points. A model built in Cleveland did the same in 1989, by 10.
+- **A partial repair.** Shifting predictions to the new site's own disease rate closes over half the gap.
+- **Latency.** CatBoost scores a patient in `{python} clock(fastest("CatBoost", "one_ms"))`. The others reread the training patients at every call, taking `{python} f"{min(reread) / 1000:.1f}"` to `{python} f"{max(reread) / 1000:.1f}"` s. All but TabDPT can cache them at `fit`, and then take `{python} f"{min(kept) / 1000:.2f}"` to `{python} f"{max(kept) / 1000:.2f}"` s.
+
+## Limitations
+
+- Four sites from the 1980s say little about a fifth.
+- Foundation models ran at their defaults. Latency comes from one laptop, which was also running other jobs.
+- TabPFN-2 was scored on the CPU: the Mac GPU moved its probabilities by up to 0.05.
+- Model makers may have seen this data: three sites are in the BeyondArena benchmark, and I found no list of TabDPT 1.3's training tables.
+- TabPFN-3.5 and the API-only TabPFN-4 were not run.
+
+Pretraining. Learns. Fitting. Remembers. Rankings. Travel. Probabilities. Don't.
+
+## References
+
+- Detrano, R. et al. (1989). [International application of a new probability algorithm for the diagnosis of coronary artery disease](https://doi.org/10.1016/0002-9149(89)90524-9). *American Journal of Cardiology* 64(5), 304–310.
+- Hollmann, N., Müller, S., Eggensperger, K. & Hutter, F. (2023). [TabPFN: A Transformer That Solves Small Tabular Classification Problems in a Second](https://arxiv.org/abs/2207.01848). *ICLR*.
+- Hollmann, N. et al. (2025). [Accurate predictions on small data with a tabular foundation model](https://doi.org/10.1038/s41586-024-08328-6). *Nature* 637, 319–326.
+- Jäger, B. et al. (2026). [TabPFN-3.5: Technical Report](https://arxiv.org/abs/2609.17895).
+- Janosi, A., Steinbrunn, W., Pfisterer, M. & Detrano, R. (1989). [Heart Disease](https://doi.org/10.24432/C52P4X) [dataset, CC BY 4.0]. UCI Machine Learning Repository. Principal investigators: Andras Janosi (Hungarian Institute of Cardiology, Budapest), William Steinbrunn (University Hospital, Zurich), Matthias Pfisterer (University Hospital, Basel) and Robert Detrano (V.A. Medical Center, Long Beach, and Cleveland Clinic Foundation).
+- Jeong, M. et al. (2026). [Causilo 1.5 Technical Report](https://arxiv.org/abs/2612.08668). Code: [nums-ai/causilo](https://github.com/nums-ai/causilo).
+- Ma, J. et al. (2025). [TabDPT: Scaling Tabular Foundation Models on Real Data](https://arxiv.org/abs/2410.18164). *NeurIPS*. Code: [layer6ai-labs/TabDPT-inference](https://github.com/layer6ai-labs/TabDPT-inference).
+- Müller, S. et al. (2022). [Transformers Can Do Bayesian Inference](https://arxiv.org/abs/2112.10510). *ICLR*.
+- Prokhorenkova, L. et al. (2018). [CatBoost: unbiased boosting with categorical features](https://arxiv.org/abs/1706.09516). *NeurIPS*.
+- Purucker, L. et al. (2026). [Beyond IID: How General Are Tabular Foundation Models, Really?](https://arxiv.org/abs/2606.30410) *NeurIPS*.
+- Qu, J., Holzmüller, D., Varoquaux, G. & Le Morvan, M. (2026). [TabICLv2: A better, faster, scalable, and open tabular foundation model](https://arxiv.org/abs/2602.11139). *ICML*. Code: [soda-inria/tabicl](https://github.com/soda-inria/tabicl).

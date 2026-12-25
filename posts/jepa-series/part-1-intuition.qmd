@@ -1,0 +1,265 @@
+---
+title: "Why Predict Pixels When You Can Predict Meaning?"
+subtitle: "JEPA, Part 1 of 3 · The choice of target"
+description: "A moved disk keeps its shape. A handwritten zero and eight get the same vector. When should an encoder ignore a difference?"
+author: "Ravi Kalia"
+date: "2026-12-24"
+order: 1
+categories: [machine-learning, jepa, deep-learning]
+image: "./cover.png"
+jupyter: jepa-series-blog
+format: html
+code-fold: false
+toc: true
+number-sections: true
+---
+
+![Three possible disk positions, their pixel average and a centred disk.](./cover.png)
+
+If a ball moves four pixels between photographs, how can we measure whether its shape changed? Subtracting the images counts both the edge that disappeared and the edge that appeared.
+
+[Series guide](index.qmd) · [Predict pixels](#play-pixels) · [Compare two scans](#play-scans) · [Two Rooms lab](part-4-two-rooms.qmd)
+
+## Training targets
+
+Suppose we want a camera to recognise a ball after it rolls behind a chair. We can train a model by asking it to make a prediction, measuring its error (the **loss**) and adjusting its weights to reduce that error.
+
+- In **supervised learning**, a person might supply the answer “ball” for each photograph.
+- In **self-supervised learning**, we hide part of a photograph. The original gives us an answer to check against. We can repeat this with different hidden regions, or **masks**, without asking for labels.
+
+What should count as a correct answer? Consider two equally likely futures of a one-dimensional signal. A bright point moves to one of two locations.
+
+```{python}
+import numpy as np
+
+futures = np.array([[1., 0., 0.], [0., 0., 1.]])  # (2,3)
+average = futures.mean(axis=0)                     # (3,)
+for guess in [futures[0], average]:
+    errors = futures - guess                       # (2,3)
+    squared = (errors**2).sum(axis=1)              # (2,)
+    print(guess, "average squared distance", squared.mean())
+```
+
+Guessing left scores $(0+2)/2=1$. Predicting two half-bright points scores $0.5$ in either case. The **mean** wins under squared error, even though no frame contains two points.
+
+::: {.callout-tip title="Intuition check"}
+At one pixel the possible values are 0 and 1. Differentiate $[p^2+(p-1)^2]/2$ with respect to the prediction $p$. The derivative $2p-1$ vanishes at $p=0.5$.
+:::
+
+Independent camera noise poses a second problem. Even if we know the ball's position, we can only predict the average noise. A pixel loss still charges for every random fluctuation, and a model can spend capacity fitting accidental patterns in the training images.
+
+## Embeddings
+
+For a shape check, we could keep just width, height and area. A function that maps an image to a list of $d$ numbers is an **encoder**. Its output is an **embedding**, a vector in $\mathbb R^d$. The possible vectors form the **latent space**.
+
+For two embeddings $u,v$, let $e=u-v$.
+
+- **$L_1$ distance** adds the absolute differences, $\sum_i |e_i|$.
+- **$L_2$ distance** measures straight-line length, $\sqrt{e^\top e}$. Squaring it gives large errors more weight.
+- **Dot product** $u^\top v=\sum_i u_i v_i$ measures alignment but also grows with length. Dividing by both lengths gives cosine similarity for nonzero vectors. A score of 1 means the directions agree.
+
+We generate two synthetic camera readings of a radius-14 disk. We shift the centre and add independent noise to every pixel. Counting a shift as a change of shape would give a false alarm.
+
+```{python}
+rng = np.random.default_rng(7)
+y, x = np.indices((64, 64))                         # two (64,64) grids
+
+def photo(cx):
+    disk = (x - cx)**2 + (y - 32)**2 <= 14**2       # (64,64)
+    noise = rng.uniform(-0.24, 0.24, disk.shape)    # (64,64)
+    return disk.astype(float) + noise               # (64,64)
+
+def embed(image):
+    mask = image > 0.5                              # (64,64)
+    rows, cols = np.where(mask)                     # two (N,) arrays
+    return np.array([np.ptp(cols) + 1, np.ptp(rows) + 1, mask.sum()])  # (3,)
+
+a, b = photo(30), photo(34)                         # two (64,64)
+u, v = embed(a), embed(b)                           # two (3,)
+delta = (a - b).ravel()                             # (4096,)
+print("Pixel L2", np.sqrt(delta @ delta).round(2))  # scalar
+print("Features", u, v)
+print("Feature L1", np.abs(u - v).sum())            # scalar
+print("Feature L2", np.sqrt((u - v) @ (u - v)))     # scalar
+print("Cosine", (u @ v) / np.sqrt((u @ u)*(v @ v))) # scalar
+```
+
+The pixel distance is 19.38 on a scale where a full brightness step at one pixel costs 1. Both embeddings are $(29,29,613)$. The noise never crosses the threshold, and the disk stays inside the frame.
+
+::: {.callout-note title="Math to code"}
+`delta @ delta` adds 4,096 squared differences. The feature calculation uses only three. Their units differ, so compare which changes the two measures detect. Even a distance of zero can hide an important change in position.
+:::
+
+## Pixel vs. latent predictor
+
+A strip of ten slots tells us where the disk will land. One slot carries a marker. We cover slots around the centre, hiding the marker first. All covered positions are then equally plausible. The disk's radius is known.
+
+The background brightness varies uniformly from zero to the noise setting. The pixel predictor averages over positions and noise. The latent predictor reports the radius. We draw that radius at a fixed centre to make it visible.
+
+[]{#play-pixels}
+
+```{ojs}
+//| echo: false
+{
+  const {frame, slider, stat, svg, h, el} = window.WK
+  const f = frame({title: "Pixel vs. Latent Predictor",
+    note: "Striped slots are hidden. The centred disk shows radius only. The sample is one possible frame."})
+  const noise = slider({label: "Background noise", min: 0, max: 0.8, step: 0.05,
+    value: 0.3, fmt: v => v.toFixed(2), oninput: draw})
+  const mask = slider({label: "Masking ratio", min: 0, max: 10, step: 1,
+    value: 8, fmt: v => (10*v) + "%", oninput: draw})
+  f.controls.append(noise.root, mask.root)
+  const cue = svg(400, 30, {"aria-label":"Location cue with ten slots"})
+  f.body.append(cue)
+  const cards = el("div", {style: {display:"grid", gridTemplateColumns:"repeat(2,minmax(0,1fr))",
+    gap:"0.7rem", marginTop:"0.8rem", textAlign:"center", fontSize:"0.9rem"}})
+  f.body.append(cards)
+  function panel(label) {
+    const view = svg(40, 24, {"aria-label": label, "shape-rendering":"crispEdges"})
+    cards.append(el("div", {}, el("strong", {text:label}), view))
+    return view
+  }
+  const pixels = panel("Pixel mean"), shape = panel("Radius sketch")
+  const sample = panel("One future")
+  const count = stat({label:"Possible positions"}), radius = stat({label:"Predicted radius", value:"6 px"})
+  cards.append(el("div", {style:{alignSelf:"center"}}, count.root))
+  f.stats.append(radius.root)
+  const peak = stat({label:"Brightest mean pixel"})
+  f.stats.append(peak.root)
+  function paint(view, values) {
+    view.replaceChildren(h("rect", {width:40, height:24, fill:"paper"}))
+    values.forEach((v,i) => {
+      if (v > 0) view.append(h("rect", {x:i%40, y:Math.floor(i/40), width:1, height:1,
+        fill:"c2", opacity:v}))
+    })
+  }
+  function draw() {
+    const n = mask.get(), a = noise.get(), first = 5 - Math.ceil(n/2)
+    const slots = n ? Array.from({length:n}, (_,i) => first+i) : [4]
+    cue.replaceChildren()
+    for (let j=0; j<10; j++) {
+      const x = 40*j+2, hidden = n && slots.includes(j)
+      cue.append(h("rect", {x, y:2, width:36, height:26, rx:3, fill:"paper", stroke:"rule"}))
+      if (hidden) {
+        for (let k=0; k<3; k++) cue.append(h("line", {x1:x+3+k*9, x2:x+14+k*9,
+          y1:25, y2:5, stroke:"muted", "stroke-width":1.5}))
+      } else if (j===4) cue.append(h("circle", {cx:x+18, cy:15, r:7, fill:"c2"}))
+    }
+    const grid = fn => Array.from({length:960}, (_,i) => fn(i%40, Math.floor(i/40), i))
+    const hit = (x,y,c) => (x-c)**2 + (y-12)**2 <= 36
+    const mean = grid((x,y) => slots.reduce((s,j) => s + (hit(x,y,6+3*j) ? 1 : a/2),0)/slots.length)
+    paint(pixels, mean)
+    paint(shape, grid((x,y) => Number(hit(x,y,20))))
+    let seed = 71
+    paint(sample, grid((x,y) => {
+      seed = seed*16807 % 2147483647
+      return hit(x,y,18) ? 1 : a*seed/2147483647
+    }))
+    count.set(String(slots.length))
+    peak.set(Math.max(...mean).toFixed(2))
+  }
+  draw()
+  return f.root
+}
+```
+
+::: {.callout-warning title="A sharp sketch can lose the answer"}
+Set noise to zero and move the mask from 0% to 100%. The brightest mean pixel falls from 1 to 0.5. The radius stays at 6. Raise the noise and the background brightens. Which prediction could help a goalkeeper choose where to dive?
+:::
+
+## Two digits, one vector
+
+A bank reading a handwritten amount cannot afford to confuse 0 and 8. Can our disk encoder tell them apart?
+
+Alpaydin and Kaynak collected handwriting for digit recognition. In their UCI optical digits, each $8\times8$ scan stores ink counts from 0 to 16. Save [the scans](optdigits.npz) beside your notebook. We use two training examples chosen because the encoder gives them the same answer.
+
+```{python}
+rows = np.load("optdigits.npz")["train"]             # (3823,65)
+pair = rows[[0, 281], :64].reshape(2, 8, 8)          # (2,8,8)
+for digit in pair:
+    print(embed(digit / 16))                         # (3,)
+```
+
+```{python}
+#| echo: false
+#| output: asis
+import json
+
+def publish(**values):
+    for name, value in values.items():
+        print(f'<script type="application/json" id="jepa-{name}">{json.dumps(value)}</script>')
+
+publish(scans=pair.reshape(2, 64).tolist())
+```
+
+[]{#play-scans}
+
+```{ojs}
+//| echo: false
+{
+  const {frame, slider, el, h, svg, stat} = window.WK
+  const scans=window.WK.data("jepa-scans")
+  const f = frame({title:"Can the encoder tell them apart?",
+    note:"The first row shows measured ink. The second keeps cells strictly above the cutoff. Each vector gives width, height and area."})
+  const cut = slider({label:"Ink cutoff", min:0, max:14, step:1, value:8, oninput:draw})
+  f.controls.append(cut.root)
+  const grid = el("div", {style:{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",
+    gap:"0.9rem",textAlign:"center",maxWidth:"29rem",margin:"auto"}})
+  f.body.append(grid)
+  const tiles = scans.map((values,i) => {
+    const chart = svg(80,174,{"aria-label":i?"Handwritten eight and its mask":"Handwritten zero and its mask"})
+    grid.append(el("div",{},el("strong",{text:i?"Eight":"Zero"}), chart))
+    const numbers = stat({label:i?"Eight · features":"Zero · features"})
+    f.stats.append(numbers.root)
+    return {chart, numbers, values}
+  })
+  const result = el("strong",{"aria-live":"polite",style:{display:"block", textAlign:"center",marginTop:"0.7rem"}})
+  f.body.append(result)
+  function draw() {
+    const keys = tiles.map(({chart,values,numbers})=>{
+      chart.replaceChildren()
+      const xs=[], ys=[]
+      values.forEach((v,k)=>{
+        const x=k%8,y=Math.floor(k/8),on=v>cut.get()
+        if(on){xs.push(x);ys.push(y)}
+        for(const dy of [0,94]){
+          const box={x:x*10,y:y*10+dy,width:9.6,height:9.6,rx:0.8}
+          chart.append(h("rect",{...box,fill:"paper"}),h("rect",{...box,
+            fill:dy?"c2":"ink", opacity:dy?Number(on):v/16}))
+        }
+      })
+      const size = a=>a.length ? Math.max(...a)-Math.min(...a)+1 : 0
+      const key=[size(xs),size(ys),xs.length].join(", ")
+      numbers.set("("+key+")")
+      return key
+    })
+    result.textContent=keys[0]===keys[1]?"Same vector · different digits":"Different vectors"
+  }
+  draw()
+  return f.root
+}
+```
+
+::: {.callout-tip title="Intuition check"}
+Move the cutoff from 8 to 6. At 8 both vectors are $(4,8,15)$. At 6 their widths differ. Neither vector says where the holes are. A classifier given identical vectors must give the same prediction for both.
+:::
+
+## Learned targets
+
+A **Joint Embedding Predictive Architecture** (JEPA) learns the encoder too. “Joint” means the prediction from the visible region and the encoding of the hidden region meet in a shared vector space. The training target distinguishes the following tasks.
+
+- A generative language model predicts probabilities for the next text unit, or **token**.
+- A diffusion model learns to remove noise in steps. Starting with different noise can produce different sharp samples. The blur calculation concerns a single squared-error prediction.
+- A masked autoencoder (MAE) reconstructs hidden image patches in pixel space.
+- Image JEPA (I-JEPA) predicts vectors for hidden patches. Details the encoder leaves out incur no prediction cost. Useful features still have to be learned.
+
+[Part 1A](part-1a-linear-jepa.qmd) learns the measurements with linear algebra. [Part 1B](part-1b-neural-network.qmd) follows a single prediction through a neural network small enough to calculate on paper. [Part 2 builds the three networks](part-2-jepa-from-scratch.qmd). [Part 3 tests what their vectors retain](part-3-collapse-and-vjepa.qmd).
+
+Pixels. Move. Distances. Grow. Shape. Persists. Position. Matters. Too.
+
+## References
+
+- Alpaydin and Kaynak (1998), [Optical Recognition of Handwritten Digits](https://doi.org/10.24432/C50P49), UCI. Original splits repacked as NumPy arrays under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- He et al. (2022), [Masked Autoencoders Are Scalable Vision Learners](https://arxiv.org/abs/2111.06377).
+- Ho et al. (2020), [Denoising Diffusion Probabilistic Models](https://arxiv.org/abs/2006.11239).
+- Assran et al. (2023), [Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture](https://arxiv.org/abs/2301.08243).
