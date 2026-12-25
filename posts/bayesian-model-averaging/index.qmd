@@ -16,33 +16,13 @@ format:
 
 ![Bayesian Model Averaging: Models and Hyperparameters Are One List](./cover.png)
 
-You tune a prior's width and keep the best value, then compare models and keep the best one. Going Bayesian means keeping every candidate and averaging their predictions, and one sum covers both cases.
+You can't decide between two models, or between two settings of one model. The usual fix is to pick the best and drop the other. Going Bayesian means keeping both and averaging their predictions, and the averaging works the same way in either case.
 
-## The rule
+## Two candidates, one flower
 
-Let $h$ be a hyperparameter value, a model, or a pair of the two. Here a **hyperparameter** is a parameter of the prior, such as its width. Given data $D$, the chance of label $y$ for a new input $x$ is
+Edgar Anderson measured irises to study how species differ. We take two species that overlap, versicolor and virginica, hold out flower 84, and ask for its chance of being virginica. A mistake costs one wrong label.
 
-$$
-p(y \mid x, D) = \sum_h p(h \mid D)\, p(y \mid x, h, D),
-\qquad
-p(h \mid D) \propto p(h)\, p(D \mid h).
-$$
-
-- **Weight** $p(h \mid D)$: prior times evidence, scaled to sum to 1.
-- **Evidence** $p(D \mid h)$: how well $h$ predicted the data, averaged over its own coefficients.
-
-The sum never asks what kind of thing $h$ is.
-
-## Twenty candidates for one flower
-
-Edgar Anderson measured these irises to study how species differ. We take the overlapping pair, versicolor and virginica, hold out flower 84, and ask for its chance of being virginica. A mistake costs one wrong label.
-
-Each candidate is a logistic regression on one standardized measurement:
-
-- **Model**: which of four measurements it uses.
-- **Hyperparameter**: which of five prior standard deviations its slope has.
-
-All 20 start equal.
+Two models disagree. Each is a logistic regression on one measurement:
 
 ```{python}
 #| label: candidates
@@ -86,7 +66,12 @@ def average(log_ev, pred):
     return softmax(log_ev) @ pred
 
 
-over_hyper = average(log_evidence[3], prediction[3])
+# The two-model example: petal length against petal width, slope prior width 4.
+pair = softmax(log_evidence[2:, 2])
+odds = pair[0] / pair[1]
+assert np.isclose(pair @ prediction[2:, 2], 0.80, atol=0.005)
+
+over_hyper = average(log_evidence[2], prediction[2])
 over_models = average(log_evidence[:, 2], prediction[:, 2])
 over_all = average(log_evidence.ravel(), prediction.ravel())
 
@@ -102,9 +87,42 @@ def show(v):
     return f"{float(v):.2f}"
 ```
 
+| Candidate | Chance of virginica | Weight |
+|---|---|---|
+| Petal length model | `{python} show(prediction[2, 2])` | `{python} show(pair[0])` |
+| Petal width model | `{python} show(prediction[3, 2])` | `{python} show(pair[1])` |
+
+: Two models, their predictions for flower 84, and how much each one counts. {#tbl-pair}
+
+The Bayesian answer multiplies each prediction by its weight and adds:
+
+$$
+0.80 \times 0.89 + 0.20 \times 0.42 \approx 0.80.
+$$
+
+The weights come from the **evidence**: how probable the training labels were under each model, before it was fitted to them. Petal length has `{python} f"{odds:.1f}"` times the evidence of petal width, so it gets `{python} f"{odds:.1f}"` times the weight.
+
+## The rule
+
+Call each candidate $h$. For training data $D$ and a new input $x$, the chance of label $y$ is
+
+$$
+p(y \mid x, D) = \sum_h \underbrace{p(h \mid D)}_{\text{weight}}\; \underbrace{p(y \mid x, h, D)}_{\text{prediction}},
+\qquad
+\underbrace{p(h \mid D)}_{\text{weight}} \propto \underbrace{p(h)}_{\text{prior}}\; \underbrace{p(D \mid h)}_{\text{evidence}}.
+$$
+
+The prior $p(h)$ is how much you trusted $h$ before seeing data. We trust all candidates equally. Nothing in the rule says that $h$ must be a model.
+
+## Hyperparameters are candidates too
+
+Each logistic regression has a slope, and the slope has a prior: a normal curve centred on zero. The width of that curve is a **hyperparameter**, a number we must choose before fitting. The two models above used width 4.
+
+So take four models, one per measurement, and five widths. That makes 20 candidates.
+
 ```{python}
 #| label: fig-grid
-#| fig-cap: "Chance of virginica, with each candidate's share of the weight beneath. Darker means more weight."
+#| fig-cap: "Twenty candidates for flower 84. Large: chance of virginica. Small: share of the weight, also shown by the shading. Margins: weighted averages."
 #| fig-alt: "A four by five grid of models against slope prior standard deviations. Petal length cells with wide priors hold most of the weight and predict about 0.9; petal width cells predict about 0.42. Sepal cells hold almost none."
 import matplotlib.pyplot as plt
 from matplotlib.colors import LinearSegmentedColormap
@@ -131,7 +149,7 @@ ax.set_xticks(np.arange(5) + 0.5, slope_sds)
 ax.set_yticks([0.5, 1.5, 2.5, 3.5, 4.4], [*models, "average"])
 ax.xaxis.tick_top()
 ax.xaxis.set_label_position("top")
-ax.set_xlabel("Hyperparameter: prior standard deviation of the slope", color=MUTED, x=0.41)
+ax.set_xlabel("Hyperparameter: width of the slope's prior (standard deviation)", color=MUTED, x=0.41)
 ax.set_ylabel("Model", color=MUTED)
 ax.tick_params(length=0, colors=INK)
 ax.spines[:].set_visible(False)
@@ -139,39 +157,41 @@ fig.tight_layout()
 plt.show()
 ```
 
-- **Average over hyperparameters**: read along a row. Petal width gives `{python} show(over_hyper)`.
-- **Average over models**: read down a column. At standard deviation 4, that gives `{python} show(over_models)`.
-- **Average over both**: by rows, by columns, or all 20 cells at once, always `{python} show(over_all)`.
+Three ways to read @fig-grid:
 
-Rows and columns differ only in their candidates. "Which measurement?" is a hyperparameter whose values are names.
+- **Average over hyperparameters:** stay in one row. Petal length gives `{python} show(over_hyper)`.
+- **Average over models:** stay in one column. Width 4 gives `{python} show(over_models)`, as before, because the sepal models get almost no weight.
+- **Average over both:** use all 20 cells. The answer is `{python} show(over_all)`, whether you go by rows, by columns or all at once.
 
-Flower 84 is a versicolor, so the average leans the wrong way, though less than petal length alone (`{python} show(rows[2])`). Averaging cannot promise a correct answer.
+The answers differ because the lists differ, not the rule. Flower 84 is a versicolor, so `{python} show(over_all)` leans the wrong way. Averaging cannot promise a correct answer.
 
 ## Hyperpriors
 
-A **hyperprior** is a prior on a prior's parameter. It is the $p(h)$ in the rule, so our five equally weighted widths were already one. Let the width $\tau$ vary continuously and the sum becomes an integral:
+A **hyperprior** is a prior on a hyperparameter. We have already used one: trusting the five widths equally. It is the $p(h)$ in the rule.
+
+Usually a hyperprior covers every width $\tau$, not only five, so the sum becomes an integral:
 
 $$
-p(y \mid x, D) = \int p(\tau \mid D)\, p(y \mid x, \tau, D)\, d\tau,
-\qquad
-p(\tau \mid D) \propto p(\tau)\, p(D \mid \tau).
+p(y \mid x, D) = \int p(\tau \mid D)\, p(y \mid x, \tau, D)\, d\tau.
 $$
 
-A model with a hyperprior is therefore an average over many models, one per $\tau$.
+So a model with a hyperprior *is* a Bayesian model average, over one candidate per width.
 
 ```{python}
 #| label: blended-prior
-# Petal width again: blend the five slope priors into one, then fit a single model.
-log_lik = sum(-np.logaddexp(0, (-1 if t else 1) * (a + b * v)) for v, t in zip(Z[:, 3], y))
+# Petal length again: blend the five slope priors into one, then fit a single model.
+log_lik = sum(-np.logaddexp(0, (-1 if t else 1) * (a + b * v)) for v, t in zip(Z[:, 2], y))
 priors = [-(a**2) / (2 * 5**2) - b**2 / (2 * s**2) for s in slope_sds]
 blended = logsumexp([p - logsumexp(p) - np.log(5) for p in priors], axis=0)
-one_model = (softmax(blended + log_lik) * expit(a + b * z[3])).sum()
+one_model = (softmax(blended + log_lik) * expit(a + b * z[2])).sum()
 assert np.isclose(one_model, over_hyper)
 ```
 
-You can also blend the priors first. Mix the five slope priors into one, fit petal width once, and the answer is `{python} show(one_model)`, matching its row average.
+It also works in the other order. Average the five prior curves into one, fit the petal length model once, and you get `{python} show(one_model)`, the same as its row.
 
-## Blending and ensembling
+## Ensembles and blending
+
+An ensemble averages predictions too, but with other weights. Here are the width 4 models weighted three ways:
 
 ```{python}
 #| label: stacking
@@ -186,35 +206,34 @@ stack = softmax(min(fits, key=lambda f: f.fun).x)
 bma = softmax(log_evidence[:, 2])
 ```
 
-Ensembles also average, with other weights. The same column again:
-
-| Method | Weights come from | Petal length | Petal width | Prediction |
+| Method | How the weights are set | Petal length weight | Petal width weight | Chance of virginica |
 |---|---|---|---|---|
-| Simple ensemble | equal shares | 0.25 | 0.25 | `{python} show(prediction[:, 2].mean())` |
+| Simple ensemble | equal shares | `{python} show(0.25)` | `{python} show(0.25)` | `{python} show(prediction[:, 2].mean())` |
 | Bayesian averaging | evidence | `{python} show(bma[2])` | `{python} show(bma[3])` | `{python} show(over_models)` |
-| Stacking | error on left-out flowers | `{python} show(stack[2])` | `{python} show(stack[3])` | `{python} show(stack @ prediction[:, 2])` |
+| Stacking | fit to left-out flowers | `{python} show(stack[2])` | `{python} show(stack[3])` | `{python} show(stack @ prediction[:, 2])` |
+
+: The same four models under three sets of weights. Sepal models hold any weight not shown. {#tbl-weights}
 
 **Blending** is stacking with one held-out set in place of cross-validation.
 
-Bayesian weights ask which candidate produced the data, so more data usually settles them on one. Stacking asks which *mixture* predicts best.
+So is averaging over hyperparameters Bayesian? Only when the weights are:
 
-Averaging over hyperparameters is therefore not always Bayesian. It depends on what you average and where the weights come from:
-
-| What you average | Weights | Bayesian model averaging? |
+| You average over | Weighted by | That is |
 |---|---|---|
-| Prior parameters | hyperprior × evidence | Yes |
-| Model families | prior × evidence | Yes |
-| Optimized fits | BIC | Approximately |
-| Any predictions | equal, or held-out error | No, an ensemble |
-| Learning rates, stopping times | usually no evidence to use | No, an ensemble |
+| Prior widths | prior × evidence | Bayesian model averaging |
+| Models | prior × evidence | Bayesian model averaging |
+| Prior widths or models | equal shares, or held-out error | an ensemble |
+| Learning rates | equal shares, or held-out error | an ensemble |
 
-A ridge penalty belongs in the first row, because its strength sets the width of a normal prior. A learning rate describes how you search for a fit, not how the data arose.
+: The weights, not the thing averaged, decide the name. {#tbl-names}
 
-## The same rule on MNIST
+Learning rates describe how you search for a fit, not how the data arose, so they normally have no evidence to weight by.
 
-MNIST holds digits handwritten by US census staff and students, collected to test digit readers. We separate 4s from 9s with 1,600 images shrunk to 14 × 14, and score on 1,991 test images.
+## When the choice matters: MNIST
 
-The 20 candidates are logistic regressions that see one **half** of the digit (model), with five prior widths (hyperparameter). Evidence is now a Laplace approximation.
+Evidence asks which *one* candidate produced the data. Stacking asks which *mixture* predicts best. They part ways when every candidate is missing something.
+
+MNIST holds digits handwritten by US census staff and students, collected to test digit readers. We separate 4s from 9s with 1,600 images shrunk to 14 × 14. Each model sees only **half** of the digit: top, bottom, left or right. Five prior widths each make 20 candidates again, with evidence from a Laplace approximation.
 
 ```{python}
 #| label: mnist
@@ -297,15 +316,25 @@ def share(method, view):
     return show(many[method]["weights"][halves.index(view)])
 ```
 
-| Method | Top | Bottom | Left | Right | Log loss ↓ | Errors ↓ |
-|---|---|---|---|---|---|---|
-| Simple ensemble | `{python} share("equal", "top")` | `{python} share("equal", "bottom")` | `{python} share("equal", "left")` | `{python} share("equal", "right")` | `{python} many["equal"]["loss"]` | `{python} many["equal"]["error"]` |
-| Bayesian averaging | `{python} share("bayes", "top")` | `{python} share("bayes", "bottom")` | `{python} share("bayes", "left")` | `{python} share("bayes", "right")` | `{python} many["bayes"]["loss"]` | `{python} many["bayes"]["error"]` |
-| Stacking | `{python} share("stack", "top")` | `{python} share("stack", "bottom")` | `{python} share("stack", "left")` | `{python} share("stack", "right")` | `{python} many["stack"]["loss"]` | `{python} many["stack"]["error"]` |
+| Method | Top | Bottom | Left | Right |
+|---|---|---|---|---|
+| Simple ensemble | `{python} share("equal", "top")` | `{python} share("equal", "bottom")` | `{python} share("equal", "left")` | `{python} share("equal", "right")` |
+| Bayesian averaging | `{python} share("bayes", "top")` | `{python} share("bayes", "bottom")` | `{python} share("bayes", "left")` | `{python} share("bayes", "right")` |
+| Stacking | `{python} share("stack", "top")` | `{python} share("stack", "bottom")` | `{python} share("stack", "left")` | `{python} share("stack", "right")` |
 
-With 50 images, Bayesian weight spreads over three halves. With 1,600 it sits on one; stacking keeps three and gets the lowest log loss. Equal shares make the fewest errors, but the worst log loss.
+: Share of the weight given to each half of the digit. Rows add to 1. {#tbl-mnist-weights}
 
-Add whole-digit models, and both methods choose them. Mixing paid while every candidate was missing something.
+Bayesian averaging bets everything on the top half. Stacking combines three halves, and it pays on 1,991 test images:
+
+| Method | Log loss ↓ | Wrong labels ↓ |
+|---|---|---|
+| Simple ensemble | `{python} many["equal"]["loss"]` | `{python} many["equal"]["error"]` |
+| Bayesian averaging | `{python} many["bayes"]["loss"]` | `{python} many["bayes"]["error"]` |
+| Stacking | `{python} many["stack"]["loss"]` | `{python} many["stack"]["error"]` |
+
+: Test scores; lower is better. Log loss punishes confident mistakes. {#tbl-mnist-scores}
+
+Stacking gives the best probabilities. Equal shares give the fewest wrong labels but the worst probabilities. Add models that see the whole digit, and Bayesian averaging and stacking both choose those.
 
 Models. Are. Hyperparameters. Weigh. Everything. Average. Once. Blending. Changes. Weights.
 
