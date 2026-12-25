@@ -1,11 +1,11 @@
 ---
-title: "Bayesian Model Averaging: Models and Hyperparameters Are One List"
-description: "Going Bayesian means averaging predictions over what you don't know. Averaging over hyperparameters and averaging over models use the same sum, shown on one iris flower and on MNIST, with a look at how blending differs."
+title: "Bayesian Model Averaging: One Rule, Three Names"
+description: "Bayesian inference, hierarchical Bayes and Bayesian model averaging are one calculation, done over parameters, hyperparameters and models. Worked by hand, then on iris and MNIST, with what changes when you ensemble or blend instead."
 author: "Ravi Kalia"
 date: "2026-12-25"
 categories: [Bayesian, Statistics, Machine Learning]
 image: "./cover.png"
-tags: [Bayesian model averaging, hyperparameters, evidence, marginal likelihood, stacking, blending, ensembles, iris, MNIST]
+tags: [Bayesian model averaging, hyperparameters, hyperpriors, hierarchical Bayes, evidence, marginal likelihood, stacking, blending, ensembles, iris, MNIST]
 jupyter: bma-blog
 format:
   html:
@@ -14,225 +14,261 @@ format:
     number-sections: true
 ---
 
-![Bayesian Model Averaging: Models and Hyperparameters Are One List](./cover.png)
+![Bayesian Model Averaging: One Rule, Three Names](./cover.png)
 
-Two friends forecast tomorrow's rain. One says 90%, the other 40%. You don't have to pick a friend. You can listen to both, and listen harder to the one who has been right more often.
+Two friends forecast tomorrow's rain. Ann says 90%, Bob says 40%. You don't have to pick one. You can listen to both, and listen harder to the one whose past forecasts were better.
 
-That is Bayesian model averaging. The "friends" can be two different models, or one model with two different settings. This post shows that the calculation is the same either way.
+That is the idea behind **Bayesian model averaging**. The friends can be two different models, or one model with two different settings. The second case usually goes by another name, hierarchical Bayes, but the calculation is the same.
 
-## The idea, by hand
+## The calculation by hand
 
-Here are three past days, with invented numbers. For each day, write down the chance each friend gave to what really happened.
+Whose past forecasts were better? Take three days, with invented numbers. For each day, write down the chance a friend gave to what then happened. If Ann said 80% rain and it rained, she scores 0.8. Had it stayed dry, she would score 0.2.
 
-| | Day 1 | Day 2 | Day 3 | Multiplied together |
+| | Day 1 | Day 2 | Day 3 | All three multiplied |
 |---|---|---|---|---|
 | Ann | 0.8 | 0.9 | 0.5 | 0.36 |
 | Bob | 0.6 | 0.5 | 0.4 | 0.12 |
 
-: The chance each friend gave to the weather that then happened. {#tbl-friends}
+: The chance each friend gave to what then happened. {#tbl-friends}
 
-The last column is a **track record**. It is high for a friend who kept giving good chances to the truth. Ann's is three times Bob's.
+The product is a friend's **track record**: the chance they gave to all three days turning out as they did. Ann's is three times Bob's.
 
-Suppose you trusted them equally at the start. Now Ann deserves three times Bob's say. Shares must add to 1, so Ann gets 0.75 and Bob gets 0.25.
-
-Tomorrow Ann says 90% and Bob says 40%. Your forecast is
+By Bayes' rule, if you trusted them equally before, you should trust Ann three times as much now. Scaled to add to 1, these trusts are the **weights**: 0.75 for Ann and 0.25 for Bob. Your forecast for tomorrow is
 
 $$
 0.75 \times 0.90 + 0.25 \times 0.40 = 0.775.
 $$
 
-The whole method is those two steps:
+Your **starting trust** counts too. Had you begun by trusting Bob twice as much as Ann, you would compare $1 \times 0.36$ with $2 \times 0.12$, and the weights would be 0.60 and 0.40.
 
-1. **Weigh** each forecaster by starting trust times track record.
-2. **Average** their forecasts using those weights.
+The rule has two steps:
 
-## Averaging over models
+1. **Weigh.** Starting trust times track record, scaled so the weights add to 1.
+2. **Average.** Each forecast times its weight, added up.
 
-Now swap friends for models. Edgar Anderson measured iris flowers to study how species differ. Two of his species, versicolor and virginica, look alike. We hide the species of flower 84 and ask for the chance that it is virginica. The other 99 flowers of these two species are the past days. A mistake here costs only a wrong label.
+## Unsure of the model
+
+In the 1930s Edgar Anderson measured the petals and sepals of irises to study how species differ. Two species, versicolor and virginica, are hard to tell apart. We take 100 flowers of these two, hide the species of one, and ask for the chance that it is virginica. Only a label is at stake.
 
 ```{python}
-#| label: candidates
+#| label: iris
+#| code-summary: "Code: fit the iris models"
+import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.colors import LinearSegmentedColormap
 from scipy.special import expit, logsumexp, softmax
 from sklearn.datasets import load_iris
 
 iris = load_iris()
-flower = 83  # flower 84, counting from 1
-train = (iris.target > 0) & (np.arange(150) != flower)
+hidden = 83  # the 84th row of the file
+train = (iris.target > 0) & (np.arange(150) != hidden)
 y = iris.target[train] == 2  # True for virginica
 mean, sd = iris.data[train].mean(0), iris.data[train].std(0)
-Z, z = (iris.data[train] - mean) / sd, (iris.data[flower] - mean) / sd
+Z = (iris.data[train] - mean) / sd
 
 models = ["sepal length", "sepal width", "petal length", "petal width"]
-slope_sds = [1, 2, 4, 8, 16]
+spreads = [1, 2, 4, 8, 16]
 
-# A fine grid over intercept and slope replaces the integrals with sums.
-a = np.arange(-40, 40.05, 0.1)[:, None]
-b = np.arange(-80, 80.05, 0.1)[None, :]
-
-log_evidence = np.zeros((4, 5))
-prediction = np.zeros((4, 5))
-for j in range(4):
-    log_lik = [-np.logaddexp(0, (-1 if t else 1) * (a + b * v)) for v, t in zip(Z[:, j], y)]
-    total = sum(log_lik)
-    for k, s in enumerate(slope_sds):
-        log_prior = -(a**2) / (2 * 5**2) - b**2 / (2 * s**2)
-        log_prior = log_prior - logsumexp(log_prior)
-        log_evidence[j, k] = logsumexp(log_prior + total)
-        posterior = np.exp(log_prior + total - log_evidence[j, k])
-        prediction[j, k] = (posterior * expit(a + b * z[j])).sum()
+# Every S-curve on a fine grid: a sets its position and b its steepness.
+a = np.arange(-40, 40.1, 0.2)[:, None]
+b = np.arange(-80, 80.1, 0.2)[None, :]
 
 
-def average(log_ev, pred):
-    """The one rule: weight by evidence, then average. Equal priors."""
-    return softmax(log_ev) @ pred
+def log_prior(spread):
+    """Starting trust in each curve: a bell for a (spread 5) and one for b."""
+    trust = -(a**2) / (2 * 5**2) - b**2 / (2 * spread**2)
+    return trust - logsumexp(trust)
 
 
-# The two-model example: petal length against petal width, slope prior width 4.
-pair = softmax(log_evidence[2:, 2])
-odds = pair[0] / pair[1]
-assert np.isclose(pair @ prediction[2:, 2], 0.80, atol=0.005)
+def log_chance(z, virginica):
+    """Log of the chance each curve gives to a flower's true species."""
+    return -np.logaddexp(0, (-1 if virginica else 1) * (a + b * z))
 
-width_weight = softmax(log_evidence[2])
-over_hyper = average(log_evidence[2], prediction[2])
-over_models = average(log_evidence[:, 2], prediction[:, 2])
-over_all = average(log_evidence.ravel(), prediction.ravel())
 
-# Nested: hyperparameters inside each model, then models; and the reverse.
-rows = [average(e, p) for e, p in zip(log_evidence, prediction)]
-cols = [average(e, p) for e, p in zip(log_evidence.T, prediction.T)]
-rows_first = average(logsumexp(log_evidence, axis=1), np.array(rows))
-cols_first = average(logsumexp(log_evidence, axis=0), np.array(cols))
-assert np.allclose([rows_first, cols_first], over_all)
+def forecast(log_trust, j, cm):
+    """A model's chance of virginica: the trust-weighted average of its curves."""
+    return (softmax(log_trust) * expit(a + b * (cm - mean[j]) / sd[j])).sum()
+
+
+log_curves = [sum(log_chance(z, t) for z, t in zip(Z[:, j], y)) for j in range(4)]
+log_trust = {(j, s): log_prior(s) + log_curves[j] for j in range(4) for s in spreads}
+log_record = np.array([[logsumexp(log_trust[j, s]) for s in spreads] for j in range(4)])
+chance = np.array(
+    [[forecast(log_trust[j, s], j, iris.data[hidden, j]) for s in spreads] for j in range(4)]
+)
+
+
+def one_at_a_time(j, spread, order):
+    """The chance a model gives to each flower's species just before seeing it."""
+    trust, chances = log_prior(spread), []
+    for i in order:
+        seen = trust + log_chance(Z[i, j], y[i])
+        chances.append(np.exp(logsumexp(seen) - logsumexp(trust)))
+        trust = seen
+    return np.array(chances)
+
+
+order = np.random.default_rng(0).permutation(len(y))
+steps = [one_at_a_time(j, 8, order) for j in (2, 3)]
+# Multiplying the one-at-a-time chances gives the evidence, in any order.
+assert np.allclose([s.prod() for s in steps], np.exp(log_record[2:, 3]))
+
+# Equal starting trust, so weights are track records scaled to add to 1.
+pair = softmax(log_record[2:, 3])
+over_models = pair @ chance[2:, 3]
+lead = pair[0] / pair[1]
+assert iris.target[hidden] == 1 and over_models > 0.5  # a versicolor: the average was wrong
+spread_weights = softmax(log_record[2])
+over_spreads = spread_weights @ chance[2]
+weight = softmax(log_record)
+row_total, column_total = weight.sum(1), weight.sum(0)
+row_average = (weight * chance).sum(1) / row_total
+column_average = (weight * chance).sum(0) / column_total
+over_all = (weight * chance).sum()
+assert np.allclose([row_average @ row_total, column_average @ column_total], over_all)
+
+# A hyperprior folds into one prior: blend the five bells, fit once, same answer.
+blended = logsumexp([log_prior(s) for s in spreads], axis=0)
+assert np.isclose(forecast(blended + log_curves[2], 2, iris.data[hidden, 2]), over_spreads)
 
 
 def show(v):
     return f"{float(v):.2f}"
+
+
+# Numbers typed into equations.
+assert [show(v) for v in (*pair, *chance[2:, 3], over_models)] == [
+    "0.90", "0.10", "0.92", "0.42", "0.87"
+]
 ```
 
-Our two forecasters are both logistic regressions, which turn a measurement into a chance:
-
-- One looks only at **petal length**. For flower 84 it says `{python} show(prediction[2, 2])`.
-- One looks only at **petal width**. It says `{python} show(prediction[3, 2])`.
-
-(Both use a setting called prior width, fixed at 4 for now. The next section explains it.)
-
-They disagree, so we need their track records. Show both models the 99 flowers one at a time. Each model states a chance, sees the true species, learns from it, and moves to the next flower. Multiply the chances it gave to the truth, just as for Ann and Bob.
-
-Petal length finishes with a track record `{python} f"{odds:.1f}"` times as good. That makes the weights `{python} show(pair[0])` and `{python} show(pair[1])`, and the average
-
-$$
-0.80 \times 0.89 + 0.20 \times 0.42 \approx 0.80.
-$$
-
-## Averaging over hyperparameters
-
-This time there is one model, petal length, with a setting we are unsure of.
-
-A Bayesian model starts with a guess about its own slope: how sharply the chance of virginica rises as petals get longer. The guess is a bell curve centred on zero, called a **prior**. Its width is our setting. A narrow curve expects a gentle slope and needs a lot of data to believe a steep one. A wide curve is open to steep slopes from the start.
-
-A number like this width, which describes the prior, is a **hyperparameter**. We don't know the best width, so we try five. Each one gives us a separate forecaster:
-
-| Prior width | Chance of virginica | Weight |
-|---|---|---|
-| 1 | `{python} show(prediction[2, 0])` | `{python} show(width_weight[0])` |
-| 2 | `{python} show(prediction[2, 1])` | `{python} show(width_weight[1])` |
-| 4 | `{python} show(prediction[2, 2])` | `{python} show(width_weight[2])` |
-| 8 | `{python} show(prediction[2, 3])` | `{python} show(width_weight[3])` |
-| 16 | `{python} show(prediction[2, 4])` | `{python} show(width_weight[4])` |
-| **Weighted average** | **`{python} show(over_hyper)`** | |
-
-: One model, five prior widths. Weights come from track records on the 99 flowers. {#tbl-widths}
-
-We used the same two steps. The first forecasters were different models and these are different settings, but the arithmetic never noticed.
-
-@fig-track shows the weights forming in both cases. Everyone starts equal. Each new flower moves weight toward whoever predicted it better. The big jumps are surprising flowers that one forecaster handled far better than another.
+Our two forecasters are logistic regressions: S-shaped curves that turn a measurement into a chance. The first uses petal length, the second petal width. We hid a flower that they disagree about.
 
 ```{python}
-#| label: fig-track
-#| fig-cap: "Weights as the 99 flowers arrive in a random order. Left: two models. Right: five prior widths for the petal length model. The path depends on the order; the end point does not."
-#| fig-alt: "Two line charts. Left, petal length and petal width start at 0.5 each, trade places along the way, and end near 0.80 and 0.20. Right, five prior widths start at 0.2 each; widths 8 and 16 end highest, width 4 lower, and widths 1 and 2 near zero."
-import matplotlib.pyplot as plt
-
-INK, MUTED = "#1F2430", "#5F6672"
-order = np.random.default_rng(1).permutation(len(y))
-a2, b2 = a[::2], b[:, ::2]  # a coarser grid is accurate enough here
-
-
-def running_evidence(j, s):
-    """Log evidence after 0, 1, ..., 99 flowers."""
-    log_post = -(a2**2) / (2 * 5**2) - b2**2 / (2 * s**2)
-    log_post = log_post - logsumexp(log_post)
-    out = [0.0]
-    for i in order:
-        log_post = log_post - np.logaddexp(0, (-1 if y[i] else 1) * (a2 + b2 * Z[i, j]))
-        out.append(logsumexp(log_post))
-    return np.array(out)
+#| label: fig-models
+#| code-summary: "Code: draw the two models"
+#| fig-cap: "Two models after learning from 99 flowers (the dots), virginica along the top and versicolor along the bottom. The diamond is each model's chance for the hidden flower."
+#| fig-alt: "Two S-shaped curves rising from 0 to 1. On the left, chance of virginica against petal length; the hidden flower at 5.1 cm gets 0.92. On the right, chance against petal width; the hidden flower at 1.6 cm gets 0.42."
+INK, MUTED, BLUE, ORANGE = "#1F2430", "#5F6672", "#2A66B8", "#C2571A"
+plt.rcParams.update({"figure.dpi": 140, "figure.facecolor": "white", "axes.facecolor": "white"})
+jitter = np.random.default_rng(0).uniform(-0.025, 0.025, len(y))
 
 
-by_width = np.array([running_evidence(2, s) for s in slope_sds])
-by_model = np.array([by_width[2], running_evidence(3, 4)])
-left_weights, right_weights = softmax(by_model, axis=0), softmax(by_width, axis=0)
-assert np.allclose(left_weights[:, -1], pair, atol=1e-3)
-assert np.allclose(right_weights[:, -1], width_weight, atol=1e-3)
-
-fig, axes = plt.subplots(1, 2, figsize=(8.4, 3.4), dpi=140, facecolor="white", sharey=True)
-panels = [
-    (left_weights, ["petal length", "petal width"], ["#2A66B8", "#C2571A"], "Two models"),
-    (right_weights, ["1", "2", "4", "8", "16"],
-     ["#A9C4E8", "#7FA8DC", "#4F86CC", "#2A66B8", "#123C78"], "Five prior widths"),
-]
-for ax, (lines, names, colors, title) in zip(axes, panels):
-    for line, name, color in zip(lines, names, colors):
-        ax.plot(line, color=color, lw=2)
-        if name not in ("1", "2"):
-            ax.text(101, line[-1], name if len(names) == 2 else f"width {name}", color=INK, va="center", fontsize=9)
-    if len(names) == 5:
-        ax.text(101, 0.005, "widths 1, 2", color=INK, va="center", fontsize=9)
-    ax.set_title(title, loc="left", fontsize=10, color=INK)
-    ax.set(xlim=(0, 99), ylim=(-0.02, 1.02))
-    ax.set_xlabel("Flowers seen", color=MUTED)
+def bare(ax, xlabel):
+    ax.set(ylim=(-0.08, 1.08), yticks=[0, 0.5, 1])
+    ax.set_xlabel(xlabel, color=MUTED)
     ax.tick_params(colors=MUTED, length=0)
     ax.grid(axis="y", color="#E6E8ED", lw=0.8)
     ax.set_axisbelow(True)
     ax.spines[["top", "right", "left"]].set_visible(False)
-axes[0].set_ylabel("Weight", color=MUTED)
+
+
+fig, axes = plt.subplots(1, 2, figsize=(8.4, 3.3), sharey=True)
+for ax, j, name in zip(axes, (2, 3), ("Petal length", "Petal width")):
+    cm = np.linspace(iris.data[50:, j].min() - 0.1, iris.data[50:, j].max() + 0.1, 90)
+    bare(ax, f"{name} (cm)")
+    ax.scatter(iris.data[train, j], y + jitter, s=12, color=MUTED, alpha=0.35, lw=0)
+    ax.plot(cm, [forecast(log_trust[j, 8], j, v) for v in cm], color=BLUE, lw=2)
+    at = iris.data[hidden, j]
+    ax.axvline(at, color=ORANGE, lw=1, ls="--")
+    ax.plot(at, chance[j, 3], "D", color=ORANGE, ms=8, mec="white")
+    ax.annotate(show(chance[j, 3]), (at, chance[j, 3]), (10, -12), textcoords="offset points",
+                color=INK, fontsize=11, weight="bold")
+    ax.set_title(f"{name} model", loc="left", fontsize=10, color=INK)
+axes[0].set_ylabel("Chance of virginica", color=MUTED)
 fig.tight_layout(w_pad=2)
 plt.show()
 ```
 
-## Averaging over both
+A fair track record needs flowers the model has not seen. So start both again from nothing, and show them the 99 flowers one at a time. Each model gives its chance before the species is revealed, then sees the answer and adjusts its curve.
 
-Nothing stops us from being unsure of both at once. Take all four measurements and all five widths, and you have 20 forecasters. @fig-grid puts them in a grid.
+| | 1st flower | 2nd flower | 3rd flower | … | All 99 multiplied |
+|---|---|---|---|---|---|
+| Petal length | `{python} show(steps[0][0])` | `{python} show(steps[0][1])` | `{python} show(steps[0][2])` | … | `{python} show(steps[0].prod() * 1e9)` in a billion |
+| Petal width | `{python} show(steps[1][0])` | `{python} show(steps[1][1])` | `{python} show(steps[1][2])` | … | `{python} show(steps[1].prod() * 1e9)` in a billion |
+
+: The chance each model gave to the true species, just before seeing it. {#tbl-steps}
+
+Both start at 0.50, since they know nothing yet. The products are tiny, but only their ratio matters: petal length's track record is `{python} f"{lead:.0f}"` times petal width's. With equal starting trust, the weights are 0.90 and 0.10, and the average is
+
+$$
+0.90 \times 0.92 + 0.10 \times 0.42 = 0.87.
+$$
+
+The hidden flower is in fact a versicolor, so petal length was wrong. The average was wrong too, but less sure: 0.87 instead of 0.92.
+
+## Unsure of the hyperparameter
+
+An ordinary logistic regression keeps one best curve. Ours are Bayesian: they keep every curve, trust some more than others, and @fig-models shows the average. The starting trust is called the **prior**. Here it is a bell centred on zero steepness, so gentle curves get more trust than steep ones.
+
+How spread out should the bell be? A tight bell gives steep curves almost no trust, and a spread-out one lets them in. The spread (its standard deviation) is a **hyperparameter**: a number that describes a prior. Tuning the penalty on a logistic regression is tuning this spread: a stronger penalty is a tighter prior.
+
+We used a spread of 8. The usual habit is to try several, say 1, 2, 4, 8 and 16, and keep the best. The Bayesian habit is to treat each spread as a forecaster, with its own track record.
+
+```{python}
+#| label: fig-spreads
+#| code-summary: "Code: draw the five spreads"
+#| fig-cap: "The petal length model with five prior spreads. Tight priors give gentle curves, spread-out priors steep ones. The dashed line is the hidden flower."
+#| fig-alt: "Five S-shaped curves of chance of virginica against petal length. The curve for spread 1 is the gentlest and the curve for spread 16 the steepest. At the hidden flower, 5.1 cm, they range from 0.74 to 0.93."
+fig, ax = plt.subplots(figsize=(7, 3.3))
+bare(ax, "Petal length (cm)")
+cm = np.linspace(3.4, 6.4, 90)
+for s, color in zip(spreads, ["#A9C4E8", "#7FA8DC", "#4F86CC", "#2A66B8", "#123C78"]):
+    ax.plot(cm, [forecast(log_trust[2, s], 2, v) for v in cm], color=color, lw=2, label=s)
+ax.axvline(iris.data[hidden, 2], color=ORANGE, lw=1, ls="--")
+ax.set_ylabel("Chance of virginica", color=MUTED)
+legend = ax.legend(title="Prior spread", frameon=False, loc="center right", labelcolor=INK)
+legend.get_title().set_color(MUTED)
+fig.tight_layout()
+plt.show()
+```
+
+| Prior spread | Track record, in a billion | Weight | Chance of virginica |
+|---|---|---|---|
+| 1 | `{python} show(np.exp(log_record[2, 0]) * 1e9)` | `{python} show(spread_weights[0])` | `{python} show(chance[2, 0])` |
+| 2 | `{python} show(np.exp(log_record[2, 1]) * 1e9)` | `{python} show(spread_weights[1])` | `{python} show(chance[2, 1])` |
+| 4 | `{python} show(np.exp(log_record[2, 2]) * 1e9)` | `{python} show(spread_weights[2])` | `{python} show(chance[2, 2])` |
+| 8 | `{python} show(np.exp(log_record[2, 3]) * 1e9)` | `{python} show(spread_weights[3])` | `{python} show(chance[2, 3])` |
+| 16 | `{python} show(np.exp(log_record[2, 4]) * 1e9)` | `{python} show(spread_weights[4])` | `{python} show(chance[2, 4])` |
+
+: The petal length model with five prior spreads, given equal starting trust. {#tbl-spreads}
+
+The same two steps, weigh and average, give `{python} show(over_spreads)`. The rule never asks whether the forecasters are different models or one model with different hyperparameters. It needs only their starting trust, track records and forecasts.
+
+## Unsure of both
+
+Four measurements times five prior spreads makes 20 forecasters, all given equal starting trust.
 
 ```{python}
 #| label: fig-grid
-#| fig-cap: "Twenty forecasters for flower 84. The large number is the chance of virginica. The small number, and the shading, is that forecaster's weight. The outer row and column are weighted averages."
-#| fig-alt: "A four by five grid of models against slope prior standard deviations. Petal length cells with wide priors hold most of the weight and predict about 0.9; petal width cells predict about 0.42. Sepal cells hold almost none."
-from matplotlib.colors import LinearSegmentedColormap
-
-weight = softmax(log_evidence)
-blues = LinearSegmentedColormap.from_list("blues", ["#F1F5FB", "#2A66B8"])
-fig, ax = plt.subplots(figsize=(8, 4.2), dpi=140, facecolor="white")
+#| code-summary: "Code: draw the grid"
+#| fig-cap: "Large numbers are chances that the hidden flower is virginica, small numbers are weights. The outer row and column show averages and total weights, worked out before rounding."
+#| fig-alt: "A four by five grid of models against prior spreads. Petal length cells with spreads of 4, 8 and 16 hold most of the weight and say about 0.9; petal width cells say about 0.42. Sepal cells hold almost no weight. The average of all 20 is 0.86."
+blues = LinearSegmentedColormap.from_list("blues", ["#F1F5FB", BLUE])
+fig, ax = plt.subplots(figsize=(8, 4.4))
 ax.pcolormesh(np.arange(6), np.arange(5), weight, cmap=blues, edgecolor="white", linewidth=2)
+
+
+def cell(x, top, value, share, ink=INK, bold="normal"):
+    """A chance with its weight beneath."""
+    small = "<0.1%" if share < 0.001 else "100%" if share > 0.9999 else f"{share:.1%}"
+    ax.text(x, top + 0.42, show(value), color=ink, fontsize=12, weight=bold, ha="center", va="center")
+    ax.text(x, top + 0.74, small, color=ink, fontsize=8, ha="center", va="center")
+
+
 for j in range(4):
     for k in range(5):
-        ink = "white" if weight[j, k] > 0.25 else INK
-        w = weight[j, k]
-        share = "<0.1%" if w < 0.001 else f"{w:.1%}"
-        ax.text(k + 0.5, j + 0.42, show(prediction[j, k]), ha="center", va="center", color=ink, fontsize=12)
-        ax.text(k + 0.5, j + 0.74, share, ha="center", va="center", color=ink, fontsize=8)
-    ax.text(5.55, j + 0.5, show(rows[j]), ha="center", va="center", color=INK, fontsize=12)
+        cell(k + 0.5, j, chance[j, k], weight[j, k], "white" if weight[j, k] > 0.25 else INK)
+    cell(5.6, j, row_average[j], row_total[j])
 for k in range(5):
-    ax.text(k + 0.5, 4.4, show(cols[k]), ha="center", va="center", color=INK, fontsize=12)
-ax.text(5.55, 4.4, show(over_all), ha="center", va="center", color=INK, fontsize=14, weight="bold")
-ax.text(5.55, -0.22, "average", ha="center", va="center", color=MUTED, fontsize=9)
-ax.set(xlim=(0, 6.1), ylim=(4.8, -0.4))
-ax.set_xticks(np.arange(5) + 0.5, slope_sds)
-ax.set_yticks([0.5, 1.5, 2.5, 3.5, 4.4], [*models, "average"])
+    cell(k + 0.5, 4.05, column_average[k], column_total[k])
+cell(5.6, 4.05, over_all, 1, bold="bold")
+ax.set(xlim=(0, 6.15), ylim=(5, 0))
+ax.set_xticks([0.5, 1.5, 2.5, 3.5, 4.5, 5.6], [*spreads, "average"])
+ax.set_yticks([0.5, 1.5, 2.5, 3.5, 4.55], [*models, "average"])
 ax.xaxis.tick_top()
 ax.xaxis.set_label_position("top")
-ax.set_xlabel("Hyperparameter: width of the slope's prior (standard deviation)", color=MUTED, x=0.41)
+ax.set_xlabel("Hyperparameter: prior spread", color=MUTED, x=0.41, labelpad=8)
 ax.set_ylabel("Model", color=MUTED)
 ax.tick_params(length=0, colors=INK)
 ax.spines[:].set_visible(False)
@@ -240,82 +276,71 @@ fig.tight_layout()
 plt.show()
 ```
 
-- **Stay in one row** and you average over hyperparameters.
-- **Stay in one column** and you average over models.
-- **Use every cell** and you average over both, which gives `{python} show(over_all)`.
+- **Along a row**, you average over the hyperparameter. Scale the row's weights to add to 1, and petal length gives `{python} show(row_average[2])`, as before.
+- **Down a column**, you average over models. Spread 8 gives `{python} show(column_average[3])`, as before, because the sepal models earn almost no weight.
+- **Over all 20 cells**, you average over both and get `{python} show(over_all)`. Rows first or columns first, the answer is the same.
 
-A row and a column give different numbers because they hold different forecasters. For the full grid, order doesn't matter: averaging the row averages, by the weight in each row, also gives `{python} show(rows_first)`.
+## One rule, three names
 
-Flower 84 is in fact a versicolor, so `{python} show(over_all)` leans the wrong way. The petal is unusually long for its species. Averaging uses what the forecasters know, and cannot fix what they all miss.
+The rule was already at work inside each model. A Bayesian model is unsure which curve is right, so each curve is a forecaster. The prior is its starting trust, and the chances it gives the 99 true species, multiplied, are its track record.
 
-## The rule in symbols
+Going Bayesian means using this rule for whatever you are unsure of. Only the names change:
 
-Call a forecaster $h$, the past data $D$, the new measurement $x$ and its label $y$. The two steps become
+| You are unsure of | Starting trust | Track record | Averaging |
+|---|---|---|---|
+| The curve | prior | likelihood | ordinary Bayesian inference |
+| The prior's spread | hyperprior | evidence | hierarchical Bayes |
+| The model | prior over models | evidence | Bayesian model averaging |
+
+: What the parts of the rule are called at each level. Evidence is also called marginal likelihood. {#tbl-names}
+
+A **hyperprior** is starting trust in each value of a hyperparameter. We used one when we trusted the five spreads equally. Most hyperpriors cover every possible spread, so the adding up becomes an integral.
+
+The names overlap. Count each spread as a model of its own, and hierarchical Bayes is Bayesian model averaging too.
+
+In symbols, for a forecaster $h$, past data $D$ and a new measurement $x$ with label $y$:
 
 $$
-\underbrace{p(h \mid D)}_{\text{weight}} \propto \underbrace{p(h)}_{\text{starting trust}} \times \underbrace{p(D \mid h)}_{\text{track record}},
+\begin{aligned}
+\text{Weigh (Bayes' rule):} \quad & \underbrace{p(h \mid D)}_{\text{weight}} \quad \underbrace{\propto}_{\text{scaled to add to 1}} \quad \underbrace{p(h)}_{\text{starting trust}} \times \underbrace{p(D \mid h)}_{\text{track record}} \\[1em]
+\text{Average:} \quad & \underbrace{p(y \mid x, D)}_{\text{your forecast}} = \sum_h \underbrace{p(h \mid D)}_{\text{weight}} \times \underbrace{p(y \mid x, h, D)}_{\text{its forecast}}
+\end{aligned}
 $$
-
-$$
-p(y \mid x, D) = \sum_h \underbrace{p(h \mid D)}_{\text{weight}} \times \underbrace{p(y \mid x, h, D)}_{\text{forecast}}.
-$$
-
-The usual name for the track record is the **evidence**, or marginal likelihood. The letter $h$ can stand for a model, a hyperparameter value, or one of each.
-
-## Where hyperpriors fit
-
-A **hyperprior** is your starting trust in each value of a hyperparameter. It sounds like an extra layer, but we have already used one: we trusted all five widths equally.
-
-In practice, people usually spread that trust over every possible width, not just five. There are then infinitely many forecasters, so the sum becomes an integral. The idea is unchanged. A model with a hyperprior *is* a Bayesian average over models, one for each width.
-
-```{python}
-#| label: blended-prior
-# Petal length again: blend the five slope priors into one, then fit a single model.
-log_lik = sum(-np.logaddexp(0, (-1 if t else 1) * (a + b * v)) for v, t in zip(Z[:, 2], y))
-priors = [-(a**2) / (2 * 5**2) - b**2 / (2 * s**2) for s in slope_sds]
-blended = logsumexp([p - logsumexp(p) - np.log(5) for p in priors], axis=0)
-one_model = (softmax(blended + log_lik) * expit(a + b * z[2])).sum()
-assert np.isclose(one_model, over_hyper)
-```
-
-You can check this from the other side. Average the five bell curves into one prior and fit petal length once. The answer is `{python} show(one_model)`, the same as in @tbl-widths.
 
 ## Ensembles and blending
 
-People often train one model at several settings and average the results. Is that Bayesian model averaging? It depends on the weights:
+A common recipe trains one model at several hyperparameter settings and averages the predictions. Is that Bayesian model averaging too? Only if the weights are Bayesian, and usually they are not:
 
-- **Bayesian averaging** sets weights by starting trust times track record.
-- **A simple ensemble** gives everyone an equal say.
-- **Stacking** tries out mixtures and keeps the one that best predicts data the models were not trained on.
-- **Blending** is stacking with one held-out set in place of repeated splits.
+- **Bayesian averaging** scores each forecaster alone, and asks how likely it is to be the right one.
+- A **[simple ensemble](https://scikit-learn.org/stable/modules/ensemble.html#weighted-average-probabilities-soft-voting)** scores nobody. Everyone gets an equal share.
+- **[Stacking](https://arxiv.org/abs/1704.02030)** scores mixtures. It keeps the mix that best predicts data held back from training, over several splits.
+- **[Blending](https://web.archive.org/web/20210126111120/https://mlwave.com/kaggle-ensembling-guide/)** is stacking with one held-back set.
 
-All four average predictions. Only the first is Bayesian model averaging.
+The weights are the test, even for settings that describe no prior, such as a learning rate.
 
-Some settings can't have a Bayesian weight at all. A learning rate says how to search for a good fit. It makes no claim about flowers, so it normally has no track record of its own. Averaging over learning rates gives you an ensemble.
+## When the weights matter: MNIST
 
-## When the weights matter
+Bayesian weights assume that one model on the list is right, and with enough data they usually bet on one. Track records multiply, so small leads grow. Give the truth 0.505 each time against a rival's 0.500, and after 1,600 images you are 8 million times ahead. Betting on one is a problem when every model is missing something.
 
-Bayesian weights ask, "Which *one* of these forecasters is right?" As data piles up, they usually settle on one. That is a problem if every forecaster is missing something.
-
-To see it, we build forecasters with blind spots. MNIST is a collection of digits handwritten by US census staff and students, gathered to test digit readers. We ask whether an image is a 4 or a 9, but each model sees only half of it: top, bottom, left or right. With five prior widths, that is 20 forecasters again. They learn from 1,600 images and are scored on 1,991 new ones. Their track records are approximated here (Laplace's method).
+The MNIST digits, written by US census workers and students, were collected to test machines that read handwriting. We ask whether a digit is a 4 or a 9, but let each model see only half the image.
 
 ```{python}
-#| label: mnist
+#| label: fig-halves
+#| code-summary: "Code: train and combine the MNIST models"
+#| fig-cap: "A 4 and a 9, as each model sees them."
+#| fig-alt: "A handwritten 4 and 9, each shown four times with only the top, bottom, left or right half visible. The two bottom halves look alike; the two top halves differ."
 digits = np.load("data/mnist_4_9.npz")
 X_train, X_test = (digits[k].reshape(-1, 196) / 255 for k in ("X_train", "X_test"))
 nine, nine_test = digits["y_train"], digits["y_test"]
 pixel = np.arange(196).reshape(14, 14)
-views = {
-    "top": pixel[:7], "bottom": pixel[7:], "left": pixel[:, :7], "right": pixel[:, 7:],
-    "whole": pixel,
-}
-weight_sds = [0.25, 0.5, 1, 2, 4]
+halves = {"top": pixel[:7], "bottom": pixel[7:], "left": pixel[:, :7], "right": pixel[:, 7:]}
+pixel_spreads = [0.25, 0.5, 1, 2, 4]
 
 
-def laplace_logistic(X, y, X_new, s):
-    """Approximate log evidence, and chance of a nine for each new image."""
+def laplace_logistic(X, y, X_new, spread):
+    """Approximate log track record, and the chance of a nine for each new image."""
     A, N = (np.c_[np.ones(len(M)), M - X.mean(0)] for M in (X, X_new))
-    precision = np.r_[1 / 5**2, np.full(X.shape[1], 1 / s**2)]
+    precision = np.r_[1 / 5**2, np.full(X.shape[1], 1 / spread**2)]
     w = np.zeros(A.shape[1])
 
     def loss(w):
@@ -339,65 +364,108 @@ def laplace_logistic(X, y, X_new, s):
     return log_ev, expit(N @ w / np.sqrt(1 + np.pi * var / 8))
 
 
-def compare(names, n):
-    """Weights per view and test-set chances, for the three ways to combine."""
-    X, y = X_train[:n], nine[:n]
-    grid = [(views[v].ravel(), s) for v in names for s in weight_sds]
+def compare(views, run):
+    """Weight on each view, and test scores, for three ways to combine the models."""
+    rows = slice(1600 * run, 1600 * (run + 1))
+    X, y = X_train[rows], nine[rows]
+    grid = [(v.ravel(), s) for v in views.values() for s in pixel_spreads]
     fits = [laplace_logistic(X[:, v], y, X_test[:, v], s) for v, s in grid]
-    log_ev, pred = np.array([f[0] for f in fits]), np.array([f[1] for f in fits])
-    held_out, fold = np.zeros((len(grid), n)), np.arange(n) % 5
+    held_back, fold = np.zeros((len(grid), len(y))), np.arange(len(y)) % 5
     for i, (v, s) in enumerate(grid):
         for k in range(5):
-            tr, te = fold != k, fold == k
-            p = laplace_logistic(X[tr][:, v], y[tr], X[te][:, v], s)[1]
-            held_out[i, te] = np.where(y[te], p, 1 - p)
+            fit, rest = fold != k, fold == k
+            p = laplace_logistic(X[fit][:, v], y[fit], X[rest][:, v], s)[1]
+            held_back[i, rest] = np.where(y[rest], p, 1 - p)
     equal = np.full(len(grid), 1 / len(grid))
     stacked = equal.copy()
-    for _ in range(5000):  # EM for the mixture weights
-        stacked = stacked * (held_out / (stacked @ held_out)).mean(1)
+    for _ in range(5000):  # EM for the mix that best predicts the held-back folds
+        stacked = stacked * (held_back / (stacked @ held_back)).mean(1)
     out = {}
-    for name, w in {"equal": equal, "bayes": softmax(log_ev), "stack": stacked}.items():
-        p = w @ pred
+    for name, share in {
+        "equal": equal, "bayes": softmax([f[0] for f in fits]), "stack": stacked
+    }.items():
+        p = share @ np.array([f[1] for f in fits])
+        truth = np.where(nine_test, p, 1 - p)
         out[name] = {
-            "weights": w.reshape(-1, 5).sum(1),
-            "loss": f"{-np.log(np.where(nine_test, p, 1 - p)).mean():.3f}",
-            "error": f"{((p > 0.5) != nine_test).mean():.1%}",
+            "views": share.reshape(-1, 5).sum(1),
+            "log loss": -np.log(truth).mean(),
+            "mistakes": (truth < 0.5).mean(),
+            "sure": np.maximum(p, 1 - p).mean(),
         }
     return out
 
 
-halves = ["top", "bottom", "left", "right"]
-many, with_whole = compare(halves, 1600), compare(list(views), 1600)
+runs = [compare(halves, r) for r in range(7)]
+whole = [compare({**halves, "whole": pixel}, r) for r in range(7)]
 
-# The claims the text makes.
-assert many["bayes"]["weights"][0] > 0.999
-top, bottom, left, right = many["stack"]["weights"]
-assert min(top, right) > 0.4 and 0.05 < left < 0.15 and bottom < 0.01
-assert min(with_whole[m]["weights"][4] for m in ("bayes", "stack")) > 0.99
+
+def score(method, key, results=runs):
+    return np.array([r[method][key] for r in results])
+
+
+def mistakes(method):
+    return f"{score(method, 'mistakes').mean():.1%}"
+
+
+# The claims the text makes about the seven runs.
+top, bottom, left, right = range(4)
+picked = score("bayes", "views").argmax(1)
+assert score("bayes", "views").max(1).min() > 0.999
+assert [(picked == h).sum() for h in range(4)] == [3, 0, 0, 4]
+assert (score("stack", "views")[:, [top, right]].sum(1) > 0.8).all()
+assert (score("equal", "mistakes") < score("stack", "mistakes")).all()
+assert (score("stack", "mistakes") < score("bayes", "mistakes")).all()
+assert (score("stack", "log loss") < score("bayes", "log loss")).all()
+assert (score("bayes", "log loss") < score("equal", "log loss")).all()
+assert (score("equal", "sure") < score("stack", "sure")).all()
+assert (score("equal", "sure") < score("bayes", "sure")).all()
+assert score("bayes", "views", whole)[:, 4].min() > 0.999
+for method in ("equal", "bayes", "stack"):
+    assert f"{score(method, 'mistakes', whole).mean():.0%}" == "4%"
+assert round((0.505 / 0.500) ** 1600 / 1e6) == 8
+
+fig, axes = plt.subplots(2, 4, figsize=(6.4, 3.4))
+for row, label in zip(axes, (False, True)):
+    image = X_train[np.flatnonzero(nine == label)[0]]
+    for ax, (name, view) in zip(row, halves.items()):
+        shown = np.full(196, np.nan)
+        shown[view.ravel()] = image[view.ravel()]
+        ax.set_facecolor("#E6E8ED")
+        ax.imshow(shown.reshape(14, 14), cmap="gray_r", vmin=0, vmax=1)
+        ax.set(xticks=[], yticks=[])
+        ax.spines[:].set_visible(False)
+        if not label:
+            ax.set_title(name, fontsize=10, color=INK)
+fig.tight_layout()
+plt.show()
 ```
 
-| Method | Which halves it listens to | Log loss | Wrong labels |
-|---|---|---|---|
-| Simple ensemble | all four equally | `{python} many["equal"]["loss"]` | `{python} many["equal"]["error"]` |
-| Bayesian averaging | top only | `{python} many["bayes"]["loss"]` | `{python} many["bayes"]["error"]` |
-| Stacking | top and right, a little left | `{python} many["stack"]["loss"]` | `{python} many["stack"]["error"]` |
+Four halves and five prior spreads make 20 Bayesian logistic regressions,[^fine] which we combine in three ways. They learn from 1,600 images and are tested on 1,991 new ones. We repeat this seven times, with fresh training images.
 
-: Scores on new images; lower is better. Log loss measures how good the stated chances are. {#tbl-mnist}
+| Method | Which halves it trusts | Mistakes |
+|---|---|---|
+| Simple ensemble | all four equally | `{python} mistakes("equal")` |
+| Stacking | mostly top and right | `{python} mistakes("stack")` |
+| Bayesian averaging | only one | `{python} mistakes("bayes")` |
 
-Bayesian averaging settled on one half and ignored the others. Stacking noticed that different halves catch different mistakes, and gave better chances. Equal shares got the most labels right, though their chances were the poorest.
+: Share of new digits labelled wrongly, averaged over seven runs. {#tbl-mnist}
 
-Now add models that see the whole digit. Bayesian averaging and stacking both give them nearly all the weight, and the disagreement disappears.
+Bayesian averaging trusted only the top half in three runs, and only the right half in the other four. It was certain every time, and made the most mistakes every time. Stacking beat it in every run, on mistakes and on the chance given to the truth. The simple ensemble was right most often but least sure, so it gave the truth the least chance.
 
-So average over models, over hyperparameters, or over both: it is one rule. Use Bayesian weights when you believe one of your candidates is about right. Use stacking when you suspect they are all partly wrong.
+[^fine]: Their track records are close approximations (Laplace's method).
 
-Models. Are. Hyperparameters. Weigh. Everything. Average. Once. Blending. Changes. Weights.
+Now add models that see the whole digit. Bayesian averaging trusts only those, and all three methods get about 4% wrong. So Bayesian averaging does well when one model on the list has the full picture. When every model is missing something, stack or blend them.
+
+Weigh. Forecasters. Then. Average. Curves. Spreads. Models. One. Rule.
 
 ## References
 
-- Fisher, R. A. (1936). The use of multiple measurements in taxonomic problems. *Annals of Eugenics*, 7(2), 179–188. [doi:10.1111/j.1469-1809.1936.tb02137.x](https://doi.org/10.1111/j.1469-1809.1936.tb02137.x). Data: [UCI Iris](https://archive.ics.uci.edu/dataset/53/iris).
+- Anderson, E. (1936). The species problem in Iris. *Annals of the Missouri Botanical Garden*, 23(3), 457–509. [doi:10.2307/2394164](https://doi.org/10.2307/2394164)
+- Fisher, R. A. (1936). The use of multiple measurements in taxonomic problems. *Annals of Eugenics*, 7(2), 179–188. [doi:10.1111/j.1469-1809.1936.tb02137.x](https://doi.org/10.1111/j.1469-1809.1936.tb02137.x). Published Anderson's measurements; data at [UCI Iris](https://archive.ics.uci.edu/dataset/53/iris).
 - Hoeting, J. A., Madigan, D., Raftery, A. E., & Volinsky, C. T. (1999). Bayesian model averaging: a tutorial. *Statistical Science*, 14(4), 382–417. [doi:10.1214/ss/1009212519](https://doi.org/10.1214/ss/1009212519)
 - LeCun, Y., Bottou, L., Bengio, Y., & Haffner, P. (1998). Gradient-based learning applied to document recognition. *Proceedings of the IEEE*, 86(11), 2278–2324. [doi:10.1109/5.726791](https://doi.org/10.1109/5.726791). Data: [MNIST on OpenML](https://www.openml.org/d/554).
-- Minka, T. P. (2000). [Bayesian model averaging is not model combination](https://tminka.github.io/papers/minka-bma-isnt-mc.pdf).
+- Minka, T. P. (2000, revised 2002). [Bayesian model averaging is not model combination](https://tminka.github.io/papers/minka-bma-isnt-mc.pdf). On why Bayesian weights assume that one model is right.
+- van Veen, H. J., Le Nguyen The Dat, & Segnini, A. (2015). [Kaggle ensembling guide](https://web.archive.org/web/20210126111120/https://mlwave.com/kaggle-ensembling-guide/) (archived). On stacking and blending.
 - scikit-learn. [Ensembles: gradient boosting, random forests, bagging, voting, stacking](https://scikit-learn.org/stable/modules/ensemble.html).
 - Wolpert, D. H. (1992). Stacked generalization. *Neural Networks*, 5(2), 241–259. [doi:10.1016/S0893-6080(05)80023-1](https://doi.org/10.1016/S0893-6080%2805%2980023-1)
 - Yao, Y., Vehtari, A., Simpson, D., & Gelman, A. (2018). Using stacking to average Bayesian predictive distributions. *Bayesian Analysis*, 13(3), 917–1007. [doi:10.1214/17-BA1091](https://doi.org/10.1214/17-BA1091)
