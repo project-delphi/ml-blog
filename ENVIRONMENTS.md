@@ -691,7 +691,9 @@ For the figures and the fitted listing image, run these commands before renderin
 
 After `make serve`, run `node posts/world-models-series/src/check-labs.cjs` with
 Playwright and Chromium installed. Pass the site base URL as the first argument
-when using a different port. The checks cover all eleven experiments, both
-hidden openings, the fitted memory trace, maths, links, images, phone widths
-and both themes. If the neuron training changes, update the rounded checkpoints
+when using a different port. The checks cover all thirteen experiments,
+including the prediction prompts, reward
+updates, simulated trips, policy training, hidden openings and memory readout.
+They also check maths, links, figures and phone layouts in both themes.
+If the neuron training changes, update the rounded checkpoints
 in `widgets.js` and the expected values in the browser checks together.

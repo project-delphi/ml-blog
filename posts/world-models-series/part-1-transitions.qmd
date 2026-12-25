@@ -8,7 +8,8 @@ categories: [machine-learning, world-models, deep-learning]
 image: "./moves.png"
 jupyter: world-models-series-blog
 format: html
-code-fold: false
+css: post.css
+code-fold: true
 toc: true
 number-sections: true
 resources: [widgets.js]
@@ -27,6 +28,7 @@ Number the squares from $(1,1)$ at the top left. The robot knows its **state** $
 A blocked move leaves the robot in place. We can collect training examples by placing the robot on every square and trying all four actions, resetting it before every trial.
 
 ```{python}
+#| code-summary: "Build the transition table"
 from itertools import product
 
 moves = dict(U=(0, -1), D=(0, 1), L=(-1, 0), R=(1, 0))
@@ -53,7 +55,17 @@ The **transition table** $M(s,a)$ now answers a question without another visit t
 
 Start at $(4,3)$ and aim for $(5,4)$. Give the model four letters, one move at a time. Its answer to the first query becomes the input to the second.
 
+The table still has its opening in row 2. We move the opening to row 5 in the building. Try to identify which action the table will get wrong on the lower route. U, D and R stand for up, down and right.
+
+::: {#wm-moves}
+:::
+
+```{=html}
+<script src="widgets.js"></script>
+```
+
 ```{python}
+#| code-summary: "Trace both routes in two buildings"
 def trace(step, actions):
     path = [(4, 3)]
     for a in actions:
@@ -65,16 +77,9 @@ for route in ["URDD", "DDRU"]:
     print("real", trace(lambda s, a: observe(s, a, 5), route))
 ```
 
-We have moved the opening to row 5 for the physical test. During the upper route the robot tries to turn right in row 2 and stays at $(4,2)$. Both remaining commands move it down on the wrong side of the wall.
+On the upper route the robot tries to turn right in row 2 and stays at $(4,2)$. Both remaining commands move it down on the wrong side of the wall.
 
-::: {#wm-moves}
-:::
-
-```{=html}
-<script src="widgets.js"></script>
-```
-
-Select the lower route. The first two predictions agree with the test. On move three the model predicts a collision and the robot crosses. A planner using this table would reject a route that works.
+Select **Lower** and replay the four moves. The first two predictions agree with the test. On move three the model predicts a collision and the robot crosses. A planner using this table would reject a route that works.
 
 ## A Dyna update
 
@@ -88,9 +93,15 @@ $$
 Q(s,a)\leftarrow r+0.9\max_b Q(M(s,a),b).
 $$
 
-Suppose the last move has already earned 1 in the original building. We can pass that information back up the upper route using three model queries.
+Suppose the last move has already earned 1 in the original building. We know the value of moving down at $(5,3)$. All other entries start at zero. How many simulated updates does it take for the first move to get credit?
+
+::: {#wm-backup}
+:::
+
+Select **Next update** three times. The highlighted entry takes its value from the square the model says we will reach. Now select **Blocked** to replay those updates with one corrected observation. The upper crossing leads back to $(4,2)$, where every action still has value zero. The last reward can no longer reach the start through this route.
 
 ```{python}
+#| code-summary: "Propagate the reward backwards"
 from collections import defaultdict
 
 path = trace(lambda s, a: model[s, a], "URDD")
@@ -103,7 +114,7 @@ for s, a in reversed(list(zip(path[:3], "URD"))):
 assert round(Q[(4, 3), "U"], 3) == 0.729
 ```
 
-The estimate at the start rises from 0 to $0.9^3=0.729$. The update at $(4,2)$ used the stale crossing. Its error reaches a square where the robot has yet to touch the wall.
+With the old table, the estimate at the start rises from 0 to $0.9^3=0.729$. The update at $(4,2)$ used the stale crossing. Its error reaches a square where the robot has yet to touch the wall.
 
 ### Limits of the calculation
 
