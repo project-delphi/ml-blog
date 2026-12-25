@@ -1,6 +1,6 @@
 // The model of the lab on the page "Count the Heads". No drawing here, so that node can check it.
 //
-// You stake as Kelly would on a coin that lands heads with chance g: at even money that is 2p - 1.
+// You stake as Kelly would on a coin that lands heads with chance g: at even money that is 2g - 1.
 // Beside you bets the learner of Part 5.3, who guesses the chance of a head as (h + 1)/(n + 2) after
 // h heads in n tosses, and stakes as Kelly would if the guess were right. After h heads in n tosses,
 // in any order, the learner holds
@@ -99,7 +99,7 @@ export function oneLook(n, p, rule) {
   return sum;
 }
 
-// The games of the picture. Game g has its own stream of luck, and a toss is a head when its number is
+// The games of the picture. Each game has its own stream of luck, and a toss is a head when its number is
 // below p. So a change of what you believe keeps the tosses, and a higher p turns tails into heads.
 // For each game: the count of heads after every toss, and the first toss at which each rule stops it
 // (0 if it never does).

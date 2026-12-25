@@ -112,9 +112,9 @@ export function headsLab({ g = 0.6, p = 0.6, bar = 20, view = "lead", toss = 100
   });
   frame.controls.append(gT.root, pT.root, bT.root, vT.root, WK.el("div", { class: "fg-heads-buttons" }, fresh, first), nS.root);
 
-  const caption = WK.el("g", { class: "fg-heads-caption" });
+  const caption = WK.el("p", { class: "fg-heads-caption" });
   const chart = WK.svg(W, H, { "aria-label": "A hundred games, toss by toss, and the tosses at which the rule stops them" });
-  const yours = WK.el("g", { class: "fg-heads-yours" });
+  const yours = WK.el("p", { class: "fg-heads-yours" });
   frame.body.append(caption, chart);
   const tile = (label) => {
     const s = WK.stat({ label, value: "–", hint: " " });
@@ -153,7 +153,7 @@ export function headsLab({ g = 0.6, p = 0.6, bar = 20, view = "lead", toss = 100
         : `You stake ${Math.round(100 * stake)}% as if the coin landed heads ${Math.round(100 * g)}% of the time, and it lands heads ${Math.round(100 * p)}% of the time.`,
       view === "lead"
         ? `The picture draws the learner's money over yours, on a log scale. The dashed line is the bar, ${times(bar)} your money.`
-        : `The picture draws how far the count of heads is from the middle np, in standard deviations of the coin that you believe in. The dashed lines are ${SDS} standard deviations above and below.`,
+        : `The picture draws how far the count of heads is from the count that you expect, in standard deviations of the coin that you believe in. The dashed lines are ${SDS} standard deviations above and below.`,
     ];
     caption.textContent = parts.join(" ");
 
@@ -179,8 +179,8 @@ export function headsLab({ g = 0.6, p = 0.6, bar = 20, view = "lead", toss = 100
     yours.append(
       WK.el("b", { text: `Your game after toss ${toss.toLocaleString("en-US")}: ${h.toLocaleString("en-US")} heads. ` }),
       `On the coin that you believe in, exactly ${h.toLocaleString("en-US")} heads in ${toss.toLocaleString("en-US")} tosses has the chance ${small(chance)}. Times ${(toss + 1).toLocaleString("en-US")}, that is ${small2((toss + 1) * chance)}. So the learner holds `,
-      WK.el("b", { text: fmtLeadOf(lead) }),
-      ` your money. The count is ${Math.abs(off).toFixed(2)} standard deviations ${off < 0 ? "below" : "above"} the middle. `,
+      WK.el("b", { text: `${fmtLeadOf(lead).slice(1)} times` }),
+      ` your money. The count is ${Math.abs(off).toFixed(2)} standard deviations ${off < 0 ? "below" : "above"} the count that you expect. `,
       stoppedAt ? `The learner's test stopped this game at toss ${stoppedAt.toLocaleString("en-US")}.` : "The learner's test has not stopped this game.",
     );
 
@@ -223,8 +223,8 @@ export function headsLab({ g = 0.6, p = 0.6, bar = 20, view = "lead", toss = 100
         text(L - 6, y(k) + 4, k === 0 ? "0" : `${k > 0 ? "+" : "−"}${Math.abs(k)}`, "end");
       }
       for (const k of [-SDS, SDS]) chart.appendChild(WK.h("line", { x1: L, x2: W - R, y1: y(k), y2: y(k), stroke: "c3", "stroke-width": 2, "stroke-dasharray": "6 4" }));
-      text(W - R, y(SDS) - 6, `${SDS} standard deviations above the middle`, "end", "c3");
-      text(W - R, y(-SDS) + 16, `${SDS} standard deviations below the middle`, "end", "c3");
+      text(W - R, y(SDS) - 6, `${SDS} standard deviations above what you expect`, "end", "c3");
+      text(W - R, y(-SDS) + 16, `${SDS} standard deviations below what you expect`, "end", "c3");
     }
     for (let n = 0; n <= TOSSES; n += 200) {
       chart.appendChild(WK.h("line", { x1: x(n), x2: x(n), y1: H - B, y2: H - B + 5, stroke: "ink", "stroke-width": 1 }));

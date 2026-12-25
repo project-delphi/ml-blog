@@ -149,7 +149,7 @@ for (const g of K.BELIEFS)
         ["learner", played.filter((x) => x.byLearner).length, s.learnerEnd],
         ["two SD", played.filter((x) => x.bySd).length, s.sdEnd],
       ])
-        ok(Math.abs(count - 100 * exact) <= 5 * Math.sqrt(100 * exact * (1 - exact)) + 1, `${tag}: ${count} of the hundred games stop (${name}), and the exact chance is ${(100 * exact).toFixed(1)} in 100`);
+        ok(Math.abs(count - 100 * exact) <= 5 * Math.sqrt(Math.max(0, 100 * exact * (1 - exact))) + 1, `${tag}: ${count} of the hundred games stop (${name}), and the exact chance is ${(100 * exact).toFixed(1)} in 100`);
       // what the lab prints
       for (const v of [s.learnerEnd, s.sdEnd, s.bound]) ok(/^(\d+(\.\d)?|more than 99\.9|fewer than 0\.1)$/.test(K.fmtIn100(v)), `${tag}: ${v} prints as ${K.fmtIn100(v)}`);
     }
@@ -183,7 +183,148 @@ ok(K.fmtLeadOf(Math.log(0.4608)) === "×0.46" && K.fmtLeadOf(Math.log(22.29)) ==
 const read = (file) => fs.readFileSync(new URL(file, import.meta.url), "utf8").replace(/\s+/g, " ");
 const page = read("../count-the-heads/index.qmd");
 const says = (s) => ok(page.includes(s), `the page says: ${s}`);
-export { says, page, lead, ok, near, sums };
+// a page without the addresses of its links: [words](address) becomes words
+const unlinked = (text) => text.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+const sum = (g, p, bar = 20) => sums.get(`${g}|${p}|${bar}`);
+const cents = (v) => Math.round(100 * v);
+// six tails in a row, on a belief of 60%
+{
+  const f = 0.2;
+  ok(cents((1 - f) ** 6) === 26, "six tails at a stake of 20% leave 26 cents of a dollar");
+  says("which is 26 cents");
+  ok((0.4 ** 6).toFixed(4) === "0.0041" && Math.round(1000 * 0.4 ** 6) === 4, "six tails on a 60% coin: 0.0041, about 4 games in 1,000");
+  says("$0.4^6 = 0.0041$: about 4 games in 1,000");
+  ok(Math.round(100 * Math.exp(logBinomPmf(100, 60, 0.6))) === 8, "60 heads in 100 tosses of a 60% coin has a chance of 8%");
+  let top = 0;
+  for (let h = 0; h <= 100; h++) if (logBinomPmf(100, h, 0.6) > logBinomPmf(100, top, 0.6)) top = h;
+  ok(top === 60, "60 heads is the most likely count in 100 tosses of a 60% coin");
+  says("even the most likely count, 60 heads, has a chance of only 8%");
+  // the learner's bets, toss by toss: the guesses fall from 1/2 to 1/7, and every bet from the second on is on tails
+  let money = 1;
+  const guesses = [];
+  for (let n = 0; n < 6; n++) {
+    const guessed = K.guess(n, 0);
+    guesses.push(guessed);
+    money *= 1 + (1 - 2 * guessed); // the stake on tails wins
+  }
+  ok(guesses.every((v, n) => near(v, 1 / (n + 2), 1e-15)) && guesses[0] === 0.5 && guesses.slice(1).every((v, n) => v < 0.5 && 1 - 2 * v > 1 - 2 * guesses[n]), "the learner's guesses through six tails are 1/2 to 1/7, and the stake on tails grows from the second toss on");
+  says("$1/2$, $1/3$, $1/4$, $1/5$, $1/6$, $1/7$");
+  ok(money.toFixed(2) === "9.14" && near(money / 0.8 ** 6, lead(6, 0, 0.6), 1e-12) && Math.round(lead(6, 0, 0.6)) === 35, "the learner's dollar becomes $9.14, which is 35 times your 26 cents");
+  says("Their dollar becomes \\$9.14");
+  says("**The learner now holds 35 times your money.**");
+  ok((7 * 0.4 ** 6).toFixed(5) === "0.02867" && lead(6, 0, 0.6).toFixed(1) === "34.9" && (0.4 ** 6).toFixed(6) === "0.004096", "7 x 0.004096 = 0.02867, and one over that is 34.9");
+  says("So $7 \\times 0.004096 = 0.02867$, and one over that is 34.9.");
+  ok(lead(6, 0, 0.6) >= 20 && lead(5, 0, 0.6) < 20, "six tails pass the bar of 20, and five do not");
+  says("After six tails the learner holds 35 times your money.");
+}
+// the rule, and the sentence of Part 4.2 that it rests on
+says("**If the learner ever holds 20 times your money, stop believing your number.**");
+says("> No strategy has more than a chance of $1/r$ of *ever* holding $r$ times as much as Kelly, not even for a moment.");
+ok(read("../../../posts/favorable-games-freeze-a-lead/index.qmd").includes("**No strategy has more than a chance of $1/r$ of *ever* holding $r$ times as much as Kelly, not even for a moment.**"), "Part 4.2 has the sentence that the page quotes");
+ok(unlinked(read("../../../posts/favorable-games-the-ride/index.qmd")).includes("If you doubt the chances, count the heads, and not your money.") && read("../../../posts/favorable-games-press-play-11/index.qmd").includes("**Work out Kelly's stake, and if you are not sure of your chances, bet half of it.**"), "Part 1.5 and the last page of the series have the two sentences that the page quotes");
+says('"If you doubt the chances, count the heads, and not your money."');
+says('"Work out Kelly\'s stake, and if you are not sure of your chances, bet half of it."');
+ok(read("../../../posts/favorable-games-the-learner/index.qmd").includes("{#exact-gap ") && read("../../../posts/favorable-games-the-ride/index.qmd").includes("{#what-to-do}"), "the anchors that the page links to exist");
+// a higher bar stops later, and never more often
+for (const g of K.BELIEFS)
+  for (const p of K.TRUTHS) {
+    const [a, b, c] = K.BARS.map((bar) => sum(g, p, bar).learner);
+    let fine = true;
+    for (let n = 0; n <= K.TOSSES; n++) if (!(a[n] >= b[n] - 1e-12 && b[n] >= c[n] - 1e-12)) fine = false;
+    ok(fine, `g = ${g}, coin ${p}: a higher bar never stops more games by any toss`);
+  }
+says("With 100 in its place you are stopped wrongly in at most 1 game in 100, and you wait longer for the test to speak.");
+// the table of stopping counts for a belief of 60%
+{
+  const rows = [
+    [20, 12, 5, 19],
+    [50, 30, 19, 41],
+    [100, 60, 44, 76],
+    [200, 120, 96, 143],
+    [500, 300, 262, 338],
+    [1000, 600, 544, 655],
+  ];
+  for (const [n, mid, low, high] of rows) {
+    const got = K.stopCounts(n, 0.6, K.learnerRule(0.6, 20));
+    ok(got.low === low && got.high === high && Math.round(0.6 * n) === mid, `belief 60%, ${n} tosses: stop at ${low} heads or fewer, or ${high} or more (${got.low}, ${got.high})`);
+    ok((n + 1) * Math.exp(logBinomPmf(n, low, 0.6)) <= 0.05 && (n + 1) * Math.exp(logBinomPmf(n, low + 1, 0.6)) > 0.05 && (n + 1) * Math.exp(logBinomPmf(n, high, 0.6)) <= 0.05 && (n + 1) * Math.exp(logBinomPmf(n, high - 1, 0.6)) > 0.05, `belief 60%, ${n} tosses: (n + 1) binom is 0.05 or less exactly from these counts outward`);
+    says(`| ${n.toLocaleString("en-US")} | ${mid} | ${low} | ${high} |`);
+  }
+  ok(lead(100, 52, 0.6).toFixed(2) === "0.46" && lead(100, 52, 0.6) < 0.5 && Math.round(lead(100, 44, 0.6)) === 22 && lead(100, 44, 0.6).toFixed(1) === "22.3", "100 tosses: 52 heads give 0.46 times, 44 heads give 22 times");
+  says("With 52 heads the learner holds 0.46 times your money, less than half of it, and you play on. With 44 heads the learner holds 22 times your money, and you stop.");
+  says("# 34.9");
+  says("# 0.46");
+  says("# 22.3");
+}
+// two standard deviations
+{
+  const g = 0.6;
+  ok(Math.sqrt(100 * g * (1 - g)).toFixed(1) === "4.9", "the standard deviation of the count after 100 tosses is 4.9 heads");
+  says("$\\sqrt{100 \\times 0.6 \\times 0.4} = 4.9$ heads");
+  const two = K.stopCounts(100, g, K.sdRule(g));
+  ok(two.low === 50 && two.high === 70, "the two-standard-deviation rule after 100 tosses: 50 heads or fewer, 70 or more");
+  says("So that rule stops you at 50 heads or fewer, and at 70 or more.");
+  ok(Math.round(100 * K.oneLook(100, g, K.sdRule(g))) === 5, "one look after 100 tosses stops about 5 games in 100");
+  says("that happens in about 5 games in 100");
+  const s = sum(g, g);
+  ok(Math.round(100 * s.sd[100]) === 34 && Math.round(100 * s.sdEnd) === 50, "looked at after every toss: 34 in 100 by toss 100, 50 in 100 by toss 1,000");
+  says("Then the same rule stops 34 games in 100 within the first 100 tosses, and 50 in 100 within 1,000");
+  const late = K.stoppedBy(g, K.sdRule(g, K.SDS, 100));
+  ok(Math.round(100 * late[1000]) === 30, `looking from toss 100 on, it stops 30 games in 100 by toss 1,000 (${late[1000]})`);
+  says("If you start to look only at toss 100, it still stops 30 games in 100 by toss 1,000.");
+  ok(K.fmtIn100(s.learnerEnd) === "3.6" && s.learnerEnd <= 0.05, "the learner's test stops 3.6 games in 100 within 1,000 tosses");
+  says("it stops 3.6 games in 100 within 1,000 tosses, and never more than 5 in 100, however long you play");
+  says("After 100 tosses the learner's test wants 44 heads or fewer, where the two-standard-deviation rule wants 50.");
+}
+// the four steps of the lab, on the games that it opens with
+{
+  const open = K.games(0.6, 0.6, 20);
+  const me = open[0];
+  ok(open.filter((x) => x.byLearner).length === 2 && me.heads[100] === 58 && lead(100, 58, 0.6).toFixed(2) === "0.13" && me.byLearner === 0, "step 1: 2 of 100 games are stopped, and your game has 58 heads after 100 tosses, with the learner at 0.13 times");
+  says("2 of these 100 games end so, though your number is right. Both end at toss 11, so their dots lie on each other.");
+  ok(open.filter((x) => x.byLearner).every((x) => x.byLearner === 11), "step 1: both stopped games end at toss 11");
+  says("after 100 tosses it has 58 heads, and the learner holds 0.13 times your money");
+  ok(open.filter((x) => x.bySd).length === 43 && me.bySd === 17, "step 2: 43 of 100 games are stopped by two standard deviations, yours at toss 17");
+  says("43 of the 100 games get one, and yours gets it at toss 17.");
+  const fair = K.games(0.6, 0.5, 20);
+  const sf = sum(0.6, 0.5);
+  ok(fair.every((x) => x.byLearner) && sf.learnerHalf === 202 && fair[0].byLearner === 17, "step 3: on the fair coin all 100 games are stopped, half of all games by toss 202, yours at toss 17");
+  says("Now the learner's test stops all 100 games, and half of all games by toss 202. Your own game is stopped at toss 17.");
+  const loss = 1 - Math.exp(coinGrowth(0.2, 0.5));
+  ok(Math.round(100 * loss) === 2, `step 3: at 20% on the fair coin the gambler in the middle loses 2% a toss (${loss})`);
+  says("the gambler in the middle loses 2% of their money with every toss");
+  ok(sum(0.6, 0.55).learnerHalf === 937, "step 4: on the 55% coin the test needs 937 tosses to stop half of all games");
+  says("Now the test needs 937 tosses before it has stopped half of all games.");
+  // what the test can't do
+  ok(near(2 * 0.55 - 1, 0.1, 1e-12) && coinGrowth(0.2, 0.55) <= 0 && coinGrowth(0.2, 0.55) > -0.0002 && coinGrowth(0.1, 0.55) > 0.005, "on a 55% coin Kelly stakes 10%, and at 20% the gambler in the middle does not grow");
+  says("on a 55% coin Kelly stakes 10%, and at your 20% the gambler in the middle no longer grows at all");
+  const at = (f) => Math.exp(202 * coinGrowth(f, 0.5));
+  ok((100 * at(0.2)).toFixed(1) === "1.6" && cents(at(0.1)) === 36, `after 202 tosses of the fair coin: 1.6 cents at 20%, 36 cents at 10% (${at(0.2)}, ${at(0.1)})`);
+  says("By then the gambler in the middle who stakes 20% holds 1.6 cents of every dollar. The one who stakes 10% holds 36 cents.");
+  ok(near(K.guess(100, 44), 45 / 102, 1e-15) && (45 / 102).toFixed(2) === "0.44", "the learner's guess after 44 heads in 100 tosses is 45/102 = 0.44");
+  says("After 44 heads in 100 tosses it is $45/102 = 0.44$.");
+}
+// the exercise
+{
+  const g = 0.55;
+  ok(near(400 * g, 220, 1e-12) && Math.sqrt(400 * g * (1 - g)).toFixed(2) === "9.95" && Math.abs(K.sdsOff(400, 196, g)).toFixed(2) === "2.41" && K.sdRule(g)(400, 196), "exercise 1: mean 220, standard deviation 9.95, 196 heads are 2.41 standard deviations below, and the rule stops");
+  says("which is 2.41 standard deviations. The two-standard-deviation rule stops you.");
+  ok(lead(400, 196, g).toFixed(2) === "1.13" && !K.learnerRule(g, 20)(400, 196), "exercise 2: the learner holds 1.13 times your money, and the test does not stop");
+  says("`learner_lead(400, 196, 0.55)` gives 1.13.");
+  const stop = K.stopCounts(400, g, K.learnerRule(g, 20));
+  ok(stop.low === 186 && lead(400, 186, g).toFixed(1) === "20.6" && lead(400, 187, g).toFixed(1) === "14.7", "exercise 3: 186 heads or fewer; 20.6 times at 186, 14.7 at 187");
+  says("With 186 heads or fewer. `learner_lead(400, 186, 0.55)` gives 20.6, and with 187 heads it gives 14.7.");
+}
+// the page mounts the lab, and every box that opens is closed
+// the pages that send readers here
+for (const [file, link] of [
+  ["../../../posts/favorable-games-the-ride/index.qmd", "[count the heads](../../series/favorable-games/count-the-heads/)"],
+  ["../../../posts/favorable-games-the-learner/index.qmd", "[Count the Heads](../../series/favorable-games/count-the-heads/)"],
+  ["../index.qmd", "[Count the Heads](count-the-heads/)"],
+])
+  ok(read(file).includes(link), `${file} links to the page`);
+ok(page.includes('import {headsLab} from "../widgets/headslab.js"') && /\bheadsLab\(\)/.test(page), "the page mounts the lab");
+ok((fs.readFileSync(new URL("../count-the-heads/index.qmd", import.meta.url), "utf8").match(/^:::/gm) || []).length % 2 === 0, "every ::: box on the page is closed");
 
 console.log(`${checks - fails}/${checks} checks passed, over ${settings} settings`);
 process.exit(fails ? 1 : 0);

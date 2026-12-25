@@ -43,7 +43,9 @@ done) &
   nice -n 10 node $F/widgets/check_ticketgame.mjs >"$LOGS/ticketgame.log" 2>&1
   echo $? >"$LOGS/ticketgame.code"
   nice -n 10 node $F/widgets/check_distlab.mjs >"$LOGS/distlab.log" 2>&1
-  echo $? >"$LOGS/distlab.code") &
+  echo $? >"$LOGS/distlab.code"
+  nice -n 10 node $F/widgets/check_headslab.mjs >"$LOGS/headslab.log" 2>&1
+  echo $? >"$LOGS/headslab.code") &
 wait
 
 BAD=0
@@ -67,4 +69,5 @@ report "betting game" betgame
 report "ride lab" ridelab
 report "ticket game" ticketgame
 report "distribution lab" distlab
+report "count the heads" headslab
 exit $BAD
