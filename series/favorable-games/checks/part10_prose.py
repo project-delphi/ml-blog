@@ -1656,6 +1656,9 @@ c.holds(
     ),
 )
 too_many = six[STOCKS, 1] - six[TWENTY, 1]
+printed6 = {
+    row[0]: row for row in rows
+}  # the cells of tbl-six-splits as the page prints them
 too_few = six[TWENTY, 2] - six[STOCKS, 2]
 c.prose(
     "Too many options: with <> you grow at <> a year if the years stay as they were, <> behind stocks alone.",
@@ -1672,8 +1675,8 @@ c.prose(
 c.holds(
     "rule 5 on the table: too many options is a costlier mistake than stocks alone, also with the printed rates",
     too_many > too_few
-    and round(0.034 + 0.004, 3) == 0.038
-    and round(0.035 - 0.020, 3) == 0.015
+    and round(num(printed6[STOCKS][1]) - num(printed6[TWENTY][1]), 3) == 0.038
+    and round(num(printed6[TWENTY][2]) - num(printed6[STOCKS][2]), 3) == 0.015
     and max(SIX, key=lambda name: six[name, 1]) == STOCKS
     and max(SIX, key=lambda name: six[name, 2]) == TWENTY
     and "Between our two bags, too many options was a costlier mistake than stocks alone."
@@ -1811,12 +1814,17 @@ c.prose(
     past / 2,
 )
 even = np.array([0.40, 0.20, 0.40])
+c.prose(
+    "And the option is not dear: with <> each for a rise and a fall, it would pay back just its <> on average.",
+    even[0],
+    float(even @ np.maximum(ends - 100, 0)),
+)
 c.holds(
-    "the lab's option is not dear: if the fund rose as often as it fell, it would pay back just its $10",
+    "40% each for a rise and a fall is the lab's world without an edge: the quiet year keeps its 20%, and the fund ends at $100 on average",
     math.isclose(float(even @ ends), 100)
-    and math.isclose(float(even @ np.maximum(ends - 100, 0)), 10)
-    and "if the fund rose as often as it fell, the option would pay back just its \\$10 on average."
-    in c.text,
+    and even[1] == chances3[1]
+    and even[0] == even[2]
+    and math.isclose(even.sum(), 1),
 )
 c.holds(
     "the fund of the lab falls by a quarter at most, and the page says so",
@@ -1864,6 +1872,10 @@ kit = (REPO / "series/favorable-games/widgets/playkit.js").read_text()
 c.holds(
     "the lab follows 100 gamblers and you are number 1, as the lab's own caption says",
     "The lab follows 100 gamblers, and you are gambler number 1." in c.text
+    and "After the rules, a lab plays a small world with a hundred gamblers, and you are one of them."
+    in c.text
+    and "Then a hundred gamblers split their money between savings, stocks and an option, and you are one of them."
+    in c.text
     and "for each of 100 gamblers" in kit
     and "for you, gambler number 1" in kit,
 )
@@ -1873,6 +1885,32 @@ c.holds(
     in c.text
     and "in the world with two ends: how many dollars the fund can rise or fall"
     in c.text,
+)
+
+
+page108 = c.posts[-1].read_text()
+
+
+def box_of(label):
+    """The text of the box with this label on 10.8."""
+    return page108.split("::: {#" + label, 1)[1].split("\n:::\n", 1)[0]
+
+
+c.holds(
+    "10.8 has four closed boxes: one with a line for each of the seven pages so far, and three more",
+    c.posts[-1].parent.name == "favorable-games-press-play-10"
+    and page108.count('collapse="true"') == 4
+    and len(re.findall(r"^\d+\. ", box_of("seven-lines"), re.M)) == len(PAGES) - 1 == 7
+    and "This closed box has one line for each page so far." in page108
+    and "Three more closed boxes: the letters that Part 10 added, a table with six of its random variables, and six things that the table's formulas hide."
+    in page108
+    and "Closed boxes at the end hold Part 10 in seven lines, its letters, and a table of its random variables."
+    in page108,
+)
+c.holds(
+    "the table of 10.8 has six random variables, and the box after it has six things",
+    len(c.table("tbl-rv")) == 6
+    and len(re.findall(r"^- \*\*", box_of("six-things"), re.M)) == 6,
 )
 
 
