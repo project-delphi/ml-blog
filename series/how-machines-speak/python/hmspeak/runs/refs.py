@@ -427,6 +427,137 @@ def flow_reference() -> dict:
     }
 
 
+def listen_reference() -> dict:
+    """Part 9: levels and gains, a tally with ties and skips, and the vote statistics."""
+    from scipy.stats import binomtest
+
+    from hmspeak import listen as L
+    from hmspeak import rows as R
+
+    pairs = L.pairs()
+    gains = []
+    for p in pairs:
+        g, limited = L.match_gains([p["first"], p["second"]])
+        gains.append({"id": p["id"], "gains": g, "limited": limited})
+    hot = [{"rms": 0.01, "peak": 0.9}, {"rms": 0.02, "peak": 0.5}]
+    hot_gains, hot_limited = L.match_gains(hot)
+    votes = [
+        {
+            "kind": "systems",
+            "first": "piper",
+            "second": "kokoro",
+            "flipped": f,
+            "choice": c,
+        }
+        for f, c in [
+            (False, "A"),
+            (True, "A"),
+            (True, "B"),
+            (False, "B"),
+            (False, "none"),
+            (True, "skip"),
+            (True, "A"),
+        ]
+    ] + [
+        {
+            "kind": "control",
+            "first": "recording",
+            "second": "coarse",
+            "flipped": True,
+            "choice": "B",
+        },
+        {
+            "kind": "control",
+            "first": "recording",
+            "second": "coarse",
+            "flipped": False,
+            "choice": "none",
+        },
+    ]
+    stats = []
+    for a, b, t, listeners, rho in [
+        (62, 38, 20, 20, 0.3),
+        (60, 40, 20, 20, 0.3),
+        (4, 0, 0, 1, 0.3),
+        (3, 1, 1, 1, 0.0),
+        (0, 5, 2, 5, 0.5),
+        (50, 50, 0, 10, 1.0),
+        (120, 80, 40, 100, 0.15),
+        (7, 13, 30, 4, 0.6),
+    ]:
+        n = a + b
+        sh = L.shares(a, b, t)
+        g = L.grouped(n, min(listeners, n), rho)
+        exact = binomtest(a, n, 0.5)
+        ci = exact.proportion_ci(confidence_level=0.95, method="wilson")
+        stats.append(
+            {
+                "a": a,
+                "b": b,
+                "ties": t,
+                "listeners": listeners,
+                "rho": rho,
+                "shares": sh,
+                "p": L.sign_test(a, b),
+                "p_scipy": float(exact.pvalue),
+                "wilson": list(L.wilson(sh["decided"], n)),
+                "wilson_scipy": [float(ci.low), float(ci.high)],
+                "grouped": g,
+                "wide": list(L.wilson(sh["decided"], g["effective"])),
+            }
+        )
+    return {
+        "target": L.TARGET_RMS,
+        "ceiling": L.CEILING,
+        "bits": L.CONTROL_BITS,
+        "levels": [
+            {
+                "id": p["id"],
+                "first": [p["first"]["rms"], p["first"]["peak"]],
+                "second": [p["second"]["rms"], p["second"]["peak"]],
+            }
+            for p in pairs
+        ],
+        "gains": gains,
+        "hot": {"clips": hot, "gains": hot_gains, "limited": hot_limited},
+        "votes": votes,
+        "tally": {k: L.tally(votes, k) for k in ("systems", "control")},
+        "stats": stats,
+        "wer": [
+            {
+                "id": p["id"],
+                "system": c["system"],
+                "text": p["text"],
+                "heard": c["heard"],
+                "errors": c["errors"],
+                "words": c["words"],
+                "wer": R.wer(p["text"], c["heard"]),
+            }
+            for p in pairs
+            if p["kind"] == "systems"
+            for c in (p["first"], p["second"])
+        ],
+        "elo": {
+            "expected_100": L.elo_expected(1600, 1500),
+            "expected_0": L.elo_expected(1500, 1500),
+            "expected_400": L.elo_expected(1900, 1500),
+            "upset": L.elo_update(1500, 1600, 1),
+            "draw": L.elo_update(1600, 1500, 0.5),
+        },
+        "coverage": [
+            {
+                "seed": seed,
+                "listeners": 20,
+                "each": 5,
+                "rho": rho,
+                **L.coverage(20, 5, rho, seed),
+            }
+            for rho in (0.0, 0.3)
+            for seed in range(1, 6)
+        ],
+    }
+
+
 def main() -> None:
     """Write every reference file."""
     _write("pcm.json", pcm_reference())
@@ -438,6 +569,7 @@ def main() -> None:
     _write("mix.json", mix_reference())
     _write("code.json", code_reference())
     _write("flow.json", flow_reference())
+    _write("listen.json", listen_reference())
 
 
 if __name__ == "__main__":

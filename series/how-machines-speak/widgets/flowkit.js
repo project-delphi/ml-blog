@@ -60,10 +60,10 @@ export function noise(n, seed) {
   return Array.from({ length: n }, () => [gaussian(rand), gaussian(rand)]);
 }
 
-// One training pair: the first of the noise points, and one right answer drawn independently.
+// One training pair: the second of the noise points, and one right answer drawn independently.
 export function pair(seed, cond) {
-  const z = noise(1, seed)[0];
-  const rand = mulberry32(seed * 7919 + 13);
+  const z = noise(2, seed)[1];
+  const rand = mulberry32(seed * 7919 + 211);
   const { modes, weights } = TARGETS[cond];
   const mu = modes[rand() < weights[0] ? 0 : 1];
   const a = [mu[0] + SPREAD * gaussian(rand), mu[1] + SPREAD * gaussian(rand)];

@@ -1,0 +1,301 @@
+---
+title: "How Machines Learn to Speak, Part 9: Can You Tell Which System Spoke?"
+subtitle: "A score of 4.5 means little without its test. A blind vote means more, once you have counted the ties, the luck and the listeners."
+description: "How speech synthesis is judged: why mean opinion scores from different tests cannot be compared, how a blind A/B preference test is run, and what a set of votes can prove. A lab plays five blind pairs from two open systems with matched loudness, then shows the sign test and a 95% interval that widens when few listeners cast the votes. With word error rate by hand and what a leaderboard rating means."
+author: "Ravi Kalia"
+date: "2026-12-24"
+order: 9
+categories: [Voice, Statistics, Machine Learning]
+image: "./cover.png"
+tags: [text-to-speech, evaluation, listening-test, mean-opinion-score, word-error-rate, sign-test, elo]
+jupyter: how-machines-speak-blog
+series-dir: ../../series/how-machines-speak
+bibliography: ../../series/how-machines-speak/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![Can You Tell Which System Spoke?](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import json
+import math
+
+import matplotlib.pyplot as plt
+
+from hmspeak import listen as L
+from hmspeak import paths
+from hmspeak import plot as hp
+from hmspeak import rows as R
+
+hp.setup()
+
+ref = json.loads((paths.SERIES / "checks" / "ref" / "listen.json").read_text(encoding="utf-8"))
+pairs = {p["id"]: p for p in L.pairs()}
+
+# the made-up test of part two: 62 for A, 38 for B, 20 ties, from 20 listeners
+sh = L.shares(62, 38, 20)
+assert round(100 * sh["decided"]) == 62 and round(100 * sh["all"]) == 52
+assert round(L.sign_test(62, 38), 3) == 0.021 and L.sign_test(4, 0) == 0.125
+g = L.grouped(100, 20, 0.3)
+assert g["perListener"] == 5 and round(g["effective"]) == 45
+plain, wide = L.wilson(0.62, 100), L.wilson(0.62, g["effective"])
+assert [round(100 * v) for v in plain] == [52, 71] and [round(100 * v) for v in wide] == [47, 75]
+assert plain[0] > 0.5 > wide[0]
+
+# loudness as stored: Piper's files against Kokoro's, in decibels
+louder = [20 * math.log10(pairs[k]["first"]["rms"] / pairs[k]["second"]["rms"]) for k in ("master", "money", "read", "price")]
+assert 4.9 < min(louder) and max(louder) < 6.2
+assert pairs["control"]["second"]["bits"] == 6 and round(pairs["control"]["second"]["snrDb"]) == 18
+
+# word error rate on the price sentence
+price = pairs["price"]
+assert price["text"] == "Dr. Lee paid £3.50 at 10 St. James St." and len(R.words(price["text"])) == 10
+assert price["first"]["heard"] == "Dr. Lee paid £3 .50 at Tencent, Jamescent." and price["first"]["errors"] == {"s": 2, "d": 2, "i": 0}
+assert price["second"]["heard"] == "Dr. Lee paid £3 .50 at 10, St. James sent." and price["second"]["errors"] == {"s": 1, "d": 0, "i": 0}
+for c in (price["first"], price["second"]):
+    assert "pˈaʊnd θɹˈiː pɔɪnt fˈaɪv zˈiəɹ" in c["said"] and c["said"].count("sənt") == 2
+for c in (pairs["read"]["first"], pairs["read"]["second"]):
+    assert c["said"].count("ɹˈiːd") == 2 and c["wer"] == 0
+
+# ratings
+assert round(L.elo_expected(1600, 1500), 2) == 0.64 and L.elo_update(1500, 1500, 1) == 1516
+
+# the simulation: 20 listeners, 5 votes each, no real preference
+cov = [c for c in ref["coverage"] if c["rho"] == 0.3]
+assert len(cov) == 5 and all(0.79 <= c["plain"] < 0.80 and 0.945 < c["grouped"] < 0.955 for c in cov)
+assert round(L.wilson(1.0, 4)[0], 2) == 0.51
+
+# the exercise
+assert L.shares(30, 18, 12)["decided"] == 0.625 and L.shares(30, 18, 12)["all"] == 0.5
+assert round(L.sign_test(30, 18), 2) == 0.11 and L.grouped(48, 8, 0.2)["effective"] == 24
+assert [round(100 * v) for v in L.wilson(0.625, 24)] == [43, 79]
+assert R.edit_counts(R.words("do not let them master you"), R.words("do not let the master")) == (1, 1, 0)
+```
+
+[Part 8](../how-machines-speak-noise-to-speech/index.qmd) ended with three families of model, each scored close to recordings by its own authors. Those scores cannot say which is best. This part shows why, and what can.
+
+## A score belongs to its test
+
+The usual score is the **mean opinion score**, or MOS. Listeners hear one clip at a time and rate it from 1 (bad) to 5 (excellent). The MOS is the average [@itu_p800].
+
+The trouble is that listeners grade each clip against the others in the session, and tend to use the whole scale whatever they are given [@cooper23_rangeeq]. Tacotron 2, from [Part 5](../how-machines-speak-wavenet-tacotron-fastspeech/index.qmd), scored 4.53 in its own paper in 2018, 4.20 in a study in 2020 and 3.01 in one in 2022. The authors who collected those numbers warn against reading them as a decline: the tests differed in listeners, sentences, training data and more.
+
+The standards body's own guide says the same: values from separate experiments should not be compared unless the experiments were designed for it [@itu_p8002]. So the scores quoted in earlier parts cannot be ranked against one another.
+
+## Ask which, not how good
+
+A sturdier question: play the *same sentence* from two systems, and ask which the listener prefers. Three precautions keep the answer honest.
+
+- **Blind.** No names until after the vote.
+- **Random order.** A coin decides which clip is called A.
+- **Matched loudness.** The vote should not go to the louder file.
+
+The listener may also say "no preference".
+
+**Before the lab, a guess.** You are about to hear four pairs from two systems. Suppose you prefer the same system all four times. Has it been shown to be better?
+
+```{ojs}
+//| echo: false
+import {listenLab} from "../../series/how-machines-speak/widgets/listenlab.js"
+```
+
+```{ojs}
+//| echo: false
+listenLab({audio: {
+  "LJ020-0104.wav": await FileAttachment("../../series/how-machines-speak/audio/LJ020-0104.wav").url(),
+  "synth/piper-master-1.wav": await FileAttachment("../../series/how-machines-speak/audio/synth/piper-master-1.wav").url(),
+  "synth/kokoro-master.wav": await FileAttachment("../../series/how-machines-speak/audio/synth/kokoro-master.wav").url(),
+  "synth/piper-money-1.wav": await FileAttachment("../../series/how-machines-speak/audio/synth/piper-money-1.wav").url(),
+  "synth/kokoro-money.wav": await FileAttachment("../../series/how-machines-speak/audio/synth/kokoro-money.wav").url(),
+  "synth/piper-read.wav": await FileAttachment("../../series/how-machines-speak/audio/synth/piper-read.wav").url(),
+  "synth/kokoro-read.wav": await FileAttachment("../../series/how-machines-speak/audio/synth/kokoro-read.wav").url(),
+  "synth/piper-price.wav": await FileAttachment("../../series/how-machines-speak/audio/synth/piper-price.wav").url(),
+  "synth/kokoro-price.wav": await FileAttachment("../../series/how-machines-speak/audio/synth/kokoro-price.wav").url()
+}})
+```
+
+```{=html}
+<noscript><p><em>The lab needs JavaScript. Without it: the two systems are Piper and Kokoro-82M, the table below shows what a recogniser made of one sentence from each, and the figure shows what 100 made-up votes can prove.</em></p></noscript>
+```
+
+Try three things.
+
+1. **Vote on all five pairs.** Four compare the two systems. One is a control: the recording from [Part 1](../how-machines-speak-numbers-in-a-word/index.qmd) against a copy of itself rounded to 6 bits. If you cannot hear which one hisses, do not trust your other votes yet.
+2. **Turn the loudness match off and replay a pair.** One system's files are stored 5 to 6 dB louder than the other's, nearly twice the level. Would that have moved your vote?
+3. **Press *Use my votes from part one*** and read the sign test. Then press *Reset*, which clears your votes, for a larger made-up test. Slide its likeness from 0.30 down to 0.
+
+On this page the clips and their word counts are **measured**, the votes in part two are **made up**, and other people's scores are **quoted**.
+
+## Three decisions hidden in a result
+
+The made-up test has 62 votes for A, 38 for B and 20 with no preference, from 20 listeners.
+
+**What is the denominator?** Leave the ties out, and A has 62 of 100 votes: 62%. Keep them in, and A has 62 of 120: 52%. Both sums are honest. A report has to say which it used.
+
+**Could it be luck?** If the two systems were equally liked, every decided vote would be the toss of a fair coin. The **sign test** asks how often a fair coin gives a split at least as uneven as the one seen [@nist_signtest]. For 62 against 38 the answer is 2.1% of the time. For four votes out of four it is
+
+$$
+2 \times \left(\tfrac{1}{2}\right)^{4} = 0.125 ,
+$$
+
+one time in eight. That settles the guess: four votes cannot show much, whichever way they fall.
+
+**Who cast the votes?** A hundred votes from twenty listeners are not a hundred separate opinions. Someone who likes a bright voice likes it five times. Call the decided votes $n$, the votes from each listener $m$, and the likeness between two votes of one listener $\rho$ (0 for strangers, 1 for copies). In words: the votes are worth their number, divided by one plus $\rho$ for every extra vote a listener casts.
+
+$$
+n_{\text{worth}} = \frac{n}{1 + (m - 1)\,\rho} = \frac{100}{1 + 4 \times 0.3} \approx 45 .
+$$
+
+A **95% interval** is a range made by a recipe that catches the true share 19 times in 20. With 100 separate votes, the interval for A's share runs from 52% to 71%. With 45, it runs from 47% to 75%, and 50% is inside it. The clear lead has gone. Real listening tests show the same effect [@camp23_interspeech].
+
+```{python}
+#| label: fig-votes
+#| fig-cap: "The same 62 votes to 38, cast by fewer and fewer listeners. Each bar is the 95% interval for A's share, with a likeness of 0.3 between two votes of one listener. Made-up votes."
+#| fig-alt: "Five horizontal bars on a scale from 30% to 90%, each with a dot at 62%. With 100 listeners the bar runs from 52% to 71%. With 50 listeners it starts at 51%. With 20, 10 and 5 listeners it widens further and crosses a dashed line at 50%."
+fig, ax = plt.subplots(figsize=(7.2, 2.6))
+groups = [100, 50, 20, 10, 5]
+for row, people in enumerate(groups):
+    worth = L.grouped(100, people, 0.3)["effective"]
+    lo, hi = L.wilson(0.62, worth)
+    clear = lo > 0.5
+    ax.plot([100 * lo, 100 * hi], [row, row], color=hp.FEATURE if clear else hp.PREDICTED, lw=5, ls="-" if clear else (0, (3, 1)), solid_capstyle="butt")
+    ax.plot(62, row, "o", color=hp.INK, ms=6)
+    ax.text(100 * hi + 1.5, row, f"{100 * lo:.0f}% to {100 * hi:.0f}%   (worth {worth:.0f} votes)", va="center", fontsize=8, color=hp.MUTED)
+ax.axvline(50, color=hp.INK, lw=1, ls=":")
+ax.set_yticks(range(len(groups)), [f"{p} listeners, {100 // p} vote{'s' if p < 100 else ''} each" for p in groups], fontsize=8)
+ax.invert_yaxis()
+ax.set_xlim(30, 118)
+ax.set_xticks([30, 40, 50, 60, 70, 80, 90], ["30%", "40%", "50%", "60%", "70%", "80%", "90%"])
+ax.set_xlabel("A's share of the 100 decided votes")
+fig.tight_layout()
+plt.show()
+```
+
+## What a recogniser can count
+
+A preference says nothing about whether the words were right. For that, papers report the **word error rate** of [Part 3](../how-machines-speak-where-labels-come-from/index.qmd). Give the audio to a speech recogniser. Count the fewest substitutions $S$, deletions $D$ and insertions $I$ that turn the text into what it wrote, and divide by the $N$ words of the text.
+
+$$
+\text{WER} = \frac{S + D + I}{N} .
+$$
+
+The fourth text in the lab is "Dr. Lee paid £3.50 at 10 St. James St." With the punctuation stripped it has 10 words.
+
+| System | What the recogniser wrote | $S$ | $D$ | $I$ | WER |
+|---|---|---:|---:|---:|---:|
+| Piper | Dr. Lee paid £3 .50 at Tencent, Jamescent. | 2 | 2 | 0 | 4 / 10 = 40% |
+| Kokoro-82M | Dr. Lee paid £3 .50 at 10, St. James sent. | 1 | 0 | 0 | 1 / 10 = 10% |
+
+: One sentence, two systems, one recogniser. Measured on the lab's own clips. {#tbl-wer}
+
+Now look at the sounds each system worked from, which the lab shows after a vote. Both read the price as "pound three point five zero". Both gave each "St." the same short syllable, so neither said "Street". The recogniser tidied the price back into "£3 .50", and the count never saw it. On the third text, "I read it yesterday, and I read every day", both systems said "reed" twice, and both scored 0%.
+
+So WER measures what one recogniser made of the audio. It catches a dropped word, and can miss a wrong one.
+
+## "The leaderboard says it is the best"
+
+Public arenas collect blind votes like yours and publish a ranking on a chess-style scale. A lead of 100 points means the leader is expected to win 64% of the decided votes against the other system.
+
+The number leaves out what this page has counted: who voted, on which lines, and what became of the ties. The box below has two arenas' answers. "Best" means preferred by those listeners, on those lines, in those voices. A system that will read Hindi news, or stories to a child, needs a test with your sentences and your listeners.
+
+::: {.callout-note collapse="true"}
+## What a rating means, with its formula
+
+A rating table gives every system a number $R$. In words: the expected share of the points depends only on the gap between two ratings, and a gap of 400 means odds of ten to one.
+
+$$
+E_A = \frac{1}{1 + 10^{(R_B - R_A)/400}} , \qquad \text{so a lead of 100 gives}\quad \frac{1}{1 + 10^{-0.25}} = 0.64 .
+$$
+
+In the original scheme, made for chess, the winner of each game takes points from the loser: $R_A \leftarrow R_A + K\,(S_A - E_A)$, where $S_A$ is 1 for a win and 0 for a loss [@elo78; @lmsys23_elo]. Two systems at 1500 expect 0.5 each, so with $K = 32$ the winner moves to 1516.
+
+The speech arenas no longer update game by game. They fit all the votes at once with a model of paired comparisons (the Bradley–Terry model), and show the result on the familiar scale [@ttsarena_v2_docs; @aa_tts_methodology]. The two differ in what this page counts. One lets visitors type their own line, drops "both good" and "both bad" votes from the ratings, sorts its table by the *bottom* of each system's interval, lists a system only after 100 votes, and marks it preliminary below 300 [@ttsarena_v2_docs]. The other takes most of its votes from a paid panel, screened for its English tables to native speakers living in the US or the UK, and offers no tie [@aa_tts_methodology].
+:::
+
+::: {.callout-note collapse="true"}
+## The interval's recipe, and a test of it
+
+The intervals on this page use Wilson's recipe [@wilson27; @nist_handbook_prc241]. With a share $\hat p$ seen in $n$ votes and $z = 1.96$:
+
+$$
+\frac{\hat p + \dfrac{z^2}{2n} \pm z\sqrt{\dfrac{\hat p\,(1 - \hat p)}{n} + \dfrac{z^2}{4n^2}}}{1 + \dfrac{z^2}{n}} .
+$$
+
+For 62 of 100 that is $(0.62 + 0.019 \pm 0.097) / 1.038$: from 0.52 to 0.71.
+
+Does grouping matter as much as the lab says? The page's test script simulated listening tests in which nothing was to be found. Twenty listeners cast five votes each, every listener had a private leaning, and the likeness was 0.3. Across 20,000 such tests, the plain interval held the true share, 50%, in only 79% to 80% of them, on each of five seeds. It promises 95%. The interval at 45 votes held it in 95%. A study of real listening tests found the same: methods that treat votes as independent understated the spread of A/B results by a factor of 1.67, and of MOS results by 2.83 [@camp23_interspeech].
+
+With very few votes the recipe and the sign test can disagree. Four votes of four give an interval that starts at 51%, but the sign test says 0.125. The sign test is exact. Believe it.
+:::
+
+::: {.callout-note collapse="true"}
+## Other numbers you will meet in papers
+
+**Speaker similarity** turns two clips into two lists of numbers with a network trained to recognise voices, and reports how closely the lists point the same way [@anastassiou24_seedtts].
+
+**Predicted MOS** comes from a network trained to guess listeners' scores [@saeki22_utmos]. It is cheap, and it inherits the tests it learned from. One results table has it scoring a system's output above the human recordings in the same test set [@chen2024f5tts].
+
+**WER** can be gamed. The authors of one large system note that a model pushed towards a lower WER speaks more slowly and clearly, and sounds less natural for it [@anastassiou24_seedtts].
+:::
+
+## Try it yourself
+
+1. A test ends with 30 votes for A, 18 for B and 12 ties. What is A's share, on each denominator?
+2. The 48 decided votes came from 8 listeners, with a likeness of 0.2. How many separate votes are they worth?
+3. The text is "do not let them master you". The recogniser wrote "do not let the master". What is the word error rate?
+
+::: {.callout-tip collapse="true"}
+## Worked answer
+
+1. Without ties: $30 / 48 = 62.5\%$. With ties: $30 / 60 = 50\%$.
+2. Each listener cast $48 / 8 = 6$ votes. The votes are worth $48 / (1 + 5 \times 0.2) = 48 / 2 = 24$. The 95% interval at 24 votes runs from 43% to 79%, so this test has not shown a preference. Even with 48 separate votes, the sign test gives 0.11.
+3. "them" became "the": one substitution. "you" is missing: one deletion. $\text{WER} = (1 + 1 + 0) / 6 = 33\%$.
+:::
+
+## What the votes leave us with
+
+A fair comparison uses the same sentences, hides the names, matches the loudness, and counts its ties, its luck and its listeners out loud. Scores from different tests do not mix.
+
+One of the lab's texts was the sentence that opened this series, "I didn't say she stole the money." Neither system was told which word to lean on. Part 11 comes back to that.
+
+Both systems on this page ran on a laptop. [Part 10](../how-machines-speak-laptop-or-gpu/index.qmd) asks what that costs, and when a rented graphics card or a paid service is the better buy.
+
+A vote is evidence about one listener, one sentence and one day. Count all three.
+
+{{< series-nav bottom >}}
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| label: cover
+#| include: false
+fig, ax = plt.subplots()
+for row, (people, colour) in enumerate([(100, hp.FEATURE), (20, hp.PREDICTED), (5, hp.PREDICTED)]):
+    lo, hi = L.wilson(0.62, L.grouped(100, people, 0.3)["effective"])
+    ax.plot([100 * lo, 100 * hi], [row, row], color=colour, lw=16, solid_capstyle="butt")
+    ax.plot(62, row, "o", color=hp.INK, ms=16)
+    ax.text(28, row, f"{people} listeners", va="center", ha="right", fontsize=15, color=hp.INK)
+ax.axvline(50, color=hp.INK, lw=2, ls=":")
+ax.text(50, -0.75, "50%: no lead", ha="center", fontsize=13, color=hp.INK)
+ax.set_xlim(5, 95)
+ax.set_ylim(2.7, -1.2)
+ax.axis("off")
+ax.set_title("62 votes to 38: a clear lead, or luck?", fontsize=18)
+fig.tight_layout(pad=2)
+hp.save_cover(fig)
+```
