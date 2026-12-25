@@ -8,7 +8,8 @@ categories: [machine-learning, world-models, deep-learning]
 image: "./memory.png"
 jupyter: world-models-series-blog
 format: html
-code-fold: false
+css: post.css
+code-fold: true
 toc: true
 number-sections: true
 resources: [widgets.js]
@@ -29,7 +30,7 @@ We adapt the [JEPA Two Rooms lab](../jepa-series/part-4-two-rooms.qmd). The synt
 
 ## Try a route
 
-Choose **Show cue**, remember the row and press **Hide cue**. Choose the four moves. The display reveals the opening at the end of the trial. Start a new trial to draw a fresh row.
+Choose **Show cue**, remember the row and press **Hide cue**. Choose the four moves. The display reveals the opening at the end of the trial. After a miss, compare your route with the shortest route for that opening. **Retry row** keeps the floor plan fixed. **New trial** draws a fresh row.
 
 ::: {#wm-memory}
 :::
@@ -45,6 +46,7 @@ Try the two shortest routes in **Compare routes**. Change the opening without ch
 At most $4^4=256$ four-letter strings are available. A shorter path might also win. Check lengths 1 through 4 so an early arrival cannot escape the count.
 
 ```{python}
+#| code-summary: "Enumerate the routes"
 from itertools import product
 
 steps = dict(U=(0, -1), D=(0, 1), L=(-1, 0), R=(1, 0))
@@ -88,6 +90,7 @@ The bound also covers a controller that learns from later collisions. The first 
 Store $h=1$ if the sign shows row 5 and $h=0$ otherwise. Keep the bit after the sign goes dark. The controller can use it to retrieve a route and use the clock to choose a letter.
 
 ```{python}
+#| code-summary: "Test both memory rules"
 def controller(bit, tick):
     return ("URDD", "DDRU")[bit][tick]
 
@@ -121,6 +124,7 @@ $$
 The weight $w$ controls what enters memory. The weight $r$ controls what survives. With $r=0$ the first blank frame removes the clue.
 
 ```{python}
+#| code-summary: "Build the recurrent model"
 import numpy as np
 
 # Try the upper and lower crossing on each floor plan.
@@ -142,6 +146,7 @@ def remember(sign, w, r, blanks):
 Use half the mean squared prediction error. The derivative of $\tanh$ at an output $h$ is $1-h^2$. Working backwards, multiply by that derivative, add the contribution to the shared weight $r$ and pass the error to the preceding state.
 
 ```{python}
+#| code-summary: "Train the two weights"
 w, r = 0.2, 0.6
 for epoch in range(101):
     states = remember(s, w, r, 3)
@@ -164,6 +169,7 @@ for epoch in range(101):
 At decision time compare the predicted scores for the two crossings. Use the higher one to select a route. Try eight blank frames, five more than the model saw in training.
 
 ```{python}
+#| code-summary: "Test a longer delay"
 def choose(door, recurrent):
     sign = 1 if door == 5 else -1
     h = remember(sign, w, recurrent, 8)[-1]
@@ -179,13 +185,20 @@ The fit raises $r$ from 0.60 to about 1.88. After eight blanks the lower sign st
 ::: {#wm-retention}
 :::
 
-Switch from **Fitted** to **Initial**. The memory shrinks with every blank frame. A small positive number still carries the correct sign in exact arithmetic. Choose **Erased** to remove the information completely.
+Switch from **Fitted** to **Initial**. The memory shrinks with every blank frame. A small positive number still carries the correct sign in exact arithmetic. With eight blank frames, both fits choose the correct route. Why would the size of the signal matter?
+
+Choose **Round to 0.01**. The controller now reads the final memory to two decimal places. The initial network’s $0.0033$ becomes zero, so both signs produce the upper route. The fitted network keeps the two signs apart. Choose **Erased** to remove the information completely.
 
 Zeroing the recurrent weight makes the predicted scores tie. The tie rule chooses the upper route and restores the 50% result. This experiment tests retention over a longer delay. The training log already covered both openings and both candidate crossings.
 
 ## A noisy sign
 
-Suppose the sign reports the correct row with probability $r$ on either floor plan. Following it wins with probability $r$. Reversing it wins with probability $1-r$. Ignoring it and choosing the upper route wins with probability $1/2$.
+Keep the two openings equally likely. Write $r$ for the probability that the sign reports the correct row on either floor plan. Here $r$ measures sensor reliability, separate from the recurrent weight. Following it wins with probability $r$. Reversing it wins with probability $1-r$. Ignoring it and choosing the upper route wins with probability $1/2$.
+
+::: {#wm-noise}
+:::
+
+Move the reliability through $0.5$. Which policy wins when the sign is wrong more often than it is right? At $r=0$ the sign is perfectly informative if we reverse it.
 
 For $r=0.8$ the three policies score $0.8$, $0.2$ and $0.5$. At $r=0.5$ even perfect memory buys nothing. The controller retains a bit that carries no information about the opening.
 
