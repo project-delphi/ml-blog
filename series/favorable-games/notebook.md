@@ -1498,6 +1498,10 @@ Ravi, 14:17: "use a Fable 5.2 max agent to improve the hell out of the series un
 live site in the next 8 hours at most." The rule of the round: a change counts if a reader feels it. Everything is live by
 22:15, or is left on its branch and named.
 
+**Slice 5, page 5.4 (2026-12-25), has its notes in a file of its own:** `notes/fable-round-slice-5-page-5.4.md`, with
+PR #365. PR #364 changed the end of this section and "Now" at the same time, so the notes are not there, and "Now" does
+not know about #365.
+
 **How the list was made.** I read the landing page, 1.1 and 1.6 as a reader sees them, with their labs. The entrance reads
 well now (five readers gave 1.1 8/8/8), so it is last on the list. What is missing is what Ravi asked for on 2026-12-20 and
 never got, the "third job". After that, the pages with the lowest scores of the five fresh readers, which nobody has
