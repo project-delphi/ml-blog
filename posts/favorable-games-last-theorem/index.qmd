@@ -61,7 +61,7 @@ If you forget a letter, look in the [table of all letters](../../series/favorabl
 
 ## In a very long game Kelly nearly keeps up, even from the worst start {#worst-start}
 
-Take a game with three tosses first. A ticket costs \$125, so \$500 buy four tickets: HHH and the three with one tail. That makes a best chance of 64.8%. Kelly's \$500 become at most $500 \times 1.2^3 = 864$ dollars, so Kelly has no chance at all, and the difference is 64.8 percentage points. From \$900 the difference is only 28.8 points, and from \$300 it is 36. No start has a larger difference than \$500. So \$500 is a *worst start* for Kelly in this game.
+Take a game with three tosses first. A ticket costs \$125, so \$500 buy four tickets: HHH and the three with one tail. That makes a best chance of $0.216 + 3 \times 0.144 = 0.648$. Kelly's \$500 become at most $500 \times 1.2^3 = 864$ dollars, so Kelly has no chance at all, and the difference is 64.8 percentage points. Worked out in the same way, it is only 28.8 points from \$900 and 36 from \$300. No start has a larger difference than \$500. So \$500 is a *worst start* for Kelly in this game.
 
 A longer game has another worst start, and another largest difference. What happens to the largest difference as the game gets longer and longer?
 
@@ -112,7 +112,7 @@ With the same money Kelly is allowed only 36 tails. Now go through the numbers o
 - With 37, 38, 39 or 40 tails, the best plan wins and Kelly loses.
 - With 41 tails or more, both lose.
 
-So only four numbers make a difference. The likeliest of them is 40, and it has a chance of 8.1%. So all four together have a chance of at most $4 \times 8.1\% \approx 32\%$. From this start Kelly can't be further behind than that.^[Added up exactly, the four numbers have a chance of 30.5%. The best plan wins with 54.33%, and Kelly with 23.86%.] (The 37 points of @fig-gap belong to another start, about \$59. There five numbers count, and the argument is the same.^[From \$59 the best plan is allowed 41 tails and Kelly 37, and the best plan also holds a part of the tickets with 42 tails.])
+So only four numbers make a difference. They are among the likeliest of all, and that makes this start hard. The likeliest of them is 40, and it has a chance of 8.1%. So all four together have a chance of at most $4 \times 8.1\% \approx 32\%$. From this start Kelly can't be further behind than that.^[Added up exactly, the four numbers have a chance of 30.5%. The best plan wins with 54.33%, and Kelly with 23.86%.] (The 37 points of @fig-gap belong to another start, about \$59, where the argument is the same.)
 
 ## A longer game has a few more such numbers, and each is much less likely {#few-and-rare}
 
@@ -135,10 +135,22 @@ The second effect is the stronger one. So the last column shrinks, from 32% to 1
 
 ```{python}
 #| label: fig-between
-#| fig-cap: "The chance of every number of tails in the three games of the table, from the hard start. With a purple number both win, with a grey one both lose, and with an amber one only the best plan wins. A longer game has more amber numbers, and still they are a thinner slice of the whole."
+#| fig-cap: "The chance of every number of tails in the three games of the table, from the hard start. With a purple number both win, with a grey one both lose, and with an amber one only the best plan wins. A longer game has more amber numbers, and still they are a thinner slice of the whole. The titles give their exact share, and the table a bound."
+import math
+
 from scipy.stats import binom
 
-allowed = {100: (40, 36), 1_000: (400, 393), 10_000: (4_000, 3_990)}  # tosses: the best plan's tails, Kelly's tails
+
+def allowances(n):
+    """From the hard start with n tosses: the tails that the best plan is allowed, and the tails that Kelly is allowed."""
+    best = 2 * n // 5
+    short = n * math.log(2) - math.log(sum(math.comb(n, t) for t in range(best + 1)))  # the log of goal over start
+    kelly = max(t for t in range(best + 1) if (n - t) * math.log(1.2) + t * math.log(0.8) >= short - 1e-9)
+    return best, kelly
+
+
+allowed = {n: allowances(n) for n in (100, 1_000, 10_000)}
+assert allowed == {100: (40, 36), 1_000: (400, 393), 10_000: (4_000, 3_990)}
 amber = {n: binom.cdf(best, n, 0.4) - binom.cdf(kelly, n, 0.4) for n, (best, kelly) in allowed.items()}
 assert [f"{100 * share:.0f}" for share in amber.values()] == ["30", "18", "8"]
 assert [best - kelly for best, kelly in allowed.values()] == [4, 7, 10]
@@ -149,6 +161,8 @@ for ax, (n, (best, kelly)) in zip(axes, allowed.items()):
     tails = np.arange(best - reach, best + reach + 1)
     chance = binom.pmf(tails, n, 0.4)
     groups = [(tails <= kelly, fp.PURPLE, 0.5), ((tails > kelly) & (tails <= best), fp.AMBER, 1.0), (tails > best, fp.MUTED, 0.4)]
+    assert sum(mask.sum() for mask, _, _ in groups) == len(tails) and groups[1][0].sum() == best - kelly  # every bar once
+    assert abs(chance[groups[1][0]].sum() - amber[n]) < 1e-12  # the amber bars are the share in the title
     for mask, colour, alpha in groups:
         edges = np.append(tails[mask] - 0.5, tails[mask][-1] + 0.5)
         ax.stairs(chance[mask], edges, fill=True, color=colour, alpha=alpha, linewidth=0)
@@ -163,11 +177,11 @@ fig.tight_layout()
 plt.show()
 ```
 
-You know such races from the running times of algorithms. The first number grows like $\log n$, and the second one shrinks like $1/\sqrt n$. And $\log n$ times $1/\sqrt n$ goes to 0.
-
 *Why does each number get less likely?* With 100 tosses the coin brings 40 tails, give or take 5. So about ten numbers share most of the chance. With 10,000 tosses it brings 4,000 tails, give or take 49. So about a hundred numbers share it, and each one gets less.
 
-*Why are there so few numbers between the two allowances?* Because a few tails are worth a lot of money. One tail less makes Kelly $1.2/0.8 = 1.5$ times as rich when the bell rings. In the first row Kelly's \$28.44 become \$213 with 40 tails, and they need 4.7 times as much. Three tails less are not enough for that ($1.5^3 \approx 3.4$), but four are ($1.5^4 \approx 5.1$). In the next row each number of tails is about a third as likely. Kelly buys a little of every ticket, in proportion to its chance, so a third of the chance means a third of the money: \$76 with 400 tails. Three more tails make up for a third. So each row adds about three numbers. ([A closed box](#why-so-close) counts it out.)
+*Why are there so few numbers between the two allowances?* Because a few tails are worth a lot of money. One tail less makes Kelly $1.2/0.8 = 1.5$ times as rich when the bell rings. In the first row, 40 tails leave Kelly with $28.44 \times 1.2^{60} \times 0.8^{40} \approx 213$ dollars. The goal of \$1,000 is 4.7 times as much. Three tails less are not enough for that ($1.5^3 \approx 3.4$), but four are ($1.5^4 \approx 5.1$). In the next two rows Kelly ends with less, and the goal is 13 times and 41 times as much. But seven tails less make Kelly 17 times as rich, and ten make them 58 times as rich. ([A closed box](#why-so-close) does it for every game.)
+
+About three more numbers from row to row is what a logarithm does: binary search takes one more step every time the list doubles. A third of the chance from row to row is what $1/\sqrt n$ does, because $\sqrt{10} \approx 3.2$. And a logarithm grows much more slowly than a root, so $\log n$ times $1/\sqrt n$ goes to 0.
 
 *And what about all the other starts?* If you start with a lot of money, both allowances are far above what the coin brings, and both win nearly always. If you start with far too little, both lose nearly always. Only in between can Kelly fall far behind, and there the two allowances are close together.
 

@@ -884,9 +884,15 @@ def both_chances(money, n=3):
 
 
 c.prose(
-    "A ticket costs \\$<>, so \\$500 buy four tickets: HHH and the three with one tail. That makes a best chance of <>.",
+    "A ticket costs \\$<>, so \\$500 buy four tickets: HHH and the three with one tail. That makes a best chance of $0.216 + 3 \\times 0.144 = <>$.",
     1000 / 2**3,
     both_chances(500)[0],
+)
+c.holds(
+    "HHH has a chance of 0.216, a ticket with one tail 0.144, and the four together 0.648",
+    abs(0.6**3 - 0.216) < 1e-12
+    and abs(0.6**2 * 0.4 - 0.144) < 1e-12
+    and abs(0.216 + 3 * 0.144 - float(both_chances(500)[0])) < 1e-12,
 )
 c.holds("$500 buy four tickets of $125", 500 * 2**3 == 4 * 1000)
 c.prose(
@@ -899,7 +905,7 @@ c.holds(
     both_chances(500)[1] == 0 and 500 * 1.2**3 < 1000,
 )
 c.prose(
-    "From \\$900 the difference is only <> points, and from \\$300 it is <>.",
+    "Worked out in the same way, it is only <> points from \\$900 and <> from \\$300.",
     100 * (both_chances(900)[0] - both_chances(900)[1]),
     100 * both_chances(300)[0],
 )
@@ -1011,7 +1017,10 @@ c.prose(
     1 / 0.0081,
     about=True,
 )
-c.prose("$1.2/0.8 = <>$", 1.5)
+c.prose(
+    "One tail less makes Kelly $1.2/0.8 = <>$ times as rich when the bell rings.", 1.5
+)
+c.prose("But one tail less makes Kelly $1.2/0.8 = <>$ times as rich at the end,", 1.5)
 c.prose(
     "and <> tails less make them $1.5^{12} \\approx <>$ times as rich. So Kelly's allowance is at most <> tails smaller. (Counted out, it is <>.)",
     12,
@@ -1042,11 +1051,14 @@ worst = max(
     for m in range(50, 5000)
 )
 c.prose(
-    "another start, about \\$<>. There five numbers count, and the argument is the same.^[From \\$59 the best plan is allowed <> tails and Kelly <>,",
+    "another start, about \\$<>, where the argument is the same.)",
     worst[1],
-    best_from(F(round(10 * worst[1]), 10), 100)[0],
-    kelly_allowance(math.log(1000 / worst[1]), 100),
     about=True,
+)
+c.holds(
+    "from the worst start the best plan is allowed 41 tails and Kelly 37",
+    best_from(F(round(10 * worst[1]), 10), 100)[0] == 41
+    and kelly_allowance(math.log(1000 / worst[1]), 100) == 37,
 )
 # at the worst start the best plan holds whole tickets up to 41 tails and a part of those with 42
 _tails, _chance = best_from(F(round(10 * worst[1]), 10), 100)
@@ -1056,20 +1068,27 @@ c.holds(
     and binom.cdf(41, 100, 0.4) < float(_chance) < binom.cdf(42, 100, 0.4)
     and binom.cdf(41, 100, 0.4) - kelly_from(worst[1], 100)
     < dp.sup_gap(0.6, 100)
-    < binom.cdf(42, 100, 0.4) - kelly_from(worst[1], 100)
-    and "and the best plan also holds a part of the tickets with 42 tails" in c.text,
+    < binom.cdf(42, 100, 0.4) - kelly_from(worst[1], 100),
 )
 c.prose(
     "(The <> points of @fig-gap belong to another start",
     100 * dp.sup_gap(0.6, 100),
     about=True,
 )
-# why a row of the table adds only about three numbers: what Kelly ends with at the best plan's last number
+# why so few numbers: what the best plan's last number of tails leaves Kelly, and how many tails make up for it
 c.prose(
-    "In the first row Kelly's \\$28.44 become \\$<> with 40 tails, and they need <> times as much.",
-    GOAL / need[100],
+    "In the first row, 40 tails leave Kelly with $28.44 \\times 1.2^{60} \\times 0.8^{40} \\approx <>$ dollars. The goal of \\$1,000 is <> times as much.",
+    28.44 * 1.2**60 * 0.8**40,
     need[100],
     about=True,
+)
+c.holds(
+    "$213 is what the hard start becomes with 40 tails, and four of them make a difference: they are among the likeliest",
+    abs(28.44 * 1.2**60 * 0.8**40 - GOAL / need[100]) < 0.05
+    and set(range(37, 41))
+    <= set(np.argsort(binom.pmf(np.arange(101), 100, 0.4))[-6:].tolist())
+    and "They are among the likeliest of all, and that makes this start hard."
+    in c.text,
 )
 c.prose(
     "Three tails less are not enough for that ($1.5^3 \\approx <>$), but four are ($1.5^4 \\approx <>$).",
@@ -1081,19 +1100,44 @@ c.holds(
     1.5**3 < need[100] <= 1.5**4 and hard[100] == 4,
 )
 c.prose(
-    "so a third of the chance means a third of the money: \\$<> with 400 tails.",
-    GOAL / need[1000],
+    "In the next two rows Kelly ends with less, and the goal is <> times and <> times as much.",
+    need[1000],
+    need[10_000],
+    about=True,
+)
+c.prose(
+    "seven tails less make Kelly <> times as rich, and ten make them <> times as rich.",
+    1.5**7,
+    1.5**10,
     about=True,
 )
 c.holds(
-    "from row to row the chance and Kelly's money fall to about a third, and three tails make up for it",
-    all(
-        0.3 < pmf[10 * n] / pmf[n] < 0.37
-        and 0.3 < need[n] / need[10 * n] < 0.37
-        and need[10 * n] / need[n] < 1.5**3
-        for n in (100, 1000)
-    )
-    and "So each row adds about three numbers" in c.text,
+    "seven and ten tails are enough in the two longer games, six and nine are not, and Kelly ends with less",
+    1.5**6 < need[1000] <= 1.5**7
+    and 1.5**9 < need[10_000] <= 1.5**10
+    and (hard[1000], hard[10_000]) == (7, 10)
+    and need[100] < need[1000] < need[10_000],
+)
+# the race, in words that a second-year knows: about three more numbers and a third of the chance for every tenfold
+c.prose("because $\\sqrt{10} \\approx <>$", math.sqrt(10))
+c.holds(
+    "every tenfold adds about three numbers and leaves about a third of the chance",
+    hard[10_000] - hard[1000] == hard[1000] - hard[100] == 3
+    and all(0.3 < pmf[10 * n] / pmf[n] < 0.34 for n in (100, 1000))
+    and "About three more numbers from row to row is what a logarithm does" in c.text
+    and "A third of the chance from row to row is what" in c.text,
+)
+c.holds(
+    "the heading of the hard start names its game and its four numbers",
+    hard[100] == 4
+    and "From a hard start with 100 tosses, only four numbers of tails make a difference"
+    in c.text,
+)
+# the figure's titles are exact, and the table's last column is a bound above them
+c.holds(
+    "the exact share of the numbers in between is below the table's bound in every row",
+    all(0 < gap[n] < hard[n] * pmf[n] for n in hard)
+    and "The titles give their exact share, and the table a bound." in c.text,
 )
 # The page no longer prints the two chances at the worst start. They stay computed here: the
 # best chance is 67.3% and Kelly's is 30.7%, and their difference is the largest of all.
