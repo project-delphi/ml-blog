@@ -233,7 +233,7 @@ ok(read("../../../posts/favorable-games-freeze-a-lead/index.qmd").includes("**No
 ok(unlinked(read("../../../posts/favorable-games-the-ride/index.qmd")).includes("If you doubt the chances, count the heads, and not your money.") && read("../../../posts/favorable-games-press-play-11/index.qmd").includes("**Work out Kelly's stake, and if you are not sure of your chances, bet half of it.**"), "Part 1.5 and the last page of the series have the two sentences that the page quotes");
 says('"If you doubt the chances, count the heads, and not your money."');
 says('"Work out Kelly\'s stake, and if you are not sure of your chances, bet half of it."');
-ok(read("../../../posts/favorable-games-the-learner/index.qmd").includes("{#exact-gap ") && read("../../../posts/favorable-games-the-ride/index.qmd").includes("{#what-to-do}"), "the anchors that the page links to exist");
+ok(read("../../../posts/favorable-games-the-learner/index.qmd").includes("{#exact-gap ") && read("../../../posts/favorable-games-the-ride/index.qmd").includes("{#what-to-do}") && read("../../../posts/favorable-games-press-play-11/index.qmd").includes("{#farewell}"), "the three anchors that the page links to exist");
 // a higher bar stops later, and never more often
 for (const g of K.BELIEFS)
   for (const p of K.TRUTHS) {

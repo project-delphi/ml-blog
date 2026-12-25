@@ -175,6 +175,11 @@ export function headsLab({ g = 0.6, p = 0.6, bar = 20, view = "lead", toss = 100
     const lead = logLead(toss, h, g);
     const off = sdsOff(toss, h, g);
     const stoppedAt = me.byLearner;
+    // a lead a hair under the bar must not print as the bar
+    const leadWords = (log) => {
+      const text = fmtLeadOf(log).slice(1);
+      return log < Math.log(bar) - 1e-12 && Number(text.replace(/,/g, "")) >= bar ? `just under ${bar}` : text;
+    };
     // the slider may stand before the stop, on it, or after it
     const playedOn = stoppedAt > 0 && toss > stoppedAt;
     const atStop = stoppedAt ? `${fmtLeadOf(logLead(stoppedAt, me.heads[stoppedAt], g)).slice(1)} times` : "";
@@ -189,9 +194,10 @@ export function headsLab({ g = 0.6, p = 0.6, bar = 20, view = "lead", toss = 100
     yours.append(
       WK.el("b", { text: `Your game after toss ${toss.toLocaleString("en-US")}${playedOn ? ", had you played on" : ""}: ${h.toLocaleString("en-US")} heads. ` }),
       `On the coin that you believe in, exactly ${h.toLocaleString("en-US")} heads in ${toss.toLocaleString("en-US")} tosses has the chance ${small(chance)}. Times ${(toss + 1).toLocaleString("en-US")}, that is ${small2((toss + 1) * chance)}. So the learner holds `,
-      WK.el("b", { text: `${fmtLeadOf(lead).slice(1)} times` }),
+      WK.el("b", { text: `${leadWords(lead)} times` }),
       ` your money. The count is ${Math.abs(off).toFixed(2)} standard deviations ${off < 0 ? "below" : "above"} the count that you expect. `,
       verdict,
+      me.bySd ? ` The two-standard-deviation rule stops it at toss ${me.bySd.toLocaleString("en-US")}.` : " The two-standard-deviation rule does not stop it.",
     );
 
     paint(all, sum);
