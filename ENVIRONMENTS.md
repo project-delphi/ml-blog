@@ -461,8 +461,8 @@ uv pip install --python .venv-linear-scm/bin/python \
 ```
 
 Several functions appear in more than one part, and the widgets repeat the estimators in
-JavaScript. After a change to a code cell, run the three scripts that
-`series/linear-scm-mixed-effects/README.md` lists, then re-render all five.
+JavaScript, and the covers draw their numbers. After a change to a code cell, run the four
+scripts that `series/linear-scm-mixed-effects/README.md` lists, then re-render all five.
 
 ## The Favorable Games posts share one venv, one R environment and one package
 
