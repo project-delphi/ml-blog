@@ -336,7 +336,7 @@ def main(argv: list[str] | None = None) -> int:
         ):
             slugs.append(notebook.parent.name)
     # Named lessons share a listing and environment, with separate freeze records.
-    sources = [*POSTS.glob("*/index.qmd"), *POSTS.glob("jepa-series/part-*.qmd")]
+    sources = [*POSTS.glob("*/index.qmd"), *POSTS.glob("*-series/part-*.qmd")]
     for source in sorted(sources):
         post_dir = source.parent
         path = source.relative_to(POSTS)

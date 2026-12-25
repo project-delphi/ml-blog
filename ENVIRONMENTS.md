@@ -528,8 +528,9 @@ make render
 ```
 
 The directory render refreshes changed lessons and their separate freeze records. For a single edit, render
-just that file with the pinned binary before rebuilding the site. The usual
-`make render-post` and `make freeze-realign` targets look for `index.qmd`.
+just that file with the pinned binary before rebuilding the site. For example,
+`make render-post SLUG=jepa-series PAGE=part-4-two-rooms` runs the lab.
+`make freeze-realign` looks for `index.qmd`.
 
 For a browser check, run `make serve`. With Playwright and its Chromium browser
 installed, run `node posts/jepa-series/src/check-labs.cjs` in a second terminal.
@@ -660,3 +661,37 @@ which is why it looks orphaned next to the kernel-backed venvs.
 
 Covers are not drawn here: `scripts/make_cover.py` writes `cover.png` from the map in
 `scripts/cover_sources.yml`.
+
+## World Models
+
+The guide at `posts/world-models-series/index.qmd` links to nine CPU lessons.
+The browser experiments use the widget kit. Each lesson generates its own
+synthetic trials with no network access. The NumPy cells use a shared Python 3.12
+kernel with a separate freeze record for each lesson.
+
+```bash
+# From the worktree, keep the kernel environment in the main checkout.
+root="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
+uv venv "$root/.venv-world-models-series" --python 3.12
+ln -s "$root/.venv-world-models-series" .venv-world-models-series
+uv pip install --python .venv-world-models-series/bin/python -r posts/world-models-series/requirements.txt
+"$root/.venv-world-models-series/bin/python" -m ipykernel install --user --name world-models-series-blog
+make render-post SLUG=world-models-series PAGE=part-6-two-rooms
+make render
+make check
+```
+
+Set `PAGE` to the stem of the lesson you edited. Omitting it renders the guide.
+For the figures and the fitted listing image, run these commands before rendering.
+
+```bash
+.venv-world-models-series/bin/python posts/world-models-series/src/figures.py
+.venv-world-models-series/bin/python scripts/make_cover.py posts/world-models-series
+```
+
+After `make serve`, run `node posts/world-models-series/src/check-labs.cjs` with
+Playwright and Chromium installed. Pass the site base URL as the first argument
+when using a different port. The checks cover all eleven experiments, both
+hidden openings, the fitted memory trace, maths, links, images, phone widths
+and both themes. If the neuron training changes, update the rounded checkpoints
+in `widgets.js` and the expected values in the browser checks together.

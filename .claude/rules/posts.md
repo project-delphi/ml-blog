@@ -136,8 +136,8 @@ format:
 ## A series on the home page
 
 **Every series takes one row**, its landing page `series/<name>/index.qmd`, and its parts
-stay off the home page. They stay in search. (`posts/jepa-series/` is the one exception:
-its parts are pages of one post.)
+stay off the home page. They stay in search. (`posts/jepa-series/` and
+`posts/world-models-series/` keep their parts as pages of one post.)
 
 - **A part** needs `series-dir: ../../series/<name>`, in its front matter or in
   `posts/<slug>/_metadata.yml`, which is outside the freeze hash. The root `index.qmd`
