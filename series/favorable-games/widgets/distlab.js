@@ -11,7 +11,7 @@
 // odds at even money and takes their buttons away, for a page of Part 1.
 // It needs the widget kit (window.WK), which every page of the series loads.
 
-import { VARS, NS, PS, OS, FS, START, varOf, rows, bars, fmtValue, modeHolds } from "./distkit.js";
+import { VARS, NS, PS, OS, FS, START, varOf, rows, bars, fmtValue } from "./distkit.js";
 import { betSummary, fmtNumber } from "./playkit.js";
 
 const W = 720;
@@ -182,7 +182,6 @@ function moneyTicks(lo, hi, powers = false) {
 const pct = (v, digits = 1) => `${Number((100 * v).toFixed(digits))}%`;
 // a brink just under 100% is not printed as 100%
 const pctBelow = (v) => (v < 1 && pct(v) === "100%" ? "99.9%" : pct(v));
-const NO_LOG = new Set(["variance", "sd", "skew", "kurt", "atMean"]);
 
 export function distLab({ key = "Z", n = 100, p = 0.6, o = 2, f = 0.2, odds = true } = {}) {
   const WK = window.WK;
@@ -263,9 +262,7 @@ export function distLab({ key = "Z", n = 100, p = 0.6, o = 2, f = 0.2, odds = tr
     for (const row of list) {
       cells[row.key].value.textContent = row.value;
       cells[row.key].words.textContent = row.words;
-      // at a stake of 100% the log of a tail is −∞, and these formulas in letters no longer hold
-      const off = f >= 1 && (row.key === "mode" ? !modeHolds(d, n, p) : !!spec.log && NO_LOG.has(row.key));
-      cells[row.key].letters.classList.toggle("fg-dist-off", off);
+      cells[row.key].letters.classList.toggle("fg-dist-off", !row.holds);
     }
     nT.root.classList.toggle("fg-dist-off", !!spec.one);
     // the bet
@@ -275,7 +272,7 @@ export function distLab({ key = "Z", n = 100, p = 0.6, o = 2, f = 0.2, odds = tr
     shown.edge.hint.textContent = edge > 0 ? "what a dollar on heads earns on average" : edge < 0 ? "a dollar on heads loses this on average" : "a fair bet";
     shown.best.set(pct(bet.best, 2));
     shown.best.hint.textContent = bet.best === 0 ? "no edge, no bet" : Math.abs(f - bet.best) < 1e-9 ? "your stake is the best one" : `your stake is ${fmtNumber(Number((f / bet.best).toPrecision(3)))} times it`;
-    shown.growth.set(f >= 1 ? "none" : (bet.growth > 0 ? "+" : "") + fmtNumber(Number(bet.growth.toPrecision(3))));
+    shown.growth.set(f >= 1 ? "−∞" : (bet.growth > 0 ? "+" : "") + fmtNumber(Number(bet.growth.toPrecision(3))));
     shown.growth.hint.textContent = f >= 1 ? "a single tail takes everything" : bet.growth > 0 ? "a toss: the gambler in the middle grows" : "a toss: the gambler in the middle shrinks";
     shown.brink.set(bet.best === 0 ? "none" : pctBelow(bet.brink));
     shown.brink.hint.textContent = bet.best === 0 ? "every stake shrinks your money in a long game" : f > bet.brink ? "your stake is past it" : "your stake is below it";
