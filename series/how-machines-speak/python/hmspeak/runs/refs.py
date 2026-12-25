@@ -558,6 +558,62 @@ def listen_reference() -> dict:
     }
 
 
+def cost_reference() -> dict:
+    """Part 10: the three bills for a grid of inputs, with a capacity boundary and zero demand."""
+    from dataclasses import asdict
+
+    from hmspeak import cost as C
+
+    # a server with a round capacity: RTF 0.5, one stream, 720 hours at half busy = 720 audio hours
+    edge = {
+        "own_rate": 20.0,
+        "rtf": 0.5,
+        "T": 720,
+        "busy": 50,
+        "P": 16,
+        "g": 1.0,
+        "starts": 0,
+    }
+    cases = {
+        "default": C.Inputs(),
+        "generative": C.Inputs(P=30),
+        "words": C.Inputs(amount=2_000_000, unit="words"),
+        "six streams": C.Inputs(amount=400_000_000, rtf=0.463, streams=6, peak=9),
+        "fixed costs": C.Inputs(
+            amount=30_000_000, fixed=120, starts=4, start_minutes=10
+        ),
+        "slow model": C.Inputs(amount=50_000_000, rtf=1.25, busy=100),
+        "zero, all off": C.Inputs(amount=0),
+        "zero, one warm": C.Inputs(amount=0, warm=True),
+        "just below a step": C.Inputs(amount=35_999_000, **edge),
+        "exactly on a step": C.Inputs(amount=36_000_000, **edge),
+        "just above a step": C.Inputs(amount=36_001_000, **edge),
+        "two steps exactly": C.Inputs(amount=72_000_000, **edge),
+        "free service": C.Inputs(P=0),
+    }
+    out = []
+    for name, i in cases.items():
+        p = C.plan(i)
+        if p["crossing"]["H"] == float("inf"):
+            p["crossing"]["H"] = None
+        out.append(
+            {
+                "name": name,
+                "inputs": asdict(i),
+                "plan": p,
+                "steps": C.steps(i) if i.P > 0 else [],
+            }
+        )
+    return {
+        "rule_6_150": C.hours_per_million(6, 150),
+        "polly_example": C.POLLY_EXAMPLE_HOURS,
+        "kokoro_rule": C.KOKORO_RULE_HOURS,
+        "corpus": C.corpus_rates(),
+        "clip": C.clip_rate(),
+        "cases": out,
+    }
+
+
 def main() -> None:
     """Write every reference file."""
     _write("pcm.json", pcm_reference())
@@ -570,6 +626,7 @@ def main() -> None:
     _write("code.json", code_reference())
     _write("flow.json", flow_reference())
     _write("listen.json", listen_reference())
+    _write("cost.json", cost_reference())
 
 
 if __name__ == "__main__":
