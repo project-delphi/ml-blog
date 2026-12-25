@@ -135,24 +135,20 @@ format:
 
 ## A series on the home page
 
-**One row for a long series.** The Favorable Games series has 66 pages, and they once
-filled the first screens of the home page and all 20 items of the feed. Now the root
-`index.qmd` lists the landing page, `/series/favorable-games/index.qmd`, and leaves the
-pages out with `!/posts/favorable-games-*/index.qmd`. The landing page therefore carries
-its own `date:`, `categories:`, `image:` and `description:`. The pages stay in search.
-A new page of the series needs no row, but it needs an entry in `parts.yml` and a project
-render: `check-posts` wants a link to it on the built landing page. Do the same for the
-next series that is longer than about ten parts.
+**Every series takes one row**, its landing page `series/<name>/index.qmd`, and its parts
+stay off the home page. They stay in search. (`posts/jepa-series/` and
+`posts/world-models-series/` keep their parts as pages of one post.)
 
-A series whose parts have rows of their own follows the rules below.
+- **A part** needs `series-dir: ../../series/<name>`, in its front matter or in
+  `posts/<slug>/_metadata.yml`, which is outside the freeze hash. The root `index.qmd`
+  leaves out every post that has it. It also needs an entry in the series' `parts.yml` and a
+  project render: `check-posts` wants a link to it on the built landing page.
+- **A post that belongs to a series and is no part of it** gets the same `series-dir` and an
+  entry in `more-posts.yml`, as in Favorable Games. In `parts.yml` it would change the
+  "Part 1 of 11" that series-nav prints on every page.
+- **A landing page** carries its own `date:`, `categories:` with `Series` first, `image:`,
+  `description:` and `series-length: "N parts"`, which its row shows. For a new series, copy
+  `series/steins-method/`; its `../parts.ejs` lists the parts.
 
-The home listing sorts by `date desc`, then by `order`, so a series reads Part 1 to
-Part N in place. Give every part of a series the same `date:`, day only with no time of
-day, and `order: <part number>`. A time of day defeats the tie: the parts then sort
-newest first, Part N on top. Without `order:`, parts that share a date fall back to slug
-order.
-
-When a part's frozen record cannot be realigned (hidden cells, `{{< include >}}`), put
-`order:` in `posts/<slug>/_metadata.yml` instead, as the Contrasting Clusters parts do.
-The freeze hash covers only `index.qmd`, and the listing merges directory metadata. A
-`date:` there does not work, because the document's own `date:` wins.
+Give every part of a series the same `date:`. `parts.yml` alone sets the order of the parts;
+the `order:` that older parts carry placed them on the home page, and does nothing now.
