@@ -102,6 +102,17 @@ Progress log (newest last):
 - 2026-12-25: `python/tests/test_numbers.py` (44 tests, hand-worked expectations),
   `checks/run_all.sh` and `checks/browse_all.sh` added. The runner found two stale page
   checks in `check_pcm.mjs` the same hour.
+- 2026-12-25 02:00: code review of PR #366 by two readers, one on the labs and one on
+  the package. 21 findings, 18 fixed (commit `bb9e8641`): a start slider that did
+  nothing in the opening state, a spectrogram drawn half a frame off its frames, a half
+  bit rounded away, an empty number box read as zero, play buttons with no pause, a
+  silence counted in frames of 10 ms that are 9.98 ms long, and a leak count quoted
+  from one seed. The tests grew from 44 to 51. Three findings are left on purpose and
+  listed in the PR: the pitch search's range (documented, not changed), Piper's
+  unverified languages in Part 11, and the timings taken on a busy machine.
+- Lesson from that round: `browse_all.sh` takes width and theme as two arguments. A
+  zsh loop over `"1300 dark"` passes one, and every page then runs in light mode at a
+  wrong width with only Part 11 complaining. Read the log names before the verdicts.
 
 ## Limits that the hand-over must state
 

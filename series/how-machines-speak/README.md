@@ -61,7 +61,7 @@ The hub runs no Python, and `make render` builds it with everything else.
 ## Checks
 
 ```bash
-series/how-machines-speak/checks/run_all.sh          # 44 Python tests, 12 node checks
+series/how-machines-speak/checks/run_all.sh          # 51 Python tests, 12 node checks
 series/how-machines-speak/checks/browse_all.sh       # every page in Chrome, 1300 px, light
 series/how-machines-speak/checks/browse_all.sh 390 dark
 series/how-machines-speak/checks/browse.sh \
