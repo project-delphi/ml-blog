@@ -10,10 +10,10 @@ up. Decisions and their reasons go in `progress.md`. The plan of record is `next
 site in the next 8 hours at most"). It made three things: the distribution lab on the variables page (PR #354 and #359,
 merged), the page Count the Heads (PR #360, merged as `8710867b` at 20:18), and a lighter page 7.5 (PR #362, merged
 as `ea1b6e0e`, live since 21:02). After midnight it went on with the two pages that were left (the supervisor at 0:11
-on 25 December: "Ravi answered just now: go on with pages 10.8 and 5.4"). Page 10.8 is lighter in PR #364, handed over
-for landing at about 1:10: look at its state before you believe this line. Page 5.4 was to follow on a branch of its
-own, `feat/favorable-games-lighter-5-4`: look whether it exists. What each one shipped, what was measured and what is
-left (the next group of pages, the pictures and the entrance) is under "The Fable round" at the end of this file.
+on 25 December: "Ravi answered just now: go on with pages 10.8 and 5.4"). Page 10.8 is lighter in PR #364 (merged as
+`4a09180d`, live since 1:14), and page 5.4 in PR #365, which brought these lines with it: if you read them on `main`,
+it is merged. With these two the round is over. What each one shipped, what was measured and what is left (the next
+group of pages, the pictures and the entrance) is under "The Fable round" at the end of this file.
 
 **The lighter pass is live** (Ravi on 2026-12-24: "Looks good"). It was PR #352, from the branch
 `feat/favorable-games-lighter`, head `26c1ea37`, reviewed in five rounds, and it was merged to `main` as `6f462ce9` at
@@ -1501,6 +1501,9 @@ Ravi, 14:17: "use a Fable 5.2 max agent to improve the hell out of the series un
 live site in the next 8 hours at most." The rule of the round: a change counts if a reader feels it. Everything is live by
 22:15, or is left on its branch and named.
 
+**Slice 5, page 5.4 (2026-12-25), has its notes in a file of its own:** `notes/fable-round-slice-5-page-5.4.md`, with
+PR #365. PR #364 changed the end of this section at the same time, so the notes are not there.
+
 **How the list was made.** I read the landing page, 1.1 and 1.6 as a reader sees them, with their labs. The entrance reads
 well now (five readers gave 1.1 8/8/8), so it is last on the list. What is missing is what Ravi asked for on 2026-12-20 and
 never got, the "third job". After that, the pages with the lowest scores of the five fresh readers, which nobody has
@@ -1515,11 +1518,11 @@ measured again. The slices, by what a reader gains for an hour of work:
       $1/((n+1)\operatorname{binom}(n, h, p))$ times your money after $h$ heads in $n$ tosses. And nobody has more than a 1 in 20
       chance of ever holding 20 times Kelly's money (4.2). So stop believing $p$ when the learner is 20 times ahead. A new
       page outside the numbers, with a lab, and the "count the heads" of 1.5 links to it.
-- [ ] **3. The three hardest pages, measured again and made lighter:** 7.5 (6/5/5), 10.8 (6/5/6), 5.4 (6/5/7). Fresh readers
+- [x] **3. The three hardest pages, measured again and made lighter:** 7.5 (6/5/5), 10.8 (6/5/6), 5.4 (6/5/7). Fresh readers
       before and after. **7.5 is done** (PR #362, merged as `ea1b6e0e`, "Slice 3" below). **10.8 is done** (PR #364,
-      "Slice 4" below). For 5.4 a fresh reader of the page as on `main` gave 6/5/6 (`fable-5.4-before.md`, with the three
-      places that need work most); its round belongs on `feat/favorable-games-lighter-5-4`, cut from `origin/main`.
-      Slice 2 added no counted word, and 7.5 gave 15 back.
+      merged as `4a09180d`, "Slice 4" below). **5.4 is done** (PR #365, notes in `notes/fable-round-slice-5-page-5.4.md`):
+      a fresh reader gave the old page 6/5/6 and the first commit of the new one 7/6/7. Slice 2 added no counted word, and
+      7.5 gave 15 back.
 - [ ] **4. The next group, the same way,** as far as the clock allows: 1.2, 2.4, 3.5, 5.3, 8.5, 10.6, 11.3 (all 7/5/x).
 - [ ] **5. One picture at a glance** on each page whose open text has none (count them first).
 - [ ] **6. The entrance,** only if a fresh reader finds a stumble on the landing page, 1.1 or 1.2.
