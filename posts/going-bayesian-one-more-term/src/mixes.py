@@ -3,8 +3,9 @@
 The 1,005 tests come from 428 mixes, each tested at up to eight ages. The questions:
 
     new      a mix nobody has tested. Whole mixes are held out, on Part 1's own splits.
-    known    a mix already tested at other ages. Single tests are held out; the few
-             whose mix has no test left in training are scored apart, as `unseen`.
+    known    a mix already tested, nearly always at other ages. Single tests are held
+             out; those whose mix has no test left in training are scored apart, as
+             `unseen`.
 
 Penalties are tuned the way each question is asked: on held-out mixes, or on held-out
 tests. Inputs and strength are standardised on training rows, with squares and products.

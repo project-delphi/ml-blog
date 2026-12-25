@@ -229,4 +229,4 @@ def test_cells_are_complete():
 def test_every_tool_found_the_same_posterior():
     tools = cached("tools.csv").set_index("tool")
     assert len(tools) == 10
-    assert tools.gap.drop("PyStan").dropna().max() < 0.25  # posterior SDs
+    assert tools.gap.drop("PyStan").dropna().max() < 0.15  # posterior SDs

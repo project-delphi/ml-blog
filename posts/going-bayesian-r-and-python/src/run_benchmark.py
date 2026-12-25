@@ -41,12 +41,13 @@ CACHE = shared.POST / "cache"
 
 
 def fingerprint():
-    """A short name for the code and the data behind a result."""
+    """A short name for the code, the data and the tool versions behind a result."""
     part1 = shared.POST.parent / "does-going-bayesian-pay"
     here = Path(__file__).parent
     files = [
         *(here / f for f in ("run_benchmark.py", "shared.py", "python_tools.py")),
         here / "r_tools.R", *part1.glob("src/bayespay/*.py"), *part1.glob("data/*.csv"),
+        *(shared.ROOT / "series" / "going-bayesian").glob("*/*.*"),  # tool versions
     ]  # fmt: skip
     digest = hashlib.sha256()
     for f in sorted(files):

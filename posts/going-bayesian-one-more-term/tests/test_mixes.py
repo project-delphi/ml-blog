@@ -42,6 +42,17 @@ def test_known_mixes_have_other_tests_in_training():
     assert (seen == len(mixes.DATA.y)).all()
 
 
+def test_few_held_out_tests_have_a_twin_of_the_same_age():
+    """The post says about 2% do."""
+    twins = total = 0
+    for k in range(25):
+        t = mixes.load("known", *divmod(k, 5))
+        trained = set(zip(t.mix, t.X[:, 7].round(6)))
+        twins += sum(x in trained for x in zip(t.mix_new, t.X_new[:, 7].round(6)))
+        total += t.known.sum()
+    assert 0.015 < twins / total < 0.025
+
+
 @pytest.mark.parametrize("task", mixes.TASKS)
 def test_tuning_holds_out_what_the_question_holds_out(task):
     t = mixes.load(task, 0, 1)
@@ -140,8 +151,7 @@ def test_held_out_tests_fall_inside_the_shifted_bands():
                 assert lo <= t.strength <= hi
             if model == "without" and t.offset < -10:
                 outside += t.strength < lo
-    # the weak mix's tests lie below the band that knows only its recipe
-    assert outside >= 2
+    assert outside == 4  # of the weak mix's five
 
 
 def test_both_languages_found_the_same_posterior(cells):

@@ -78,6 +78,17 @@ def draws(language, tool, work, p):
     return np.fromfile(path, "<f8").reshape((4, 1000, p), order="F")
 
 
+def gaps(work, p):
+    """The widest distance between a tool's average coefficients and PyStan's, in SDs."""
+    kept = {label: draws(*tool, work, p) for label, tool in TOOLS.items()}
+    kept = {label: b.reshape(-1, p) for label, b in kept.items() if b is not None}
+    ref = kept["PyStan"]
+    return {
+        label: np.abs((b.mean(0) - ref.mean(0)) / ref.std(0)).max()
+        for label, b in kept.items()
+    }
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--tools", nargs="*", default=list(TOOLS))
@@ -89,7 +100,7 @@ def main():
     )[1]
     work = CACHE / "parts" / "tools"
     shared.write(split, work, {"L1": lam})
-    p, rows, kept = split.Z.shape[1], [], {}
+    p, rows = split.Z.shape[1], []
     for label in args.tools:
         language, tool = TOOLS[label]
         best = {
@@ -101,28 +112,23 @@ def main():
         row["compile"] = max(best["compile"] - best["load"], 0)
         row["sample"] = max(best["sample"] - max(best["compile"], best["load"]), 0)
         if b is not None:
-            kept[label] = b
             row["ess"] = min(float(az.ess(b[..., j])) for j in range(p))
         rows.append(row)
         print(
             {k: round(v, 2) if isinstance(v, float) else v for k, v in row.items()},
             flush=True,
         )
-    out = pd.DataFrame(rows)
-    if "PyStan" in kept:
-        # how far each posterior mean sits from PyStan's, in posterior SDs
-        ref = kept["PyStan"].reshape(-1, p)
-        gap = {
-            k: np.abs(b.reshape(-1, p).mean(0) - ref.mean(0)).max()
-            / ref.std(0)[np.abs(b.reshape(-1, p).mean(0) - ref.mean(0)).argmax()]
-            for k, b in kept.items()
-        }
-        out["gap"] = out.tool.map(gap)
+    out, path = pd.DataFrame(rows).set_index("tool"), CACHE / "tools.csv"
+    if path.exists():  # the tools that did not run keep their rows
+        old = pd.read_csv(path, index_col="tool")
+        out = pd.concat([out, old.drop(index=out.index, errors="ignore")])
+    out = out.reindex([label for label in TOOLS if label in out.index])
+    out["gap"] = out.index.map(gaps(work, p))
     print(out.round(3).to_string())
-    if args.passes < PASSES or set(args.tools) != set(TOOLS):
-        print("Partial run: the cache file is left as it was.")
+    if args.passes < PASSES:
+        print("Too few passes: the cache file is left as it was.")
         return
-    out.to_csv(CACHE / "tools.csv", index=False, float_format="%.4g")
+    out.to_csv(path, float_format="%.4g")
 
 
 if __name__ == "__main__":

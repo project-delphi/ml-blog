@@ -140,10 +140,11 @@ def bambi():
     names = [f"x{i}" for i in range(1, p + 1)]
     d = pd.DataFrame(X, columns=names).assign(y=y)
     # [bambi]
-    prior = bmb.Prior("Laplace", mu=0, b=1 / lam)
-    model = bmb.Model(
-        "y ~ " + " + ".join(names), d, family="bernoulli", priors={"common": prior}
-    )
+    priors = {
+        "common": bmb.Prior("Laplace", mu=0, b=1 / lam),
+        "Intercept": bmb.Prior("Flat"),  # else "common" shrinks it too
+    }
+    model = bmb.Model("y ~ " + " + ".join(names), d, family="bernoulli", priors=priors)
     # [stage]
     if stage == "compile":
         model.fit(tune=1, draws=1, chains=1, cores=1, progressbar=False)

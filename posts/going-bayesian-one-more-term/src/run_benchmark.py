@@ -34,11 +34,12 @@ CACHE = mixes.POST / "cache"
 
 
 def fingerprint():
-    """A short name for the code and the data behind a result."""
+    """A short name for the code, the data and the tool versions behind a result."""
     here, part1 = Path(__file__).parent, mixes.POST.parent / "does-going-bayesian-pay"
     files = [
         *(here / f for f in ("run_benchmark.py", "mixes.py", "mixes.R")),
         *part1.glob("src/bayespay/*.py"), part1 / "data" / "concrete.csv",
+        *(mixes.ROOT / "series" / "going-bayesian").glob("*/*.*"),  # tool versions
     ]  # fmt: skip
     digest = hashlib.sha256()
     for f in sorted(files):

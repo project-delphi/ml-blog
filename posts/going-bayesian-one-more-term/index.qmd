@@ -62,7 +62,7 @@ INK, MUTED, RULE = "#1F2430", "#5F6672", "#D8DBE2"
 PENALISED, BAYES = "#C8641B", "#0072B2"  # the two sides, in every figure of the series
 
 
-def listing(path, name, language="python"):
+def listing(path, name, label=None):
     """The lines a script ran between `# [name]` and the next mark, as a code block."""
     lines, keep = [], False
     for line in Path("src", path).read_text().splitlines():
@@ -72,7 +72,9 @@ def listing(path, name, language="python"):
         elif keep:
             lines.append(line)
     code = textwrap.dedent("\n".join(lines)).strip("\n")
-    return Markdown(f"```{{.{language}}}\n{code}\n```")
+    language = "r" if path.endswith(".R") else "python"
+    header = f' filename="{label}"' if label else ""
+    return Markdown(f"```{{.{language}{header}}}\n{code}\n```")
 
 
 # Written by src/run_benchmark.py, src/run_timing.py and src/example.py.
@@ -153,30 +155,20 @@ Tuning lands close by: cross-validation picks `{python} f"{strength['ridge, mix 
 
 ## In R and in Python
 
-::: {.panel-tabset group="language"}
-
-### R: brms
+```{python}
+#| echo: false
+listing("mixes.R", "brms", "R: brms")
+```
 
 ```{python}
 #| echo: false
-listing("mixes.R", "brms", "r")
+listing("mixes.R", "lmer", "R: lme4")
 ```
-
-### Python: PyStan
 
 ```{python}
 #| echo: false
-listing("mixes.py", "stan")
+listing("mixes.py", "stan", "Python: PyStan")
 ```
-
-### R: lme4
-
-```{python}
-#| echo: false
-listing("mixes.R", "lmer", "r")
-```
-
-:::
 
 - **brms** needs one more term. `(1 | mix)` reads "an intercept for each mix". The prior is {{< series-link 2 >}}'s, with the penalty `lambda` that ridge tuned.
 - **PyStan** needs `u` and `tau`, a prior for `u`, and `u[mix]` in the last line. Its error and cost stay within `{python} f"{np.ceil(10 * language) / 10:.1f}"`% of brms's.
@@ -192,7 +184,7 @@ listing("mixes.R", "lmer", "r")
 
 ```{python}
 #| label: tbl-results
-#| tbl-cap: "Averages over 25 splits. Cost is per test; a range should catch 90%."
+#| tbl-cap: "Averages over 25 splits. Error is RMSE in MPa, cost is per test, and a range should catch 90%."
 NAMES = {
     "ridge": "Ridge",
     "brms, pooled": "Bayesian ridge",
@@ -206,9 +198,9 @@ for model, label in NAMES.items():
     row = {"Model": label}
     for kind, name in (("known", "Known"), ("unseen", "New")):
         s = batch.loc[(kind, model)]
-        row[f"{name}: error, MPa"] = f"{s.score:.1f}"
+        row[f"{name}: error"] = f"{s.score:.1f}"
         row[f"{name}: cost"] = "–" if np.isnan(s.cost10) else f"{s.cost10:.1f}"
-        row[f"{name}: range catches"] = "–" if np.isnan(s.cover) else f"{100 * s.cover:.0f}% in {s.width:.0f} MPa"
+        row[f"{name}: range catches"] = "–" if np.isnan(s.cover) else f"{100 * s.cover:.0f}% in {s.width:.0f} MPa".replace(" ", "\u00a0")
     rows.append(row)
 Markdown(pd.DataFrame(rows).to_markdown(index=False, disable_numparse=True))
 ```
@@ -247,18 +239,19 @@ assert all(tie(m, "brms, mix", "ridge, mix columns") for m in term) and tie("sco
 assert all(tie(m, "brms, mix", "ridge", rows="unseen") for m in term)
 assert change("cover", "brms, mix", "ridge, mix columns", rows="unseen")[1] > 0
 assert change("cover", "brms, mix", "brms, pooled", rows="unseen", task="new")[1] > 0
+assert tie("cover", "brms, mix", "ridge", rows="unseen", task="new")
 assert (cells.divergent.dropna() == 0).all()
 ```
 
 - **The term pays on known mixes.** Against ridge, error falls `{python} f"{-term['score'][0]:.0f}"`% and decision cost `{python} f"{-term['cost10'][0]:.0f}"`% (95% interval `{python} span(-term['cost10'][[0, 2, 1]])`%). The lab promises `{python} f"{bolder:.1f}"` MPa more per test and breaks no more promises: `{python} f"{100 * known.breach['brms, mix']:.0f}"`%, against `{python} f"{100 * known.breach['ridge']:.0f}"`%.
 - **Bayes is not the reason.** The rival ties on both, and lme4 ties on error.
 - **The posterior notices a new mix.** Its range widens from `{python} f"{known.width['brms, mix']:.0f}"` to `{python} f"{unseen.width['brms, mix']:.0f}"` MPa, and catches `{python} f"{100 * unseen.cover['brms, mix']:.0f}"`%. The rival gives every mix one width. It catches `{python} f"{100 * known.cover['ridge, mix columns']:.0f}"`% on known mixes and `{python} f"{100 * unseen.cover['ridge, mix columns']:.0f}"`% on new ones. A second set of bounds, measured on whole mixes left out, lifts that to `{python} f"{100 * unseen.cover['ridge, bounds from new mixes']:.0f}"`%.
-- **On new mixes only the range improves.** Error and cost tie with plain ridge. On {{< series-link 1 >}}'s splits, where every mix is new, the term lifts the Bayesian ridge's coverage from `{python} f"{100 * new.cover['brms, pooled']:.0f}"`% to `{python} f"{100 * new.cover['brms, mix']:.0f}"`%.
+- **On new mixes only the range improves.** Error and cost tie with plain ridge. On {{< series-link 1 >}}'s splits, where every mix is new, the term lifts the Bayesian ridge's coverage from `{python} f"{100 * new.cover['brms, pooled']:.0f}"`% to `{python} f"{100 * new.cover['brms, mix']:.0f}"`%, level with conformal's `{python} f"{100 * new.cover['ridge']:.0f}"`%.
 
 ```{python}
 #| label: fig-mixes
-#| fig-cap: "Three mixes: the weakest for its recipe, a middling one and the strongest. Shaded: 90% ranges."
-#| fig-alt: "Three panels of strength against age. Without the offset the band is wide and misses the weak mix's tests, which lie well below it. With the offset the band is narrower and shifts down to the weak mix's tests, stays put for the middling mix and shifts up for the strong one. Held-out tests fall inside the shifted bands."
+#| fig-cap: "Of the mixes tested five times or more, with a test held out of the first split: the weakest for its recipe, a middling one and the strongest. Shaded: 90% ranges."
+#| fig-alt: "Three panels of strength against age. Without the offset the band is wide, and four of the weak mix's five tests lie below it. With the offset the band is narrower and shifts down to the weak mix's tests, stays put for the middling mix and shifts up for the strong one. Held-out tests fall inside the shifted bands."
 def draw_mix(ax, m, size=1.0):
     for model, colour, style in (("without", MUTED, (0, (6, 4))), ("with", BAYES, "-")):
         b = bands[(bands.mix == m) & (bands.model == model)]
@@ -323,7 +316,7 @@ A model is fitted once and its savings return with every promise, so the term is
 
 - **One dataset.** Patients in hospitals or sales in shops have the same shape, but the gain depends on how $\tau$ compares with $\sigma$.
 - **The offset only shifts a curve.** `(1 + age | mix)` would also let mixes harden at their own pace.
-- **Known means tested at other ages**, earlier or later. Forecasting from early tests alone is harder.
+- **Known means tested at other ages**, earlier or later, and for 2% of held-out tests at the same age too. Forecasting from early tests alone is a harder question, not asked here.
 - **Sampling.** R-hat ({{< series-link 2 >}}) reaches at most `{python} f"{cells.rhat.max():.2f}"` in these fits, where 1.00 is ideal.
 - **Assumed costs.** At 3-to-1 and 30-to-1 the term still saves `{python} f"{-term['cost3'][0]:.0f}"`% and `{python} f"{-term['cost30'][0]:.0f}"`%.
 
