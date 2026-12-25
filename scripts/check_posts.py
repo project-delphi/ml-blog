@@ -26,9 +26,10 @@ nobody scrolled looking for it.
 
 Stdlib only, so it runs against any interpreter without installing anything.
 
-Invariant 5: every post's `categories:` uses strings from
-scripts/categories.txt, spelled as that file spells them, so that the home
+Invariant 5: every post's and series landing page's `categories:` uses strings
+from scripts/categories.txt, spelled as that file spells them, so that the home
 page's category facets stay a closed vocabulary rather than 76 near-synonyms.
+The file itself may not hold one name in two spellings, such as LLM and LLMs.
 `--no-categories` skips it, for the window while a new name is being added.
 """
 
@@ -197,16 +198,33 @@ def canonical_categories() -> set[str]:
     return {ln.strip() for ln in lines if ln.strip() and not ln.startswith("#")}
 
 
+def name_key(name: str) -> str:
+    """The name without case, spaces, hyphens or a plural s, to match spellings."""
+    return re.sub(r"[\s_-]+", "", name.casefold()).removesuffix("s")
+
+
+def check_vocabulary(canon: set[str]) -> list[str]:
+    """Flag a category that categories.txt allows in more than one spelling."""
+    spellings: dict[str, list[str]] = {}
+    for name in sorted(canon):
+        spellings.setdefault(name_key(name), []).append(f"`{name}`")
+    return [
+        f"allows one category in {len(names)} spellings: {', '.join(names)}. Keep one."
+        for names in spellings.values()
+        if len(names) > 1
+    ]
+
+
 def check_categories(cats: list[str], canon: set[str]) -> list[str]:
     """Flag categories that are missing or not spelled as categories.txt spells them."""
     if not cats:
         return ["has no categories."]
-    by_fold = {c.casefold(): c for c in canon}
+    by_key = {name_key(c): c for c in canon}
     problems = []
     for c in cats:
         if c in canon:
             continue
-        hint = by_fold.get(c.casefold())
+        hint = by_key.get(name_key(c))
         problems.append(
             f"category `{c}` is not in scripts/categories.txt"
             + (f"; use `{hint}`." if hint else ".")
@@ -328,6 +346,13 @@ def main(argv: list[str] | None = None) -> int:
     with_listing = "--no-listing" not in args
     canon = canonical_categories() if with_categories else set()
     failures: dict[str, list[str]] = {}
+    if problems := check_vocabulary(canon):
+        failures["scripts/categories.txt"] = problems
+    if with_categories:
+        # A series' landing page is a home-page row, so its tags are facets too.
+        for landing in sorted(SERIES.glob("*/index.qmd")):
+            if problems := check_categories(categories(landing.read_text()), canon):
+                failures[f"series/{landing.parent.name}/index.qmd"] = problems
     pinned: dict[str, str] = {}
     slugs: list[str] = []
     for notebook in sorted(POSTS.glob("*/index.ipynb")):

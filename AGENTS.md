@@ -41,9 +41,10 @@ numbers intact; it is not the point of the repo.
 - **Never commit to `main`.** Every change — new post, edit, one-line typo — goes:
   feature branch in its own worktree → commit → push → PR with a real description →
   review → merge.
-- **Work in a git worktree, never in the main checkout.** Several sessions run at once
-  here, and a branch switch or a project render in a shared checkout tramples the others'
-  work. See [Worktrees](#worktrees).
+- **A git worktree is the default for every change, however small.** Start in one without
+  being asked, and never work in the main checkout. Several sessions run at once here, and
+  a branch switch or a project render in a shared checkout tramples the others' work. See
+  [Worktrees](#worktrees).
 - **Never run `python`, `python3`, or `pip` bare.** That resolves to Homebrew's
   interpreter, not this repo's. Use `.venv/bin/python`, `.venv-<slug>/bin/python`, or
   `uv run --no-project`, including for throwaway one-liners and `-m http.server`. Plain
