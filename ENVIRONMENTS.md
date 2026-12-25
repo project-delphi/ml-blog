@@ -31,9 +31,13 @@ which is why none of them have a `_freeze/` record.
 ## Building a post venv
 
 ```bash
+# in the main checkout, so that the kernel outlives the worktree
 uv venv .venv-<slug>
 uv pip install --python .venv-<slug>/bin/python <post deps> ipykernel jupyter nbclient nbformat pyyaml
 .venv-<slug>/bin/python -m ipykernel install --user --name <kernel-name>
+ln -s "$PWD/.venv-<slug>" ../ml-blog-wt-<name>/.venv-<slug>
+
+# in the worktree, where the post is
 QUARTO_PYTHON="$(pwd)/.venv-<slug>/bin/python" "$(make -s which-quarto)" render posts/<slug>/index.qmd
 uv pip freeze --python .venv-<slug>/bin/python > posts/<slug>/requirements.txt
 ```
