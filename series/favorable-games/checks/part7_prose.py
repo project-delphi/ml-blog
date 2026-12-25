@@ -898,11 +898,10 @@ c.holds(
     "Kelly has none from $500, and $864 is the most that three tosses give",
     both_chances(500)[1] == 0 and 500 * 1.2**3 < 1000,
 )
-c.prose("From \\$300 it is <> points.", 100 * both_chances(300)[0])
 c.prose(
-    "From \\$900 the best chance is <>, and Kelly has <>. That is a difference of only <> points.",
-    *both_chances(900),
+    "From \\$900 the difference is only <> points, and from \\$300 it is <>.",
     100 * (both_chances(900)[0] - both_chances(900)[1]),
+    100 * both_chances(300)[0],
 )
 gap3 = {m: both_chances(m)[0] - both_chances(m)[1] for m in range(0, 1001, 5)}
 c.holds(
@@ -1043,7 +1042,7 @@ worst = max(
     for m in range(50, 5000)
 )
 c.prose(
-    "With 100 tosses it is about \\$<>, where the best plan is allowed <> tails and Kelly <>.",
+    "another start, about \\$<>. There five numbers count, and the argument is the same.^[From \\$59 the best plan is allowed <> tails and Kelly <>,",
     worst[1],
     best_from(F(round(10 * worst[1]), 10), 100)[0],
     kelly_allowance(math.log(1000 / worst[1]), 100),
@@ -1058,12 +1057,43 @@ c.holds(
     and binom.cdf(41, 100, 0.4) - kelly_from(worst[1], 100)
     < dp.sup_gap(0.6, 100)
     < binom.cdf(42, 100, 0.4) - kelly_from(worst[1], 100)
-    and "so five numbers count and not four" in c.text,
+    and "and the best plan also holds a part of the tickets with 42 tails" in c.text,
 )
 c.prose(
-    "so five numbers count and not four, and the largest difference is <> points.",
+    "(The <> points of @fig-gap belong to another start",
     100 * dp.sup_gap(0.6, 100),
     about=True,
+)
+# why a row of the table adds only about three numbers: what Kelly ends with at the best plan's last number
+c.prose(
+    "In the first row Kelly's \\$28.44 become \\$<> with 40 tails, and they need <> times as much.",
+    GOAL / need[100],
+    need[100],
+    about=True,
+)
+c.prose(
+    "Three tails less are not enough for that ($1.5^3 \\approx <>$), but four are ($1.5^4 \\approx <>$).",
+    1.5**3,
+    1.5**4,
+)
+c.holds(
+    "in the first row three tails less are not enough, and four are",
+    1.5**3 < need[100] <= 1.5**4 and hard[100] == 4,
+)
+c.prose(
+    "so a third of the chance means a third of the money: \\$<> with 400 tails.",
+    GOAL / need[1000],
+    about=True,
+)
+c.holds(
+    "from row to row the chance and Kelly's money fall to about a third, and three tails make up for it",
+    all(
+        0.3 < pmf[10 * n] / pmf[n] < 0.37
+        and 0.3 < need[n] / need[10 * n] < 0.37
+        and need[10 * n] / need[n] < 1.5**3
+        for n in (100, 1000)
+    )
+    and "So each row adds about three numbers" in c.text,
 )
 # The page no longer prints the two chances at the worst start. They stay computed here: the
 # best chance is 67.3% and Kelly's is 30.7%, and their difference is the largest of all.
@@ -1384,10 +1414,9 @@ c.holds(
     "Kelly has none from $300, so the difference there is the best chance",
     both_chances(300)[1] == 0,
 )
-c.prose(
-    "From \\$900 the best chance is <>, and Kelly has <>. That is a difference of only <> points.",
-    *both_chances(900),
-    100 * (both_chances(900)[0] - both_chances(900)[1]),
+c.holds(
+    "7.5: from $900 the two chances are 93.6% and 64.8%",
+    [f"{float(v):.3f}" for v in both_chances(900)] == ["0.936", "0.648"],
 )
 c.holds(
     "the largest difference with three tosses is the 64.8 points of the $500",
