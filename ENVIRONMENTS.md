@@ -538,10 +538,10 @@ environment and the published pages.
 
 ## The Going Bayesian posts render light and compute heavy
 
-The three parts (`does-going-bayesian-pay`, `going-bayesian-r-and-python`,
-`going-bayesian-one-more-term`) pin the kernel **`bayes-pays-blog`** over
-`.venv-bayes-pays`. A render only reads each post's committed `cache/`, so that venv has no
-Stan and no R in it.
+The four parts (`does-going-bayesian-pay`, `going-bayesian-r-and-python`,
+`going-bayesian-one-more-term`, `going-bayesian-on-big-data`) pin the kernel
+**`bayes-pays-blog`** over `.venv-bayes-pays`. A render only reads each post's committed
+`cache/`, so that venv has no Stan and no R in it.
 
 ```bash
 uv venv .venv-bayes-pays --python 3.12
@@ -550,7 +550,7 @@ uv pip install --python .venv-bayes-pays/bin/python \
 .venv-bayes-pays/bin/python -m ipykernel install --user --name bayes-pays-blog
 ```
 
-Rebuilding the caches of Parts 2 and 3 takes two more environments, about 3 GB together:
+Rebuilding the caches of Parts 2 to 4 takes two more environments, about 3 GB together:
 
 ```bash
 uv venv .venv-going-bayesian --python 3.12
@@ -562,9 +562,13 @@ cd posts/going-bayesian-r-and-python       # then the same in going-bayesian-one
 caffeinate -i ../../.venv-going-bayesian/bin/python src/example.py
 caffeinate -i ../../.venv-going-bayesian/bin/python src/run_benchmark.py --workers 6
 caffeinate -i ../../.venv-going-bayesian/bin/python src/run_tools.py   # Part 3: run_timing.py
+cd ../going-bayesian-on-big-data
+../../.venv-going-bayesian/bin/python src/fetch_data.py                # 1 GB, into data/
+caffeinate -i ../../.venv-going-bayesian/bin/python src/run_benchmark.py
+caffeinate -i ../../.venv-going-bayesian/bin/python src/run_stan.py
 ```
 
-Four things are not obvious:
+Five things are not obvious:
 
 - **PyStan may stop at `'sstream' file not found` on a Mac.** Command Line Tools can hold a
   partial copy of the C++ headers that hides the SDK's. The scripts point
@@ -575,8 +579,13 @@ Four things are not obvious:
   made it compile the same model twice at once, which fails, and then never exited.
 - **brms runs on cmdstanr**, set by `options(brms.backend = "cmdstanr")`. The compiled
   models are kept in `cache/parts/stan/`, which git ignores.
-- **Timings need a quiet machine**, so run `run_tools.py` and `run_timing.py` alone.
-  Benchmarks can share the machine: they are resumable and record no times.
+- **Give Stan a starting point on big counts.** The posterior for 31 million ratings is a
+  needle. From random starts, one PyStan chain in four was still stuck after nine minutes,
+  when the others had needed 26 seconds. `run_stan.py` starts every chain at the plain
+  average.
+- **Timings need a quiet machine**, so run `run_tools.py`, `run_timing.py` and
+  `run_stan.py` alone. Benchmarks can share the machine: they are resumable and record no
+  times.
 
 ## The tabular foundation models post runs its benchmark outside the render
 

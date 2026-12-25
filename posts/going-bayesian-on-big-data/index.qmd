@@ -1,0 +1,400 @@
+---
+title: "Going Bayesian on Big Data"
+subtitle: "Flights, films and headlines: millions of rows, and a handful behind each answer"
+description: "On seven million flights, 32 million film ratings and 426 million page views, a prior is worth about 16 trips, 7 ratings or 19 clicks per group. That decides when a Bayesian model still pays, and when it changes nothing."
+author: "Ravi Kalia"
+date: "2026-12-25"
+order: 4
+series-dir: ../../series/going-bayesian
+categories: [Bayesian, Statistics, Machine Learning]
+image: "./cover.png"
+tags: [big data, partial pooling, shrinkage, beta-binomial, empirical Bayes, A/B testing, brms, PyStan, Stan, ridge, R, Python]
+jupyter: bayes-pays-blog
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+    number-sections: true
+execute:
+  warning: false
+---
+
+![Going Bayesian on Big Data](./cover.png)
+
+{{< series-nav top >}}
+
+A Bayesian model still pays on millions of rows when only a few of them stand behind the answer you need.
+
+```{python}
+#| label: setup
+import re
+import sys
+import textwrap
+from pathlib import Path
+
+sys.path.insert(0, "../does-going-bayesian-pay/src")
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from bayespay.evaluate import paired
+from IPython.display import Markdown
+from matplotlib.lines import Line2D
+
+plt.rcParams.update(
+    {
+        "figure.dpi": 140,
+        "savefig.dpi": 140,
+        "figure.facecolor": "white",
+        "axes.facecolor": "white",
+        "font.size": 9,
+        "axes.titlesize": 9,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "xtick.color": "#5F6672",
+        "ytick.color": "#5F6672",
+    }
+)
+INK, MUTED, RULE = "#1F2430", "#5F6672", "#D8DBE2"
+PENALISED, BAYES = "#C8641B", "#0072B2"  # the two sides, in every figure of the series
+
+
+def listing(path, name, label=None):
+    """The lines a script ran between `# [name]` and the next mark, as a code block."""
+    lines, keep = [], False
+    for line in Path("src", path).read_text().splitlines():
+        mark = re.fullmatch(r"\s*# \[(\w+)\]", line)
+        if mark:
+            keep = mark[1] == name
+        elif keep:
+            lines.append(line)
+    code = textwrap.dedent("\n".join(lines)).strip("\n")
+    language = "r" if path.endswith(".R") else "python"
+    header = f' filename="{label}"' if label else ""
+    return Markdown(f"```{{.{language}{header}}}\n{code}\n```")
+
+
+# Written by src/run_benchmark.py and src/run_stan.py.
+picks, curve = pd.read_csv("cache/picks.csv"), pd.read_csv("cache/curve.csv")
+route, examples = pd.read_csv("cache/route.csv"), pd.read_csv("cache/examples.csv")
+stan = pd.read_csv("cache/stan.csv").set_index(["choice", "model"])
+delta = route[(route.airline == "DL") & (route.number == 1105)].iloc[0]
+american = route[(route.airline == "AA") & (route.number == 2)].iloc[0]
+```
+
+Say you are flying from Los Angeles to New York's JFK in December, and you hate arriving late. The government's record of US flights has 7,001,619 rows for 2025. From September to November, Delta 1105 was never late. American 2 was late on `{python} f"{100 * american.own:.0f}"`% of its trips.
+
+Delta 1105 had made `{python} {4: "four"}[int(delta.trips)]` trips, and American 2 had made `{python} int(american.trips)`. The record is huge, but "never late" rests on four rows.
+
+## Rows behind an answer
+
+A Bayesian model also asks how similar flights did, as {{< series-link 3 >}} did for concrete mixes. Its forecast blends the two averages:
+
+$$
+\text{forecast} \;=\; \frac{n \times \text{own average} \;+\; k \times \text{neighbours' average}}{n + k}
+$$
+
+- **$n$** is the number of trips behind the flight's own average.
+- **The neighbours** are all flights that leave in the same hour. Delta 1105's are late `{python} f"{100 * delta.neighbours:.0f}"`% of the time.
+- **$k$** is how many trips the neighbours' average is worth. The model learns it from all flights: `{python} f"{delta.k:.0f}"`.
+
+So Delta 1105's chance of being late is (4 × 0% + 16 × 14%) / 20 = 11%. American 2 has plenty of trips, and only moves from `{python} f"{100 * american.own:.0f}"`% to `{python} f"{100 * american.bayes:.0f}"`%. Bayes books American 2.
+
+```{python}
+#| label: route-claims
+#| include: false
+won, lost = route.loc[route.bayes.idxmin()], route.loc[route.own.idxmin()]
+assert (won.airline, won.number) == ("AA", 2) and (lost.airline, lost.number) == ("DL", 1105)
+assert [round(100 * v) for v in (delta.own, delta.neighbours, delta.bayes)] == [0, 14, 11]
+assert (delta.trips, round(delta.k)) == (4, 16)
+late = {f.number: (round(f.later * f.later_trips), int(f.later_trips)) for f in (delta, american)}
+assert late == {1105: (2, 6), 2: (3, 30)}
+```
+
+```{python}
+#| label: fig-route
+#| fig-cap: "Flights from Los Angeles to JFK on offer in December, by their record from September to November."
+#| fig-alt: "Thirty-four flights, from 4 to 91 trips on record. Delta 1105, with four trips, jumps from 0% to 11% late. Flights with about 30 trips move by a few points, and flights with about 90 trips by a point or two. American 2 has the lowest forecast, 9%."
+fig, ax = plt.subplots(figsize=(8, 3.3))
+ax.vlines(route.trips, 100 * route.own, 100 * route.bayes, color=BAYES, lw=1.2, alpha=0.6)
+ax.scatter(route.trips, 100 * route.own, s=26, facecolor="white", edgecolor=MUTED, lw=1.2, zorder=3)
+ax.scatter(route.trips, 100 * route.bayes, s=26, color=BAYES, lw=0, zorder=4)
+name = dict(textcoords="offset points", va="center", color=INK, fontweight="bold")
+ax.annotate("Delta 1105", (delta.trips, 100 * delta.bayes), (8, -3), **name)
+ax.annotate("American 2", (american.trips, 100 * american.own), (0, -13), ha="center", **name)
+ax.plot([2.6, 5.4], [100 * delta.neighbours] * 2, color=MUTED, lw=2)
+ax.annotate("its neighbours' average", (delta.trips, 100 * delta.neighbours), (12, 2), textcoords="offset points", va="center", color=MUTED)
+ax.set_xlabel("trips on record", color=INK)
+ax.set_ylabel("late, %", color=INK)
+ax.set_xlim(0, 95)
+ax.set_ylim(-2, 45)
+ax.grid(axis="y", color=RULE, lw=0.6)
+ax.set_axisbelow(True)
+ax.tick_params(length=0)
+dot = dict(color="none", marker="o", ms=6)
+key = [
+    Line2D([], [], mfc="white", mec=MUTED, mew=1.2, label="own average", **dot),
+    Line2D([], [], mfc=BAYES, mec="none", label="Bayesian forecast", **dot),
+]
+ax.legend(handles=key, loc="upper left", frameon=False, labelcolor=INK)
+fig.tight_layout()
+plt.show()
+```
+
+In December Delta 1105 was late on 2 of 6 trips, and American 2 on 3 of 30.
+
+## What a prior is worth
+
+The prior is the neighbours' average, worth $k$ extra rows to a flight, a film or any other group. Going from $n$ rows to $n + k$ removes a share $k / (n + k)$ of the squared error: half of it at $n = k$, 9% at $n = 10 \times k$ and 1% at $n = 100 \times k$.
+
+```{python}
+#| label: fig-curve
+#| fig-cap: "Squared error that the neighbours remove, on random halves of three datasets. The line is k / (n + k)."
+#| fig-alt: "A curve falls from about 95% on the left, through 50% where a group has k rows, to zero at a hundred times k. Dots for flights and films lie within eight points of it. Dots for headlines lie up to 18 points under it on the left and up to eight points over it in the middle."
+SHAPES = {  # neither of the series' two colours, which mean penalised and Bayesian
+    "flights": ("#7A3E9D", "s", "flights (rows are trips)"),
+    "films": ("#0F8B6D", "o", "films (ratings)"),
+    "headlines": ("#A6761D", "^", "headlines (clicks)"),
+}
+dots = curve.groupby(["choice", "bin"])[["x", "own", "pooled", "groups"]].mean()
+dots = dots[dots.groups >= 200].assign(saved=lambda d: 1 - d.pooled / d.own)
+
+
+def draw_curve(ax, size=1.0):
+    x = np.geomspace(0.05, 3000, 300)
+    ax.plot(x, 100 / (1 + x), color=INK, lw=1.8 * size, zorder=2)
+    for name, (colour, marker, _) in SHAPES.items():
+        d = dots.loc[name]
+        ax.scatter(d.x, 100 * d.saved, s=36 * size**2, color=colour, marker=marker, lw=0, zorder=3)
+    ax.set_xscale("log")
+    ax.set_xticks([0.1, 1, 10, 100, 1000], ["k / 10", "k", "10 × k", "100 × k", "1,000 × k"])
+    ax.minorticks_off()
+    ax.set_xlim(0.05, 3000)
+    ax.set_ylim(-3, 100)
+    ax.set_yticks([0, 25, 50, 75, 100], ["0%", "25%", "50%", "75%", "100%"])
+    ax.grid(axis="y", color=RULE, lw=0.6 * size)
+    ax.set_axisbelow(True)
+    ax.tick_params(length=0)
+    ax.set_xlabel("rows behind the group's own average", color=INK)
+
+
+fig, ax = plt.subplots(figsize=(8, 3.3))
+draw_curve(ax)
+ax.set_ylabel("squared error removed", color=INK)
+key = [
+    Line2D([], [], color="none", marker=m, ms=6.5, mfc=c, mec="none", label=label)
+    for c, m, label in SHAPES.values()
+]
+ax.legend(handles=key, loc="upper right", frameon=False, labelcolor=INK)
+fig.tight_layout()
+plt.show()
+```
+
+```{python}
+#| label: curve-claims
+#| include: false
+worth = picks[picks.rule == "bayes"].groupby("choice").k.mean()
+off = 100 * (dots.saved - 1 / (1 + dots.x))
+assert off.loc[["flights", "films"]].abs().max() < 8
+assert -19 < off.loc["headlines"].min() < -17 and 7 < off.loc["headlines"].max() < 9
+assert dots.loc["films"].query("x > 100").saved.abs().max() < 0.01
+```
+
+On average $k$ is `{python} f"{worth.flights:.0f}"` trips, `{python} f"{worth.films:.0f}"` ratings or `{python} f"{worth.headlines:.0f}"` clicks. It is small when groups differ a lot, because then the neighbours say little.
+
+## In R and in Python
+
+The model is a beta-binomial. Every group has a true rate of its own, scattered around its neighbours' average, and $k$ says how tightly.
+
+```{python}
+#| echo: false
+listing("pool.R", "films", "R: brms, films towards the average film")
+```
+
+```{python}
+#| echo: false
+listing("pool.R", "flights", "R: brms, flights towards flights in the same hour")
+```
+
+```{python}
+#| echo: false
+listing("pool.py", "stan", "Python: PyStan, for both")
+```
+
+- **Counts are enough.** Films with equal counts are one row with a number of `copies`. That turns `{python} f"{stan.rows['films', 'quick'] / 1e6:.0f}"` million ratings into `{python} f"{stan.distinct['films', 'quick']:,}"` rows.
+- **The languages agree.** For the films both learn that $k$ is `{python} f"{stan.k['films', 'brms']:.1f}"`. brms calls it `phi`.
+
+## Three choices
+
+- **Flights.** The larger US airlines [report their domestic flights](https://www.transtats.bts.gov/) to the government.
+- **Films.** Volunteers rate films on [MovieLens](https://grouplens.org/datasets/movielens/32m/), a university's recommender.
+- **Headlines.** [Upworthy](https://osf.io/jd64p/), a news site, showed random visitors about five versions of every story.
+
+| | Flights | Films | Headlines |
+|:--|:--|:--|:--|
+| **Rows** | 7.0 million trips, 2025 | 32 million ratings, 1995–2023 | 426 million views, 2013–2015 |
+| **Choose** | one flight per route | 100 films to recommend | one version per story |
+| **From** | the last three months | all earlier years | a random half of the views |
+| **Score** | late next month | liked that year | clicks over the story's average, in the other half |
+| **Neighbours** | flights in the same hour | all films | the story's other versions |
+| **Repeats** | nine months | ten years | twenty halves |
+
+*Late* means 15 minutes or more, cancelled or diverted. *Liked* means four stars or more. For headlines a row is a click, because few views end in one.
+
+Bayes has four rivals:
+
+- **The own average.**
+- **The own average with a minimum number of rows**, the best one in hindsight.
+- **The neighbours' average**, which means a random pick for films and headlines.
+- **A ridge logistic regression** with a column per group, tuned by cross-validation.
+
+## Results
+
+```{python}
+#| label: tbl-results
+#| tbl-cap: "What each rule promised about its picks → what they delivered."
+mean = picks.groupby(["choice", "rule"])[["says", "gets", "rows", "same"]].mean()
+cuts = mean[mean.index.get_level_values("rule").str.endswith("+ rows")].gets
+best = {"flights": cuts["flights"].idxmin(), "films": cuts["films"].idxmax()}  # in hindsight
+near = picks[picks.choice == "films"].near.mean()
+RULES = {
+    "Own average": ("own", "own", "own"),
+    "Own average, best minimum": (best["flights"], best["films"], None),
+    "Neighbours' average": ("neighbours", "random", "random"),
+    "Ridge, column per group": ("ridge", "ridge", "ridge"),
+    "**Bayes**": ("bayes", "bayes", "bayes"),
+}
+STYLE = {
+    "flights": lambda v: f"{100 * v:.1f}%",
+    "films": lambda v: f"{100 * v:.1f}%",
+    "headlines": lambda v: f"{100 * (v - 1):+.1f}%".replace("+0.0%", "0.0%").replace("-0.0%", "0.0%"),
+}
+
+
+def cell(choice, rule):
+    if rule is None:
+        return "–"
+    says, gets = mean.says[choice, rule], mean.gets[choice, rule]
+    if rule == "random":  # the neighbours' average is the same for all, so the pick is random
+        says = near if choice == "films" else 1.0
+    return f"{STYLE[choice](says)} → {STYLE[choice](gets)}".replace(" ", "\u00a0")
+
+
+table = pd.DataFrame(
+    [
+        {"Rule": name, **dict(zip(("Flights: late", "Films: liked", "Headlines: extra clicks"), map(cell, STYLE, rules)))}
+        for name, rules in RULES.items()
+    ]
+)
+Markdown(table.to_markdown(index=False, disable_numparse=True))
+```
+
+```{python}
+#| label: numbers
+#| include: false
+def gain(choice, rival, rule="bayes"):
+    """Paired difference in what was delivered, with its 95% interval, in points."""
+    d = picks[picks.choice == choice].pivot(index="round", columns="rule", values="gets")
+    overlap = picks[picks.choice == choice].ratio.mean()  # rows scored on over rows known
+    scale = 1 if choice == "layover" else 100
+    return scale * np.array(paired(d[rule] - d[rival], overlap=overlap)), d
+
+
+def tie(choice, rival):
+    (_, lo, hi), _ = gain(choice, rival)
+    return lo <= 0 <= hi
+
+
+fly, months = gain("flights", "own")
+least, _ = gain("flights", best["flights"])
+hour, _ = gain("flights", "neighbours")
+film, years = gain("films", "own")
+ten, _ = gain("films", "own, 10+ rows")
+trail, _ = gain("flights", "ridge")
+call, agree = mean.gets["layover"], mean.same["layover", "bayes"]
+war, _, outlier = (row for _, row in examples.iterrows())
+
+assert fly[2] < 0 and (months.bayes < months.own).all() and least[2] < 0 and tie("flights", "neighbours")
+assert film[1] > 0 and (years.bayes > years.own).all() and ten[1] > 0
+assert all(tie("films", f"own, {m}+ rows") for m in (50, 100, 200))
+assert best == {"flights": "own, 10+ rows", "films": "own, 200+ rows"}
+assert mean.same["headlines", "bayes"] == 1
+assert tie("films", "ridge") and tie("headlines", "ridge") and 0 < trail[0] < 0.2
+assert tie("layover", "own") and gain("layover", "neighbours")[0][2] < 0
+assert war["name"] == "1917 (2019)" and (war.rows, war.own) == (4, 1)
+assert 2 <= mean.rows["films", "own"] <= 3
+assert [round(10 * v, -1) for v in (worth.flights, worth.films, worth.headlines)] == [160, 70, 190]
+assert outlier.bayes < outlier.later < outlier.own
+```
+
+- **Flights: better picks.** Bayes's flights are late `{python} f"{-fly[0]:.1f}"` points less often than the own average's (95% interval `{python} f"{-fly[2]:.1f} to {-fly[1]:.1f}"`), and less often in all nine months. The departure hour alone ties, `{python} f"{-hour[0]:.1f}"` points behind.
+- **Films: better picks, and no minimum to guess.** The own average picks perfect records of two or three ratings. Those are weak evidence: *1917* entered 2020 with four likes from four ratings, Bayes forecast `{python} f"{100 * war.bayes:.0f}"`%, and `{python} f"{100 * war.later:.0f}"`% of that year's `{python} f"{int(war.later_rows):,}"` raters liked it. A minimum of 50, 100 or 200 ratings ties with Bayes, but one of 10 loses `{python} f"{ten[0]:.0f}"` points.
+- **Headlines: the same picks, a better promise.** The own average expects 34% more clicks and gets 17%. Bayes expects 18%.
+- **Ridge keeps up.** The gain comes from the neighbours, and a tuned penalty uses them too.
+
+## When to bother
+
+Borrowing from neighbours pays when:
+
+- **Few rows stand behind an answer**, up to about $10 \times k$: 160 trips, 70 ratings or 190 clicks.
+- **You pick the best of many.** Lucky records rise to the top of a ranking.
+- **You pass the forecast on**, as a promise or a budget.
+
+It changes little when:
+
+- **Every answer has plenty of rows.** One average over 32 million ratings needs no prior.
+- **You decide about everyone, not just the best.** Would you take a longer layover if a flight's chance of being late topped a quarter? Bayes and the own average agree on `{python} f"{100 * agree:.0f}"`% of trips.
+
+## Compute
+
+```{python}
+#| label: compute-claims
+#| include: false
+cpu = stan.seconds["films"]
+assert cpu[["brms", "PyStan"]].between(60, 240).all() and cpu.quick < 0.1
+assert stan.gap.max() < 0.0015 and stan.rhat.max() < 1.02 and stan.divergent.max() == 0
+```
+
+On the film counts, one Apple M1 core needs:
+
+- **`{python} f"{cpu.brms / 60:.0f}"` minutes with brms or PyStan.** Start the chains near the plain average, with `init`. From random starts, one of our four was still stuck after nine minutes.
+- **`{python} f"{cpu.ridge:.0f}"` second to tune the ridge.**
+- **`{python} f"{cpu.quick:.2f}"` seconds to find $k$ by maximum likelihood**, known as empirical Bayes. `{python} f"{stan.groups['films', 'quick']:,}"` films leave little doubt about $k$, so its forecasts are within `{python} f"{100 * stan.gap['films'].max():.2f}"` points of Stan's. We used it for the repeats.
+
+## Constraints
+
+- **One $k$ per dataset** is an average, so it trims real outliers. One headline drew `{python} f"{outlier.own:.1f}"` times the story's average clicks, then `{python} f"{outlier.later:.1f}"` times. Bayes forecast `{python} f"{outlier.bayes:.1f}"`.
+- **Rows are not independent.** One storm delays a day of flights, and next month differs from the last three. Bayes promised `{python} f"{100 * mean.says['flights', 'bayes']:.1f}"`% late and got `{python} f"{100 * mean.gets['flights', 'bayes']:.1f}"`%.
+- **Raters choose their films**, so "liked" means liked by those who watched.
+- **Faulty tests are out.** Upworthy's tests from June 2013 to January 2014 [may not have been random](https://upworthy.natematias.com/2024-06-upworthy-archive-update.html).
+
+```{python}
+#| label: cover
+#| include: false
+with plt.rc_context({"font.size": 24}):
+    fig, ax = plt.subplots(figsize=(12, 6.3))
+    draw_curve(ax, size=2.4)
+    ax.set_xlabel("rows behind the answer", color=INK)
+    words = dict(color=INK, fontsize=29, fontweight="bold", linespacing=1.1)
+    ax.text(3.6, 77, "Few rows:\nborrow from neighbours", **words)
+    ax.text(17, 12, "Many rows: no need", **words)
+    fig.tight_layout()
+    fig.savefig("cover.png", dpi=100)
+plt.close(fig)
+```
+
+{{< series-nav bottom >}}
+
+Count. Rows. Behind. Answers. Few. Borrow. Neighbours. Many. Stand. Alone.
+
+## References
+
+- Bürkner, P.-C. (2017). [brms: An R package for Bayesian multilevel models using Stan](https://doi.org/10.18637/jss.v080.i01). *Journal of Statistical Software* 80(1).
+- Carpenter, B., et al. (2017). [Stan: A probabilistic programming language](https://doi.org/10.18637/jss.v076.i01). *Journal of Statistical Software* 76(1). Run from Python with [PyStan](https://pystan.readthedocs.io/en/latest/).
+- Efron, B., and Morris, C. (1977). [Stein's paradox in statistics](https://doi.org/10.1038/scientificamerican0577-119). *Scientific American* 236(5), 119–127. Why borrowing from neighbours works.
+- Harper, F. M., and Konstan, J. A. (2015). [The MovieLens datasets: History and context](https://doi.org/10.1145/2827872). *ACM Transactions on Interactive Intelligent Systems* 5(4), article 19.
+- Matias, J. N., Munger, K., Aubin Le Quere, M., and Ebersole, C. (2021). [The Upworthy Research Archive, a time series of 32,487 experiments in U.S. media](https://doi.org/10.1038/s41597-021-00934-7). *Scientific Data* 8, 195. CC BY 4.0.
+- US Bureau of Transportation Statistics. [Reporting Carrier On-Time Performance](https://www.transtats.bts.gov/), January to December 2025.
+- [Code and tests for this post](https://github.com/project-delphi/ml-blog/tree/main/posts/going-bayesian-on-big-data).

@@ -4,7 +4,7 @@
 |---|---|
 | `parts.yml` | Part order, titles, slugs and status |
 | `index.qmd`, `parts.ejs` | The landing page: a Quarto listing of `parts.yml` |
-| `python/requirements.txt` | The Python tools behind Parts 2 and 3 (PyStan, PyMC, NumPyro, Bambi), with versions |
+| `python/requirements.txt` | The Python tools behind Parts 2 to 4 (PyStan, PyMC, NumPyro, Bambi), with versions |
 | `R/environment.yml` | The R tools behind them (brms, rstanarm, glmnet, lme4), from conda-forge |
 
 Navigation comes from `_extensions/series-nav/`: each post sets
@@ -15,10 +15,14 @@ Navigation comes from `_extensions/series-nav/`: each post sets
 - **The data, splits and scoring** belong to Part 1:
   `posts/does-going-bayesian-pay/src/bayespay/` and `data/`. Parts 2 and 3 import them, so
   Part 2, and Part 3's `new` question, score the held-out rows that Part 1 scored. Changing
-  a file there means running the benchmarks of all three parts again.
+  a file there means running the benchmarks of those three parts again.
+- **Part 4 has its own data**: MovieLens 32M, a year of US flights and the Upworthy archive.
+  Its `src/fetch_data.py` downloads about 1 GB into `data/`, which git ignores, checks the
+  hashes and counts the rows. Only results are committed, since MovieLens has terms of its
+  own.
 - **A render runs no benchmark.** Each post reads its own committed `cache/`, on the light
   kernel `bayes-pays-blog`. The scripts in each post's `src/` write that cache, and Parts 2
-  and 3 need the two heavy environments listed here for it. `ENVIRONMENTS.md` has the
+  to 4 need the two heavy environments listed here for it. `ENVIRONMENTS.md` has the
   recipe and the traps.
 - **The code a post shows is the code that ran.** The posts print the lines of a script
   between `# [name]` and `# [end]`, less those after `# [quiet]` or `# [stage]`.
