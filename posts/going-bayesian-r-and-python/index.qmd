@@ -25,7 +25,7 @@ execute:
 
 {{< series-nav top >}}
 
-This post fits one lasso and one ridge with the main tools of R and Python, penalised and Bayesian, and finds out when they agree.
+This post fits one lasso and one ridge with the main tools of R and Python, penalised and Bayesian, to see when they agree.
 
 ```{python}
 #| label: setup
@@ -151,7 +151,7 @@ Both choose $\lambda$ = `{python} f"{lam:.2f}"`, and no coefficient differs by m
 
 ## The Bayesian pair
 
-Keep $\lambda$ and swap the penalty for its prior. The prior is the same line in both languages.
+Keep $\lambda$ and swap the penalty for its prior, the same line in both languages.
 
 ```{python}
 #| echo: false
@@ -163,8 +163,8 @@ listing("example.py", "pystan", "Python: PyStan")
 listing("example.R", "brms", "R: brms")
 ```
 
-- **PyStan** runs a program you write in the Stan language. `data` lists what you pass in, `parameters` the unknowns, and `model` the prior and the likelihood.
-- **brms** writes that program from a formula. `y ~ .` means y from every other column, `class = "b"` puts the prior on every coefficient, and `stanvar()` passes in $\lambda$. `stancode(fit)` prints the program, and PyStan runs the print-out unchanged.
+- **PyStan** runs a program in the Stan language: `data` lists what you pass in, `parameters` the unknowns, and `model` the prior and the likelihood.
+- **brms** writes that program from a formula. `y ~ .` means y from every other column, `class = "b"` puts the prior on every coefficient, and `stanvar()` passes in $\lambda$. `stancode(fit)` prints the program, which PyStan runs unchanged.
 - **Stan** compiles either one, then draws 4,000 plausible sets of coefficients from the posterior, in four independent runs called chains.
 - **Ridge** needs `alpha = 0` in glmnet, and `normal(0, sigma / sqrt(lambda))` in Stan and brms. scikit-learn's `RidgeCV` takes the penalty in total, so both `n`s go.
 
@@ -214,13 +214,92 @@ plt.show()
 
 The language makes no visible difference. The method does: the lasso drops age and LDL cholesterol, while the posterior keeps both, small and unsure of their sign.
 
+## More data, same penalty {#fade}
+
+With 10 patients and one input, body mass, $\lambda = 10$ and glmnet's `lambda = 1` are the same ridge penalty, and halve the least-squares coefficient. More patients pull them apart:
+
+```{python}
+#| label: fig-fade
+#| fig-cap: "One coefficient as patients arrive, in random order. The prior has λ = 10."
+#| fig-alt: "Three panels, for 10, 100 and 442 patients. The prior is the same broad curve around zero in each. With 10 patients the posterior sits halfway between the prior and the likelihood, which peaks near 0.59, and both ridges sit at its peak. With 100 and 442 patients the posterior narrows and moves onto the likelihood, and the ridge with λ = 10 moves with it. The ridge with glmnet's lambda = 1 stays at half the likelihood's peak."
+patients = LOADERS["diabetes"]()
+queue = np.random.default_rng(0).permutation(len(patients.y))
+bmi, progress = patients.X[queue, 2], patients.y[queue]
+# With one input and both sides standardised, least squares gives the correlation.
+least_squares = {n: np.corrcoef(bmi[:n], progress[:n])[0, 1] for n in (10, 100, len(queue))}
+noise = np.sqrt(1 - least_squares[len(queue)] ** 2)  # the same in each panel, for one prior
+grid = np.linspace(-0.75, 1.35, 1201)
+HOLD_TOTAL, HOLD_ROW = 10, 1  # λ, and glmnet's lambda
+
+
+def bell(peak, rows):
+    """How plausible each coefficient is after so many rows, scaled to height 1."""
+    return np.exp(-rows * ((grid - peak) / noise) ** 2 / 2)
+
+
+fig, axes = plt.subplots(1, 3, figsize=(8, 2.75), sharey=True)
+for ax, (n, slope) in zip(axes, least_squares.items()):
+    peak = slope * n / (n + HOLD_TOTAL)  # the prior counts as 10 patients with no slope
+    ax.plot(grid, bell(0, HOLD_TOTAL), color=MUTED, lw=1.2, ls=(0, (4, 3)))
+    ax.plot(grid, bell(slope, n), color=MUTED, lw=1.4)
+    ax.fill_between(grid, bell(peak, n + HOLD_TOTAL), color=BAYES, alpha=0.15, lw=0)
+    ax.plot(grid, bell(peak, n + HOLD_TOTAL), color=BAYES, lw=2)
+    ax.vlines(peak, 0, 1, color=PENALISED, lw=2)
+    ax.vlines(slope / (1 + HOLD_ROW), 0, 1, color=PENALISED, lw=2, ls=(0, (2, 1.5)))
+    ax.set_title(f"{n} patients", color=INK, fontweight="bold")
+    ax.set_xlabel("coefficient of body mass index", color=INK)
+    ax.set_yticks([])
+    ax.spines["left"].set_visible(False)
+    ax.set_ylim(0, 1.05)
+key = [
+    Line2D([], [], color=colour, lw=lw, ls=ls, label=label)
+    for colour, lw, ls, label in (
+        (MUTED, 1.2, (0, (4, 3)), "prior"),
+        (MUTED, 1.4, "-", "likelihood (data alone)"),
+        (BAYES, 2, "-", "posterior"),
+        (PENALISED, 2, "-", "ridge, λ = 10"),
+        (PENALISED, 2, (0, (2, 1.5)), "ridge, glmnet's lambda = 1"),
+    )
+]
+fig.tight_layout(rect=(0, 0, 1, 0.9))
+fig.legend(handles=key, loc="upper center", ncol=5, frameon=False, labelcolor=INK)
+plt.show()
+```
+
+```{python}
+#| label: fade-checks
+#| include: false
+from sklearn.linear_model import ElasticNet, Ridge
+
+kept = {}  # the share of least squares each scikit-learn ridge keeps
+for n, slope in least_squares.items():
+    x, y = ((v[:n] - v[:n].mean()) / v[:n].std() for v in (bmi, progress))
+    total = Ridge(alpha=HOLD_TOTAL).fit(x[:, None], y).coef_[0]
+    per_row = ElasticNet(alpha=HOLD_ROW, l1_ratio=0, tol=1e-10).fit(x[:, None], y).coef_[0]
+    kept[n] = total / slope, per_row / slope
+assert np.allclose([k[0] for k in kept.values()], [n / (n + HOLD_TOTAL) for n in kept])
+assert np.allclose([k[1] for k in kept.values()], 1 / (1 + HOLD_ROW))
+assert list(kept) == [10, 100, 442] and np.allclose(kept[10], 0.5)
+apart = []  # the share of the posterior that lies outside the likelihood
+for n, slope in least_squares.items():
+    after, alone = bell(slope * n / (n + HOLD_TOTAL), n + HOLD_TOTAL), bell(slope, n)
+    apart.append(np.abs(after / after.sum() - alone / alone.sum()).sum() / 2)
+assert apart[0] > 0.4 and apart == sorted(apart, reverse=True) and apart[-1] < 0.15
+```
+
+- **The prior fades.** It describes the coefficient, so it stays put while every patient sharpens the likelihood. The posterior converges to the likelihood.
+- **Ridge with $\lambda = 10$ fades too.** It is the posterior's peak at every size, and ends `{python} f"{100 * (1 - kept[442][0]):.0f}"`% short of least squares.
+- **Ridge with `lambda = 1` never fades.** Its total, $n \times$ `lambda`, grows with the patients, as no fixed prior can. The coefficient stays halved.
+
+So ridge and Bayes can part as data arrive. A prior can't depend on the number of patients. A penalty can: an old `lambda` on twice the rows is twice the penalty, so tune it again.
+
 ## Results
 
 The benchmark reuses {{< series-link 1 >}}'s four datasets, 25 splits and scoring. scikit-learn and glmnet each tune their own penalty, and both Bayesian tools take scikit-learn's.
 
 ```{python}
 #| label: tbl-results
-#| tbl-cap: "Average error on held-out rows. The last block changes only what each R tool does when you don't ask."
+#| tbl-cap: "Average error on held-out rows. The last block uses each R tool's default strength."
 DATA = {"diabetes": ("Diabetes, RMSE", 2), "concrete": ("Concrete, RMSE", 2), "cancer": ("Cancer, log loss", 3), "biodegradation": ("Biodegradation, log loss", 3)}
 mean = cells.groupby(["family", "tool", "data"]).score.mean().unstack()
 blocks = {
@@ -304,7 +383,7 @@ assert rhat["max"][["PyStan", "brms"]].max() < 1.02
 ## Defaults
 
 1. **glmnet predicts with `lambda.1se`.** That is the strongest penalty whose error is within one standard error of the best, a choice made for simpler models. On biodegradation it raises {{< series-link 1 >}}'s 10-to-1 decision cost by `{python} f"{rule_cost.pct.min():.0f}"`% to `{python} f"{rule_cost.pct.max():.0f}"`%. Ask for `s = "lambda.min"` to get the best one.
-2. **scikit-learn's `LogisticRegression()` shrinks**, with $\lambda = 1$ unless told otherwise. R's `glm()` never does.
+2. **scikit-learn's `LogisticRegression()` shrinks**, with $\lambda = 1$ by default. R's `glm()` never does.
 3. **brms puts a flat prior on coefficients.** Nothing shrinks, so the average is `lm()`'s least squares. That is harmless on concrete, with `{python} f"{per_coef['concrete']:.0f}"` rows per coefficient. On diabetes, with fewer than six, error rises `{python} f"{flat.pct['diabetes']:.0f}"`% and decision cost `{python} f"{flat_cost.pct['diabetes']:.0f}"`%.
 
 On cancer the flat prior fails. The classes can be separated perfectly, so [larger coefficients always fit better](https://doi.org/10.1093/biomet/71.1.1), and nothing stops them.
@@ -339,7 +418,7 @@ rows = [
 Markdown(pd.DataFrame(rows).to_markdown(index=False, disable_numparse=True))
 ```
 
-Tuning the penalised version, by ten-fold cross-validation, takes `{python} f"{tools['sample']['glmnet']:.1f}"` seconds in glmnet and `{python} f"{tools['sample']['scikit-learn']:.1f}"` in scikit-learn.
+Tuning the penalised version by ten-fold cross-validation takes `{python} f"{tools['sample']['glmnet']:.1f}"` seconds in glmnet and `{python} f"{tools['sample']['scikit-learn']:.1f}"` in scikit-learn.
 
 ::: {.panel-tabset}
 

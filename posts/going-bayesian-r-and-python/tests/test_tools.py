@@ -209,6 +209,60 @@ def test_a_plane_separates_the_cancer_classes():
     assert found.status == 0 and (A @ found.x <= -1 + 1e-6).all()
 
 
+# ---- more data, same penalty --------------------------------------------------
+
+FADE = r"""
+suppressMessages(library(glmnet))
+d <- read.csv(commandArgs(trailingOnly = TRUE)[1])
+z <- function(v) (v - mean(v)) / sqrt(mean((v - mean(v))^2))
+kept <- sapply(c(10, 100, nrow(d)), function(n) {
+  x <- z(d$bmi[1:n])
+  y <- z(d$y[1:n])
+  X <- cbind(x, 0) # glmnet wants two columns
+  ridge <- function(lambda) {
+    coef(glmnet(X, y, alpha = 0, lambda = lambda, standardize = FALSE, thresh = 1e-20))[2]
+  }
+  c(ridge(10 / n), ridge(1)) / coef(lm(y ~ x))[2]
+})
+cat(jsonlite::toJSON(kept, digits = NA))
+"""
+
+
+@pytest.fixture(scope="module")
+def queue():
+    """Body mass and progression of the diabetes patients, in the post's order."""
+    data = shared.LOADERS["diabetes"]()
+    order = np.random.default_rng(0).permutation(len(data.y))
+    return data.X[order, 2], data.y[order]
+
+
+def test_glmnet_fades_only_if_lambda_is_divided_by_n(queue, tmp_path):
+    if not shared.RSCRIPT.exists():
+        pytest.skip("no R environment")
+    pd.DataFrame(dict(bmi=queue[0], y=queue[1])).to_csv(tmp_path / "d.csv", index=False)
+    (tmp_path / "fade.R").write_text(FADE)
+    done = subprocess.run(
+        [shared.RSCRIPT, "--vanilla", tmp_path / "fade.R", tmp_path / "d.csv"],
+        capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    total, per_row = json.loads(done.stdout)
+    np.testing.assert_allclose(total, [10 / 20, 100 / 110, 442 / 452], rtol=1e-6)
+    np.testing.assert_allclose(per_row, 0.5, rtol=1e-6)
+
+
+@pytest.mark.parametrize("n", [10, 100])
+def test_the_posterior_mean_is_ridge_with_the_total_held(queue, n):
+    """Under the Stan program's prior, normal(0, sigma / sqrt(lambda)), sigma unknown."""
+    x, y = ((v[:n] - v[:n].mean()) / v[:n].std() for v in queue)
+    b, sigma = np.meshgrid(np.linspace(-6, 6, 6001), np.geomspace(0.2, 10, 600))
+    rss = y @ y - 2 * b * (x @ y) + b**2 * (x @ x)
+    log_post = -(n + 1) * np.log(sigma) - (rss + 10 * b**2) / (2 * sigma**2)
+    weight = np.exp(log_post - log_post.max()) * sigma  # an even grid in log sigma
+    np.testing.assert_allclose(
+        (b * weight).sum() / weight.sum(), x @ y / (n + 10), atol=1e-6
+    )
+
+
 # ---- the committed results ----------------------------------------------------
 
 

@@ -13,7 +13,7 @@ import pandas as pd
 import pytest
 from scipy.integrate import quad
 from scipy.optimize import minimize
-from scipy.special import expit
+from scipy.special import expit, logit
 from scipy.stats import beta, binom
 
 POST = Path(__file__).resolve().parents[1]
@@ -132,6 +132,16 @@ def test_ridge_matches_scikit_learn():
     model = LogisticRegression(C=1 / 1.5, tol=1e-10, max_iter=10_000).fit(X, y, w)
     ours = expit(pool.ridge(yes, n, near, 1.5)[0])
     np.testing.assert_allclose(ours, model.predict_proba(np.eye(30))[:, 1], atol=1e-4)
+
+
+def test_a_ridge_penalty_counts_as_that_many_clicks_however_many_there_are():
+    lam, rate = 18.2, 0.01
+    clicks = lam * np.array([0.1, 1, 10, 100])  # expected at the neighbours' rate
+    n = np.r_[clicks / rate, np.full(5_000, 1e6)]  # the many others set the average
+    yes = rate * n * np.r_[np.full(4, 1.02), np.ones(5_000)]
+    eta, _ = pool.ridge(yes, n, np.zeros(len(n), int), lam)
+    kept = (eta[:4] - logit(rate)) / (logit(1.02 * rate) - logit(rate))
+    np.testing.assert_allclose(1 - kept, lam / (clicks + lam), atol=0.01)
 
 
 def test_ridge_survives_a_neighbourhood_without_hits():
