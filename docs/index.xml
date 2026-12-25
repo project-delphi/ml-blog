@@ -12,6 +12,2657 @@
 <generator>quarto-1.6.40</generator>
 <lastBuildDate>Fri, 25 Dec 2026 05:00:00 GMT</lastBuildDate>
 <item>
+  <title>Bayesian Model Averaging: One Rule, Three Names</title>
+  <dc:creator>Ravi Kalia</dc:creator>
+  <link>https://project-delphi.github.io/ml-blog/posts/bayesian-model-averaging/</link>
+  <description><![CDATA[ 
+
+
+
+
+
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://project-delphi.github.io/ml-blog/posts/bayesian-model-averaging/cover.png" class="img-fluid figure-img"></p>
+<figcaption>Bayesian Model Averaging: One Rule, Three Names</figcaption>
+</figure>
+</div>
+<p>Two friends forecast tomorrow’s rain. Ann says 90%, Bob says 40%. You don’t have to pick one. You can listen to both, and listen harder to the one whose past forecasts were better.</p>
+<p>That is the idea behind <strong>Bayesian model averaging</strong>. The friends can be two different models, or one model with two different settings. The second case usually goes by another name, hierarchical Bayes, but the calculation is the same.</p>
+<section id="the-calculation-by-hand" class="level2" data-number="1">
+<h2 data-number="1" class="anchored" data-anchor-id="the-calculation-by-hand"><span class="header-section-number">1</span> The calculation by hand</h2>
+<p>Whose past forecasts were better? Take three days, with invented numbers. For each day, write down the chance a friend gave to what then happened. If Ann said 80% rain and it rained, she scores 0.8. Had it stayed dry, she would score 0.2.</p>
+<div id="tbl-friends" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-friends-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;1: The chance each friend gave to what then happened.
+</figcaption>
+<div aria-describedby="tbl-friends-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th></th>
+<th>Day 1</th>
+<th>Day 2</th>
+<th>Day 3</th>
+<th>All three multiplied</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Ann</td>
+<td>0.8</td>
+<td>0.9</td>
+<td>0.5</td>
+<td>0.36</td>
+</tr>
+<tr class="even">
+<td>Bob</td>
+<td>0.6</td>
+<td>0.5</td>
+<td>0.4</td>
+<td>0.12</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>The product is a friend’s <strong>track record</strong>: the chance they gave to all three days turning out as they did. Ann’s is three times Bob’s.</p>
+<p>By Bayes’ rule, if you trusted them equally before, you should trust Ann three times as much now. Scaled to add to 1, these trusts are the <strong>weights</strong>: 0.75 for Ann and 0.25 for Bob. Your forecast for tomorrow is</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A0.75%20%5Ctimes%200.90%20+%200.25%20%5Ctimes%200.40%20=%200.775.%0A"></p>
+<p>Your <strong>starting trust</strong> counts too. Had you begun by trusting Bob twice as much as Ann, you would compare <img src="https://latex.codecogs.com/png.latex?1%20%5Ctimes%200.36"> with <img src="https://latex.codecogs.com/png.latex?2%20%5Ctimes%200.12">, and the weights would be 0.60 and 0.40.</p>
+<p>The rule has two steps:</p>
+<ol type="1">
+<li><strong>Weigh.</strong> Starting trust times track record, scaled so the weights add to 1.</li>
+<li><strong>Average.</strong> Each forecast times its weight, added up.</li>
+</ol>
+</section>
+<section id="unsure-of-the-model" class="level2" data-number="2">
+<h2 data-number="2" class="anchored" data-anchor-id="unsure-of-the-model"><span class="header-section-number">2</span> Unsure of the model</h2>
+<p>In the 1930s Edgar Anderson measured the petals and sepals of irises to study how species differ. Two species, versicolor and virginica, are hard to tell apart. We take 100 flowers of these two, hide the species of one, and ask for the chance that it is virginica. Only a label is at stake.</p>
+<div id="iris" class="cell" data-execution_count="1">
+<details class="code-fold">
+<summary>Code: fit the iris models</summary>
+<div class="sourceCode cell-code" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">import</span> matplotlib.pyplot <span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">as</span> plt</span>
+<span id="cb1-2"><span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">import</span> numpy <span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">as</span> np</span>
+<span id="cb1-3"><span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">from</span> matplotlib.colors <span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">import</span> LinearSegmentedColormap</span>
+<span id="cb1-4"><span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">from</span> scipy.special <span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">import</span> expit, logsumexp, softmax</span>
+<span id="cb1-5"><span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">from</span> sklearn.datasets <span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">import</span> load_iris</span>
+<span id="cb1-6"></span>
+<span id="cb1-7">iris <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> load_iris()</span>
+<span id="cb1-8">hidden <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">83</span>  <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># the 84th row of the file</span></span>
+<span id="cb1-9">train <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> (iris.target <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&amp;</span> (np.arange(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">150</span>) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">!=</span> hidden)</span>
+<span id="cb1-10">y <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> iris.target[train] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>  <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># True for virginica</span></span>
+<span id="cb1-11">mean, sd <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> iris.data[train].mean(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>), iris.data[train].std(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>)</span>
+<span id="cb1-12">Z <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> (iris.data[train] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> mean) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> sd</span>
+<span id="cb1-13"></span>
+<span id="cb1-14">models <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> [<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"sepal length"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"sepal width"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"petal length"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"petal width"</span>]</span>
+<span id="cb1-15">spreads <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> [<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">8</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">16</span>]</span>
+<span id="cb1-16"></span>
+<span id="cb1-17"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># Every S-curve on a fine grid: a sets its position and b its steepness.</span></span>
+<span id="cb1-18">a <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.arange(<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">40</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">40.1</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.2</span>)[:, <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">None</span>]</span>
+<span id="cb1-19">b <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.arange(<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">80</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">80.1</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.2</span>)[<span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">None</span>, :]</span>
+<span id="cb1-20"></span>
+<span id="cb1-21"></span>
+<span id="cb1-22"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> log_prior(spread):</span>
+<span id="cb1-23">    <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">"""Starting trust in each curve: a bell for a (spread 5) and one for b."""</span></span>
+<span id="cb1-24">    trust <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>(a<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">**</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> (<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">**</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> b<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">**</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> (<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> spread<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">**</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>)</span>
+<span id="cb1-25">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> trust <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> logsumexp(trust)</span>
+<span id="cb1-26"></span>
+<span id="cb1-27"></span>
+<span id="cb1-28"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> log_chance(z, virginica):</span>
+<span id="cb1-29">    <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">"""Log of the chance each curve gives to a flower's true species."""</span></span>
+<span id="cb1-30">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>np.logaddexp(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, (<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">if</span> virginica <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">else</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> (a <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> b <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> z))</span>
+<span id="cb1-31"></span>
+<span id="cb1-32"></span>
+<span id="cb1-33"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> forecast(log_trust, j, cm):</span>
+<span id="cb1-34">    <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">"""A model's chance of virginica: the trust-weighted average of its curves."""</span></span>
+<span id="cb1-35">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> (softmax(log_trust) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> expit(a <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> b <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> (cm <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> mean[j]) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> sd[j])).<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">sum</span>()</span>
+<span id="cb1-36"></span>
+<span id="cb1-37"></span>
+<span id="cb1-38">log_curves <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> [<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">sum</span>(log_chance(z, t) <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> z, t <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">zip</span>(Z[:, j], y)) <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> j <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">range</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4</span>)]</span>
+<span id="cb1-39">log_trust <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> {(j, s): log_prior(s) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> log_curves[j] <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> j <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">range</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4</span>) <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> s <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> spreads}</span>
+<span id="cb1-40">log_record <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.array([[logsumexp(log_trust[j, s]) <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> s <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> spreads] <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> j <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">range</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4</span>)])</span>
+<span id="cb1-41">chance <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.array(</span>
+<span id="cb1-42">    [[forecast(log_trust[j, s], j, iris.data[hidden, j]) <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> s <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> spreads] <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> j <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">range</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4</span>)]</span>
+<span id="cb1-43">)</span>
+<span id="cb1-44"></span>
+<span id="cb1-45"></span>
+<span id="cb1-46"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> one_at_a_time(j, spread, order):</span>
+<span id="cb1-47">    <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">"""The chance a model gives to each flower's species just before seeing it."""</span></span>
+<span id="cb1-48">    trust, chances <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> log_prior(spread), []</span>
+<span id="cb1-49">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> i <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> order:</span>
+<span id="cb1-50">        seen <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> trust <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> log_chance(Z[i, j], y[i])</span>
+<span id="cb1-51">        chances.append(np.exp(logsumexp(seen) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> logsumexp(trust)))</span>
+<span id="cb1-52">        trust <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> seen</span>
+<span id="cb1-53">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> np.array(chances)</span>
+<span id="cb1-54"></span>
+<span id="cb1-55"></span>
+<span id="cb1-56">order <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.random.default_rng(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>).permutation(<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">len</span>(y))</span>
+<span id="cb1-57">steps <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> [one_at_a_time(j, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">8</span>, order) <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> j <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> (<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>)]</span>
+<span id="cb1-58"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># Multiplying the one-at-a-time chances gives the evidence, in any order.</span></span>
+<span id="cb1-59"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">assert</span> np.allclose([s.prod() <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> s <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> steps], np.exp(log_record[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>:, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>]))</span>
+<span id="cb1-60"></span>
+<span id="cb1-61"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># Equal starting trust, so weights are track records scaled to add to 1.</span></span>
+<span id="cb1-62">pair <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> softmax(log_record[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>:, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>])</span>
+<span id="cb1-63">over_models <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> pair <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@</span> chance[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>:, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>]</span>
+<span id="cb1-64">lead <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> pair[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> pair[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>]</span>
+<span id="cb1-65"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">assert</span> iris.target[hidden] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">and</span> over_models <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.5</span>  <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># a versicolor: the average was wrong</span></span>
+<span id="cb1-66">spread_weights <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> softmax(log_record[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>])</span>
+<span id="cb1-67">over_spreads <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> spread_weights <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@</span> chance[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>]</span>
+<span id="cb1-68">weight <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> softmax(log_record)</span>
+<span id="cb1-69">row_total, column_total <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> weight.<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">sum</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>), weight.<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">sum</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>)</span>
+<span id="cb1-70">row_average <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> (weight <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> chance).<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">sum</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> row_total</span>
+<span id="cb1-71">column_average <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> (weight <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> chance).<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">sum</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> column_total</span>
+<span id="cb1-72">over_all <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> (weight <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> chance).<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">sum</span>()</span>
+<span id="cb1-73"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">assert</span> np.allclose([row_average <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@</span> row_total, column_average <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@</span> column_total], over_all)</span>
+<span id="cb1-74"></span>
+<span id="cb1-75"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># A hyperprior folds into one prior: blend the five bells, fit once, same answer.</span></span>
+<span id="cb1-76">blended <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> logsumexp([log_prior(s) <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> s <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> spreads], axis<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>)</span>
+<span id="cb1-77"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">assert</span> np.isclose(forecast(blended <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> log_curves[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>], <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, iris.data[hidden, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>]), over_spreads)</span>
+<span id="cb1-78"></span>
+<span id="cb1-79"></span>
+<span id="cb1-80"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> show(v):</span>
+<span id="cb1-81">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"&lt;0.01"</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">if</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&lt;</span> v <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&lt;</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.005</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">else</span> <span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span><span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">float</span>(v)<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">:.2f}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"</span></span>
+<span id="cb1-82"></span>
+<span id="cb1-83"></span>
+<span id="cb1-84"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># Numbers typed into equations.</span></span>
+<span id="cb1-85"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">assert</span> [show(v) <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> v <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> (<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span>pair, <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span>chance[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>:, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>], over_models)] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> [</span>
+<span id="cb1-86">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"0.90"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"0.10"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"0.92"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"0.42"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"0.87"</span></span>
+<span id="cb1-87">]</span></code></pre></div>
+</details>
+</div>
+<p>Our two forecasters are logistic regressions: S-shaped curves that turn a measurement into a chance. The first uses petal length, the second petal width. We hid a flower that they disagree about.</p>
+<div id="cell-fig-models" class="cell" data-execution_count="2">
+<details class="code-fold">
+<summary>Code: draw the two models</summary>
+<div class="sourceCode cell-code" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1">INK, MUTED, BLUE, ORANGE <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#1F2430"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#5F6672"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#2A66B8"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#C2571A"</span></span>
+<span id="cb2-2">plt.rcParams.update({<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"figure.dpi"</span>: <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">140</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"figure.facecolor"</span>: <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"white"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"axes.facecolor"</span>: <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"white"</span>})</span>
+<span id="cb2-3">jitter <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.random.default_rng(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>).uniform(<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.025</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.025</span>, <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">len</span>(y))</span>
+<span id="cb2-4"></span>
+<span id="cb2-5"></span>
+<span id="cb2-6"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> bare(ax, xlabel):</span>
+<span id="cb2-7">    ax.<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">set</span>(ylim<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>(<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.08</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.08</span>), yticks<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.5</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>])</span>
+<span id="cb2-8">    ax.set_xlabel(xlabel, color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>MUTED)</span>
+<span id="cb2-9">    ax.tick_params(colors<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>MUTED, length<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>)</span>
+<span id="cb2-10">    ax.grid(axis<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"y"</span>, color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#E6E8ED"</span>, lw<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.8</span>)</span>
+<span id="cb2-11">    ax.set_axisbelow(<span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">True</span>)</span>
+<span id="cb2-12">    ax.spines[[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"top"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"right"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"left"</span>]].set_visible(<span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">False</span>)</span>
+<span id="cb2-13"></span>
+<span id="cb2-14"></span>
+<span id="cb2-15">fig, axes <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> plt.subplots(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, figsize<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>(<span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">8.4</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3.3</span>), sharey<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">True</span>)</span>
+<span id="cb2-16"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> ax, j, name <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">zip</span>(axes, (<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>), (<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Petal length"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Petal width"</span>)):</span>
+<span id="cb2-17">    cm <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.linspace(iris.data[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">50</span>:, j].<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">min</span>() <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.1</span>, iris.data[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">50</span>:, j].<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">max</span>() <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.1</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">90</span>)</span>
+<span id="cb2-18">    bare(ax, <span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>name<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;"> (cm)"</span>)</span>
+<span id="cb2-19">    ax.scatter(iris.data[train, j], y <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> jitter, s<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">12</span>, color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>MUTED, alpha<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.35</span>, lw<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>)</span>
+<span id="cb2-20">    ax.plot(cm, [forecast(log_trust[j, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">8</span>], j, v) <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> v <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> cm], color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>BLUE, lw<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>)</span>
+<span id="cb2-21">    at <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> iris.data[hidden, j]</span>
+<span id="cb2-22">    ax.axvline(at, color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>ORANGE, lw<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, ls<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"--"</span>)</span>
+<span id="cb2-23">    ax.plot(at, chance[j, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>], <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"D"</span>, color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>ORANGE, ms<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">8</span>, mec<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"white"</span>)</span>
+<span id="cb2-24">    ax.annotate(show(chance[j, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>]), (at, chance[j, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>]), (<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">10</span>, <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">12</span>), textcoords<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"offset points"</span>,</span>
+<span id="cb2-25">                color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>INK, fontsize<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">11</span>, weight<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"bold"</span>)</span>
+<span id="cb2-26">    ax.set_title(<span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>name<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;"> model"</span>, loc<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"left"</span>, fontsize<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">10</span>, color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>INK)</span>
+<span id="cb2-27">axes[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>].set_ylabel(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Chance of virginica"</span>, color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>MUTED)</span>
+<span id="cb2-28">fig.tight_layout(w_pad<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>)</span>
+<span id="cb2-29">plt.show()</span></code></pre></div>
+</details>
+<div class="cell-output cell-output-display">
+<div id="fig-models" class="quarto-float quarto-figure quarto-figure-center anchored" alt="Two S-shaped curves rising from 0 to 1. On the left, chance of virginica against petal length; the hidden flower at 5.1 cm gets 0.92. On the right, chance against petal width; the hidden flower at 1.6 cm gets 0.42.">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-models-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="https://project-delphi.github.io/ml-blog/posts/bayesian-model-averaging/index_files/figure-html/fig-models-output-1.png" class="img-fluid figure-img" alt="Two S-shaped curves rising from 0 to 1. On the left, chance of virginica against petal length; the hidden flower at 5.1 cm gets 0.92. On the right, chance against petal width; the hidden flower at 1.6 cm gets 0.42.">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-models-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;1: Two models after learning from 99 flowers (the dots), virginica along the top and versicolor along the bottom. The diamond is each model’s chance for the hidden flower.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<p>A fair track record needs flowers the model has not seen. So start both again from nothing, and show them the 99 flowers one at a time. Each model gives its chance before the species is revealed, then sees the answer and adjusts its curve.</p>
+<div id="tbl-steps" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-steps-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;2: The chance each model gave to the true species, just before seeing it.
+</figcaption>
+<div aria-describedby="tbl-steps-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th></th>
+<th>1st flower</th>
+<th>2nd flower</th>
+<th>3rd flower</th>
+<th>…</th>
+<th>All 99 multiplied</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Petal length</td>
+<td>0.50</td>
+<td>0.54</td>
+<td>0.64</td>
+<td>…</td>
+<td>9.26 in a billion</td>
+</tr>
+<tr class="even">
+<td>Petal width</td>
+<td>0.50</td>
+<td>0.65</td>
+<td>0.34</td>
+<td>…</td>
+<td>1.03 in a billion</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>Both start at 0.50, since they know nothing yet. The products are tiny, but only their ratio matters: petal length’s track record is 9 times petal width’s. With equal starting trust, the weights are 0.90 and 0.10, and the average is</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A0.90%20%5Ctimes%200.92%20+%200.10%20%5Ctimes%200.42%20=%200.87.%0A"></p>
+<p>The hidden flower is in fact a versicolor, so petal length was wrong. The average was wrong too, but less sure: 0.87 instead of 0.92.</p>
+</section>
+<section id="unsure-of-the-hyperparameter" class="level2" data-number="3">
+<h2 data-number="3" class="anchored" data-anchor-id="unsure-of-the-hyperparameter"><span class="header-section-number">3</span> Unsure of the hyperparameter</h2>
+<p>An ordinary logistic regression keeps one best curve. Ours are Bayesian: they keep every curve, trust some more than others, and Figure&nbsp;1 shows the average. The starting trust is called the <strong>prior</strong>. Here it is a bell centred on zero steepness, so gentle curves get more trust than steep ones.</p>
+<p>How spread out should the bell be? A tight bell gives steep curves almost no trust, and a spread-out one lets them in. The spread (its standard deviation) is a <strong>hyperparameter</strong>: a number that describes a prior. Tuning the penalty on a logistic regression is tuning this spread: a stronger penalty is a tighter prior.</p>
+<p>We used a spread of 8.<sup>1</sup> The usual habit is to try several, say 1, 2, 4, 8 and 16, and keep the best. The Bayesian habit is to treat each spread as a forecaster, with its own track record.</p>
+<div id="cell-fig-spreads" class="cell" data-execution_count="3">
+<details class="code-fold">
+<summary>Code: draw the five spreads</summary>
+<div class="sourceCode cell-code" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1">fig, ax <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> plt.subplots(figsize<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">7</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3.3</span>))</span>
+<span id="cb3-2">bare(ax, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Petal length (cm)"</span>)</span>
+<span id="cb3-3">cm <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.linspace(<span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3.4</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6.4</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">90</span>)</span>
+<span id="cb3-4"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> s, color <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">zip</span>(spreads, [<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#A9C4E8"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#7FA8DC"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#4F86CC"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#2A66B8"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#123C78"</span>]):</span>
+<span id="cb3-5">    ax.plot(cm, [forecast(log_trust[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, s], <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, v) <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> v <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> cm], color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>color, lw<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, label<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>s)</span>
+<span id="cb3-6">ax.axvline(iris.data[hidden, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>], color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>ORANGE, lw<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, ls<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"--"</span>)</span>
+<span id="cb3-7">ax.set_ylabel(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Chance of virginica"</span>, color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>MUTED)</span>
+<span id="cb3-8">legend <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> ax.legend(title<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Prior spread"</span>, frameon<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">False</span>, loc<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"center right"</span>, labelcolor<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>INK)</span>
+<span id="cb3-9">legend.get_title().set_color(MUTED)</span>
+<span id="cb3-10">fig.tight_layout()</span>
+<span id="cb3-11">plt.show()</span></code></pre></div>
+</details>
+<div class="cell-output cell-output-display">
+<div id="fig-spreads" class="quarto-float quarto-figure quarto-figure-center anchored" alt="Five S-shaped curves of chance of virginica against petal length. The curve for spread 1 is the gentlest and the curve for spread 16 the steepest. At the hidden flower, 5.1 cm, they range from 0.74 to 0.93.">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-spreads-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="https://project-delphi.github.io/ml-blog/posts/bayesian-model-averaging/index_files/figure-html/fig-spreads-output-1.png" class="img-fluid figure-img" alt="Five S-shaped curves of chance of virginica against petal length. The curve for spread 1 is the gentlest and the curve for spread 16 the steepest. At the hidden flower, 5.1 cm, they range from 0.74 to 0.93.">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-spreads-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;2: The petal length model with five prior spreads. Tight priors give gentle curves, spread-out priors steep ones. The dashed line is the hidden flower.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<div id="tbl-spreads" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-spreads-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;3: The petal length model with five prior spreads, given equal starting trust.
+</figcaption>
+<div aria-describedby="tbl-spreads-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Prior spread</th>
+<th>Track record, in a billion</th>
+<th>Weight</th>
+<th>Chance of virginica</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td>&lt;0.01</td>
+<td>&lt;0.01</td>
+<td>0.74</td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td>0.16</td>
+<td>0.01</td>
+<td>0.83</td>
+</tr>
+<tr class="odd">
+<td>4</td>
+<td>3.64</td>
+<td>0.17</td>
+<td>0.89</td>
+</tr>
+<tr class="even">
+<td>8</td>
+<td>9.26</td>
+<td>0.44</td>
+<td>0.92</td>
+</tr>
+<tr class="odd">
+<td>16</td>
+<td>7.88</td>
+<td>0.38</td>
+<td>0.93</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>The same two steps, weigh and average, give 0.92. The rule never asks whether the forecasters are different models or one model with different hyperparameters. It needs only their starting trust, track records and forecasts.</p>
+</section>
+<section id="unsure-of-both" class="level2" data-number="4">
+<h2 data-number="4" class="anchored" data-anchor-id="unsure-of-both"><span class="header-section-number">4</span> Unsure of both</h2>
+<p>Four measurements times five prior spreads makes 20 forecasters, all given equal starting trust.</p>
+<div id="cell-fig-grid" class="cell" data-execution_count="4">
+<details class="code-fold">
+<summary>Code: draw the grid</summary>
+<div class="sourceCode cell-code" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1">blues <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> LinearSegmentedColormap.from_list(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"blues"</span>, [<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#F1F5FB"</span>, BLUE])</span>
+<span id="cb4-2">fig, ax <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> plt.subplots(figsize<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">8</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4.4</span>))</span>
+<span id="cb4-3">ax.pcolormesh(np.arange(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6</span>), np.arange(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5</span>), weight, cmap<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>blues, edgecolor<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"white"</span>, linewidth<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>)</span>
+<span id="cb4-4"></span>
+<span id="cb4-5"></span>
+<span id="cb4-6"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> cell(x, top, value, share, ink<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>INK, bold<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"normal"</span>):</span>
+<span id="cb4-7">    <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">"""A chance with its weight beneath."""</span></span>
+<span id="cb4-8">    small <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"&lt;0.1%"</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">if</span> share <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&lt;</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.001</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">else</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"100%"</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">if</span> share <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.9999</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">else</span> <span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>share<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">:.1%}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"</span></span>
+<span id="cb4-9">    ax.text(x, top <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.42</span>, show(value), color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>ink, fontsize<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">12</span>, weight<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>bold, ha<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"center"</span>, va<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"center"</span>)</span>
+<span id="cb4-10">    ax.text(x, top <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.74</span>, small, color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>ink, fontsize<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">8</span>, ha<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"center"</span>, va<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"center"</span>)</span>
+<span id="cb4-11"></span>
+<span id="cb4-12"></span>
+<span id="cb4-13"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> j <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">range</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4</span>):</span>
+<span id="cb4-14">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> k <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">range</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5</span>):</span>
+<span id="cb4-15">        cell(k <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.5</span>, j, chance[j, k], weight[j, k], <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"white"</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">if</span> weight[j, k] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.25</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">else</span> INK)</span>
+<span id="cb4-16">    cell(<span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5.6</span>, j, row_average[j], row_total[j])</span>
+<span id="cb4-17"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> k <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">range</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5</span>):</span>
+<span id="cb4-18">    cell(k <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.5</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4.05</span>, column_average[k], column_total[k])</span>
+<span id="cb4-19">cell(<span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5.6</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4.05</span>, over_all, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, bold<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"bold"</span>)</span>
+<span id="cb4-20">ax.<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">set</span>(xlim<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6.15</span>), ylim<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>))</span>
+<span id="cb4-21">ax.set_xticks([<span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.5</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.5</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2.5</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3.5</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4.5</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5.6</span>], [<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span>spreads, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"average"</span>])</span>
+<span id="cb4-22">ax.set_yticks([<span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.5</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.5</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2.5</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3.5</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4.55</span>], [<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span>models, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"average"</span>])</span>
+<span id="cb4-23">ax.xaxis.tick_top()</span>
+<span id="cb4-24">ax.xaxis.set_label_position(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"top"</span>)</span>
+<span id="cb4-25">ax.set_xlabel(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Hyperparameter: prior spread"</span>, color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>MUTED, x<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.41</span>, labelpad<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">8</span>)</span>
+<span id="cb4-26">ax.set_ylabel(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Model"</span>, color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>MUTED)</span>
+<span id="cb4-27">ax.tick_params(length<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, colors<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>INK)</span>
+<span id="cb4-28">ax.spines[:].set_visible(<span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">False</span>)</span>
+<span id="cb4-29">fig.tight_layout()</span>
+<span id="cb4-30">plt.show()</span></code></pre></div>
+</details>
+<div class="cell-output cell-output-display">
+<div id="fig-grid" class="quarto-float quarto-figure quarto-figure-center anchored" alt="A four by five grid of models against prior spreads. Petal length cells with spreads of 4, 8 and 16 hold most of the weight and say about 0.9; petal width cells say about 0.42. Sepal cells hold almost no weight. The average of all 20 is 0.86.">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-grid-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="https://project-delphi.github.io/ml-blog/posts/bayesian-model-averaging/index_files/figure-html/fig-grid-output-1.png" class="img-fluid figure-img" alt="A four by five grid of models against prior spreads. Petal length cells with spreads of 4, 8 and 16 hold most of the weight and say about 0.9; petal width cells say about 0.42. Sepal cells hold almost no weight. The average of all 20 is 0.86.">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-grid-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;3: Large numbers are chances that the hidden flower is virginica, small numbers are weights. The outer row and column show averages and total weights, worked out before rounding.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<ul>
+<li><strong>Along a row</strong>, you average over the hyperparameter. Scale the row’s weights to add to 1, and petal length gives 0.92, as before.</li>
+<li><strong>Down a column</strong>, you average over models. Spread 8 gives 0.87, as before, because the sepal models earn almost no weight.</li>
+<li><strong>Over all 20 cells</strong>, you average over both, in either order, and get 0.86.</li>
+</ul>
+</section>
+<section id="one-rule-three-names" class="level2" data-number="5">
+<h2 data-number="5" class="anchored" data-anchor-id="one-rule-three-names"><span class="header-section-number">5</span> One rule, three names</h2>
+<p>The rule was already at work inside each model. A Bayesian model is unsure which curve is right, so each curve is a forecaster. The prior is its starting trust, and the chances it gives the 99 true species, multiplied, are its track record.</p>
+<p>Going Bayesian means using this rule for whatever you are unsure of. Only the names change:</p>
+<div id="tbl-names" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-names-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;4: What the parts of the rule are called at each level. Evidence is also called marginal likelihood.
+</figcaption>
+<div aria-describedby="tbl-names-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>You are unsure of</th>
+<th>Starting trust</th>
+<th>Track record</th>
+<th>Averaging</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>The curve</td>
+<td>prior</td>
+<td>likelihood</td>
+<td>ordinary Bayesian inference</td>
+</tr>
+<tr class="even">
+<td>The prior’s spread</td>
+<td>hyperprior</td>
+<td>evidence</td>
+<td>hierarchical Bayes</td>
+</tr>
+<tr class="odd">
+<td>The model</td>
+<td>prior over models</td>
+<td>evidence</td>
+<td>Bayesian model averaging</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>A <strong>hyperprior</strong> is starting trust in each value of a hyperparameter. We used one when we trusted the five spreads equally. Most hyperpriors cover every possible spread, so the adding up becomes an integral.</p>
+<p>The names overlap. Count each spread as a model of its own, and hierarchical Bayes is Bayesian model averaging too.</p>
+<p>In symbols, for a forecaster <img src="https://latex.codecogs.com/png.latex?h">, past data <img src="https://latex.codecogs.com/png.latex?D"> and a new measurement <img src="https://latex.codecogs.com/png.latex?x"> with label <img src="https://latex.codecogs.com/png.latex?y">:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cbegin%7Baligned%7D%0A%5Ctext%7BWeigh%20(Bayes'%20rule):%7D%20%5Cquad%20&amp;%20%5Cunderbrace%7Bp(h%20%5Cmid%20D)%7D_%7B%5Ctext%7Bweight%7D%7D%20%5Cquad%20%5Cunderbrace%7B%5Cpropto%7D_%7B%5Ctext%7Bscaled%20to%20add%20to%201%7D%7D%20%5Cquad%20%5Cunderbrace%7Bp(h)%7D_%7B%5Ctext%7Bstarting%20trust%7D%7D%20%5Ctimes%20%5Cunderbrace%7Bp(D%20%5Cmid%20h)%7D_%7B%5Ctext%7Btrack%20record%7D%7D%20%5C%5C%5B1em%5D%0A%5Ctext%7BAverage:%7D%20%5Cquad%20&amp;%20%5Cunderbrace%7Bp(y%20%5Cmid%20x,%20D)%7D_%7B%5Ctext%7Byour%20forecast%7D%7D%20=%20%5Csum_h%20%5Cunderbrace%7Bp(h%20%5Cmid%20D)%7D_%7B%5Ctext%7Bweight%7D%7D%20%5Ctimes%20%5Cunderbrace%7Bp(y%20%5Cmid%20x,%20h,%20D)%7D_%7B%5Ctext%7Bits%20forecast%7D%7D%0A%5Cend%7Baligned%7D%0A"></p>
+</section>
+<section id="ensembles-and-blending" class="level2" data-number="6">
+<h2 data-number="6" class="anchored" data-anchor-id="ensembles-and-blending"><span class="header-section-number">6</span> Ensembles and blending</h2>
+<p>A common recipe trains one model at several hyperparameter settings and averages the predictions. Is that Bayesian model averaging too? Only if the weights are Bayesian, and usually they are not:</p>
+<ul>
+<li><strong>Bayesian averaging</strong> scores each forecaster alone, and asks how likely it is to be the right one.</li>
+<li>A <strong><a href="https://scikit-learn.org/stable/modules/ensemble.html#weighted-average-probabilities-soft-voting">simple ensemble</a></strong> scores nobody. Everyone gets an equal share.</li>
+<li><strong><a href="https://arxiv.org/abs/1704.02030">Stacking</a></strong> scores mixtures. It keeps the mix that best predicts data held back from training, over several splits.</li>
+<li><strong><a href="https://web.archive.org/web/20210126111120/https://mlwave.com/kaggle-ensembling-guide/">Blending</a></strong> is stacking with one held-back set.</li>
+</ul>
+<p>The weights are the test, even for settings that describe no prior, such as a learning rate.</p>
+</section>
+<section id="when-the-weights-matter-mnist" class="level2" data-number="7">
+<h2 data-number="7" class="anchored" data-anchor-id="when-the-weights-matter-mnist"><span class="header-section-number">7</span> When the weights matter: MNIST</h2>
+<p>Bayesian weights assume that one model on the list is right, and with enough data they usually bet on one. Track records multiply, so small leads grow. Give the truth 0.505 each time against a rival’s 0.500, and after 1,600 images you are 8 million times ahead. Betting on one is a problem when every model is missing something.</p>
+<p>The MNIST digits, written by US census workers and students, were collected to test machines that read handwriting. We ask whether a digit is a 4 or a 9, but let each model see only half the image. A mistake misreads one digit.</p>
+<div id="cell-fig-halves" class="cell" data-execution_count="5">
+<details class="code-fold">
+<summary>Code: train and combine the MNIST models</summary>
+<div class="sourceCode cell-code" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1">digits <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.load(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"data/mnist_4_9.npz"</span>)</span>
+<span id="cb5-2">X_train, X_test <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> (digits[k].reshape(<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">196</span>) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">255</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> k <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> (<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"X_train"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"X_test"</span>))</span>
+<span id="cb5-3">nine, nine_test <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> digits[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"y_train"</span>], digits[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"y_test"</span>]</span>
+<span id="cb5-4">pixel <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.arange(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">196</span>).reshape(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">14</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">14</span>)</span>
+<span id="cb5-5">halves <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> {<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"top"</span>: pixel[:<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">7</span>], <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"bottom"</span>: pixel[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">7</span>:], <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"left"</span>: pixel[:, :<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">7</span>], <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"right"</span>: pixel[:, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">7</span>:]}</span>
+<span id="cb5-6">pixel_spreads <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> [<span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.25</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.5</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4</span>]</span>
+<span id="cb5-7"></span>
+<span id="cb5-8"></span>
+<span id="cb5-9"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> laplace_logistic(X, y, X_new, spread):</span>
+<span id="cb5-10">    <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">"""Approximate log track record, and the chance of a nine for each new image."""</span></span>
+<span id="cb5-11">    A, N <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> (np.c_[np.ones(<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">len</span>(M)), M <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> X.mean(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>)] <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> M <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> (X, X_new))</span>
+<span id="cb5-12">    precision <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.r_[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">**</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, np.full(X.shape[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>], <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> spread<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">**</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>)]</span>
+<span id="cb5-13">    w <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.zeros(A.shape[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>])</span>
+<span id="cb5-14"></span>
+<span id="cb5-15">    <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> loss(w):</span>
+<span id="cb5-16">        <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> np.logaddexp(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, np.where(y, <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> (A <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@</span> w)).<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">sum</span>() <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.5</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> precision <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@</span> w<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">**</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span></span>
+<span id="cb5-17"></span>
+<span id="cb5-18">    <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> hessian(w):</span>
+<span id="cb5-19">        p <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> expit(A <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@</span> w)</span>
+<span id="cb5-20">        <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> (A.T <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> (p <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> (<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> p))) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@</span> A <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> np.diag(precision)</span>
+<span id="cb5-21"></span>
+<span id="cb5-22">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> _ <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">range</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">100</span>):  <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># Newton steps, halved until the loss falls</span></span>
+<span id="cb5-23">        step <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.linalg.solve(hessian(w), A.T <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@</span> (expit(A <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@</span> w) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> y) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> precision <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> w)</span>
+<span id="cb5-24">        size <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.0</span></span>
+<span id="cb5-25">        <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">while</span> loss(w <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> size <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> step) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;</span> loss(w) <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">and</span> size <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1e-6</span>:</span>
+<span id="cb5-26">            size <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/=</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span></span>
+<span id="cb5-27">        w <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> w <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> size <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> step</span>
+<span id="cb5-28">        <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">if</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">abs</span>(step).<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">max</span>() <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&lt;</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1e-8</span>:</span>
+<span id="cb5-29">            <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">break</span></span>
+<span id="cb5-30">    H <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> hessian(w)</span>
+<span id="cb5-31">    log_ev <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>loss(w) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.5</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> np.log(precision).<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">sum</span>() <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.5</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> np.linalg.slogdet(H)[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>]</span>
+<span id="cb5-32">    var <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> (N <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> np.linalg.solve(H, N.T).T).<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">sum</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>)</span>
+<span id="cb5-33">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> log_ev, expit(N <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@</span> w <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> np.sqrt(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> np.pi <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> var <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">8</span>))</span>
+<span id="cb5-34"></span>
+<span id="cb5-35"></span>
+<span id="cb5-36"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> compare(views, run):</span>
+<span id="cb5-37">    <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">"""Weight on each view, and test scores, for three ways to combine the models."""</span></span>
+<span id="cb5-38">    rows <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">slice</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1600</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> run, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1600</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> (run <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>))</span>
+<span id="cb5-39">    X, y <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> X_train[rows], nine[rows]</span>
+<span id="cb5-40">    grid <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> [(v.ravel(), s) <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> v <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> views.values() <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> s <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> pixel_spreads]</span>
+<span id="cb5-41">    fits <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> [laplace_logistic(X[:, v], y, X_test[:, v], s) <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> v, s <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> grid]</span>
+<span id="cb5-42">    held_back, fold <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.zeros((<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">len</span>(grid), <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">len</span>(y))), np.arange(<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">len</span>(y)) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">%</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5</span></span>
+<span id="cb5-43">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> i, (v, s) <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">enumerate</span>(grid):</span>
+<span id="cb5-44">        <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> k <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">range</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5</span>):</span>
+<span id="cb5-45">            fit, rest <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> fold <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">!=</span> k, fold <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> k</span>
+<span id="cb5-46">            p <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> laplace_logistic(X[fit][:, v], y[fit], X[rest][:, v], s)[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>]</span>
+<span id="cb5-47">            held_back[i, rest] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.where(y[rest], p, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> p)</span>
+<span id="cb5-48">    equal <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.full(<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">len</span>(grid), <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">len</span>(grid))</span>
+<span id="cb5-49">    stacked <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> equal.copy()</span>
+<span id="cb5-50">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> _ <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">range</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5000</span>):  <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># EM for the mix that best predicts the held-back folds</span></span>
+<span id="cb5-51">        stacked <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> stacked <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> (held_back <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> (stacked <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@</span> held_back)).mean(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>)</span>
+<span id="cb5-52">    out <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> {}</span>
+<span id="cb5-53">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> name, share <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> {</span>
+<span id="cb5-54">        <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"equal"</span>: equal, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"bayes"</span>: softmax([f[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>] <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> f <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> fits]), <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"stack"</span>: stacked</span>
+<span id="cb5-55">    }.items():</span>
+<span id="cb5-56">        p <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> share <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@</span> np.array([f[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>] <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> f <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> fits])</span>
+<span id="cb5-57">        truth <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.where(nine_test, p, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> p)</span>
+<span id="cb5-58">        out[name] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> {</span>
+<span id="cb5-59">            <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"views"</span>: share.reshape(<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5</span>).<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">sum</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>),</span>
+<span id="cb5-60">            <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"log loss"</span>: <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>np.log(truth).mean(),</span>
+<span id="cb5-61">            <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"mistakes"</span>: (truth <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&lt;</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.5</span>).mean(),</span>
+<span id="cb5-62">            <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"sure"</span>: np.maximum(p, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> p).mean(),</span>
+<span id="cb5-63">        }</span>
+<span id="cb5-64">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> out</span>
+<span id="cb5-65"></span>
+<span id="cb5-66"></span>
+<span id="cb5-67">runs <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> [compare(halves, r) <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> r <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">range</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">7</span>)]</span>
+<span id="cb5-68">whole <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> [compare({<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">**</span>halves, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"whole"</span>: pixel}, r) <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> r <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">range</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">7</span>)]</span>
+<span id="cb5-69"></span>
+<span id="cb5-70"></span>
+<span id="cb5-71"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> score(method, key, results<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>runs):</span>
+<span id="cb5-72">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> np.array([r[method][key] <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> r <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> results])</span>
+<span id="cb5-73"></span>
+<span id="cb5-74"></span>
+<span id="cb5-75"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> mistakes(method):</span>
+<span id="cb5-76">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> <span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>score(method, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">'mistakes'</span>)<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">.</span>mean()<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">:.1%}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"</span></span>
+<span id="cb5-77"></span>
+<span id="cb5-78"></span>
+<span id="cb5-79"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> per_digit(method):</span>
+<span id="cb5-80">    <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">"""Geometric mean of the chances given to the true labels."""</span></span>
+<span id="cb5-81">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> show(np.exp(<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>score(method, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"log loss"</span>)).mean())</span>
+<span id="cb5-82"></span>
+<span id="cb5-83"></span>
+<span id="cb5-84"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># The claims the text makes about the seven runs.</span></span>
+<span id="cb5-85">top, bottom, left, right <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">range</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4</span>)</span>
+<span id="cb5-86">picked <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> score(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"bayes"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"views"</span>).argmax(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>)</span>
+<span id="cb5-87"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">assert</span> score(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"bayes"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"views"</span>).<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">max</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>).<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">min</span>() <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.999</span></span>
+<span id="cb5-88"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">assert</span> [(picked <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> h).<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">sum</span>() <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> h <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">range</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4</span>)] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> [<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4</span>]</span>
+<span id="cb5-89"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">assert</span> (score(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"stack"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"views"</span>)[:, [top, right]].<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">sum</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.8</span>).<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">all</span>()</span>
+<span id="cb5-90"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">assert</span> (score(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"equal"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"mistakes"</span>) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&lt;</span> score(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"stack"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"mistakes"</span>)).<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">all</span>()</span>
+<span id="cb5-91"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">assert</span> (score(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"stack"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"mistakes"</span>) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&lt;</span> score(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"bayes"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"mistakes"</span>)).<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">all</span>()</span>
+<span id="cb5-92"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">assert</span> (score(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"stack"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"log loss"</span>) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&lt;</span> score(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"bayes"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"log loss"</span>)).<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">all</span>()</span>
+<span id="cb5-93"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">assert</span> (score(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"bayes"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"log loss"</span>) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&lt;</span> score(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"equal"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"log loss"</span>)).<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">all</span>()</span>
+<span id="cb5-94"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">assert</span> (score(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"equal"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"sure"</span>) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&lt;</span> score(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"stack"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"sure"</span>)).<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">all</span>()</span>
+<span id="cb5-95"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">assert</span> (score(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"equal"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"sure"</span>) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&lt;</span> score(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"bayes"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"sure"</span>)).<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">all</span>()</span>
+<span id="cb5-96"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">assert</span> score(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"bayes"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"views"</span>, whole)[:, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4</span>].<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">min</span>() <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.999</span></span>
+<span id="cb5-97"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> method <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> (<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"equal"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"bayes"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"stack"</span>):</span>
+<span id="cb5-98">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">assert</span> <span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>score(method, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">'mistakes'</span>, whole)<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">.</span>mean()<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">:.0%}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"4%"</span></span>
+<span id="cb5-99"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">assert</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">round</span>((<span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.505</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.500</span>) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">**</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1600</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1e6</span>) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">8</span></span>
+<span id="cb5-100"></span>
+<span id="cb5-101">fig, axes <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> plt.subplots(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4</span>, figsize<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>(<span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6.4</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3.4</span>))</span>
+<span id="cb5-102"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> row, label <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">zip</span>(axes, (<span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">False</span>, <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">True</span>)):</span>
+<span id="cb5-103">    image <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> X_train[np.flatnonzero(nine <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> label)[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>]]</span>
+<span id="cb5-104">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> ax, (name, view) <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">zip</span>(row, halves.items()):</span>
+<span id="cb5-105">        shown <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.full(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">196</span>, np.nan)</span>
+<span id="cb5-106">        shown[view.ravel()] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> image[view.ravel()]</span>
+<span id="cb5-107">        ax.set_facecolor(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#E6E8ED"</span>)</span>
+<span id="cb5-108">        ax.imshow(shown.reshape(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">14</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">14</span>), cmap<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"gray_r"</span>, vmin<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, vmax<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>)</span>
+<span id="cb5-109">        ax.<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">set</span>(xticks<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>[], yticks<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>[])</span>
+<span id="cb5-110">        ax.spines[:].set_visible(<span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">False</span>)</span>
+<span id="cb5-111">        <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">if</span> <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">not</span> label:</span>
+<span id="cb5-112">            ax.set_title(name, fontsize<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">10</span>, color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>INK)</span>
+<span id="cb5-113">fig.tight_layout()</span>
+<span id="cb5-114">plt.show()</span></code></pre></div>
+</details>
+<div class="cell-output cell-output-display">
+<div id="fig-halves" class="quarto-float quarto-figure quarto-figure-center anchored" alt="A handwritten 4 and 9, each shown four times with only the top, bottom, left or right half visible. The two bottom halves look alike; the two top halves differ.">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-halves-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="https://project-delphi.github.io/ml-blog/posts/bayesian-model-averaging/index_files/figure-html/fig-halves-output-1.png" class="img-fluid figure-img" alt="A handwritten 4 and 9, each shown four times with only the top, bottom, left or right half visible. The two bottom halves look alike; the two top halves differ.">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-halves-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;4: A 4 and a 9, as each model sees them.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<p>Four halves and five prior spreads make 20 Bayesian logistic regressions,<sup>2</sup> which we combine in three ways. They learn from 1,600 images and are tested on 1,991 new ones. We repeat this seven times, with fresh training images.</p>
+<div id="tbl-mnist" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-mnist-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;5: Results on new digits, averaged over seven runs. The track record per digit is the typical chance given to the truth.
+</figcaption>
+<div aria-describedby="tbl-mnist-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Method</th>
+<th>Which halves it trusts</th>
+<th>Mistakes</th>
+<th>Track record per digit</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Simple ensemble</td>
+<td>all four equally</td>
+<td>4.5%</td>
+<td>0.80</td>
+</tr>
+<tr class="even">
+<td>Stacking</td>
+<td>mostly top and right</td>
+<td>6.3%</td>
+<td>0.84</td>
+</tr>
+<tr class="odd">
+<td>Bayesian averaging</td>
+<td>only one</td>
+<td>7.8%</td>
+<td>0.82</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>Bayesian averaging trusted only the top half in three runs, and only the right half in the other four. It was certain every time, and made the most mistakes every time. Stacking beat it on both scores in every run. The simple ensemble was right most often but least sure, so its track record was the worst.</p>
+<p>Now add models that see the whole digit. Bayesian averaging trusts only those, and all three methods get about 4% wrong. So Bayesian averaging does well when one model on the list has the full picture. When every model is missing something, keep several, and pick the mix by the score that matters to you.</p>
+<p>Weigh. Forecasters. Then. Average. Curves. Spreads. Models. One. Rule.</p>
+</section>
+<section id="references" class="level2" data-number="8">
+<h2 data-number="8" class="anchored" data-anchor-id="references"><span class="header-section-number">8</span> References</h2>
+<ul>
+<li>Anderson, E. (1936). The species problem in Iris. <em>Annals of the Missouri Botanical Garden</em>, 23(3), 457–509. <a href="https://doi.org/10.2307/2394164">doi:10.2307/2394164</a></li>
+<li>Fisher, R. A. (1936). The use of multiple measurements in taxonomic problems. <em>Annals of Eugenics</em>, 7(2), 179–188. <a href="https://doi.org/10.1111/j.1469-1809.1936.tb02137.x">doi:10.1111/j.1469-1809.1936.tb02137.x</a>. Published Anderson’s measurements; data at <a href="https://archive.ics.uci.edu/dataset/53/iris">UCI Iris</a>.</li>
+<li>Hoeting, J. A., Madigan, D., Raftery, A. E., &amp; Volinsky, C. T. (1999). Bayesian model averaging: a tutorial. <em>Statistical Science</em>, 14(4), 382–417. <a href="https://doi.org/10.1214/ss/1009212519">doi:10.1214/ss/1009212519</a></li>
+<li>LeCun, Y., Bottou, L., Bengio, Y., &amp; Haffner, P. (1998). Gradient-based learning applied to document recognition. <em>Proceedings of the IEEE</em>, 86(11), 2278–2324. <a href="https://doi.org/10.1109/5.726791">doi:10.1109/5.726791</a>. Data: <a href="https://www.openml.org/d/554">MNIST on OpenML</a>.</li>
+<li>Minka, T. P. (2000, revised 2002). <a href="https://tminka.github.io/papers/minka-bma-isnt-mc.pdf">Bayesian model averaging is not model combination</a>. On why Bayesian weights assume that one model is right.</li>
+<li>van Veen, H. J., Le Nguyen The Dat, &amp; Segnini, A. (2015). <a href="https://web.archive.org/web/20210126111120/https://mlwave.com/kaggle-ensembling-guide/">Kaggle ensembling guide</a> (archived). On stacking and blending.</li>
+<li>scikit-learn. <a href="https://scikit-learn.org/stable/modules/ensemble.html">Ensembles: gradient boosting, random forests, bagging, voting, stacking</a>.</li>
+<li>Wolpert, D. H. (1992). Stacked generalization. <em>Neural Networks</em>, 5(2), 241–259. <a href="https://doi.org/10.1016/S0893-6080%2805%2980023-1">doi:10.1016/S0893-6080(05)80023-1</a></li>
+<li>Yao, Y., Vehtari, A., Simpson, D., &amp; Gelman, A. (2018). Using stacking to average Bayesian predictive distributions. <em>Bayesian Analysis</em>, 13(3), 917–1007. <a href="https://doi.org/10.1214/17-BA1091">doi:10.1214/17-BA1091</a></li>
+</ul>
+
+
+</section>
+
+
+<div id="quarto-appendix" class="default"><section id="footnotes" class="footnotes footnotes-end-of-document"><h2 class="anchored quarto-appendix-heading">Footnotes</h2>
+
+<ol>
+<li id="fn1"><p>Each measurement is first rescaled to mean 0 and standard deviation 1. A curve’s position gets its own bell, of spread 5.↩︎</p></li>
+<li id="fn2"><p>On images shrunk to 14 × 14 pixels, with spreads from 0.25 to 4. The training track records and forecasts are close approximations (Laplace’s method).↩︎</p></li>
+</ol>
+</section></div> ]]></description>
+  <category>Bayesian</category>
+  <category>Statistics</category>
+  <category>Machine Learning</category>
+  <guid>https://project-delphi.github.io/ml-blog/posts/bayesian-model-averaging/</guid>
+  <pubDate>Fri, 25 Dec 2026 05:00:00 GMT</pubDate>
+  <media:content url="https://project-delphi.github.io/ml-blog/posts/bayesian-model-averaging/cover.png" medium="image" type="image/png" height="76" width="144"/>
+</item>
+<item>
   <title>Bayesian Shrinkage: Why Two Perfect Reviews Don’t Impress You</title>
   <dc:creator>Ravi Kalia</dc:creator>
   <link>https://project-delphi.github.io/ml-blog/posts/bayesian-shrinkage/</link>
@@ -23884,886 +26535,6 @@ No matching items
   <guid>https://project-delphi.github.io/ml-blog/series/contrasting-clusters/</guid>
   <pubDate>Sun, 06 Dec 2026 05:00:00 GMT</pubDate>
   <media:content url="https://project-delphi.github.io/ml-blog/posts/contrasting-clusters-what-differs/cover.png" medium="image" type="image/png" height="76" width="144"/>
-</item>
-<item>
-  <title>Cluster Assignments as Features</title>
-  <dc:creator>Ravi Kalia</dc:creator>
-  <link>https://project-delphi.github.io/ml-blog/posts/cluster-assignments-as-features/</link>
-  <description><![CDATA[ 
-
-
-
-
-
-<div class="quarto-figure quarto-figure-center">
-<figure class="figure">
-<p><img src="https://project-delphi.github.io/ml-blog/posts/cluster-assignments-as-features/cover.png" class="img-fluid figure-img"></p>
-<figcaption>Cluster Assignments as Features</figcaption>
-</figure>
-</div>
-<p>A linear model fitted to the one-hot assignments of many k-means clusterings can predict well without labels ever shaping its features. How well depends on the data.</p>
-<p><a href="../supervised-learning-as-clustering/">Supervised Learning as Clustering, Then a Straight Line</a> showed that a decision tree is a clustering of its inputs plus a linear map. The tree chose its clusters by looking at the labels. A postcode is the label-free version: it was drawn for delivering mail, yet it predicts house prices. The question is whether clusters drawn from the inputs alone can do that job.</p>
-<section id="method" class="level2" data-number="1">
-<h2 data-number="1" class="anchored" data-anchor-id="method"><span class="header-section-number">1</span> Method</h2>
-<ol type="1">
-<li>Rescale the inputs. Rings and digits are standardised; digit pixels already share one 0–16 scale. California housing is mapped to a standard normal by quantiles, because its population and occupancy columns have long tails and their outliers would otherwise claim clusters of their own.</li>
-<li>Fit <img src="https://latex.codecogs.com/png.latex?M"> k-means clusterings with <img src="https://latex.codecogs.com/png.latex?k"> clusters each. They differ only in their random starts.</li>
-<li>One-hot encode every assignment: <img src="https://latex.codecogs.com/png.latex?Mk"> binary columns, with <img src="https://latex.codecogs.com/png.latex?M"> ones per row.</li>
-<li>Fit a linear head on those columns: ridge regression or logistic regression, with the penalty chosen on a validation split of the training data.</li>
-</ol>
-<p>One clustering gives a prediction that is constant inside each cluster. Several clusterings with offset boundaries cut the space into many smaller overlapping pieces. The head then sums one weight per piece, which gives a finer fit than any one clustering. Coates and Ng (2012) used one k-means clustering’s assignments as image features; stacking many independent clusterings is the variant tested here.</p>
-</section>
-<section id="data" class="level2" data-number="2">
-<h2 data-number="2" class="anchored" data-anchor-id="data"><span class="header-section-number">2</span> Data</h2>
-<ul>
-<li><strong>Rings.</strong> The synthetic two-ring generator from <a href="../what-is-representation-learning/">What Is Representation Learning?</a>, at 2,000 points where that post used 400: two noisy circles, class is the ring. A linear model on the inputs is at chance, so this tests whether clusters supply the nonlinearity.</li>
-<li><strong>Digits.</strong> scikit-learn’s copy of the UCI optical handwritten digits (Alpaydin and Kaynak, 1998): 1,797 images of 8 × 8 pixels, ten classes. They are the test split of a 43-writer collection, written by 13 people. Collected to train digit readers; a linear model already does well on it, so this tests whether clusters lose information.</li>
-<li><strong>California housing.</strong> 20,640 block groups from the 1990 US census (Pace and Barry, 1997). Eight inputs, including median income, house age, latitude and longitude; the target is median house value in units of $100,000, capped at 5. Price depends on location and income together, so this tests a realistic regression.</li>
-</ul>
-<p>Each dataset is split 70/30 into training and test sets, with three seeds. Classification is scored by accuracy, regression by <img src="https://latex.codecogs.com/png.latex?R%5E2">. The baselines are the same tuned linear head on the transformed inputs, and scikit-learn’s histogram gradient boosting at its defaults.</p>
-<div id="892afda9" class="cell" data-execution_count="1">
-<details class="code-fold">
-<summary>Code</summary>
-<div class="sourceCode cell-code" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">import</span> warnings</span>
-<span id="cb1-2"></span>
-<span id="cb1-3"><span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">import</span> matplotlib.pyplot <span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">as</span> plt</span>
-<span id="cb1-4"><span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">import</span> numpy <span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">as</span> np</span>
-<span id="cb1-5"><span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">import</span> pandas <span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">as</span> pd</span>
-<span id="cb1-6"><span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">from</span> IPython.display <span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">import</span> Markdown</span>
-<span id="cb1-7"></span>
-<span id="cb1-8">warnings.filterwarnings(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"ignore"</span>)</span>
-<span id="cb1-9">plt.rcParams.update(</span>
-<span id="cb1-10">    {</span>
-<span id="cb1-11">        <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"figure.dpi"</span>: <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">140</span>,</span>
-<span id="cb1-12">        <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"savefig.dpi"</span>: <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">140</span>,</span>
-<span id="cb1-13">        <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"figure.facecolor"</span>: <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"white"</span>,</span>
-<span id="cb1-14">        <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"axes.facecolor"</span>: <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"white"</span>,</span>
-<span id="cb1-15">        <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"font.size"</span>: <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">9</span>,</span>
-<span id="cb1-16">        <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"axes.titlesize"</span>: <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">9</span>,</span>
-<span id="cb1-17">        <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"axes.spines.top"</span>: <span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">False</span>,</span>
-<span id="cb1-18">        <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"axes.spines.right"</span>: <span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">False</span>,</span>
-<span id="cb1-19">    }</span>
-<span id="cb1-20">)</span>
-<span id="cb1-21">INK, MUTED <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"#1F2430"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"#5F6672"</span></span>
-<span id="cb1-22">SERIES <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> [<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"#4A3AA7"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"#1D6E6E"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"#9A5B00"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"#A8437A"</span>]</span>
-<span id="cb1-23"></span>
-<span id="cb1-24"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># Written by src/run_sweep.py; see its docstring.</span></span>
-<span id="cb1-25">sweep <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> pd.read_csv(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"cache/sweep.csv"</span>)</span>
-<span id="cb1-26">DATA <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> [<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"rings"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"digits"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"california"</span>]</span>
-<span id="cb1-27">LABEL <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> {<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"rings"</span>: <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Rings (accuracy)"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"digits"</span>: <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Digits (accuracy)"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"california"</span>: <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"California housing ($R^2$)"</span>}</span>
-<span id="cb1-28">agg <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> sweep.groupby([<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"data"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"rep"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"k"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"M"</span>])[<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"score"</span>].agg([<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"min"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"median"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"max"</span>]).reset_index()</span>
-<span id="cb1-29"></span>
-<span id="cb1-30"></span>
-<span id="cb1-31"><span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">def</span> get(data, rep, k<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>, M<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>, stat<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"median"</span>):</span>
-<span id="cb1-32">    row <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> agg[(agg.data <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> data) <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&amp;</span> (agg.rep <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> rep) <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&amp;</span> (agg.k <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> k) <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&amp;</span> (agg.M <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> M)]</span>
-<span id="cb1-33">    <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">return</span> <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">float</span>(row[stat].iloc[<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>])</span>
-<span id="cb1-34"></span>
-<span id="cb1-35"></span>
-<span id="cb1-36"><span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">def</span> fmt(v):</span>
-<span id="cb1-37">    <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">return</span> <span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">{</span>v<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:.3f}</span><span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"</span></span>
-<span id="cb1-38"></span>
-<span id="cb1-39"></span>
-<span id="cb1-40"><span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">def</span> span(data, rep, k<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>, M<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>):</span>
-<span id="cb1-41">    <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">return</span> <span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">{</span>get(data, rep, k, M, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'min'</span>)<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:.3f}</span><span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">–</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">{</span>get(data, rep, k, M, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'max'</span>)<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:.3f}</span><span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"</span></span></code></pre></div>
-</details>
-</div>
-<div id="cell-fig-sweep" class="cell" data-execution_count="2">
-<details class="code-fold">
-<summary>Code</summary>
-<div class="sourceCode cell-code" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1">fig, axes <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> plt.subplots(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3</span>, figsize<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3</span>))</span>
-<span id="cb2-2"><span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> ax, d <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">zip</span>(axes, DATA):</span>
-<span id="cb2-3">    sub <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> agg[(agg.data <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> d) <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&amp;</span> (agg.rep <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"clusters"</span>)]</span>
-<span id="cb2-4">    <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> colour, (k, g) <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">zip</span>(SERIES, sub.groupby(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"k"</span>)):</span>
-<span id="cb2-5">        ax.plot(g.M, g[<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"median"</span>], marker<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"o"</span>, ms<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3</span>, color<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>colour, label<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">f"k = </span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">{</span>k<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">}</span><span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"</span>)</span>
-<span id="cb2-6">    ax.axhline(get(d, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"linear on inputs"</span>), color<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>MUTED, ls<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"--"</span>, lw<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>)</span>
-<span id="cb2-7">    ax.axhline(get(d, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"gradient boosting"</span>), color<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>INK, ls<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">":"</span>, lw<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>)</span>
-<span id="cb2-8">    ax.set_xscale(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"log"</span>, base<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">4</span>)</span>
-<span id="cb2-9">    ax.set_xticks([<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">4</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">16</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">64</span>], [<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"1"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"4"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"16"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"64"</span>])</span>
-<span id="cb2-10">    ax.set_xlabel(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"clusterings $M$"</span>)</span>
-<span id="cb2-11">    ax.set_title(LABEL[d], color<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>INK)</span>
-<span id="cb2-12">handles, labels <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> [], []</span>
-<span id="cb2-13"><span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> ax <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> axes:</span>
-<span id="cb2-14">    <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> h, lab <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">zip</span>(<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span>ax.get_legend_handles_labels()):</span>
-<span id="cb2-15">        <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">if</span> lab <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">not</span> <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> labels:</span>
-<span id="cb2-16">            handles.append(h)</span>
-<span id="cb2-17">            labels.append(lab)</span>
-<span id="cb2-18">fig.legend(handles, labels, frameon<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">False</span>, ncol<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">len</span>(labels), loc<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"lower center"</span>, labelcolor<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>MUTED)</span>
-<span id="cb2-19">fig.tight_layout(rect<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.1</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>))</span></code></pre></div>
-</details>
-<div class="cell-output cell-output-display">
-<div id="fig-sweep" class="quarto-float quarto-figure quarto-figure-center anchored">
-<figure class="quarto-float quarto-float-fig figure">
-<div aria-describedby="fig-sweep-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-<img src="https://project-delphi.github.io/ml-blog/posts/cluster-assignments-as-features/index_files/figure-html/fig-sweep-output-1.png" class="img-fluid figure-img">
-</div>
-<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-sweep-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;1: Held-out score against the number of clusterings <img src="https://latex.codecogs.com/png.latex?M">, one line per cluster count <img src="https://latex.codecogs.com/png.latex?k">; median over three seeds. Dashed: linear head on the inputs. Dotted: gradient boosting. On rings the <img src="https://latex.codecogs.com/png.latex?k"> = 32 and 128 lines lie together at 1.0.
-</figcaption>
-</figure>
-</div>
-</div>
-</div>
-<div class="cell" data-execution_count="3">
-<details class="code-fold">
-<summary>Code</summary>
-<div class="sourceCode cell-code" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1">KMAX <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> {<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"rings"</span>: <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">128</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"digits"</span>: <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">128</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"california"</span>: <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">512</span>}</span>
-<span id="cb3-2">rows <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> []</span>
-<span id="cb3-3"><span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> d <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> DATA:</span>
-<span id="cb3-4">    k <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> KMAX[d]</span>
-<span id="cb3-5">    rows.append(</span>
-<span id="cb3-6">        {</span>
-<span id="cb3-7">            <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Dataset"</span>: LABEL[d],</span>
-<span id="cb3-8">            <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Linear on inputs"</span>: span(d, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"linear on inputs"</span>),</span>
-<span id="cb3-9">            <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Clusters"</span>: <span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">{</span>span(d, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'clusters'</span>, k, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">64</span>)<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">}</span><span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;"> (k = </span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">{</span>k<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">}</span><span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">)"</span>,</span>
-<span id="cb3-10">            <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Clusters + inputs"</span>: span(d, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"clusters + inputs"</span>, k, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">64</span>),</span>
-<span id="cb3-11">            <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Gradient boosting"</span>: span(d, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"gradient boosting"</span>),</span>
-<span id="cb3-12">        }</span>
-<span id="cb3-13">    )</span>
-<span id="cb3-14">Markdown(pd.DataFrame(rows).to_markdown(index<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">False</span>, disable_numparse<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">True</span>))</span></code></pre></div>
-</details>
-<div id="tbl-best" class="cell quarto-float quarto-figure quarto-figure-center anchored" data-execution_count="3">
-<figure class="quarto-float quarto-float-tbl figure">
-<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-best-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;1: Held-out score, range over three seeds. Cluster rows use the largest <img src="https://latex.codecogs.com/png.latex?k"> run on that dataset and <img src="https://latex.codecogs.com/png.latex?M%20=%2064"> clusterings.
-</figcaption>
-<div aria-describedby="tbl-best-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-<div class="cell-output cell-output-display cell-output-markdown" data-execution_count="3">
-<table class="do-not-create-environment cell caption-top table table-sm table-striped small">
-<colgroup>
-<col style="width: 24%">
-<col style="width: 17%">
-<col style="width: 20%">
-<col style="width: 18%">
-<col style="width: 18%">
-</colgroup>
-<thead>
-<tr class="header">
-<th style="text-align: left;">Dataset</th>
-<th style="text-align: left;">Linear on inputs</th>
-<th style="text-align: left;">Clusters</th>
-<th style="text-align: left;">Clusters + inputs</th>
-<th style="text-align: left;">Gradient boosting</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td style="text-align: left;">Rings (accuracy)</td>
-<td style="text-align: left;">0.490–0.515</td>
-<td style="text-align: left;">1.000–1.000 (k = 128)</td>
-<td style="text-align: left;">1.000–1.000</td>
-<td style="text-align: left;">0.995–1.000</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">Digits (accuracy)</td>
-<td style="text-align: left;">0.956–0.963</td>
-<td style="text-align: left;">0.959–0.970 (k = 128)</td>
-<td style="text-align: left;">0.970–0.980</td>
-<td style="text-align: left;">0.965–0.981</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">California housing (<img src="https://latex.codecogs.com/png.latex?R%5E2">)</td>
-<td style="text-align: left;">0.594–0.596</td>
-<td style="text-align: left;">0.706–0.715 (k = 512)</td>
-<td style="text-align: left;">0.741–0.746</td>
-<td style="text-align: left;">0.829–0.836</td>
-</tr>
-</tbody>
-</table>
-</div>
-</div>
-</figure>
-</div>
-</div>
-</section>
-<section id="results" class="level2" data-number="3">
-<h2 data-number="3" class="anchored" data-anchor-id="results"><span class="header-section-number">3</span> Results</h2>
-<div id="73cba901" class="cell" data-execution_count="4">
-<details class="code-fold">
-<summary>Code</summary>
-<div class="sourceCode cell-code" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1">ca_k512_m1 <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> fmt(get(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"california"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"clusters"</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">512</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>))</span>
-<span id="cb4-2">ca_k512_m64 <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> fmt(get(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"california"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"clusters"</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">512</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">64</span>))</span>
-<span id="cb4-3">ca_cols <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> <span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">{</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">512</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">64</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:,}</span><span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"</span></span>
-<span id="cb4-4">ca_gap <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> <span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">{</span>get(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'california'</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'gradient boosting'</span>) <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span> get(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'california'</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'clusters + inputs'</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">512</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">64</span>)<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:.2f}</span><span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"</span></span>
-<span id="cb4-5">dg8 <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> <span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">{</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">100</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> (get(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'digits'</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'clusters'</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">8</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">64</span>) <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span> get(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'digits'</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'clusters'</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">8</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>))<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:.0f}</span><span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"</span></span>
-<span id="cb4-6">dg128 <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> <span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">{</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">100</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> (get(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'digits'</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'clusters'</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">128</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">64</span>) <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span> get(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'digits'</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'clusters'</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">128</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>))<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:.1f}</span><span class="ss" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"</span></span>
-<span id="cb4-7"><span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">assert</span> <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">all</span>(get(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"rings"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"clusters"</span>, k, M) <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1.0</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> k <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> (<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">32</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">128</span>) <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> M <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> (<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">4</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">16</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">64</span>))</span>
-<span id="cb4-8"><span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">assert</span> <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">all</span>(</span>
-<span id="cb4-9">    get(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"california"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"clusters"</span>, k, M2) <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&gt;</span> get(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"california"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"clusters"</span>, k, M1)</span>
-<span id="cb4-10">    <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> k <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> (<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">8</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">32</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">128</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">512</span>)</span>
-<span id="cb4-11">    <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> M1, M2 <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> ((<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">4</span>), (<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">4</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">16</span>), (<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">16</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">64</span>))</span>
-<span id="cb4-12">)</span></code></pre></div>
-</details>
-</div>
-<ul>
-<li><strong>Rings.</strong> One clustering with 32 clusters already scores 1.000–1.000, against 0.490–0.515 for the linear model on the inputs. Clusters supply the nonlinearity.</li>
-<li><strong>Digits.</strong> Clusters alone score about what the inputs alone do. Clusters plus inputs reach 0.970–0.980, level with boosting at 0.965–0.981.</li>
-<li><strong>California housing.</strong> More clusters help on both axes: at <img src="https://latex.codecogs.com/png.latex?k%20=%20512"> the median <img src="https://latex.codecogs.com/png.latex?R%5E2"> rises from 0.594 with one clustering to 0.714 with 64, still rising at 32,768 columns. That beats the linear model and falls short of boosting (Table&nbsp;1).</li>
-<li><strong>Many small clusterings or one big one.</strong> In Figure&nbsp;1, going from one clustering to 64 adds 27 points of digit accuracy at <img src="https://latex.codecogs.com/png.latex?k%20=%208"> and 1.7 at <img src="https://latex.codecogs.com/png.latex?k%20=%20128">. Rings score 1.0 with one clustering at <img src="https://latex.codecogs.com/png.latex?k%20=%2032"> and above. On California housing every <img src="https://latex.codecogs.com/png.latex?k"> keeps gaining up to 64 clusterings.</li>
-</ul>
-</section>
-<section id="constraints" class="level2" data-number="4">
-<h2 data-number="4" class="anchored" data-anchor-id="constraints"><span class="header-section-number">4</span> Constraints</h2>
-<ul>
-<li><strong>k-means puts clusters where the inputs are dense, not where the target changes.</strong> Boosting chooses every split by the label, and on California housing it leads the best cluster features by 0.09 of <img src="https://latex.codecogs.com/png.latex?R%5E2">.</li>
-<li><strong>Width.</strong> 64 clusterings of 512 clusters is a 32,768-column sparse matrix for an eight-column table, and 64 k-means fits to make it.</li>
-<li><strong>The rescaling matters.</strong> k-means distances depend on it, and the sweep does not test alternatives to the choices in step 1.</li>
-</ul>
-<p>Unsupervised. Clusters. Straighten. Rings. Match. Boosting. On. Digits. Trail. On. Housing.</p>
-</section>
-<section id="references" class="level2" data-number="5">
-<h2 data-number="5" class="anchored" data-anchor-id="references"><span class="header-section-number">5</span> References</h2>
-<ul>
-<li>Alpaydin, E. and Kaynak, C. (1998). <a href="https://archive.ics.uci.edu/dataset/80/optical+recognition+of+handwritten+digits">Optical Recognition of Handwritten Digits</a>. UCI Machine Learning Repository.</li>
-<li>Coates, A. and Ng, A. Y. (2012). Learning feature representations with k-means. In <em>Neural Networks: Tricks of the Trade</em>, 2nd ed., LNCS 7700, 561–580. Springer.</li>
-<li>Pace, R. K. and Barry, R. (1997). Sparse spatial autoregressions. <em>Statistics &amp; Probability Letters</em> 33(3), 291–297.</li>
-</ul>
-
-
-</section>
-
- ]]></description>
-  <category>Machine Learning</category>
-  <category>Clustering</category>
-  <guid>https://project-delphi.github.io/ml-blog/posts/cluster-assignments-as-features/</guid>
-  <pubDate>Fri, 04 Dec 2026 05:00:00 GMT</pubDate>
-  <media:content url="https://project-delphi.github.io/ml-blog/posts/cluster-assignments-as-features/cover.png" medium="image" type="image/png" height="76" width="144"/>
 </item>
 </channel>
 </rss>
