@@ -2583,10 +2583,13 @@ c.holds(
     and [row[0] for row in list_rows[:5]]
     == [f"{K + 1} candidates: 0%, {100 // K}%, …, 100%" for K in (5, 100, 100, 20, 4)]
     and len({row[0] for row in list_rows[:5]}) == 4
-    and ": Four lists and the learner. {#tbl-lists}" in c.raw,
+    and ": Four lists and the learner. {#tbl-lists}" in c.raw
+    and "this list does as well as one that holds the true coin. @tbl-lists shows how long. "
+    in c.text
+    and "other lists" not in c.text,
 )
 c.holds(
-    "a list that holds the true coin has a limit, its length in every game, and the short list's is the lower one: 6 against 101, both reached by 100,000 tosses",
+    "a list that holds the true coin has a limit, its length in every game that the checker follows (12 standard deviations around the middle), and the short list's is the lower one: 6 against 101, both reached by 100,000 tosses",
     all(
         list_logs(n, K)[1].max() <= math.log(K + 1) + 1e-9
         for K in (5, 100)
@@ -2682,7 +2685,7 @@ def added(K_short, K_long, p, n):
 
 
 c.holds(
-    "adding candidates only raises the limit: in every game the gap is at most (longer / shorter) times what it was, on a coin that the list holds and on one that it misses; a longer list that is not made by adding can lose the coin (7 evenly spread candidates against 6 on the 60% coin)",
+    "adding candidates only raises the limit: in every game that the checker follows (12 standard deviations around the middle) the gap is at most (longer / shorter) times what it was, on a coin that the list holds and on one that it misses; a longer list that is not made by adding can lose the coin (7 evenly spread candidates against 6 on the 60% coin)",
     all(
         added(K_short, K_long, p, n)
         for K_short, K_long in ((5, 10), (20, 100), (4, 100), (5, 100))

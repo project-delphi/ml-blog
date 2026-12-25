@@ -1875,7 +1875,7 @@ const STEPS = [
   ["5.4", 100000, { p: 0.6, K: 6 }, 0, "206", "The typical gap is 206, and the learner's 205, and the chance that the list does better is 0."],
   ["5.4", 100000, { p: 0.6, K: 6 }, 1, "205", "The typical gap is 206, and the learner's 205, and the chance that the list does better is 0."],
   ["5.4", 100000, { p: 0.6, K: 6 }, 2, "0", "The typical gap is 206, and the learner's 205, and the chance that the list does better is 0."],
-  ["5.4", 1000, { p: 0.6, K: 6 }, 3, "1,001", "With 1,001 candidates the limit is 1,001, and so on."],
+  ["5.4", 1000, { p: 0.6, K: 6 }, 3, "1,001", "With 1,001 candidates the limit is 1,001. The longer the list, the longer its splitter plays like the learner."],
 
   ["5.5", 10, { p: 0.6, a: 0.5 }, 2, "0.280", "Your costs add up to 0.280, and then to 0.858. Your chance of being ahead of Kelly falls only from 0.37 to 0.26."],
   ["5.5", 10000, { p: 0.6, a: 0.5 }, 2, "0.858", "Your costs add up to 0.280, and then to 0.858. Your chance of being ahead of Kelly falls only from 0.37 to 0.26."],
