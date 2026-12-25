@@ -884,19 +884,31 @@ def both_chances(money, n=3):
 
 
 c.prose(
-    "From \\$300 the best chance is <>, and Kelly has none. That is a difference of <> percentage points.",
-    both_chances(300)[0],
-    100 * both_chances(300)[0],
+    "A ticket costs \\$<>, so \\$500 buy four tickets: HHH and the three with one tail. That makes a best chance of <>.",
+    1000 / 2**3,
+    both_chances(500)[0],
 )
+c.holds("$500 buy four tickets of $125", 500 * 2**3 == 4 * 1000)
+c.prose(
+    "Kelly's \\$500 become at most $500 \\times 1.2^3 = <>$ dollars, so Kelly has no chance at all, and the difference is <> percentage points.",
+    500 * 1.2**3,
+    100 * both_chances(500)[0],
+)
+c.holds(
+    "Kelly has none from $500, and $864 is the most that three tosses give",
+    both_chances(500)[1] == 0 and 500 * 1.2**3 < 1000,
+)
+c.prose("From \\$300 it is <> points.", 100 * both_chances(300)[0])
 c.prose(
     "From \\$900 the best chance is <>, and Kelly has <>. That is a difference of only <> points.",
     *both_chances(900),
     100 * (both_chances(900)[0] - both_chances(900)[1]),
 )
 gap3 = {m: both_chances(m)[0] - both_chances(m)[1] for m in range(0, 1001, 5)}
-c.prose(
-    r"From \$500 the difference is <> points, and no start has a larger one.",
-    100 * max(gap3.values()),
+c.holds(
+    "no start has a larger difference than $500, which has 64.8 points",
+    gap3[500] == max(gap3.values())
+    and "No start has a larger difference than \\$500." in c.text,
 )
 c.holds(
     "Kelly has none from $300, and $500 is a worst start",
@@ -1035,6 +1047,22 @@ c.prose(
     worst[1],
     best_from(F(round(10 * worst[1]), 10), 100)[0],
     kelly_allowance(math.log(1000 / worst[1]), 100),
+    about=True,
+)
+# at the worst start the best plan holds whole tickets up to 41 tails and a part of those with 42
+_tails, _chance = best_from(F(round(10 * worst[1]), 10), 100)
+c.holds(
+    "the worst start: a part of the tickets with 42 tails, so five numbers count",
+    _tails == 41
+    and binom.cdf(41, 100, 0.4) < float(_chance) < binom.cdf(42, 100, 0.4)
+    and binom.cdf(41, 100, 0.4) - kelly_from(worst[1], 100)
+    < dp.sup_gap(0.6, 100)
+    < binom.cdf(42, 100, 0.4) - kelly_from(worst[1], 100)
+    and "so five numbers count and not four" in c.text,
+)
+c.prose(
+    "so five numbers count and not four, and the largest difference is <> points.",
+    100 * dp.sup_gap(0.6, 100),
     about=True,
 )
 # The page no longer prints the two chances at the worst start. They stay computed here: the
@@ -1352,8 +1380,10 @@ c.prose(
     by_tickets(500, 3, F(3, 4)),
 )
 # 7.5, the starts with three tosses
-c.prose("From \\$300 the best chance is <>, and Kelly has none.", both_chances(300)[0])
-c.holds("Kelly has none from $300", both_chances(300)[1] == 0)
+c.holds(
+    "Kelly has none from $300, so the difference there is the best chance",
+    both_chances(300)[1] == 0,
+)
 c.prose(
     "From \\$900 the best chance is <>, and Kelly has <>. That is a difference of only <> points.",
     *both_chances(900),
