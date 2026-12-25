@@ -565,6 +565,44 @@ $py src/latency.py                                      # best on a quiet machin
 - **Rerun one model at a time.** Each script writes one file per model, so a new version
   of one package does not disturb the others.
 
+## The How Machines Learn to Speak posts share one venv and one package
+
+The eleven parts (`how-machines-speak-*`) pin the kernel **`how-machines-speak-blog`**
+over `.venv-how-machines-speak`. Their shared assets live outside `posts/`, in
+`series/how-machines-speak/` (its `README.md` maps the folder): the `hmspeak` package,
+which the venv installs editable; the labs; the audio; the checks; and the cache. The
+hub, `series/how-machines-speak/index.qmd`, runs no Python.
+
+```bash
+uv venv .venv-how-machines-speak --python 3.12
+uv pip install --python .venv-how-machines-speak/bin/python \
+  -r posts/how-machines-speak-numbers-in-a-word/requirements.txt
+uv pip install --python .venv-how-machines-speak/bin/python -e series/how-machines-speak/python
+.venv-how-machines-speak/bin/python -m ipykernel install --user --name how-machines-speak-blog
+```
+
+That is all a render needs: NumPy, SciPy and Matplotlib, with the audio and every slow
+result committed. The speech models have a second venv, with no kernel, which no render
+touches:
+
+```bash
+uv venv .venv-how-machines-speak-synth --python 3.12
+uv pip install --python .venv-how-machines-speak-synth/bin/python \
+  -r series/how-machines-speak/python/requirements-synthesis.txt
+```
+
+- **A render downloads nothing and loads no model.** The 2.75 GB corpus archive and
+  470 MB of model files stay in the git-ignored `series/how-machines-speak/data/`. The
+  series `README.md` lists where each comes from and the command that reads it.
+- **Regenerating changes what the pages say.** `make_synth.py` draws new readings from
+  Piper on every run, and `bench_local.py` times this machine, so run either on purpose,
+  on a quiet machine, and render the parts that quote them afterwards.
+- **Install `hmspeak` editable.** `hmspeak.paths` finds the series folder from the
+  package's own location.
+- **Run the checks with `series/how-machines-speak/checks/run_all.sh`** (Python tests and
+  each lab's node check) and `browse_all.sh` (every page in headless Chrome under the
+  `/ml-blog/` prefix, one at a time).
+
 ## The AlphaTensor posts run no Python and share one model
 
 `alphatensor-matmul-cube`, `alphatensor-seven-multiplications` and
