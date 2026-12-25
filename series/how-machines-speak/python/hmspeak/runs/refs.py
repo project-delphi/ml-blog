@@ -307,6 +307,74 @@ def align_reference() -> dict:
     return {"tokens": list(G.TOKENS), "e": G.E.tolist(), "cases": cases, "soft": soft}
 
 
+def mix_reference() -> dict:
+    """Part 6's lab: the mixture at a grid of settings, and the six renderings."""
+    from hmspeak import mix as X
+
+    grid = []
+    for delta in (0, 20, 80, 120):
+        for weight in (0.05, 0.3, 0.5, 0.8):
+            m, c = X.mean(delta, weight), X.common(delta, weight)
+            grid.append(
+                {
+                    "delta": delta,
+                    "weight": weight,
+                    "mean": m,
+                    "common": c,
+                    "mse_mean": X.expected_squared_error(m, delta, weight),
+                    "mse_common": X.expected_squared_error(c, delta, weight),
+                    "near_mean": X.share_within(m, delta, weight),
+                    "near_common": X.share_within(c, delta, weight),
+                    "pdf_mean": X.pdf(m, delta, weight),
+                    "pdf_common": X.pdf(c, delta, weight),
+                }
+            )
+    return {
+        "centre": X.CENTRE,
+        "sigma": X.SIGMA,
+        "grid": grid,
+        "renderings": X.renderings(),
+        "affine": {
+            "z": 1,
+            "scale": 2,
+            "shift": 1,
+            "density": X.affine_density(1, 2, 1),
+        },
+    }
+
+
+def code_reference() -> dict:
+    """Part 7's lab: codes and errors on a grid of points, bit rates, and softmax cases."""
+    from hmspeak import codes as C
+
+    points = [
+        (round(x, 2), round(y, 2))
+        for x in np.arange(-1, 1.01, 0.25)
+        for y in np.arange(-1, 1.01, 0.25)
+    ] + [C.START_Z]
+    soft = []
+    for logits in [C.START_LOGITS, (0.0, 0.0, 0.0), (-2.0, 4.0, 1.5)]:
+        for tau in (0.2, 0.5, 1.0, 2.0):
+            p = C.softmax(logits, tau)
+            soft.append(
+                {
+                    "logits": list(logits),
+                    "tau": tau,
+                    "p": p,
+                    "loss": [C.cross_entropy(p, k) for k in range(3)],
+                }
+            )
+    return {
+        "books": [b.tolist() for b in C.BOOKS],
+        "points": [
+            {"z": list(z), "one": C.rvq(z, 1), "two": C.rvq(z, 2)} for z in points
+        ],
+        "rates": {k: C.bitrate(**v) for k, v in C.PRESETS.items()}
+        | {"pcm": C.PCM_RATE, "toy": C.bitrate(100, 2, 4)},
+        "softmax": soft,
+    }
+
+
 def main() -> None:
     """Write every reference file."""
     _write("pcm.json", pcm_reference())
@@ -315,6 +383,8 @@ def main() -> None:
     _write("data.json", data_lab_reference())
     _write("unit.json", unit_reference())
     _write("align.json", align_reference())
+    _write("mix.json", mix_reference())
+    _write("code.json", code_reference())
 
 
 if __name__ == "__main__":
