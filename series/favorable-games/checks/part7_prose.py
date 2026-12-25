@@ -1037,12 +1037,12 @@ c.prose(
     kelly_allowance(math.log(1000 / worst[1]), 100),
     about=True,
 )
-c.prose(
-    "The best chance there is <>, and Kelly has <>.",
-    kelly_from(worst[1], 100)
-    + dp.sup_gap(0.6, 100),  # at the worst start itself, not 10 cents off
-    kelly_from(worst[1], 100),
-    about=True,
+# The page no longer prints the two chances at the worst start. They stay computed here: the
+# best chance is 67.3% and Kelly's is 30.7%, and their difference is the largest of all.
+c.holds(
+    "the worst start with 100 tosses: 67.3% against 30.7%",
+    abs(kelly_from(worst[1], 100) + dp.sup_gap(0.6, 100) - 0.673) < 0.0005
+    and abs(kelly_from(worst[1], 100) - 0.307) < 0.0005,
 )
 # the same search against Kelly who stops at the goal
 _starts = np.geomspace(1, 999, 1500)
