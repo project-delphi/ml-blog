@@ -209,6 +209,35 @@ def test_the_summary_of_a_posterior_meets_every_chain():
         assert found["gap"] < 0.01
 
 
+@counted
+def test_headlines_leave_the_curve_because_their_k_varies():
+    """Fresh clicks drawn with one k follow the line; drawn with a k per quarter they cross."""
+    d = choices.load("headlines")
+    story, n = d.story.factorize()[0], d.n.to_numpy(int)
+    yes = d.yes.to_numpy(int)
+    typical, share, _, _ = choices.by_story(story, yes, n)
+    total = np.bincount(story, yes)[story]
+
+    def gaps(k, seed):
+        """Error removed less k / (n + k), in points, for dots of 1,000 groups or more."""
+        rng = np.random.default_rng(seed)
+        part = rng.gamma(k * share)
+        clicks = rng.poisson(total * part / np.bincount(story, part)[story])
+        world = d.assign(yes=np.minimum(clicks, n))
+        dots = pd.concat(run_benchmark.halve_stories(world, half) for half in range(3))
+        dots = dots.groupby("bin")[["x", "own", "pooled", "groups"]].mean()
+        dots = dots[dots.groups >= 1_000]
+        return 100 * (1 - dots.pooled / dots.own - 1 / (1 + dots.x)).to_numpy()
+
+    one = gaps(pool.fit_split(yes, share, story), 1)
+    clicks = pd.Series(typical).groupby(story).first()
+    quarter = pd.qcut(clicks, 4, labels=False).to_numpy()[story]
+    k = np.array([q["k"] for q in run_benchmark.quarters(d)])[quarter]
+    four = gaps(k, 2)
+    assert np.abs(one).max() < 7
+    assert four[0] < -10 and four[-1] > 2
+
+
 # ---- the committed results --------------------------------------------------------------
 
 
