@@ -1,0 +1,220 @@
+---
+title: "A Causal Model Is a Program You Can Edit"
+subtitle: "Three assignments make a small world, and overwriting one of them is an intervention. The gap between a fitted slope and a causal effect is two arrows multiplied."
+description: "Part 1 of a series that goes from linear structural causal models to mixed-effects models in NumPy. A fitted line says each extra hour of homework comes with 2.7 more points. A three-line program shows what that number means, what do(X = x) changes, and how to work out the bias before running anything."
+author: "Ravi Kalia"
+date: "2026-12-25"
+order: 1
+series-dir: ../../series/linear-scm-mixed-effects
+categories: [Causality, Statistics]
+image: "./cover.png"
+tags: [structural-causal-model, do-operator, confounding, omitted-variable-bias, ols, numpy]
+jupyter: linear-scm-blog
+resources:
+  - requirements.txt
+  - widgets.js
+format:
+  html:
+    toc: true
+    code-fold: false
+---
+
+![A Causal Model Is a Program You Can Edit](./cover.png)
+
+{{< series-nav top >}}
+
+Does one more hour of maths homework raise a test score, and by how much? Take 519 real students, put their weekly hours on one axis and their scores on the other, and fit a straight line. It climbs 2.7 points for each extra hour.
+
+It is tempting to read that as a promise: set an hour more homework, get 2.7 more points. The line makes no such promise. It compares students who already do more homework with students who already do less, and these two groups differ in other ways too. The parents in the first group, for a start, spent longer in school.
+
+So there are two questions here, and they sound alike. What score do we **see** in students who study an hour more? What score would we get if we **made** a student study an hour more? A fitted line answers the first one. Before we can even ask the second one, we have to write down what causes what.
+
+The tool for that is a **structural causal model**, or SCM. When every effect is a straight line, an SCM is a short program with one assignment for each variable. To ask "what would happen if", edit a line and run the program again.
+
+This is the first of five parts. They lead to the **mixed-effects model**, the standard tool for students in schools, patients in hospitals and other data that comes in groups. It is a program of the same kind. Its "random effects" are causes that a whole group shares and that nobody measured.
+
+## The line describes the students we have
+
+The 519 students are eighth-graders, 13 or 14 years old, in 23 American schools. They come from NELS:88, a survey that the US Department of Education began in 1988 to follow a year group through high school and beyond. Kreft and de Leeuw cut out these 23 schools for their textbook on data that comes in groups, and UCLA hosts the file. It is small and made for teaching, so treat its numbers as an example and not as a finding about American schools.
+
+We ask it one thing: what is an hour of homework worth? A wrong answer has a price. If the truth is 1 point and a school believes 2.7, it sets the extra homework and waits for points that never come.
+
+Each row is one student. We use three columns: the weekly hours of maths homework, the parents' education from 1 (did not finish high school) to 6 (a doctorate or similar), and a maths score, which runs from 30 to 71. The survey asked for homework in bands such as "4 to 6 hours", and we take the middle of each band.
+
+```{python}
+import numpy as np
+
+path = "../../series/linear-scm-mixed-effects/data/nels88_schools.csv"
+nels = np.genfromtxt(path, delimiter=",", names=True)
+hours, parents, score = nels["hours"], nels["parent_education"], nels["score"]
+
+def ols(y, *columns):
+    """Least squares. Returns the intercept, then one slope for each column."""
+    A = np.column_stack([np.ones(len(y)), *columns])  # the ones give the intercept
+    return np.linalg.lstsq(A, y, rcond=None)[0]       # the b with A @ b closest to y
+
+intercept, slope = ols(score, hours)
+print(f"score = {intercept:.1f} + {slope:.2f} * hours")
+```
+
+That is where the 2.7 comes from. We cannot check whether it is also what an hour of homework *does*, because nobody knows the right answer for these students. So let us build a world in which we do know it.
+
+## Three assignments make a small world
+
+Think of how one student's score comes about. Their parents had some amount of schooling. That shapes how many hours the student studies. The schooling and the hours both shape the score. Written as a program, that is three lines:
+
+| In words | In maths | In code |
+|:-----------------------------|:--------------------|:-------------------------------|
+| Parents' education $E$ comes from outside the program. | $E := \varepsilon_E$ | `E = noise` |
+| Study hours $X$ start at 6. Each step of parents' education adds $\alpha$ hours. | $X := 6 + \alpha E + \varepsilon_X$ | `X = 6 + alpha*E + noise` |
+| A score $Y$ starts at 40. Each hour adds $\beta_1$ points, and each step of parents' education adds $\gamma$ points. | $Y := 40 + \beta_1 X + \gamma E + \varepsilon_Y$ | `Y = 40 + beta1*X + gamma*E + noise` |
+
+: One student, one line per variable. {#tbl-program}
+
+Two symbols need a word.
+
+**The sign $:=$ is an assignment**, as in code. Python works out the right side first and stores the result on the left. That gives every line a direction. Change $X$, run line 3 again, and $Y$ changes. Change $Y$ by hand, and $X$ stays as it was. An equals sign would hide that.
+
+**The $\varepsilon$ terms are noise**, one separate draw for each student in each line. They stand for all the causes we do not name: sleep, luck, a good breakfast. No line of the program computes them. They come from outside, and the technical word for that is **exogenous**.
+
+The program also makes a picture. Draw each variable as a circle. Then draw an arrow from every name on the right of a $:=$ to the name on its left. Three arrows appear: $E \to X$, $E \to Y$ and $X \to Y$. The numbers $\alpha$, $\gamma$ and $\beta_1$ say how strong they are.
+
+In the simulated world we get to choose those numbers. An hour of study is worth $\beta_1 = 2$ points, a step of parents' education is worth $\gamma = 3$ points, and it adds $\alpha = 1$ hour of study. We measure $E$ in steps around the average, so 0 means average parents.
+
+```{python}
+alpha, beta1, gamma = 1, 2, 3        # the arrows E -> X, X -> Y and E -> Y
+
+def simulate(n, rng, do_x=None):
+    E = rng.normal(0, 1, n)                              # line 1
+    X = 6 + alpha*E + rng.normal(0, 1, n)                # line 2
+    if do_x is not None:
+        X = np.full(n, float(do_x))                      # do(X = x) overwrites line 2
+    Y = 40 + beta1*X + gamma*E + rng.normal(0, 4, n)     # line 3
+    return E, X, Y
+
+E, X, Y = simulate(10_000, np.random.default_rng(42))
+print(f"slope of score on hours: {ols(Y, X)[1]:.2f}")
+```
+
+We wrote 2 into the program, and the fitted line says `{python} f"{ols(Y, X)[1]:.2f}"`. With 10,000 students, that is not bad luck. The line is not broken either. It answers the first question, what we see. The `do_x` lines in the function are there for the second one.
+
+## To intervene is to overwrite a line
+
+Suppose a principal decides that every student will study 7 hours. In the program, line 2 no longer runs: $X$ is 7, whoever the parents are. Lines 1 and 3 stay as they are, because the principal changed neither the parents nor what an hour is worth. This is written $do(X = 7)$.
+
+So we can compare the two questions directly. To *see*, we pick out the students who happen to study about $x$ hours and average their scores. To *do*, we overwrite line 2 with $x$, run the program again and average over all the students. The random seed is the same in every run, so these are the same students with the same luck.
+
+```{python}
+#| code-fold: true
+#| code-summary: "Show the helper that prints tables"
+from IPython.display import Markdown
+
+def table(header, *rows):
+    """Column names and rows of cells, as a Markdown table."""
+    line = lambda cells: "| " + " | ".join(str(c) for c in cells) + " |"
+    rule = "|:--" + "|--:" * (len(header) - 1) + "|"
+    return Markdown("\n".join([line(header), rule, *map(line, rows)]))
+```
+
+```{python}
+#| label: tbl-see-do
+#| tbl-cap: "The same four study times, seen and set. Parents' education is in steps above or below the average."
+def see(x):
+    near = abs(X - x) < 0.25                # those who happen to study about x hours
+    return Y[near].mean(), E[near].mean()
+
+def do(x):
+    E_do, _, Y_do = simulate(10_000, np.random.default_rng(42), do_x=x)
+    return Y_do.mean(), E_do.mean()         # everybody, set to x hours
+
+times = [5, 6, 7, 8]
+seen, done = np.array([see(x) for x in times]), np.array([do(x) for x in times])
+signed = lambda v: f"{v:+.1f}" if abs(v) >= 0.05 else "0.0"
+table(["Study hours $x$", *times],
+      ["Average score, seen", *(f"{v:.1f}" for v in seen[:, 0])],
+      ["Average score, set by do(X = x)", *(f"{v:.1f}" for v in done[:, 0])],
+      ["Parents' education, seen", *(signed(v) for v in seen[:, 1])],
+      ["Parents' education, set by do(X = x)", *(signed(v) for v in done[:, 1])])
+```
+
+From 5 to 8 hours, the scores we see climb by about `{python} f"{(seen[-1, 0] - seen[0, 0]) / 3:.1f}"` points an hour. The scores we get by setting the hours climb by `{python} f"{(done[-1, 0] - done[0, 0]) / 3:.1f}"`, the number in the program.
+
+The last two rows say why. The students we see at 8 hours have parents a whole step above average, because line 2 hands more hours to students with such parents. Their scores are high partly for that reason. When everyone is set to 8 hours, the group is everyone, and its parents are average.
+
+Try it. Start with **Watch** and move $x$ from 4 to 8: the amber diamonds climb along the fitted line. Then press **Set the hours** and move $x$ back. Line 2 is crossed out, the arrow $E \to X$ fades, and the green diamonds climb more gently.
+
+::: {#widget-edit-line-2}
+:::
+
+The slope that the green diamonds trace is the **causal effect** of an hour. The next question is how far the fitted line is from it, and whether we could have known.
+
+## The gap is two arrows multiplied
+
+We can work out the slope of the fitted line without running anything. Call it the **naive** slope, because it takes what we see at face value. Put two groups of students side by side, where the second group studies one hour more than the first. How far apart are their average scores? Two things differ between the groups:
+
+- **The hour itself.** It is worth $\beta_1$ points.
+- **The parents who come with it.** The second group also has parents with more education, by $\delta$ steps on average. Each step is worth $\gamma$ points, so this adds $\gamma \times \delta$ points.
+
+The fitted line cannot tell the two apart. It reports their sum:
+
+$$
+\underbrace{\text{slope of } Y \text{ on } X}_{\text{what we see}}
+\;=\; \underbrace{\beta_1}_{\text{the hour}} \;+\; \underbrace{\gamma \,\delta}_{\text{the parents}}
+\qquad \text{where } \delta \text{ is the slope of } E \text{ on } X.
+$$
+
+What is $\delta$ in our world? Hours differ from student to student for two reasons, the parents and the noise in line 2, and here the two are equally strong. So when we see one hour more, half of it comes from the parents on average. Half an hour is half a step of parents' education, since a whole step adds one hour. That makes $\delta = 0.5$, and it predicts a naive slope of $2 + 3 \times 0.5 = 3.5$. We saw `{python} f"{ols(Y, X)[1]:.2f}"`.
+
+The leftover term $\gamma\delta$ is called **omitted variable bias**. $E$ was left out of the regression, so its share of the score was credited to $X$. We can check the formula with three small regressions:
+
+```{python}
+naive = ols(Y, X)[1]                 # E is left out
+_, b_hours, b_parents = ols(Y, X, E) # E gets a column of its own
+delta = ols(E, X)[1]                 # how much E rises with each extra hour
+
+total = b_hours + b_parents*delta
+print(f"hour + parents = {b_hours:.3f} + {b_parents:.3f} * {delta:.3f} = {total:.3f}")
+print(f"naive slope    = {naive:.3f}")
+print(f"difference     = {naive - total:.0e}")
+```
+
+The difference is only the computer's rounding. This is no approximation that needs 10,000 students. Least squares obeys the formula in every dataset, as long as we use the fitted numbers in place of the true ones. So it holds for the 519 real students too:
+
+```{python}
+_, real_hours, real_parents = ols(score, hours, parents)
+real_delta = ols(parents, hours)[1]
+
+real_total = real_hours + real_parents*real_delta
+print(f"{real_hours:.2f} + {real_parents:.2f} * {real_delta:.3f} = {real_total:.2f}")
+```
+
+Give the parents a column of their own, and an hour of homework goes with `{python} f"{real_hours:.2f}"` points, not `{python} f"{slope:.2f}"`. The other `{python} f"{real_parents*real_delta:.2f}"` points came with the parents.
+
+The formula multiplies, so the bias needs both arrows. Set $\alpha$ to 0: the naive slope drops to the true 2, although the parents still matter to the score. Go back to the start and set $\gamma$ to 0: it drops to 2 again. A variable that sends an arrow into both $X$ and $Y$ is a **confounder**, and cutting either arrow makes it harmless.
+
+::: {#widget-bias-staircase}
+:::
+
+Two more settings are worth a look. Make $\alpha$ negative, and the naive slope falls *below* the truth. Then go back to the start and set $\beta_1$ to 0: homework does nothing in that world, and the fitted line still reports 1.5 points an hour.
+
+## A column repairs only what somebody measured
+
+Is `{python} f"{real_hours:.2f}"` the causal effect of an hour, then? Only if parents' education is the only confounder, and that is hard to believe. A good maths teacher may set more homework *and* explain better. A school with more money, or with stronger students coming in, may do both as well. We could give each of these a column if the file had one. It does not.
+
+These missing causes have something in common, though. They belong to the school, and the 519 students sit in only 23 schools. When a whole group shares a cause, we can deal with it without ever seeing it. {{< series-link 2 >}} adds that hidden parent to the program.
+
+{{< series-nav bottom >}}
+
+Seeing. Sorts. Students. Doing. Sets. Them. Confounders. Need. Two. Arrows.
+
+## References
+
+- Ita Kreft and Jan de Leeuw (1998). *Introducing Multilevel Modeling*. Sage. The [data files at UCLA](https://stats.oarc.ucla.edu/other/examples/imm/) (`imm23`), and [their codes](https://search.r-project.org/CRAN/refmans/influence.ME/html/school23.html).
+- National Center for Education Statistics. [National Education Longitudinal Study of 1988](https://nces.ed.gov/surveys/nels88/).
+- Judea Pearl (2009). *Causality: Models, Reasoning, and Inference*, second edition. Cambridge University Press. The source of $do(X = x)$ as an overwritten equation.
+
+```{=html}
+<script src="../../series/linear-scm-mixed-effects/widgets/model.js"></script>
+<script src="../../series/linear-scm-mixed-effects/widgets/draw.js"></script>
+<script src="widgets.js"></script>
+```

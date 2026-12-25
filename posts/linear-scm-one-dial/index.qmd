@@ -1,0 +1,260 @@
+---
+title: "One Dial Runs from Pooled OLS to Fixed Effects"
+subtitle: "Take a share of every school's average off its students. A share of 0 is pooled OLS and a share of 1 is fixed effects. Random effects picks a share in between, without looking at the arrows."
+description: "Part 3 of a series that goes from linear structural causal models to mixed-effects models in NumPy. Pooled OLS, random effects and fixed effects are one estimator at three settings of a dial. The data set it by weighing real differences between schools against luck, and that is why it can go wrong without a warning."
+author: "Ravi Kalia"
+date: "2026-12-25"
+order: 3
+series-dir: ../../series/linear-scm-mixed-effects
+categories: [Causality, Statistics]
+image: "./cover.png"
+tags: [mixed-effects, random-effects, fixed-effects, gls, quasi-demeaning, variance-components, numpy]
+jupyter: linear-scm-blog
+resources:
+  - requirements.txt
+  - widgets.js
+format:
+  html:
+    toc: true
+    code-fold: false
+---
+
+![One Dial Runs from Pooled OLS to Fixed Effects](./cover.png)
+
+{{< series-nav top >}}
+
+Random effects is the method inside every mixed-effects package. It sits between two simpler methods, and one number says where.
+
+We met the two simpler ones in {{< series-link 2 >}}. The **pooled** slope puts all the students in one cloud. It uses every comparison there is, and a hidden parent such as the quality of the school can spoil it. The slope **inside schools** compares students only with their schoolmates. No cause that the school shares can touch it, but it throws away everything we could learn by comparing schools.
+
+Most of the time we don't know which of the two we need. So it is tempting to go halfway: take only a *part* of the school's average off each student.
+
+```{python}
+#| code-fold: true
+#| code-summary: "Show the code from Parts 1 and 2: the data, least squares and the two simulated worlds"
+import numpy as np
+from IPython.display import Markdown
+
+path = "../../series/linear-scm-mixed-effects/data/nels88_schools.csv"
+nels = np.genfromtxt(path, delimiter=",", names=True)
+beta1, tau, sigma = 2, 4, 8     # points per hour, spread of schools, of students
+
+def ols(y, *columns):
+    """Least squares. Returns the intercept, then one slope for each column."""
+    A = np.column_stack([np.ones(len(y)), *columns])  # the ones give the intercept
+    return np.linalg.lstsq(A, y, rcond=None)[0]       # the b with A @ b closest to y
+
+def table(header, *rows):
+    """Column names and rows of cells, as a Markdown table."""
+    line = lambda cells: "| " + " | ".join(str(c) for c in cells) + " |"
+    rule = "|:--" + "|--:" * (len(header) - 1) + "|"
+    return Markdown("\n".join([line(header), rule, *map(line, rows)]))
+
+def school_mean(v, school):
+    """The average of v in each student's school, one copy per student."""
+    total, count = np.bincount(school, v), np.bincount(school)  # one per school
+    return (total / count)[school]                              # one per student
+
+def simulate_schools(alpha, rng, n_schools=100, n_students=5):
+    school = np.repeat(np.arange(n_schools), n_students)    # 0 0 0 0 0 1 1 1 1 1 ...
+    u0     = rng.normal(0, tau, n_schools)                  # hidden, one per school
+    policy = rng.normal(0, 1, n_schools)                    # also one per school
+    X = 6 + alpha*u0[school] + policy[school] + rng.normal(0, 1, len(school))
+    Y = 40 + beta1*X + u0[school] + rng.normal(0, sigma, len(school))
+    return Y, X, school
+
+# the hidden number leaves the hours alone in world A, and raises them in world B
+A = simulate_schools(alpha=0,    rng=np.random.default_rng(42))
+B = simulate_schools(alpha=0.25, rng=np.random.default_rng(42))
+real = (nels["score"], nels["hours"], nels["school"].astype(int))
+```
+
+We use the same three sets of students as Part 2. Worlds A and B are simulated: 100 schools with 5 students each, where an hour of study is worth 2 points. Each school has a hidden number that lifts or lowers its students' scores. In A it leaves their study hours alone, and in B it raises them as well, which makes it a confounder. The third set is the 519 real eighth-graders in 23 schools from the NELS:88 survey, where nobody knows the true effect.
+
+## Take the whole average off, and you have fixed effects
+
+The slope inside schools has a second name that you will meet in every textbook: the **fixed-effects** estimator.
+
+```{python}
+def pooled_ols(y, x, school):
+    return ols(y, x)[1]                                 # take nothing off
+
+def fixed_effects(y, x, school):
+    y_in, x_in = y - school_mean(y, school), x - school_mean(x, school)
+    return ols(y_in, x_in)[1]                           # take the whole average off
+```
+
+The name comes from a second way to compute it. Give each school a column of its own, with a 1 for its students and a 0 for the others. Least squares then finds a free starting height for every school, one "fixed effect" each. The slope that comes out is the same:
+
+```{python}
+Y, X, school = B
+# 500 rows, and for each of the 100 schools a column with a 1 for its own students
+own_column = (school[:, None] == np.arange(100)).astype(float)
+A_wide = np.column_stack([X, own_column])
+with_columns = np.linalg.lstsq(A_wide, Y, rcond=None)[0][0]     # the slope of X
+
+print(f"averages taken off:  {fixed_effects(*B):.6f}")
+print(f"a column per school: {with_columns:.6f}")
+```
+
+(The word "fixed" is overworked. In Part 2 it named the numbers $\beta_0$ and $\beta_1$, which are the same for all students. Here it names the free height that each school gets.)
+
+## Take a part off, and you are in between
+
+Now for the half measure. Its textbook name is **quasi-demeaning**. Let $\theta$ be the share that we take off. A student's hours become $X_{ij} - \theta\,\overline X_j$, where the bar again means the average over school $j$, and the score becomes $Y_{ij} - \theta\,\overline Y_j$. We have to treat the column of ones in the same way, so that it stays in step.
+
+```{python}
+def part_demean(v, theta, school):
+    """Take the share theta of its school's average off every student."""
+    return v - theta * school_mean(v, school)    # 0 takes nothing off, 1 takes it all
+
+def fit_at(theta, y, columns, school):
+    """Least squares after part_demean has gone over every column."""
+    ones = np.ones(len(y))                # for the intercept (all 0s when theta is 1)
+    A = np.column_stack([part_demean(c, theta, school) for c in (ones, *columns)])
+    return np.linalg.lstsq(A, part_demean(y, theta, school), rcond=None)[0]
+```
+
+```{python}
+#| label: tbl-dial
+#| tbl-cap: "The slope at five settings of the dial. In worlds A and B the truth is 2."
+settings = [0, 0.25, 0.5, 0.75, 1]
+data = {"World A, no arrow": A, "World B, an arrow": B, "The 519 real students": real}
+
+def along_the_dial(y, x, school):
+    return [f"{fit_at(theta, y, [x], school)[1]:.2f}" for theta in settings]
+
+table([r"Share $\theta$ taken off", *settings],
+      *([name, *along_the_dial(*d)] for name, d in data.items()))
+```
+
+At $\theta = 0$ we get the pooled slope and at $\theta = 1$ the fixed-effects slope, with a smooth path from one to the other. So $\theta$ is a dial. In world A, it hardly matters where we set it. In world B, it decides how wrong we are.
+
+What does the dial turn down? The comparisons *between* schools. Every slope in the table is a blend of the slope inside schools and the slope between them, and $\theta$ sets the recipe. Watch it happen. Choose **World B** and move $\theta$ from 0 to 1. The schools slide into one another, the differences between them shrink to nothing, and the line settles at the slope that schoolmates show. Then do the same in **World A**: the schools slide just as far, and the line barely moves.
+
+::: {#widget-one-dial}
+:::
+
+## The data set the dial by weighing schools against luck
+
+A mixed-effects package never asks you for $\theta$. It works out a setting from the data, and the slope at that setting is the **random-effects** estimate. The idea behind the setting is easier than its formula.
+
+Ask how much the average score of a school tells us about the school itself. Take a school with 5 students. Its average moves for two reasons (once the effect of the hours is taken care of). One is the hidden number $u_{0j}$, whose variance is $\tau^2$. The other is which 5 students we happened to get. Averaging $n$ students shrinks their noise, so its variance is $\sigma^2/n$. Then:
+
+- **If only luck separates the schools** ($\tau = 0$), schoolmates have nothing in common. The students may as well sit in one big school, and $\theta$ should be 0.
+- **If the hidden numbers swamp the luck**, a comparison between schools is mostly a comparison of hidden numbers. It says little about hours, and $\theta$ should be close to 1.
+
+The setting that does this is
+
+$$
+\theta \;=\; 1 - \sqrt{\frac{\sigma^2/n}{\sigma^2/n + \tau^2}}
+\;=\; 1 - \sqrt{\text{the share of luck in a school's average}}.
+$$
+
+With $\tau = 4$ and $\sigma = 8$, as in our worlds, the number of students per school does the rest:
+
+```{python}
+#| label: tbl-theta-n
+#| tbl-cap: "The dial for schools of different sizes, when schools differ by 4 points and students by 8."
+sizes = np.array([1, 5, 20, 100, 1000])
+luck = sigma**2 / sizes                           # the variance of luck in an average
+theta_n = 1 - np.sqrt(luck / (luck + tau**2))
+table(["Students per school, $n$", *sizes],
+      [r"Share $\theta$ taken off", *(f"{t:.2f}" for t in theta_n)])
+```
+
+Why the square root? It is there for the errors. The model's error for a student is $u_{0j} + \varepsilon_{ij}$, and since schoolmates share the first part, their errors resemble each other. Ordinary least squares is at its best when errors have nothing to do with each other. The square root is what makes the resemblance vanish. We can check that for three schoolmates by working out the variances and covariances of their errors, before and after:
+
+```{python}
+n = 3
+before = sigma**2 * np.eye(n) + tau**2                 # own noise on the diagonal
+theta = 1 - np.sqrt(sigma**2 / (sigma**2 + n*tau**2))  # the formula, times n / n
+take_off = np.eye(n) - theta/n                         # v becomes v - theta * mean
+after = take_off @ before @ take_off.T
+
+print(f"before\n{before}\n")
+print(f"after, with theta = {theta:.3f}\n{after.round(1) + 0}")
+```
+
+Before, two schoolmates share a covariance of 16, which is $\tau^2$. After, they share nothing, and each error has variance 64, which is $\sigma^2$. Changing the data until the errors are unrelated and equally wide, and only then using least squares, is called **generalised least squares** (GLS).
+
+One thing is missing. In real life, nobody tells us $\sigma$ and $\tau$, so we estimate them, and GLS becomes **feasible GLS**. The scatter of schoolmates around the line inside schools gives $\sigma^2$. The scatter of the school averages around the line between schools gives $\tau^2$ plus the luck, so we subtract the luck.
+
+```{python}
+def spreads(y, x, school):
+    """Estimates of two variances: sigma^2 for students and tau^2 for schools."""
+    n = np.bincount(school)                             # students in each school
+    J, N = len(n), len(y)
+
+    # sigma^2: the scatter of students around the line inside schools
+    y_in, x_in = y - school_mean(y, school), x - school_mean(x, school)
+    left_over = y_in - ols(y_in, x_in)[1] * x_in
+    sigma2 = left_over @ left_over / (N - J - 1)
+
+    # tau^2: the scatter of averages around the line between schools, minus the luck
+    y_bar, x_bar = np.bincount(school, y) / n, np.bincount(school, x) / n
+    intercept, slope = ols(y_bar, x_bar)
+    left_over = y_bar - (intercept + slope*x_bar)
+    tau2 = left_over @ left_over / (J - 2) - sigma2 * np.mean(1/n)
+    return sigma2, max(tau2, 0)                         # a variance is never negative
+```
+
+Those two numbers set the dial, and the dial gives the estimate:
+
+```{python}
+def dial(y, x, school):
+    """The setting theta for each student, from the size of their school."""
+    sigma2, tau2 = spreads(y, x, school)
+    n = np.bincount(school)
+    return (1 - np.sqrt(sigma2 / (sigma2 + n*tau2)))[school]
+
+def random_effects(y, x, school):
+    """Feasible GLS: estimate the spreads, set the dial, then use least squares."""
+    return fit_at(dial(y, x, school), y, [x], school)[1]
+```
+
+The real schools have between `{python} int(np.bincount(real[2]).min())` and `{python} int(np.bincount(real[2]).max())` students each, so each school gets a setting of its own. `fit_at` takes a whole list of settings as happily as one.
+
+## The dial never looks at the arrows
+
+Now the data can turn the dial, for all three sets of students.
+
+```{python}
+#| label: tbl-three-estimators
+#| tbl-cap: "Three estimators, and the numbers that set the dial. In worlds A and B the truth is 2, with $\\tau = 4$ and $\\sigma = 8$."
+def report(name, d):
+    (sigma2, tau2), theta = spreads(*d), dial(*d)
+    low, high = f"{theta.min():.2f}", f"{theta.max():.2f}"
+    return [name, f"{pooled_ols(*d):.2f}", f"**{random_effects(*d):.2f}**",
+            f"{fixed_effects(*d):.2f}", f"{tau2**0.5:.1f}", f"{sigma2**0.5:.1f}",
+            low if low == high else f"{low} to {high}"]
+
+table(["", "Pooled OLS", "Random effects", "Fixed effects",
+       r"$\tau$ estimate", r"$\sigma$ estimate", r"$\theta$"],
+      *(report(name, d) for name, d in data.items()))
+```
+
+In world A, random effects does what it promises. It lands near 2 and uses both kinds of comparison. {{< series-link 4 >}} shows what that buys.
+
+In world B, it says `{python} f"{random_effects(*B):.2f}"`. That is closer to the truth than pooled OLS, and still wrong by `{python} f"{random_effects(*B) - 2:.2f}"` points an hour. No warning light comes on. The dial stands at `{python} f"{dial(*B)[0]:.2f}"`, much as in world A, because the recipe looks only at spreads: how much schools differ, and how much students do. It never asks whether the hidden number also points at the hours. Statisticians call that the **random-effects assumption**, that $u_{0j}$ and $X_{ij}$ are unrelated. It is an arrow that the model leaves out, and the data are never asked about it.
+
+For the real students, random effects gives `{python} f"{random_effects(*real):.2f}"`, close to the `{python} f"{fixed_effects(*real):.2f}"` of fixed effects. (R's `nlme` package, which finds its spreads in another way, also says 1.94.) That closeness is a comfort, but no proof that the arrow is missing. Two things push the pair together whatever the arrows do: dials that stand high in the big schools, and hours that differ much more inside schools than between them.
+
+So the dial is a compromise that has to serve two masters with one slope. The repair is to give it a second slope.
+
+{{< series-nav bottom >}}
+
+One. Dial. Zero. Pools. One. Compares. Schoolmates. Spreads. Set. It. Blindly.
+
+## References
+
+- G. S. Maddala (1971). [The Use of Variance Components Models in Pooling Cross Section and Time Series Data](https://www.jstor.org/stable/1913349). *Econometrica* 39(2), 341–358. Random effects as a blend of the slopes inside and between groups.
+- P. A. V. B. Swamy and S. S. Arora (1972). [The Exact Finite Sample Properties of the Estimators of Coefficients in the Error Components Regression Models](https://www.jstor.org/stable/1909405). *Econometrica* 40(2), 261–275. The recipe for the two spreads.
+- Ita Kreft and Jan de Leeuw (1998). *Introducing Multilevel Modeling*. Sage. The [data files at UCLA](https://stats.oarc.ucla.edu/other/examples/imm/) (`imm23`).
+
+```{=html}
+<script src="../../series/linear-scm-mixed-effects/widgets/model.js"></script>
+<script src="../../series/linear-scm-mixed-effects/widgets/data.js"></script>
+<script src="../../series/linear-scm-mixed-effects/widgets/draw.js"></script>
+<script src="widgets.js"></script>
+```
