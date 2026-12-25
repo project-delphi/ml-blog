@@ -28,10 +28,10 @@ check whether `_freeze/posts/<slug>/` exists.
   To change one beyond prose, build it a venv + kernel + `requirements.txt` first and
   delete its `LEGACY_NO_ENV` entry. Shrink that set, never grow it.
 
-`_freeze/` is tracked for the legacy posts, and because it lets CI render the site with
-no ML dependencies installed. A second exemption, `STALE_FREEZE_OK`, covers posts whose
-frozen output is knowingly stale but inert because they have no code cells; the checker
-cancels it automatically if code cells appear.
+`_freeze/` is tracked for the legacy posts, and because it lets a fresh clone render the
+site with no ML dependencies installed. A second exemption, `STALE_FREEZE_OK`, covers
+posts whose frozen output is knowingly stale but inert because they have no code cells;
+the checker cancels it automatically if code cells appear.
 
 ## Prose-only edits to a frozen post
 
