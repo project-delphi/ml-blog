@@ -1,6 +1,6 @@
 ---
 title: "One JEPA Update by Hand"
-subtitle: "JEPA, Part 1B · Four pixels, three networks and one derivative at a time"
+subtitle: "JEPA · Neural networks · One gradient step"
 description: "Change a hidden pixel and watch which network sees it. Multiply the matrices, compute the loss and update the weights."
 author: "Ravi Kalia"
 date: "2026-12-24"
@@ -11,6 +11,8 @@ format: html
 code-fold: false
 toc: true
 number-sections: true
+css: post.css
+resources: [compare.js]
 ---
 
 ![Two rows of pixels pass through separate encoders. A predictor turns the visible row's features into a guess for the hidden row.](./network.png)
@@ -19,37 +21,33 @@ How does a wrong guess about a hidden stroke change the weights of a neural netw
 
 [Series guide](index.qmd) · [Try the network](#play-network) · [Train on handwriting](part-2-jepa-from-scratch.qmd)
 
-## One training example
+```{=html}
+<script src="compare.js"></script>
+```
 
-Draw a synthetic corner with three inked pixels. A 1 means ink, a 0 means paper. Pretend the bottom row of the scan is missing.
+## A missing row
+
+Draw a synthetic corner. A 1 means ink. Hide the bottom row.
 
 $$
 X=\begin{bmatrix}1&0\\1&1\end{bmatrix}.
 $$
 
-We have two copies of the scan. One lets us make a prediction. The intact copy lets us check it. This is **self-supervision**. We never supply the word “corner”.
+The **student** reads the visible row $u=(1,0)^\top$. The **teacher** reads the hidden row $v=(1,1)^\top$. The drawing supplies its own answer. We never give it the label “corner”.
 
-- **Input to the student.** Read the top row as a column $u=(1,0)^\top$.
-- **Input to the teacher.** Read the bottom row as $v=(1,1)^\top$. Our tiny teacher processes rows independently, so we can skip computing the unused top row.
-- **Output.** Predict two measurements of the bottom row. We always hide the bottom, so the predictor already knows which location to answer for.
+## Two measurements
 
-## The neural network
-
-One neuron computes a weighted sum and applies a function. Use $R(s)=\max(0,s)$, called **ReLU**. It keeps positive values and clips negative values to zero. Apply it to vectors one entry at a time.
-
-In [Part 1A](part-1a-linear-jepa.qmd) we stored examples as rows to work with a whole dataset. Here each input is a column, so its weights multiply it from the left.
-
-Stack two neurons' weights into the rows of a matrix. We start the student encoder $A$ and teacher encoder $\bar A$ with identical weights. We omit the usual additive constants, called biases.
+A neuron adds weighted inputs. ReLU keeps positive sums and clips negative sums to zero. Our two encoders start with identical weights.
 
 $$
 A=\bar A=\begin{bmatrix}1&-1\\1&1\end{bmatrix}.
 $$
 
-The first neuron measures how much darker the left side is, keeping only positive differences. The second counts ink. We chose these starting weights so we can explain the numbers. Training can change both measurements.
+Row one measures excess ink on the left. Row two counts ink.
 
-1. **Context encoder.** $c=R(Au)=(1,1)^\top$.
-2. **Target encoder.** $t=R(\bar A v)=(0,2)^\top$.
-3. **Predictor.** A second layer on the student side mixes the two features.
+1. The student gives $c=\mathrm{ReLU}(Au)=(1,1)^\top$.
+2. The teacher gives $t=\mathrm{ReLU}(\bar A v)=(0,2)^\top$.
+3. The predictor mixes the student’s numbers.
 
 $$
 \hat t=Pc=
@@ -58,20 +56,7 @@ $$
 =\begin{bmatrix}1\\1\end{bmatrix}.
 $$
 
-The guess says the bottom row has one more inked pixel on the left and one inked pixel in total. The teacher counted two and found no imbalance.
-
-## From two errors to one loss
-
-Subtract in feature space. One error is positive, the other negative. Squaring stops them cancelling.
-
-$$
-\begin{aligned}
-e&=\hat t-t=(1,-1)^\top,\\
-L&=\tfrac12 e^\top e=(1^2+(-1)^2)/2=1.
-\end{aligned}
-$$
-
-This is the **mean squared error** for two coordinates. A Joint Embedding Predictive Architecture (JEPA) compares the guess with the teacher's features. Comparing with $v$ would train a pixel predictor.
+The guess overstates the imbalance by 1 and undercounts ink by 1. Averaging signed errors would give zero. Averaging their squares gives 1.
 
 []{#play-network}
 
@@ -128,19 +113,27 @@ This is the **mean squared error** for two coordinates. A Joint Embedding Predic
     metrics[1].set(loss(pred.map((p,i)=>p-target[i])).toFixed(3))
   }
   draw()
+  window.jepaCompare(f, "Change the hidden row to 0 1. What changes before training?", [
+    ["Only the teacher’s answer", "The teacher now counts one pixel. The visible row and the original guess stay fixed.", true],
+    ["Only the original guess", "The student still reads 1 0. Only the teacher sees the edit."],
+    ["Both", "The answer affects the next update. It cannot change the original guess."],
+  ], ["Hide 1 1", "Hide 0 1"], i => { rate.set(0.25,true); bottom.set(i) })
   return f.root
 }
 ```
 
-::: {.callout-tip title="Intuition check"}
-Switch the hidden row to **0 1**. The teacher sees one inked pixel. The original guess stays $(1,1)$ because the student never saw that change. The updated guess can change because the loss used the answer.
+Try **1 0**. Both errors vanish. Restore **1 1** for the calculation.
 
-Try **1 0**. Both errors vanish, so neither student matrix changes. Restore **1 1** and a step size of 0.25.
-:::
+## Backpropagation
 
-## Backpropagation through two layers
+A gradient gives the rate of change of the loss with each weight. Write the error as $e$. Differentiating $e_i^2/2$ with respect to the guess gives $e_i$.
 
-A **gradient** lists how the loss changes with each weight. Start at the output and apply the chain rule backwards. The derivative of $e_i^2/2$ with respect to $\hat t_i$ is $e_i$.
+$$
+\begin{aligned}
+e&=\hat t-t=(1,-1)^\top,\\
+L&=\tfrac12 e^\top e=(1^2+(-1)^2)/2=1.
+\end{aligned}
+$$
 
 ### Predictor
 
@@ -153,7 +146,7 @@ $$
 
 ### Context encoder
 
-Multiply each output error by its connection to the context feature. Only the first output uses feature 1. Both use feature 2.
+Trace each error back through its connections. Only the first output uses feature 1. Both use feature 2.
 
 $$
 \begin{aligned}
@@ -173,9 +166,11 @@ $$
 
 The second column receives zero gradient because $u_2=0$. We deliberately stop differentiation through $t$. Otherwise the teacher could also change its answer to match the guess.
 
-### One gradient step
+### One step
 
 Subtract each gradient times the step size $\eta=0.25$. Compute both gradients **before** changing either matrix.
+
+::: {.callout-note collapse="true" title="Python · Update the two matrices and check the loss"}
 
 ```{python}
 import numpy as np
@@ -197,13 +192,13 @@ print(A, P, guess, np.mean((guess - t)**2))    # two matrices, vector, scalar
 teacher = 0.9 * teacher + 0.1 * A             # (2,2)
 ```
 
-The new guess is $(0.5,1.625)$. Its loss against the original teacher falls to $0.1953125$. Only then do we move the teacher 10% towards the new encoder. The next example uses that updated teacher.
-
-::: {.callout-warning title="A smaller training loss"}
-Set the step size to 1.5 with **1 1** hidden. The update overshoots. Even a good step on one corner tells us little about other drawings. If the next top row looks identical but the bottom differs, the student must make the same guess.
 :::
 
-[Part 2](part-2-jepa-from-scratch.qmd) replaces the two hand-set neurons with filters learned on handwriting. [Part 2B](part-2b-regularization.qmd) asks what happens if both encoders forget the drawing.
+The new guess is $(0.5,1.625)$. Its loss against the original teacher falls to $0.1953125$. Only then do we move the teacher 10% towards the new encoder. The next example uses that updated teacher.
+
+Set the step size to 1.5. The update overshoots. A downward direction only tells us what happens for small steps.
+
+[Next · Train on handwriting →](part-2-jepa-from-scratch.qmd)
 
 Hide. Encode. Predict. Subtract. Differentiate. Update. Then. Average.
 

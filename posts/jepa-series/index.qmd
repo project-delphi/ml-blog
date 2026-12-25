@@ -1,6 +1,6 @@
 ---
 title: "What Does JEPA Learn to Predict?"
-subtitle: "A guide to I-JEPA, V-JEPA and action-conditioned prediction"
+subtitle: "From hidden pixels to useful features"
 description: "Trace a prediction through a neural network. Test for collapse and shortcuts with handwriting, wine, sonar and satellite data, then plan a route."
 author: "Ravi Kalia"
 date: "2026-12-24"
@@ -12,69 +12,48 @@ css: post.css
 code-fold: false
 toc: true
 number-sections: true
+resources: [compare.js]
 ---
 
 ![Three possible disk positions, their pixel average and a centred disk.](./cover.png)
 
-If we predict the right shape in the wrong place, how much should that mistake cost? A camera counting balls can ignore position. A robot trying to catch one needs it.
+Can a model predict the missing strokes of a digit and still misread it? A cheque reader needs the right digit. Training gives it a different job.
 
-A **Joint Embedding Predictive Architecture** (JEPA) learns to predict a list of numbers describing a hidden region or future observation. The **representation** determines which differences survive. The **loss function** tells us how much a surviving difference costs.
+A **Joint Embedding Predictive Architecture** (JEPA) predicts a list of measurements, called an **embedding**. We can check the prediction against another network and check recognition against a person’s label.
 
-## One example from the trained model
+```{=html}
+<script src="compare.js"></script>
+```
 
-Alpaydin and Kaynak collected [handwritten digits](https://doi.org/10.24432/C50P49) to test automatic readers. Can we use the strokes around a hole to predict what belongs inside? A model might get good at filling holes and still misread a cheque. We test the two skills separately.
+## Short route {#series-guide}
 
-Take the first test scan, a zero. The **training task** asks for 64 real numbers. No network in this step is asked “Which digit is it?”
+1. [What disappears?](part-1-intuition.qmd) Give a 0 and an 8 the same three measurements.
+2. [What does training buy?](part-2-jepa-from-scratch.qmd) Move the hole in a digit. Count the cases where learned features beat pixels and where pixels win.
+3. [What fools the test?](part-5-limits.qmd) Give two views a shared random number. Check prediction and recognition separately.
 
-1. **Input.** Black out the middle of the $8\times8$ scan. Give the student this damaged image and the locations of four missing patches.
-2. **Transformation.** Two layers of learned filters measure patterns in the visible strokes. A second network, the predictor, combines those measurements with one requested location at a time.
-3. **Output.** Four vectors of length 16. A teacher network reads the complete scan and supplies the four answer vectors. We put its features on a common scale using the training scans.
-4. **Loss.** For patch 5, feature 1, the guess is $-0.4314$ and the answer is $-1.2009$. Their squared difference is about $0.592$. The mean over all 64 comparisons is $0.619$.
+The experiments run in the page. Open the Python panels in order to reproduce them.
 
-[Inspect the 64 comparisons](part-2-jepa-from-scratch.qmd#play-mask). We know how to calculate feature 1. Giving it a name like “curvature” would require evidence about which strokes activate it.
+## One prediction
 
-For **recognition** we set the teacher and predictor aside. We encode a complete scan and look up the label of the nearest training scan. This separate test asks whether similar digits ended up near each other.
+Alpaydin and Kaynak collected [handwriting](https://doi.org/10.24432/C50P49) to test digit readers. Take a zero from their test set.
 
-## Series guide
+1. **Student.** Cover the centre. Encode the visible strokes.
+2. **Predictor.** Give it those features and a location. Ask for 16 measurements of the missing patch.
+3. **Teacher.** Encode the intact scan. Compare its 16 answers with the guesses.
 
-Use the browser controls to test ideas and inspect trained models. Run the Python examples on a CPU to train the models yourself.
+Repeat for four hidden patches. That makes [64 comparisons](part-2-jepa-from-scratch.qmd#play-mask) without using the label “zero”.
 
-1. [Pixels and meaning](part-1-intuition.qmd). Hide the clue to where a disk will land. Find out how a handwritten 0 and 8 can have identical descriptions.
-2. [Linear JEPA, CCA, reduced-rank regression and ICA](part-1a-linear-jepa.qmd). Fit three matrices without backpropagation. Change the units and rotate the data.
-3. [One neural network update by hand](part-1b-neural-network.qmd). Follow four pixels through three matrices. Work backwards from the loss to the weights.
-4. [I-JEPA from scratch](part-2-jepa-from-scratch.qmd). Build a predictor for missing patches of handwriting. Move the hidden block and inspect four prediction errors.
-5. [Distribution collapse and regularisation](part-2b-regularization.qmd). Shrink the output cloud or copy a coordinate. Train the same matrix with three different losses.
-6. [Collapse and V-JEPA](part-3-collapse-and-vjepa.qmd). Make the model score perfectly by forgetting everything. Then try to beat a video predictor at ordering the last two points of a pen stroke.
-7. [Two Rooms lab](part-4-two-rooms.qmd). Move a doorway and check why a model that still gets 188 of 192 moves right can strand a robot.
-8. [When a JEPA predicts the wrong thing well](part-5-limits.qmd). Test wine chemistry, sonar echoes and satellite images. Vary the mask and give the model a shortcut.
+For recognition, keep the student. Find the nearest training scan and read its label. On 1,797 scans from new writers, the learned features beat pixels on 14 cases and lost on 26. That is **12 fewer correct digits** with this classifier.
 
-The [World Models series](../world-models-series/index.qmd) starts at the doorway. It asks how a controller can learn from moves it only imagined.
+## A feature we can inspect {#a-representation-by-hand}
 
-## What can go wrong?
-
-The [handwriting model](part-2-jepa-from-scratch.qmd#play-matches) gets 1,749 of 1,797 test labels right. Raw pixels get 1,761 right. The trained predictor uses the image, yet it loses twelve correct classifications on balance.
-
-- **Collapse.** Do different inputs still give different codes? [Check the spread](part-2-jepa-from-scratch.qmd#spread). A random encoder can pass this test.
-- **Shortcuts.** Can the predictor copy a detail that has nothing to do with the task? [Add a shared random number](part-5-limits.qmd#limit-lab) and check the label count.
-- **Mask choice.** Would different visible measurements change what we learn? On the [Landsat example](part-5-limits.qmd#limit-lab), the one-coordinate linear model makes smaller prediction errors with alternating bands but classifies 409 fewer pixels correctly.
-- **Control.** Does a good average score hide an error at the doorway? [Test the selected route](part-4-two-rooms.qmd#planning-with-a-learned-table).
-
-These checks measure different properties. The satellite experiment uses a constrained linear JEPA. Its results apply to that fit and its classifier.
-
-## A representation by hand
-
-We simulate a camera with three pixels. Put one unit of light on the left, in the centre or on the right. This gives us a moving point whose position we can check by eye.
-
-Write the brightnesses as a column $x=(l,c,r)^\top$. An **encoder** turns this input into a shorter vector, its **embedding**. Choose two measurements by hand.
+Simulate a camera with three pixels. Our hand-built encoder reports total light and a position score. For brightnesses $(l,c,r)$ it returns
 
 $$
-\begin{aligned}
-W_a &= \begin{bmatrix}1&1&1\\-a&0&a\end{bmatrix},\\[4pt]
-W_a x &= \begin{bmatrix}l+c+r\\a(r-l)\end{bmatrix}.
-\end{aligned}
+(l+c+r,\ a(r-l)).
 $$
 
-The product of a $2\times3$ matrix and a $3\times1$ vector has two rows. Each row is a dot product. The first counts light. The second measures the excess light on the right, scaled by $a$.
+The weight $a$ controls how much position counts. Can we keep the total light and lose the direction?
 
 ```{ojs}
 //| echo: false
@@ -117,31 +96,45 @@ The product of a $2\times3$ matrix and a $3\times1$ vector has two rows. Each ro
     encoded.set(distance(encode(x),encode(y)))
   }
   draw()
+  window.jepaCompare(f, "Set the position weight to zero. Which pictures still have different codes?", [
+    ["Left and right", "Both contain one unit of light. Zero weight erases the side."],
+    ["Centre and dark", "The totals are 1 and 0. This difference survives every position weight.", true],
+    ["Centre and split", "Both have total 1 and equal brightness on the two sides."],
+  ], ["Left vs right", "Centre vs dark"], i => { weight.set(0,true); pair.set(i ? 2 : 0) })
   return f.root
 }
 ```
 
-Set $a=0$. The left and right pictures are $\sqrt{2}$ apart in pixel space, yet both give $(1,0)$. Try **Centre / dark**. The encoder can still detect light.
+::: {.callout-note collapse="true" title="Why no weight separates the centre from the split"}
 
-::: {.callout-tip}
-## Intuition check
+Write $x=(l,c,r)^\top$. The split picture moves half a unit to either side. Its change $v=(0.5,-1,0.5)^\top$ lies in the **null space**, the differences the encoder erases.
 
-Can any weight separate **Centre / split**? Subtract the centre picture from the split picture. The difference $v=(0.5,-1,0.5)^\top$ satisfies $W_a v=0$ for every $a$.
+$$
+\begin{aligned}
+W_a &= \begin{bmatrix}1&1&1\\-a&0&a\end{bmatrix},\\[4pt]
+W_a x &= \begin{bmatrix}l+c+r\\a(r-l)\end{bmatrix}.
+\end{aligned}
+$$
 
-The **null space** is the set of differences the matrix sends to zero. Once the encoder erases a difference, even a perfect prediction of its output cannot recover it.
+Multiply $W_a v$. Both rows give zero for every $a$. No predictor given only the code can recover that difference.
+
 :::
 
-## Representations and targets
+## What can go wrong? {#what-can-go-wrong}
 
-The [linear model](part-1a-linear-jepa.qmd) learns three matrices. The handwriting model uses neural networks for the same three jobs. Suppose we hide a square of an image.
+| Question | Experiment |
+|---|---|
+| Does a change of units change the winner? | [Fit a linear encoder](part-1a-linear-jepa.qmd) |
+| Can the student see the hidden answer? | [Calculate one gradient step](part-1b-neural-network.qmd) |
+| Can two varying features carry one fact? | [Detect collapse](part-2b-regularization.qmd) |
+| Can a distance rule beat a video model? | [Reverse a pen stroke](part-3-collapse-and-vjepa.qmd) |
+| Can four wrong predictions strand a robot? | [Move the doorway](part-4-two-rooms.qmd) |
 
-1. The **context encoder** reads the visible patches and produces vectors $C$.
-2. The **target encoder** reads the intact image. We keep its vector $y_j$ at each hidden position $j$.
-3. The **predictor** combines $C$ with a request $z_j$ identifying the position. Its answer is $\hat y_j=g(C,z_j)$.
+[World Models](../world-models-series/index.qmd) follows the robot from predicting moves to learning from imagined ones.
 
-Stack $M$ answers of length $D$ as rows. Subtract the target matrix $Y$ to get an error matrix $E=\hat Y-Y$ of shape $M\times D$.
+## Published objectives {#representations-and-targets}
 
-We use derivatives of the loss to adjust the context encoder and predictor. We hold the target fixed during that calculation. [After the update](part-2-jepa-from-scratch.qmd#one-update), the target encoder moves its weights a little closer to the context encoder’s weights.
+The target determines which differences count. The **loss** sets the price of a difference.
 
 ::: {.jepa-models}
 | Model | Predictor inputs | Target representation | Published loss |
@@ -152,18 +145,11 @@ We use derivatives of the loss to adjust the context encoder and predictor. We h
 | V-JEPA 2-AC | Past visual features, gripper states and actions | A grid of vectors for a future frame | Next-step and two-step $L_1$ errors added together |
 :::
 
-V-JEPA 2 keeps the masked prediction task as it scales up training. For **action conditioning** (AC), the researchers freeze the trained encoder and teach a new predictor what happens after a move.
-
 ## Loss geometry
 
-Take one target $y=(1,0)$ and a guess $\hat y=(3,1)$. The error is $e=(2,1)$. With one target vector we can see the arithmetic in the papers.
+For target $(1,0)$ and guess $(3,1)$ the error is $(2,1)$. Squared $L_2$ charges $4+1=5$. Absolute error ($L_1$) charges $2+1=3$. Our image and video lessons average the squares, giving $5/2=2.5$.
 
-- **Squared $L_2$** gives $e^\top e=2^2+1^2=5$.
-- **$L_1$** gives $|2|+|1|=3$.
-
-The sliders set the guess. The dot shows the **error** after subtracting $(1,0)$. A perfect guess lands at the origin. The outline joins errors of equal cost. The demo also reports the mean of the squared errors (MSE).
-
-Switch models without moving the dot. Which would prefer $(2,1)$ to $(3,0)$?
+The dot marks the error. The outline joins equal costs. Compare guesses $(3,0)$ and $(2,1)$ under both losses.
 
 ```{ojs}
 //| echo: false
@@ -222,28 +208,18 @@ Switch models without moving the dot. Which would prefer $(2,1)$ to $(3,0)$?
 }
 ```
 
-Both guesses cost 2 under $L_1$. Squared $L_2$ favours $(2,1)$. Spreading the error over two coordinates cuts the cost from 4 to 2.
+Both guesses cost 2 under $L_1$. Squared $L_2$ favours the second, 2 against 4.
 
-### Two steps with V-JEPA 2-AC
+### Two steps with V-JEPA 2-AC {#two-steps-with-v-jepa-2-ac}
 
-Suppose a robot repeats a move twice. Start at $(0,0)$ and add $(1,0)$ per move. Our toy predictor adds $(3,1)$ each time.
+Select **2-AC**. A robot moves by $(1,0)$ twice. Our predictor adds $(3,1)$ per move.
 
-- **Teacher forcing** starts each prediction from the observed state. Both steps miss by $(2,1)$, so the mean $L_1$ error is 3.
-- A **rollout** feeds the first guess back in. We predict $(6,2)$ for an observed endpoint of $(2,0)$. The final error costs $4+2=6$.
+- Starting from each observed state costs 3 per prediction.
+- Feeding the first guess back gives $(6,2)$ against $(2,0)$. The endpoint costs 6.
 
-Select **2-AC** and set the guess to $(3,1)$. The training loss is $3+6=9$. The doubling comes from our repeated error. A learned predictor can amplify or correct an earlier mistake.
+The combined cost is $3+6=9$. The second error doubles because our toy predictor repeats its mistake.
 
-::: {.callout-note}
-## From the papers to the code
-
-The CPU lessons use **mean squared error**, $\sum_{j,k} E_{jk}^2/(MD)$, for the image and video predictors. For one error vector $(2,1)$ this gives $5/2=2.5$.
-
-- Part 2 predicts four 16-number patch vectors per image, with each target coordinate scaled to have roughly unit variance. The code averages over 64 numbers per image and then over the batch.
-- Part 3 predicts four eight-number tubelet vectors for the final pair of frames. It flattens them into 32 numbers per clip before averaging the squared errors.
-- Two Rooms uses grid coordinates and a table of moves. Its planner scores squared distance to the goal. That score answers “Which move should we take?” Training loss answers “How well did we predict?”
-:::
-
-[Start with the moving disk](part-1-intuition.qmd#play-pixels) or [multiply the network matrices](part-1b-neural-network.qmd).
+[Start with the disk and two digits →](part-1-intuition.qmd)
 
 Pixels. Move. Features. Persist. Losses. Measure. What. Survives.
 
