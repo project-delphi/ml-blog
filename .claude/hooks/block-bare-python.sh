@@ -56,9 +56,11 @@ exec_re='-exec[[:space:]]+'"$interp"'([[:space:]]|$)'
 # on a shell name so this does not swallow `grep -c python3 file`.
 shell_re='(bash|sh|zsh|dash|ksh)[[:space:]]+([^[:space:]]+[[:space:]]+)*-c[[:space:]]+.?'"$interp"'([[:space:]]|$)'
 
+# A here-string, not `printf | grep -q`: grep stops reading at the first match, which
+# kills the writer of a long command, and `pipefail` then reports "no match".
 matched=0
 for re in "$bare_re" "$exec_re" "$shell_re"; do
-  if printf '%s' "$cmd" | grep -Eq "$re"; then
+  if grep -Eq "$re" <<<"$cmd"; then
     matched=1
     break
   fi

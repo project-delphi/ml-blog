@@ -20,13 +20,14 @@ verdict() {
   [ -n "$out" ] && echo BLOCKED || echo allowed
 }
 
+# check <verdict> <command> [label]: the label stands in for a command too long to print
 check() {
-  local want=$1 cmd=$2 got
+  local want=$1 cmd=$2 label=${3:-$2} got
   got=$(verdict "$cmd")
   if [ "$got" = "$want" ]; then
-    printf '  ok   %-52s %s\n' "$cmd" "$got"
+    printf '  ok   %-52s %s\n' "$label" "$got"
   else
-    printf '  FAIL %-52s want %s, got %s\n' "$cmd" "$want" "$got"
+    printf '  FAIL %-52s want %s, got %s\n' "$label" "$want" "$got"
     fails=$((fails + 1))
   fi
 }
@@ -42,6 +43,12 @@ check BLOCKED 'git --no-pager commit -m x'
 check BLOCKED 'git switch main && git commit -m x'
 check BLOCKED 'git checkout main && git commit -m x'
 check BLOCKED 'git worktree list && git commit -m x'
+
+# A long command must not slip past. The hook once piped it into `grep -q`, which
+# stops reading at the first match. Past the 64 kB a pipe holds, the writer then died of
+# SIGPIPE, and `pipefail` turned the match into "no match".
+long_body=$(printf 'body line %.0s\n' {1..20000})
+check BLOCKED "git commit -m '$long_body'" 'git commit -m <200 kB message>'
 
 echo "on main — creating a branch first is the sanctioned path:"
 check allowed 'git switch -c rk/foo && git commit -m x'
@@ -81,6 +88,8 @@ multi_main="cd $tmp && git commit -q \\
  -m \"body line\""
 check allowed "$multi_wt"
 check BLOCKED "$multi_main"
+check allowed "cd $wt && git commit -m '$long_body'" 'cd <feature worktree> && git commit -m <200 kB message>'
+check allowed "git -C $wt commit -m '$long_body'" 'git -C <feature worktree> commit -m <200 kB message>'
 
 echo "on a feature branch — the hook must not fire at all:"
 git -C "$tmp" checkout -q -b rk/feature
