@@ -45,13 +45,11 @@ def fetch(data, part):
     if not path.exists():
         path.parent.mkdir(exist_ok=True)
         with urllib.request.urlopen(ADDRESS[data] + FILES[part], timeout=60) as reply:
-            blob = reply.read()
-        if hashlib.md5(blob).hexdigest() != MD5[data, part]:
-            raise ValueError(f"{path.name} does not match its published hash")
-        # A stopped download must not leave a broken file under the final name.
-        part_file = path.with_suffix(".part")
-        part_file.write_bytes(blob)
-        part_file.replace(path)
+            path.write_bytes(reply.read())
+    if hashlib.md5(path.read_bytes()).hexdigest() != MD5[data, part]:
+        raise ValueError(
+            f"{path} does not match its published hash: delete it and retry"
+        )
     return path
 
 

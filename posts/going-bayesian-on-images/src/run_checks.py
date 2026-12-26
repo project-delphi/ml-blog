@@ -13,6 +13,7 @@ energy balance, which makes it exact but slow. `cache/exact.csv` compares their 
 
 import time
 from functools import partial
+from itertools import combinations
 
 import collect
 import fetch_data
@@ -89,15 +90,27 @@ def forecasts(run, visits):
     }
 
 
-def compare(data, net, n=1_000, nets=5):
-    """The noisy walk against the exact sampler, on the first draw of n images."""
+def teams(data, logs, size):
+    """The average score of every team of `size` walks, and the spread of strangers read.
+
+    An average of fewer walks reads more strangers, so compare averages of equal size.
+    """
+    rows = pd.DataFrame(
+        score(data, {place: v[list(team)] for place, v in logs.items()})
+        for team in combinations(range(len(logs["test"])), size)
+    )
+    return {**rows.mean(), "least": rows.fooled.min(), "most": rows.fooled.max()}
+
+
+def compare(data, net="conv", n=1_000, nets=5):
+    """The exact sampler against as many noisy walks, on the first draw of n images."""
     run = rb.Run(data, net, n, 0)
     lam, (x, y) = run.pick["bayes"], run.images()
     w = rb.trained(run.net, x, y, lam, nets, 77, run.batch)
     visits, accepted = exact(run.net, w, x, y, lam, 77)
-    where = {"data": data, "net": net, "lam": lam}
+    where = {"data": data, "lam": lam, "chains": nets}
     return [
-        {**where, "how": "walk", "accepted": np.nan, **score(data, saved(run))},
+        {**where, "how": "walk", **teams(data, saved(run), nets)},
         {
             **where,
             "how": "exact",
@@ -175,6 +188,5 @@ if __name__ == "__main__":
         pd.Series(seconds(), name="seconds").rename_axis("what").to_csv(
             collect.CACHE / "timing.csv"
         )
-    both = [(net, data) for net in rb.NETS for data in rb.OTHER]
     table("longer.csv", [partial(stretch, data=data) for data in rb.OTHER])
-    table("exact.csv", [partial(compare, data=data, net=net) for net, data in both])
+    table("exact.csv", [partial(compare, data=data) for data in rb.OTHER])

@@ -4,6 +4,7 @@ From the post's folder, on a Mac or a machine with an NVIDIA GPU (hours, in this
 
     ../../.venv-going-bayesian-images/bin/python src/fetch_data.py
     caffeinate -i ../../.venv-going-bayesian-images/bin/python src/run_benchmark.py
+    rm -f cache/{timing,longer,exact}.csv   # run_checks.py keeps any table it finds
     caffeinate -i ../../.venv-going-bayesian-images/bin/python src/run_checks.py
     ../../.venv-going-bayesian-images/bin/python src/collect.py
 

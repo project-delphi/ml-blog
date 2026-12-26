@@ -273,7 +273,7 @@ def less(data, rule, n):
     return f"{100 * (1 - value(data, best(data, rule, n), n=n) / value(data, best(data, 'one', n), n=n)):.0f}"
 
 
-pair = exact[exact.net == "conv"].pivot(index="data", columns="how", values=["cost", "fooled"])
+pair = exact.pivot(index="data", columns="how", values=["cost", "fooled"])
 off = 100 * (pair.xs("walk", axis=1, level="how") - pair.xs("exact", axis=1, level="how")).abs().max()
 far = longer.pivot(index="data", columns="longer", values=["cost", "fooled"])
 far = 100 * (far.xs(longer.longer.max(), axis=1, level="longer") - far.xs(1, axis=1, level="longer"))
@@ -316,7 +316,9 @@ sharp = scores[(scores.net == "conv") & (scores.rule == "bayes") & (scores.data 
 assert sharp[sharp.n >= 1_000].temperature.max() < 1
 part = (value("clothes", ONE) - value("clothes", "vote")) / (value("clothes", ONE) - value("clothes", WARM))
 assert 0.6 < part < 0.75
-assert off.cost < 2 and all(1.5 < near(d, "exact") / near(d, "walk") < 2.5 for d in ("digits", "clothes"))
+assert off.cost < 2 and (exact.chains == 5).all()
+for _, walk in exact[exact.how == "walk"].iterrows():  # the exact sampler is within the walks' spread
+    assert walk.least < near(walk.data, "exact") / 100 < walk.most
 assert best("digits", "one", 100) == "one" and gap("digits", ONE, n=100).hi < 0  # as the figure shows
 saved = 1 - value("digits", "vote, scaled") / value("digits", ONE), 1 - value("digits", WARM) / value("digits", ONE)
 assert 0.6 < saved[0] / saved[1] < 0.85
@@ -329,7 +331,7 @@ for rule, rival in (("bayes", "one"), (WARM, ONE)):
 - **Strangers: Bayes is hardest to fool.** It reads about half as many as one network does. The ten networks in the vote differ only in where they started and the order of their images. The noise also moves the weights that the training images do not pin down.
 - **Clothes: fewer mistakes, lower cost.** Cost per 100 images falls by `{python} ahead('clothes', ONE)`. Against the vote at its better setting, without a temperature, Bayes still saves `{python} ahead('clothes', 'vote')`.
 - **Digits: few points left to win.** Bayes saves `{python} ahead('digits', ONE)`. That is `{python} f"{100 * saved[1]:.0f}"`%, but of a small bill. Against the vote it is too close to call.
-- **Fewer images: Bayes still gains, the vote does not.** With 1,000, Bayes costs `{python} less('digits', 'bayes', 1_000)`% less than one network on digits and `{python} less('clothes', 'bayes', 1_000)`% less on clothes, each at its better setting. The vote saves at most 1%. With 100, no such saving is clear: the one in the figure, on digits, comes from a temperature that hurts one network.
+- **With 1,000 images, Bayes gains and the vote does not.** Bayes costs `{python} less('digits', 'bayes', 1_000)`% less than one network on digits and `{python} less('clothes', 'bayes', 1_000)`% less on clothes, each at its better setting. The vote saves at most 1%. With 100, no such saving is clear: the one in the figure, on digits, comes from a temperature that hurts one network.
 - **On digits, Bayes needs its temperature.** Without it, readers trained on 10,000 images ask about `{python} f"{value('digits', 'bayes', 'asked', 10_000):.0f}"`% of digits, against `{python} f"{value('digits', ONE, 'asked', 10_000):.0f}"`% for one network, and cost `{python} f"{100 * timid:.0f}"`% more. Single visited networks are worse than trained ones, and they water down the good answers. The temperature sharpens these again, but lets in more strangers:
 
 ```{python}
@@ -366,7 +368,8 @@ Markdown(pd.DataFrame(rows, columns=head[:-1]).to_markdown(index=False, disable_
 
 - **One small network.** Larger ones make fewer mistakes.
 - **Two kinds of stranger.** On blurred or noisy versions of familiar images, Bayes [can do worse](https://arxiv.org/abs/2106.11905) than one network.
-- **The walk is approximate.** On 1,000 images, an exact sampler read about twice as many strangers: `{python} f"{near('digits', 'exact'):.2f}"`% against our `{python} f"{near('digits', 'walk'):.2f}"`% for digit readers, and `{python} f"{near('clothes', 'exact'):.2f}"`% against `{python} f"{near('clothes', 'walk'):.2f}"`% for clothes readers. One network read `{python} f"{near('digits', 'one'):.0f}"`% and `{python} f"{near('clothes', 'one'):.0f}"`%. With 60,000, our walks are too short to visit every plausible network. Walks `{python} f"{longer.longer.max()}"` times as long, tried once per set, read `{python} f"{-far.fooled.max():.0f}"` to `{python} f"{-far.fooled.min():.0f}"` points fewer strangers. Costs moved by at most `{python} f"{np.ceil(10 * max(off.cost, far.cost.abs().max())) / 10:.1f}"` points in either check. Neither used a temperature.
+- **The walk is approximate.** On 1,000 images, an exact sampler read `{python} f"{near('digits', 'exact'):.1f}"`% and `{python} f"{near('clothes', 'exact'):.1f}"`% of strangers, against `{python} f"{near('digits', 'walk'):.1f}"`% and `{python} f"{near('clothes', 'walk'):.1f}"`% for as many of our walks and `{python} f"{near('digits', 'one'):.0f}"`% and `{python} f"{near('clothes', 'one'):.0f}"`% for one network. With 60,000, our walks are too short to visit every plausible network. Walks `{python} f"{longer.longer.max()}"` times as long, tried once per set, read `{python} f"{-far.fooled.max():.0f}"` to `{python} f"{-far.fooled.min():.0f}"` points fewer strangers. Costs moved by at most `{python} f"{np.ceil(10 * max(off.cost, far.cost.abs().max())) / 10:.1f}"` points in either check. Neither used a temperature.
+- **One $\lambda$ sits at the edge.** With 60,000 clothes, Bayes always picked the smallest on offer, 0.25. Its held-out score barely changed up to 4.
 
 ```{python}
 #| label: cover
