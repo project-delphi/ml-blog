@@ -11,7 +11,8 @@ rounds the trees learn. It takes three hours or so on eight cores.
 Finished jobs stay in data/parts/ (ignored by git), so a stopped run picks up where it
 left off. The results go to cache/:
 
-- scores.csv: one row per data set, model and test fold.
+- scores.csv: one row per data set, model and test fold. `rounds` says how long the mixture
+  trained; 1000 is its limit.
 - found.npz: which expert has the weight where, in five runs on bikes and five on houses.
 - starts.csv: whether one start, and five, found the rules in 200 made-up data sets.
 - timing.csv: the seconds that one training takes on all the bikes, with nothing else
@@ -155,7 +156,7 @@ def contenders(number, inner):
     sizes = {"n_experts": [1, 2, 4, 8]}
     # Small steps: at the default 0.1 the trees come apart on the forest's rarest labels.
     trees = Trees(learning_rate=0.03, early_stopping=False, random_state=0)
-    rounds = {"max_iter": [100, 300, 1000]}
+    rounds = {"max_iter": [100, 300, 1000, 3000]}
     return {
         "one model": alone,
         "same mix": Shuffled(alone, quarters),

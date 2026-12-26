@@ -147,6 +147,21 @@ def stops_at_a_peak():
     assert abs(total.item() / len(X) - classifier.scores_[-1]) < 1e-6 and slope < 1e-3
 
 
+def keeps_every_expert():
+    """Repeated rows cost no expert, and a setting changed after training does nothing."""
+    rng = np.random.default_rng(0)
+    yes = (rng.random(400) < 0.1).astype(float)[:, None]
+    y = 5 * yes[:, 0] + rng.normal(size=400)
+    least = []
+    for seed in range(20):
+        model = MixtureOfExpertsRegressor(random_state=seed).fit(yes, y)
+        least.append(model.gate_weights(yes).max(axis=0).min())
+    print(f"on a yes/no column, every expert leads somewhere: {min(least):.2f} or more")
+    assert min(least) > 0.5
+    answers = model.predict(yes)
+    assert np.allclose(model.set_params(n_experts=1).predict(yes), answers)
+
+
 def takes_other_models():
     """Any scikit-learn model whose fit accepts sample_weight can be an expert or a gate."""
     X, y = two_rules(3, 300)
@@ -204,6 +219,7 @@ if __name__ == "__main__":
         escapes_bad_starts,
         stops_when_done,
         stops_at_a_peak,
+        keeps_every_expert,
         takes_other_models,
         fits_in,
     ):

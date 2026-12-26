@@ -96,13 +96,16 @@ class MixtureOfExperts(BaseEstimator):
 
     def _first_groups(self, X, rng):
         """Pick a row at random for each expert; every row joins the nearest pick."""
-        picks = rng.choice(len(X), self.n_experts, replace=False)
-        return pairwise_distances_argmin(X, X[picks])
+        shuffled = X[rng.permutation(len(X))]
+        # Two equal picks would leave one expert with no rows, so take different ones.
+        _, first_seen = np.unique(shuffled, axis=0, return_index=True)
+        picks = shuffled[np.sort(first_seen)[: self.n_experts]]
+        return pairwise_distances_argmin(X, picks)
 
     def _weights(self, X):
-        return (
-            self.gate_.predict_proba(X) if self.n_experts > 1 else np.ones((len(X), 1))
-        )
+        if len(self.experts_) == 1:
+            return np.ones((len(X), 1))
+        return self.gate_.predict_proba(X)
 
     def _checked(self, X):
         check_is_fitted(self)
