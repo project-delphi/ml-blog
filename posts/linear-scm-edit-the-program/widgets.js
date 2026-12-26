@@ -52,7 +52,7 @@ WK.mount("widget-edit-line-2", function (root) {
       X: { x: 48, y: 142, name: "X", words: "study hours" }, Y: { x: 212, y: 142, name: "Y", words: "score" } },
     arrows: [{ from: "E", to: "X", label: "1", side: 1 }, { from: "E", to: "Y", label: "3", side: -1 }, { from: "X", to: "Y", label: "2", side: 1 }] });
 
-  var p = LD.plot({ w: 470, h: 340, x: [1.6, 10.4], y: [30, 75], xTicks: [2, 4, 6, 8, 10], yTicks: [30, 40, 50, 60, 70],
+  var p = LD.plot({ w: 470, h: 340, x: [1.6, 10.4], y: [30, 78], xTicks: [2, 4, 6, 8, 10], yTicks: [30, 40, 50, 60, 70],
     xLabel: "study hours", yLabel: "score", label: "Study hours against score for 800 simulated students" });
   var band = h("rect", { y: p.box.y0, height: p.box.y1 - p.box.y0 });
   band.style.fill = LD.tint("c3", 0.16);

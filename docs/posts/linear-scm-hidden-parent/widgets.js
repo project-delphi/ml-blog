@@ -26,7 +26,7 @@ WK.mount("widget-hidden-parent", function (root) {
   var ownHours = centred(luck[0]), ownScore = centred(luck[1], ownHours).map(function (z) { return 8 * z; });
 
   var state = { world: "A", alpha: 0, u: startU.slice() };
-  var HOURS = [0.5, 11.5], SCORES = [22, 82];   // the axes of the simulated worlds
+  var HOURS = [0, 11.5], SCORES = [22, 82];   // the axes of the simulated worlds
   /** The hidden number that school j shows: the one the reader set, held back where it
    *  would take the school's diamond off the chart, out of the mouse's reach. */
   function hidden(j) {

@@ -185,7 +185,11 @@ var LD = (function () {
       el("div", { style: { flex: (basis ? basis[2] || 2 : 2) + " 1 " + (basis ? basis[1] : 400) + "px", minWidth: 0 } }, b));
   }
 
-  function signed(v, d) { return (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(d === undefined ? 2 : d); }
+  /** A number that always shows its sign, except when it rounds to 0. */
+  function signed(v, d) {
+    var s = Math.abs(v).toFixed(d === undefined ? 2 : d);
+    return (Number(s) === 0 ? "" : v < 0 ? "\u2212" : "+") + s;
+  }
   /** A number with a true minus sign, and no "-0.00". */
   function num(v, d) {
     var s = Math.abs(v).toFixed(d === undefined ? 2 : d);

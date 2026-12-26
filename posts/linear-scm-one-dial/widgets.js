@@ -54,8 +54,8 @@ WK.mount("widget-one-dial", function (root) {
     var c = cases[state.set], real = state.set === "nels";
     key.lastChild.style.display = real ? "none" : "inline-flex";   // nobody knows it for real students
     p = LD.plot(real ?
-      { w: 390, h: 330, x: [-1, 10.4], y: [27, 78], xTicks: [0, 2, 4, 6, 8, 10], yTicks: [30, 40, 50, 60, 70], xLabel: "hours, after the move", yLabel: "score, after the move", label: "Students after the share theta is taken off" } :
-      { w: 390, h: 330, x: [0, 11], y: [22, 82], xTicks: [2, 4, 6, 8, 10], yTicks: [30, 40, 50, 60, 70, 80], xLabel: "hours, after the move", yLabel: "score, after the move", label: "Students after the share theta is taken off" });
+      { w: 390, h: 330, x: [-1.6, 10.4], y: [26, 78], xTicks: [0, 2, 4, 6, 8, 10], yTicks: [30, 40, 50, 60, 70], xLabel: "hours, after the move", yLabel: "score, after the move", label: "Students after the share theta is taken off" } :
+      { w: 390, h: 330, x: [0, 11], y: [18, 82], xTicks: [2, 4, 6, 8, 10], yTicks: [20, 30, 40, 50, 60, 70, 80], xLabel: "hours, after the move", yLabel: "score, after the move", label: "Students after the share theta is taken off" });
     WK.clear(stage); stage.appendChild(p.svg);
     dots = c.d.hours.map(function () {
       var e = h("circle", { r: 2 }); e.style.fill = LD.tint("muted", 0.55); p.marks.appendChild(e); return e;

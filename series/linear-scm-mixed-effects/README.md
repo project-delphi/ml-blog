@@ -28,7 +28,10 @@ node series/linear-scm-mixed-effects/checks/check_model.mjs       # the widgets'
 $PY series/linear-scm-mixed-effects/checks/make_covers.py         # the five cover.png files
 ```
 
-`posts.py --prose` also prints every number the prose quotes, in its sentence.
+`posts.py --prose` also prints every number the prose quotes, in its sentence. Numbers that a
+post quotes from another part or from its widget, such as Part 4's "random effects reported
+2.83", are typed by hand and no script checks them. After a change, read them against that
+printout.
 
 ## How the tables are laid out
 
