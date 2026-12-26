@@ -1,0 +1,277 @@
+---
+title: "Favorable Games, Part 3.2: A Big Lead over Kelly Is Always Unlikely"
+subtitle: "If a thousand gamblers hold a thousand dollars between them, at most a hundred of them can hold ten. The same count limits every way of betting: no strategy has more than a one-in-ten chance of ten times Kelly's money."
+description: "However you bet, your ratio to Kelly has a mean of at most 1. That mean is a budget, and a lead costs its size times its chance. So no strategy has more than a one-in-ten chance of ten times Kelly's money, after any number of tosses. That is Markov's inequality. A good chance of a small lead can be bought, at the risk of a larger loss."
+author: "Ravi Kalia"
+date: "2026-12-16"
+order: 3.2
+categories: [Favorable Games, Mathematics, Statistics]
+image: "./cover.png"
+tags: [markov-inequality, kelly-criterion, breiman, gambling]
+jupyter: favorable-games-blog
+series-dir: ../../series/favorable-games
+bibliography: ../../series/favorable-games/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![A Big Lead over Kelly Is Always Unlikely](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import matplotlib.pyplot as plt
+
+from favgames import plot as fp
+from favgames import rbridge
+
+fp.setup()
+```
+
+[Part 3.1](../favorable-games-fair-against-kelly/) found that no bet against Kelly is better than fair. Whatever you do, the mean of your ratio to Kelly never gets above 1.
+
+That does not sound like much. It is a statement about a mean, and you do not care about a mean. You want to be lucky, and to end up far ahead of Kelly. How good can your chance of that be?
+
+This page gets the answer out of the mean, with a count that you can do in your head. And it holds for every way of betting: nobody has a good chance of a big lead.
+
+::: {.callout-note}
+## What you need from Part 3.1
+
+- **Your ratio to Kelly** is your money divided by Kelly's money after the same tosses. Nobody can owe money, so the ratio is never below 0.
+- **Its mean is never above 1.** That holds after any number of tosses, for every *strategy*: every plan that says how much to stake at each toss, even one that looks back at the tosses so far.
+- **The coin** of the examples lands heads 60% of the time and pays even money. The Kelly gambler stakes 20% on it, so a head multiplies Kelly's money by 1.2 and a tail by 0.8.
+- **`chase` and `ride`** are two gamblers from the program. `chase` stakes 40% right after a tail and 10% otherwise. `ride` stakes 40% right after a head and 10% otherwise.
+
+If you forget a letter, look in the [table of all letters](../../series/favorable-games/letters/).
+:::
+
+## At most one gambler in ten can hold ten times the average
+
+Put 1,000 gamblers in a room with \$1,000 between them, which is an average of \$1. Share out the money in any way you like, as long as nobody owes anything. How many of them can hold \$10 or more? At most 100, because 100 gamblers with \$10 each have all the money there is. That is one gambler in ten.
+
+Chances work in the same way. Think of 1,000 equally likely ways that the game can go, in place of the 1,000 gamblers. If a quantity can never go below 0, and its mean is at most 1, then the chance that it is 10 or more is at most $1/10$. There is nothing special about 10. For any number $r$ above 0, the chance that the quantity is $r$ or more is at most $1/r$. This is **Markov's inequality**. We call $1/r$ *the bound*, because no chance of that kind can get above it.
+
+Your ratio to Kelly is a quantity like that. It is never below 0, and its mean is at most 1. So:
+
+**After any number of tosses, no strategy has more than a one-in-ten chance of holding ten times as much as Kelly.**
+
+For twice as much the chance is at most $1/2$, and for a hundred times as much it is at most $1/100$. It does not matter which coin you toss, how you bet, or how long you play.
+
+## The mean is a budget, and a lead has a price
+
+It helps to think of the mean as a budget. You have 1 to spend. A chance of a lead costs the size of the lead times the chance. A lead of ten with a chance of one in ten costs $10 \times \frac{1}{10} = 1$, and your budget is gone.
+
+Can anyone spend the budget that well? The gambler who bets everything on every toss can. We will call this one the *all-in gambler*. A head doubles their money and multiplies Kelly's by 1.2, so it multiplies the ratio by $2/1.2 = 1.667$, which is $5/3$. The first tail takes everything, and the ratio is 0 for ever. After five tosses the chance of five heads is $0.6^5 = 7.8\%$, and the ratio is then $(5/3)^5 = 12.86$. For a lead of 12.86 the bound is $1/12.86 = 7.8\%$. So the all-in gambler reaches it.
+
+Most plans waste a part of the budget. A ratio between 0 and ten uses some of it up, and is not a lead of ten. A ratio of a hundred uses up ten times as much as a lead of ten needs. The all-in gambler's ratio is 12.86 or nothing, so nothing is wasted. The program's `chase` and `ride` are the opposite. After ten tosses the furthest that either of them gets is 3.9 times Kelly's money, so all of their budget goes to ratios that are far below ten. @fig-bound draws the bound, with the all-in gambler on it and the other two under it.
+
+```{python}
+#| label: fig-bound
+#| fig-cap: "The chance of holding at least $r$ times as much as Kelly on the 60% coin. The amber curve is the bound $1/r$, and no strategy can get above it. The five dots are the all-in gambler after one to five tosses, and every one of them lies on the bound. The stepped lines are `chase` and `ride` after ten tosses, and they stay below it."
+from itertools import product
+
+
+def chase(past):
+    return 0.4 if past and past[-1] == "T" else 0.1
+
+
+def ride(past):
+    return 0.4 if past and past[-1] == "H" else 0.1
+
+
+def ratios(strategy, tosses):
+    # for every way that the tosses can land: its chance, and the ratio to Kelly at the end
+    results = []
+    for way in product("HT", repeat=tosses):
+        chance = mine = kelly = 1.0
+        for k, toss in enumerate(way):
+            f = strategy(way[:k])
+            if toss == "H":
+                chance, mine, kelly = 0.6 * chance, (1 + f) * mine, 1.2 * kelly
+            else:
+                chance, mine, kelly = 0.4 * chance, (1 - f) * mine, 0.8 * kelly
+        results.append((chance, mine / kelly))
+    return results
+
+
+leads = [1.01 ** i for i in range(271)]  # from 1 to about 14.7
+fig, ax = plt.subplots(figsize=(7.4, 3.8))
+ax.set_xscale("log")
+ax.fill_between(leads, [1 / r for r in leads], 1.05, color=fp.AMBER, alpha=0.10, lw=0)
+ax.plot(leads, [1 / r for r in leads], color=fp.AMBER, lw=2.4)
+furthest = {}
+for strategy, color in ((chase, fp.TEAL), (ride, fp.PURPLE)):
+    results = ratios(strategy, 10)
+    reach = [sum(chance for chance, ratio in results if ratio >= r) for r in leads]
+    # Markov's inequality: the chance of a ratio of r or more is at most 1/r
+    assert all(chance <= 1 / r + 1e-12 for chance, r in zip(reach, leads))
+    ax.step(leads, reach, where="post", color=color, lw=1.8)
+    furthest[strategy.__name__] = max(ratio for _, ratio in results)
+assert round(furthest["chase"], 1) == 3.9 and round(furthest["ride"], 1) == 3.7
+for n in range(1, 6):
+    lead, chance = (5 / 3) ** n, 0.6**n
+    ax.plot([lead], [chance], "o", color=fp.INK, ms=5)
+    ax.annotate(f"all-in after {n} toss{'es' if n > 1 else ''}", (lead, chance), xytext=(7, 4) if n < 5 else (-4, -14),
+                textcoords="offset points", color=fp.INK, fontsize=9, ha="left" if n < 5 else "right")
+ax.text(1.03, 0.2, "ride", color=fp.PURPLE)
+ax.text(1.3, 0.06, "chase", color=fp.TEAL)
+ax.text(5.2, 0.62, "no strategy can be up here", color=fp.AMBER, ha="center")
+ax.text(1.32, 0.9, "the bound, $1/r$", color=fp.AMBER)
+ax.set_xlim(1, 14.7)
+ax.set_ylim(0, 1.05)
+ax.set_xticks([1, 1.5, 2, 3, 5, 10], ["1", "1.5", "2", "3", "5", "10"])
+ax.minorticks_off()
+ax.set_xlabel("a lead over Kelly: $r$ times as much money (log scale)")
+ax.set_ylabel("chance of that lead, or more")
+fig.tight_layout()
+plt.show()
+```
+
+## A small lead you can buy, but you risk more than you win
+
+None of this says that Kelly is always ahead. After ten tosses, `chase` is ahead of Kelly with a chance of 47.9%. (That is no reason to chase your losses. `chase` grows more slowly than Kelly, so in the long run its chance of being ahead shrinks toward 0. After 100 tosses it is 22%, and after 400 tosses it is 6%.)
+
+There is a plan that does better, and it never lets go of its lead. Bet everything on the first toss, and after that stake what Kelly stakes. We will call this one the *all-in-once gambler*. If the first toss lands heads, they hold \$2 against Kelly's \$1.20. That is a ratio of $5/3$, and it stays there, because from then on every toss multiplies both amounts by the same number. So with a chance of 60% this gambler is 67% richer than Kelly for ever. The price is a chance of 40% to lose everything at the first toss.
+
+How far can this go? The size of the lead times its chance is at most 1. So with a chance of 90% the lead is at most $1/0.9 = 1.11$ times Kelly's money. With a chance of 60% it is at most 1.667 times, which is just what the all-in-once gambler gets. And with a chance of 10% it is at most ten times.
+
+**You can buy a good chance of a small lead by risking a larger loss. Nobody can buy a good chance of a large lead.**
+
+## At a steady stake, the chance of a big lead rises and then fades
+
+What about a gambler who stakes the same share of their money every time? Take 50% on the 60% coin again. After ten tosses the chance of ten times Kelly's money is 0, because even ten heads in a row only make $1.25^{10} = 9.3$. Then it rises. After 29 tosses it is 2.3%, and at no other toss is it larger. After 100 tosses it is 0.84%, and after 1,000 tosses it is about one in twenty million. (Each of these is the chance right after one toss, which you name beforehand. The chance of being ten times ahead at some toss or other is 9%. [Part 4.2](../favorable-games-freeze-a-lead/) asks how large such a chance can be.)
+
+It fades because at every steady stake other than Kelly's the ratio shrinks toward 0 in a long game, as [Part 3.1](../favorable-games-fair-against-kelly/) found. If you go on with the stake that won you a lead, you lose the lead. The all-in-once gambler keeps theirs only by betting like Kelly from then on.
+
+The lab draws the chance for every number of tosses, with the bound as a dashed line over it.
+
+```{ojs}
+//| echo: false
+import {nLab} from "../../series/favorable-games/widgets/nlab.js"
+```
+
+```{ojs}
+//| echo: false
+nLab("3.2")
+```
+
+Try three settings.
+
+1. **Read the tiles.** The lab opens at a stake of 50% on the 60% coin, with a lead of ten, at 100 tosses. The bound is 0.1, and the chance is 0.0084. Slide $n$, and watch the line climb to its peak of 0.023 after 29 tosses, and then fall out of the picture.
+2. **Set the stake to 100%, all in, and $n$ to 5.** The chance is 0.078, which is $0.6^5$, and at no other toss is it larger. The solid line starts at the fifth toss, just under the dashed bound, and falls from there.
+3. **Ask for less.** Set the lead to ×2, and the stake back to 50%. The chance is largest after 13 tosses, 0.17. The bound is 0.5, so this gambler gets a third of it.
+
+::: {#long-run .callout-note collapse="true"}
+## The long run: the chance of a lead at a steady stake, after $n$ tosses
+
+This box proves the bound for a steady stake by counting heads, and compares three stakes. You can read on without it.
+
+After $h$ heads in $n$ tosses you hold $z_n(h; f) = (1 + f)^h (1 - f)^{n - h}$ times the money that you started with. Kelly holds $z_n(h; f^*) = (2p)^h (2q)^{n - h}$ times theirs. So your ratio to Kelly, $S_n/S_n^*$, is $z_n(h; f)/z_n(h; f^*)$. Multiply it by the chance of $h$ heads, $\operatorname{binom}(n, h, p) = \binom{n}{h} p^h q^{n - h}$. The $p$'s and the $q$'s cancel, and what is left is a chance on another coin, one that lands heads with chance $(1 + f)/2$:
+
+$$
+\operatorname{binom}(n, h, p) \times \frac{z_n(h; f)}{z_n(h; f^*)} = \binom{n}{h} \Bigl(\frac{1 + f}{2}\Bigr)^h \Bigl(\frac{1 - f}{2}\Bigr)^{n - h} = \operatorname{binom}\Bigl(n, h, \frac{1 + f}{2}\Bigr) .
+$$
+
+Divide both sides by the ratio, and add up over the numbers of heads $h$ whose ratio is $r$ or more. On the left that gives the chance of a lead of $r$ or more:
+
+$$
+\begin{aligned}
+P\Bigl(\frac{S_n}{S_n^*} \ge r\Bigr)
+&= \sum_{h:\ z_n(h; f)/z_n(h; f^*) \,\ge\, r} \frac{\operatorname{binom}\bigl(n, h, \frac{1 + f}{2}\bigr)}{z_n(h; f)/z_n(h; f^*)} \\
+&\le \frac1r \sum_{h:\ z_n(h; f)/z_n(h; f^*) \,\ge\, r} \operatorname{binom}\Bigl(n, h, \frac{1 + f}{2}\Bigr)
+\;\le\; \frac1r .
+\end{aligned}
+$$
+
+The first $\le$ holds because every ratio in the sum is $r$ or more, so dividing by it gives at most $1/r$ of the term. The second holds because the chances of some of the numbers of heads add up to at most 1. That is Markov's inequality again, proved for a steady stake with the binomial sum. And it shows the two ways to waste the budget:
+
+- **A ratio far above $r$ uses up more of the mean than the lead needs.** It makes the first $\le$ a long way from equal.
+- **A ratio between 0 and $r$ uses up some of the mean and adds nothing to the chance.** It makes the second $\le$ a long way from equal.
+
+**Who decides what.** You decide your stake $f$, and the lead $r$ that you hope for. The coin gives $p$, and with it Kelly's stake $f^*(p)$. Chance decides the number of heads $N_n$, and whether you hold a lead of $r$ is a question about $N_n$ alone: is $z_n(N_n; f)/z_n(N_n; f^*)$ at least $r$? The bound $1/r$ depends on neither your stake nor the coin.
+
+@tbl-n follows three stakes on the 60% coin.
+
+| The chance of ten times Kelly's money or more | Stake 30% | Stake 50% | All in |
+|---|:-:|:-:|:-:|
+| after 10 tosses | 0 | 0 | 0.0060 |
+| after 100 tosses | 0.0024 | 0.0084 | $6.5 \times 10^{-23}$ |
+| after 1,000 tosses | 0.0090 | $4.8 \times 10^{-8}$ | $1.4 \times 10^{-222}$ |
+| the largest chance after any one toss, and when | 0.018, after 421 tosses | 0.023, after 29 tosses | 0.078, after 5 tosses |
+| as $n$ grows | goes to 0 | goes to 0 | goes to 0 |
+
+: The chance of a lead of ten over Kelly, for three steady stakes on the 60% coin. The bound is 0.1. {#tbl-n}
+
+None of them gets to the bound of 0.1. Of these three, the bolder the stake, the sooner its chance rises and the higher it gets, but the sooner it falls again. And the all-in gambler, who gets closest, has a chance of 0.078 for only one toss. After the fifth toss their ratio is $(5/3)^5 = 12.86$ or 0, and from then on it can only go higher, with a smaller chance, or to 0.
+:::
+
+## Part 3.2 in three sentences
+
+1. If a quantity can never go below 0 and its mean is at most 1, the chance that it is $r$ or more is at most $1/r$: that is Markov's inequality.
+2. Your ratio to Kelly is such a quantity, so no strategy has more than a one-in-ten chance of holding ten times as much as Kelly, after any number of tosses.
+3. You can buy a good chance of a small lead by risking a larger loss, but nobody can buy a good chance of a large lead.
+
+::: {.callout-tip}
+## Try it yourself: the 40% coin
+
+Take the 40% coin of Part 2, at odds of 3: a winning dollar brings back \$3. Kelly stakes 10% on it, so a head multiplies Kelly's money by 1.2 and a tail by 0.9.
+
+1. A rival says: "My system has a 30% chance of ending up four times as rich as Kelly." Can that be true?
+2. The all-in gambler on this coin holds 6.25 times as much as Kelly after two heads, and the chance of two heads is 0.16. How close is that to the bound?
+3. A classmate wants a 50% chance of ending up ahead of Kelly. How large a lead can they hope for at that chance? Now take the all-in-once gambler on this coin, who bets everything on the first toss and then stakes what Kelly stakes. What does that gambler get, and at what price?
+4. The all-in gambler on this coin wants a lead of ten. After how many tosses is that first possible, with what chance, and is the chance larger after any other toss? How far is it from the bound, and where did the rest of the budget go?
+:::
+
+::: {.callout-note collapse="true"}
+## Answers
+
+1. No. The chance of being four times as rich is at most $1/4$, or 25%. The rival's system would cost $4 \times 0.3 = 1.2$, and the budget is 1.
+2. It is on the bound. For a lead of 6.25 the bound is $1/6.25 = 0.16$, and that is the all-in gambler's chance exactly. The ratio is 6.25 or nothing, so nothing is wasted.
+3. A chance of 50% needs $1/r$ to be at least 0.5, so $r$ is 2 or less. No strategy has a 50% chance of more than twice Kelly's money. If the first toss is a head, the all-in-once gambler holds \$3 against Kelly's \$1.20, and that is 2.5 times Kelly's money for ever. The chance of it is 0.4. The bound for a lead of 2.5 is $1/2.5 = 0.4$, so this gambler is on the bound too. The price is a chance of 0.6 of losing everything at the first toss.
+4. Each head multiplies the ratio by 2.5, so it is $2.5^2 = 6.25$ after two heads, which is not enough, and $2.5^3 = 15.6$ after three. So a lead of ten is first possible after three tosses, with a chance of $0.4^3 = 0.064$. After that the chance only falls, by a factor of 0.4 a toss, so it is never larger than 0.064. The bound is 0.1. The whole budget is spent, because $0.064 \times 15.6 = 1$. But it bought a lead of 15.6, which is more than this gambler asked for.
+:::
+
+Next comes [Part 3.3](../favorable-games-fatou/). The all-in gambler of this page has a ratio whose mean is 1 after every toss. But sooner or later a tail comes, and then the ratio is 0 for ever. Where does the mean go?
+
+{{< series-nav bottom >}}
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| include: false
+# Cover: the claim of this page. The bound 1/r, the gambler who reaches it, and two who do not.
+fig, ax = plt.subplots(figsize=(1200 / 140, 630 / 140))
+ax.set_xscale("log")
+ax.fill_between(leads, [1 / r for r in leads], 1.05, color=fp.AMBER, alpha=0.10, lw=0)
+ax.plot(leads, [1 / r for r in leads], color=fp.AMBER, lw=3)
+for strategy, color in ((chase, fp.TEAL), (ride, fp.PURPLE)):
+    results = ratios(strategy, 10)
+    ax.step(leads, [sum(chance for chance, ratio in results if ratio >= r) for r in leads], where="post", color=color, lw=2.2)
+for n in range(1, 6):
+    ax.plot([(5 / 3) ** n], [0.6**n], "o", color=fp.INK, ms=7)
+ax.annotate("betting everything\nreaches the bound", ((5 / 3) ** 3, 0.6**3), xytext=(5.6, 0.42), color=fp.INK, fontsize=12, va="center",
+            arrowprops=dict(arrowstyle="-", color=fp.INK, lw=0.8))
+ax.text(2.25, 0.115, "two systems that look back\nstay far below it", color=fp.INK, fontsize=12, va="center")
+ax.text(4.6, 0.8, "no strategy can be up here", color=fp.AMBER, ha="center", fontsize=13)
+ax.set_xlim(1, 14.7)
+ax.set_ylim(0, 1.05)
+ax.set_xticks([1, 1.5, 2, 3, 5, 10], ["level", "1.5 times", "twice", "3 times", "5 times", "10 times"])
+ax.minorticks_off()
+ax.set_xlabel("how many times as rich as Kelly", fontsize=11)
+ax.set_ylabel("chance of that lead, or more", fontsize=11)
+fig.suptitle("Nobody has a good chance of a large lead over Kelly", fontsize=14, fontweight="bold")
+fig.tight_layout()
+fp.save_cover(fig, ".")
+```

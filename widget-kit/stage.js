@@ -420,8 +420,10 @@ var WKStage = (function () {
     }
 
     /** A height-coloured grid surface with optional wire lines:
-     *  surface(nu, nv, {wire, opacity, clip}).set(function (u, v) { return [x, y, z]; },
-     *                                            function (u, v, p) { return THREE.Color; }) */
+     *  surface(nu, nv, {wire, opacity, depthWrite, clip}).set(function (u, v) { return [x, y, z]; },
+     *                                                        function (u, v, p) { return THREE.Color; })
+     *  A translucent surface still writes depth unless depthWrite is false, so translucent
+     *  lines drawn after it are hidden where they lie beneath it. */
     function surface(nu, nv, o) {
       o = o || {};
       var count = (nu + 1) * (nv + 1);
@@ -438,6 +440,7 @@ var WKStage = (function () {
       geo.setIndex(index);
       var params = { vertexColors: true, side: T.DoubleSide };
       if (o.opacity !== undefined) { params.transparent = true; params.opacity = o.opacity; }
+      if (o.depthWrite === false) params.depthWrite = false;
       if (o.clip) params.clippingPlanes = o.clip;
       var mesh = add(new T.Mesh(geo, new T.MeshLambertMaterial(params)));
       var wire = null, wirePos = null, every = o.wire || 0;

@@ -1,0 +1,298 @@
+---
+title: "A Random Effect Is a Hidden Parent"
+subtitle: "Give every school one number that nobody saw, and the last line of the causal program is a mixed-effects model. One arrow then decides which slopes we can trust."
+description: "Part 2 of a series that goes from linear structural causal models to mixed-effects models in NumPy. Three slopes hide in the same 519 students. A hidden number shared by each school would explain why, and it turns out to be the random intercept of a mixed-effects model."
+author: "Ravi Kalia"
+date: "2026-12-25"
+order: 2
+series-dir: ../../series/linear-scm-mixed-effects
+categories: [Causality, Statistics]
+image: "./cover.png"
+tags: [structural-causal-model, mixed-effects, random-intercept, simpsons-paradox, confounding, numpy]
+jupyter: linear-scm-blog
+resources:
+  - requirements.txt
+  - widgets.js
+format:
+  html:
+    toc: true
+    code-fold: false
+    css: ../../series/linear-scm-mixed-effects/tables.css
+---
+
+![A Random Effect Is a Hidden Parent](./cover.png)
+
+{{< series-nav top >}}
+
+**How do we find the effect of an hour of homework when the cause that spoils the comparison was never measured?** If a whole group shares that cause, there is a way: compare people inside the group, where it makes no difference.
+
+{{< series-link 1 >}} left us with causes of that kind. Among 519 American eighth-graders, an extra hour of maths homework came with 2.68 more points. Giving the parents' education a column of its own brought that down to 1.96. The quality of the school got no column, because the file has none. But the file does say which student sat in which school. That is enough to go on.
+
+It also takes us to the model in the title of this series. Write the unmeasured cause into the program, as one hidden number for each school, and the program's last line *is* a mixed-effects model.
+
+## Split the students by school, and the slope drops
+
+The data are the same as in Part 1: 23 schools that Kreft and de Leeuw cut out of the NELS:88 survey for their textbook. The question is the same too, what an hour of homework is worth. This time we use the school.
+
+```{python}
+#| code-fold: true
+#| code-summary: "Show the code from Part 1: the data, least squares and the table helper"
+import numpy as np
+from IPython.display import Markdown
+
+path = "../../series/linear-scm-mixed-effects/data/nels88_schools.csv"
+nels = np.genfromtxt(path, delimiter=",", names=True)
+
+def ols(y, *columns):
+    """Least squares. Returns the intercept, then one slope for each column."""
+    A = np.column_stack([np.ones(len(y)), *columns])  # the ones give the intercept
+    return np.linalg.lstsq(A, y, rcond=None)[0]       # the b with A @ b closest to y
+
+def table(header, *rows):
+    """Column names and rows of cells, as a Markdown table."""
+    line = lambda cells: "| " + " | ".join(str(c) for c in cells) + " |"
+    rule = "|:--" + "|--:" * (len(header) - 1) + "|"
+    return Markdown("\n".join([line(header), rule, *map(line, rows)]))
+```
+
+There are three ways to draw a line through students who sit in schools.
+
+- **Pooled.** Forget the schools and fit one line to all the students. That was Part 1.
+- **Inside schools.** Measure every student from the average of their own school, in hours and in points, and fit a line to those distances. A student is only ever compared with schoolmates.
+- **Between schools.** Replace every student by the average of their school, and fit a line to that. Now only schools are compared.
+
+```{python}
+def school_mean(v, school):
+    """The average of v in each student's school, one copy per student."""
+    total, count = np.bincount(school, v), np.bincount(school)  # one per school
+    return (total / count)[school]                              # one per student
+
+def three_slopes(y, x, school):
+    x_bar, y_bar = school_mean(x, school), school_mean(y, school)
+    pooled  = ols(y, x)[1]                     # all the students in one cloud
+    inside  = ols(y - y_bar, x - x_bar)[1]     # students against their schoolmates
+    between = ols(y_bar, x_bar)[1]             # schools against schools
+    return pooled, inside, between
+
+real = (nels["score"], nels["hours"], nels["school"].astype(int))
+pooled, inside, between = three_slopes(*real)
+print(f"pooled {pooled:.2f}, inside {inside:.2f}, between {between:.2f}")
+```
+
+One question, three answers. Among schoolmates, an extra hour goes with less than 2 points. If the hours were the whole story, two schools an hour apart would differ by about as much. They differ by more than 6. So schools where students do more homework seem to score higher for some *other* reason as well, and the pooled slope soaks up a part of it.
+
+## The school gets a line in the program
+
+Let us write that other reason down. Give each school $j$ one number, $u_{0j}$. It stands for all the ways in which the school lifts or lowers its students' scores: the teachers, the money, who enrols. Nobody recorded that number, and nobody could. The program can still have a line for it. (The 0 is part of its name. Part 5 adds a second number per school, $u_{1j}$.)
+
+Every student now carries two labels, $i$ for the student and $j$ for the school. So $X_{ij}$ is the study hours of student $i$ in school $j$, and all the students of school $j$ share the same $u_{0j}$. (We leave parents' education out this time, so that the hidden number is the only cause to watch.) @tbl-program is the new program. We are still after $\beta_1$, the points that one more hour adds.
+
+| Line | In words | In maths |
+|:----:|:--------------------------------------------|:-------------------------------|
+| 1 | Hidden number $u_{0j}$: one random draw for each school $j$. | $u_{0j} := \varepsilon^{u}_{j}$ |
+| 2 | Study hours $X_{ij}$: 6, plus $\alpha$ for each point of $u_{0j}$, plus the school's homework policy $p_j$, plus the student's own noise. | $X_{ij} := 6 + \alpha\, u_{0j} + p_j + \varepsilon^{X}_{ij}$ |
+| 3 | Score $Y_{ij}$: 40, plus $\beta_1$ for each hour, plus the hidden number $u_{0j}$, plus the student's own noise. | $Y_{ij} := 40 + \beta_1 X_{ij} + u_{0j} + \varepsilon^{Y}_{ij}$ |
+
+: The program for student $i$ in school $j$. The letter on top of an $\varepsilon$ says which line that noise belongs to. {#tbl-program}
+
+The policy $p_j$ is one more random number for each school, and it moves the hours of everybody in it. But no arrow runs from it to the score, so it is no confounder. In code, `u0[school]` hands every student a copy of their school's number:
+
+```{python}
+beta1, tau, sigma = 2, 4, 8     # points per hour, spread of schools, of students
+
+def simulate_schools(alpha, rng, n_schools=100, n_students=5):
+    school = np.repeat(np.arange(n_schools), n_students)    # 0 0 0 0 0 1 1 1 1 1 ...
+    u0     = rng.normal(0, tau, n_schools)                  # hidden, one per school
+    policy = rng.normal(0, 1, n_schools)                    # also one per school
+    X = 6 + alpha*u0[school] + policy[school] + rng.normal(0, 1, len(school))
+    Y = 40 + beta1*X + u0[school] + rng.normal(0, sigma, len(school))
+    return Y, X, school
+```
+
+The hidden numbers have a spread (standard deviation) of $\tau = 4$ points, and the students' own noise in line 3 has a spread of $\sigma = 8$. That is close to what the real students show, as Part 3 will measure. The true effect of an hour is $\beta_1 = 2$ again.
+
+## Line 3 on its own is the mixed-effects model
+
+Open a textbook on mixed-effects models, and the first model in it looks like this:
+
+$$
+Y_{ij} = \beta_0 + \beta_1 X_{ij} + u_{0j} + \varepsilon_{ij},
+\qquad u_{0j} \sim \mathcal N(0, \tau^2), \quad \varepsilon_{ij} \sim \mathcal N(0, \sigma^2).
+$$
+
+That is line 3 of our program, with $\beta_0$ in place of the 40. (The second half says that both hidden terms are draws from a normal distribution around 0, just as `rng.normal` makes them. It gives their variances, so our spread of 4 appears as 16.) Only the names are new:
+
+- $\beta_0$ and $\beta_1$ are the same for every student, so they are called **fixed effects**.
+- $u_{0j}$ is drawn at random for each school, so it is a **random effect**. It moves the height at which a school's line starts, so this one is the **random intercept**.
+- A model that has both kinds is **mixed**.
+
+In the picture of the program, an arrow runs from $u_{0j}$ to $Y$, and the variable at the start of an arrow is a parent. So that is what a random effect is: a **hidden parent** of the score, which a whole group shares and nobody saw.
+
+What the textbook page does *not* have is line 2. It says nothing about where the hours come from. Does $u_{0j}$ have a hand in them? The software that fits the model has to assume something, and it assumes that the two are unrelated. In our picture, where nothing else could link them, that means no arrow $u_{0j} \to X$.
+
+## One arrow separates two worlds
+
+So we build one world where that assumption holds and one where it fails.
+
+- **World A, no arrow** ($\alpha = 0$). Schools set homework by habit, whether or not they are good schools.
+- **World B, an arrow** ($\alpha = 0.25$). A school that lifts scores by 4 points also gives its students one more hour of study.
+
+```{=html}
+<figure class="figure" style="margin:1.2rem 0">
+<svg viewBox="0 0 720 200" role="img" aria-label="Two causal graphs. In world A the hidden school number points at the score only. In world B it points at study hours as well." style="width:100%;height:auto;font-family:var(--bs-body-font-family,system-ui,sans-serif)">
+<defs>
+<marker id="lscm-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0L10,5L0,10Z" style="fill:var(--w-ink)"/></marker>
+<marker id="lscm-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0L10,5L0,10Z" style="fill:var(--w-c3)"/></marker>
+</defs>
+<g style="stroke:var(--w-ink);stroke-width:2;fill:none">
+<line x1="193" y1="66" x2="252" y2="122" marker-end="url(#lscm-ink)"/>
+<line x1="112" y1="141" x2="244" y2="141" marker-end="url(#lscm-ink)"/>
+<line x1="553" y1="66" x2="612" y2="122" marker-end="url(#lscm-ink)"/>
+<line x1="472" y1="141" x2="604" y2="141" marker-end="url(#lscm-ink)"/>
+</g>
+<line x1="523" y1="66" x2="466" y2="121" style="stroke:var(--w-c3);stroke-width:3.4" marker-end="url(#lscm-c3)"/>
+<g style="fill:var(--w-paper);stroke:var(--w-ink);stroke-width:1.6">
+<circle cx="90" cy="141" r="21"/><circle cx="268" cy="141" r="21"/><circle cx="450" cy="141" r="21"/><circle cx="628" cy="141" r="21"/>
+<circle cx="178" cy="51" r="21" stroke-dasharray="4 4"/><circle cx="538" cy="51" r="21" stroke-dasharray="4 4"/>
+</g>
+<g text-anchor="middle" style="fill:var(--w-ink);font-size:16px;font-weight:700">
+<text x="90" y="146">X</text><text x="268" y="146">Y</text><text x="450" y="146">X</text><text x="628" y="146">Y</text>
+<text x="178" y="56">u₀</text><text x="538" y="56">u₀</text>
+</g>
+<g text-anchor="middle" style="fill:var(--w-muted);font-size:13px">
+<text x="90" y="180">study hours</text><text x="268" y="180">score</text><text x="450" y="180">study hours</text><text x="628" y="180">score</text>
+<text x="178" y="20">hidden, one per school</text><text x="538" y="20">hidden, one per school</text>
+</g>
+<g style="fill:var(--w-ink);font-size:15px;font-weight:700"><text x="8" y="56">World A</text><text x="368" y="56">World B</text></g>
+<g style="fill:var(--w-ink);font-size:14px;font-weight:600"><text x="178" y="160" text-anchor="middle">β₁ = 2</text><text x="538" y="160" text-anchor="middle">β₁ = 2</text><text x="484" y="88" text-anchor="end">α = 0.25</text></g>
+</svg>
+<figcaption>The two worlds differ in one arrow. A dashed circle is a variable that nobody measured.</figcaption>
+</figure>
+```
+
+We give both worlds the same seed. They hold the same 100 schools and the same 500 students with the same luck, and only the arrow differs.
+
+```{python}
+#| label: tbl-three-slopes
+#| tbl-cap: "Three slopes, all trying to find the true effect in the first row."
+A = simulate_schools(alpha=0,    rng=np.random.default_rng(42))
+B = simulate_schools(alpha=0.25, rng=np.random.default_rng(42))
+
+groups = {"World A, no arrow": A, "World B, an arrow": B, "519 real students": real}
+found = zip(*(three_slopes(*g) for g in groups.values()))        # one row per slope
+names = ["Pooled slope", "Slope inside schools", "Slope between schools"]
+table(["Points per hour", *groups],
+      [r"**True effect $\beta_1$**", "**2**", "**2**", "unknown"],
+      *([name, *(f"{s:.2f}" for s in row)] for name, row in zip(names, found)))
+```
+
+Read @tbl-three-slopes one column at a time. In world A, all three slopes land near 2: without the arrow, none of them is biased. In world B, the pooled slope is a whole point too high, and the slope between schools is worse. This is the bias of Part 1 with a new culprit: $u_{0j}$ points at both $X$ and $Y$, so it is a confounder, and we have no column for it.
+
+The slope inside schools does not care. It is `{python} f"{three_slopes(*A)[1]:.2f}"` in both worlds, the same number apart from the computer's rounding. To see why, take line 3 for one student and subtract the average of line 3 over their school. A bar means that average, so $\overline X_j$ is the mean study time in school $j$:
+
+$$
+Y_{ij} - \overline Y_j \;=\; \beta_1\,(X_{ij} - \overline X_j) \;+\; (\varepsilon_{ij} - \overline\varepsilon_j).
+$$
+
+The 40 is gone, because it is the same for everyone. And $u_{0j}$ is gone, because it is the same for everyone *in the school*. We never needed to know it. The arrow into $X$ cancels in the same way, since it moves all schoolmates' hours by the same amount.
+
+@fig-within-between draws both comparisons for world B, with the same students and schools in both panels.
+
+```{python}
+#| label: fig-within-between
+#| fig-cap: "World B seen in two ways. Left: every short line is one school, drawn through its average with the slope that schoolmates show. Right: every diamond is the average of one school."
+#| fig-alt: "Two scatter plots of study hours against score for the 100 schools of world B. On the left, one short green line per school climbs gently. On the right, the school averages lie along a dashed line that climbs much more steeply."
+#| fig-width: 10
+#| fig-height: 4.4
+#| code-fold: true
+#| code-summary: "Show the plotting code"
+import matplotlib.pyplot as plt
+
+GREEN, MAGENTA, GREY = "#009E73", "#A8437A", "#9AA0AB"
+Y, X, school = B
+pooled, inside, between = three_slopes(*B)
+x_bar, y_bar = school_mean(X, school), school_mean(Y, school)
+
+fig, (left, right) = plt.subplots(1, 2, figsize=(10, 4.4), sharex=True, sharey=True)
+left.scatter(X, Y, s=9, color=GREY, alpha=0.6, linewidths=0)
+for j in range(school.max() + 1):
+    own = school == j
+    ends = np.array([X[own].min(), X[own].max()])
+    line = y_bar[own][0] + inside*(ends - x_bar[own][0])
+    left.plot(ends, line, color=GREEN, lw=1.3)
+left.set_title(f"Inside schools: {inside:.2f} points per hour", loc="left")
+
+first = np.unique(school, return_index=True)[1]       # one student from each school
+right.scatter(x_bar[first], y_bar[first], marker="D", s=26, color=MAGENTA,
+              alpha=0.75, linewidths=0)
+ends = np.array([x_bar.min(), x_bar.max()])
+right.plot(ends, Y.mean() + between*(ends - X.mean()), color=MAGENTA, lw=2.4,
+           ls=(0, (5, 2.5)))
+right.set_title(f"Between schools: {between:.2f} points per hour", loc="left")
+
+left.set_ylabel("score")
+for ax in (left, right):
+    ax.set_xlabel("study hours")
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.grid(axis="y", color="#E6E8EC", lw=0.8)
+    ax.set_axisbelow(True)
+fig.tight_layout()
+plt.show()
+```
+
+Good schools sit to the right *and* higher up, so the diamonds climb steeply. Every short line climbs gently.
+
+## You can be the hidden parent
+
+In the widget you hold twelve schools in your hand. Each diamond is the average of one school. Drag it up or down, and you change that school's hidden number $u_{0j}$ for all of its students at once. (These are twelve new schools, so in world B the slopes are not the ones in the table.)
+
+Start in **World A** and raise $\alpha$ slowly from 0 to 0.25, which turns it into World B. On the way, the good schools, the diamonds above the pooled line, slide to the right, and that line steepens. Now drag some diamonds. You can bend the pooled line and the line between schools almost any way you like. The short green lines keep their slope of 2.00 whatever you do.
+
+::: {#widget-hidden-parent}
+:::
+
+Then press **Flipped**. In that world, schools with weaker students set more homework, so $\alpha$ is negative. (We also put the hidden numbers about twice as far apart. Without that, the pooled line would flatten but still climb.) The pooled line now falls by a point for each extra hour, although an hour is worth 2 points to every single student. A trend that turns around when the groups are taken apart is known as **Simpson's paradox**. Here it is no paradox at all, only a hidden parent.
+
+Last, press **Real students**. The real schools look more like world B: the slope between them is much steeper than the slope inside them. Could one odd school be behind that? We can leave out each of the 23 in turn and refit:
+
+```{python}
+Y, X, school = real
+
+def without(j):
+    """The three slopes when school j is left out."""
+    keep = school != j
+    numbers = np.unique(school[keep], return_inverse=True)[1]    # 0, 1, 2, ... no gap
+    return three_slopes(Y[keep], X[keep], numbers)
+
+pooled, inside, between = np.array([without(j) for j in range(23)]).T
+for name, slopes in [("pooled", pooled), ("inside", inside), ("between", between)]:
+    print(f"{name:7s} {slopes.min():.2f} to {slopes.max():.2f}")
+
+in_order = (inside < pooled) & (pooled < between)
+print("inside < pooled < between in all 23 refits:", in_order.all())
+```
+
+The order never changes, but the size does. Without the largest school, the slope between schools falls from `{python} f"{three_slopes(*real)[2]:.2f}"` to `{python} f"{between[np.bincount(school).argmax()]:.2f}"`. When one school out of 23 matters that much, we should not lean on the exact number. {{< series-link 4 >}} asks how much these schools can prove.
+
+## Caveat: the subtraction removes only what the school shares
+
+So what is an hour of homework worth to the real students? The slope inside schools says `{python} f"{three_slopes(*real)[1]:.2f}"` points. No cause that a whole school has in common can have spoiled that number, whether or not we can name it. But comparing schoolmates does nothing about causes that differ from one schoolmate to the next. Parents' education is one of them, and a love of maths is another. If those send arrows into both hours and scores, the slope inside schools is biased too.
+
+It also has a price. Subtracting the averages throws away all that a comparison between schools could teach us. In world B that comparison is spoiled, and good riddance. In world A it is sound, and dropping it is a waste. We would like something in between, a method that uses the schools only as far as they can be trusted. The method inside mixed-effects software does sit in between. {{< series-link 3 >}} builds it, and finds that it is one dial.
+
+{{< series-nav bottom >}}
+
+Schools. Share. Causes. Subtract. Averages. Hidden. Parents. Cancel. Arrows. Decide.
+
+## References
+
+- Ita Kreft and Jan de Leeuw (1998). *Introducing Multilevel Modeling*. Sage. The [data files at UCLA](https://stats.oarc.ucla.edu/other/examples/imm/) (`imm23`).
+- National Center for Education Statistics. [National Education Longitudinal Study of 1988](https://nces.ed.gov/surveys/nels88/).
+- Stephen Raudenbush and Anthony Bryk (2002). *Hierarchical Linear Models: Applications and Data Analysis Methods*, second edition. Sage. The textbook form of the random-intercept model.
+
+```{=html}
+<script src="../../series/linear-scm-mixed-effects/widgets/model.js"></script>
+<script src="../../series/linear-scm-mixed-effects/widgets/data.js"></script>
+<script src="../../series/linear-scm-mixed-effects/widgets/draw.js"></script>
+<script src="widgets.js"></script>
+```

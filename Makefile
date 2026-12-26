@@ -45,8 +45,12 @@ kernels-stub: install
 	          neutrophil-axis-blog gapdh-net-blog pca-blog ppca-blog \
 	          efferocytosis-blog efferocytosis-guide-blog cp-tucker-blog calibration-blog \
 	          collinearity-blog two-cultures-blog umap-blog umap-tsne-blog \
-	          when-umap-limits-blog pope-blog cluster-interpretation-blog roc-auc-blog \
-	          blog-base; do \
+	          when-umap-limits-blog pope-blog cluster-interpretation-blog roc-auc-blog deep-clustering-blog \
+	          replearn-blog contrasting-clusters-blog stock-pairs-blog categorical-blog \
+	          binary-classifiers-blog variable-encoding-blog favorable-games-blog \
+	          ripleys-k-blog tabular-fm-blog jepa-series-blog bayesian-shrinkage-blog world-models-series-blog \
+	          bayes-pays-blog bma-blog linear-scm-blog ensembles-blog \
+	          how-machines-speak-blog blog-base; do \
 	  if .venv/bin/python -c "import sys;from jupyter_client.kernelspec import KernelSpecManager as K;sys.exit(0 if '$$k' in K().find_kernel_specs() else 1)"; then \
 	    echo "kept     $$k (already registered)"; \
 	  else \
@@ -64,6 +68,11 @@ kernels-stub: install
 # if its frozen output has drifted from its source. See scripts/check_posts.py.
 check-posts:                   # ARGS=--no-categories while adding a category
 	python3 scripts/check_posts.py $(ARGS)
+# Prose words per post (code, YAML, comments and references excluded); see
+# scripts/wordcount.py. Stdlib only, like check-posts:
+#   make wordcount PATHS="posts/contrasting-clusters-*" ARGS="--limit 1000"
+wordcount:
+	python3 scripts/wordcount.py $(PATHS) $(ARGS)
 # Ask a bounded question about rendered output without reading any of it:
 #   make docs-query ARGS="post train-dev-test-splits"
 #   make docs-query ARGS="widget volcano-plots"
@@ -78,6 +87,11 @@ docs-query:
 freeze-realign:
 	@test -n "$(SLUG)" || { echo "usage: make freeze-realign SLUG=<slug> [ARGS='--check' | ARGS='--legacy']"; exit 2; }
 	python3 scripts/freeze_realign.py $(SLUG) $(ARGS)
+# The 1961 edition's two downloads, a standalone .qmd and its PDF. Both are
+# committed and served as resources, so CI never needs LaTeX. Run after any
+# edit to series/favorable-games/edition/index.qmd. Stdlib only, hence python3.
+edition-downloads: check-quarto
+	python3 series/favorable-games/edition/build_downloads.py "$(QUARTO)"
 # ruff: lint + import order + formatting, read-only. `make fmt` applies fixes.
 lint:
 	.venv/bin/ruff check .
@@ -118,7 +132,7 @@ check-quarto:
 which-quarto:
 	@echo "$(QUARTO)"
 # Render-time assets that are ignored at the source but tracked under docs/
-# (the third .gitignore trap in AGENTS.md). A full render rebuilds docs/ from
+# (the third .gitignore trap in .claude/rules/rendering.md). A full render rebuilds docs/ from
 # source and so drops them unless the post re-executed; `render` puts back
 # only the ones the render deleted, before the deletion check.
 RENDER_KEEP := docs/posts/uses-of-tensor-factorizations/media
@@ -139,9 +153,10 @@ render: check-quarto
 # One post, always executed (freeze is honoured only on a project render), so
 # it needs that post's real kernel registered. Iterate with this; ship with
 # `make render`, which is what refreshes search.json and listings.json.
+PAGE ?= index
 render-post: check-quarto
-	@test -n "$(SLUG)" || { echo "usage: make render-post SLUG=<slug>"; exit 2; }
-	QUARTO_PYTHON="$(CURDIR)/.venv/bin/python" "$(QUARTO)" render posts/$(SLUG)/index.qmd
+	@test -n "$(SLUG)" || { echo "usage: make render-post SLUG=<slug> [PAGE=<stem>]"; exit 2; }
+	QUARTO_PYTHON="$(CURDIR)/.venv/bin/python" "$(QUARTO)" render posts/$(SLUG)/$(PAGE).qmd
 # Live preview of one post, through the same pinned Quarto as the renders.
 preview: check-quarto
 	@test -n "$(SLUG)" || { echo "usage: make preview SLUG=<slug>"; exit 2; }
@@ -164,8 +179,10 @@ help:
 	@echo "kernel - register the blog-base Jupyter kernel"
 	@echo "kernels-stub - register every kernel the posts pin (no ML deps; lets a fresh clone render from _freeze/)"
 	@echo "check-posts - verify posts pin a kernel + requirements.txt and their frozen output is current"
+	@echo "wordcount PATHS=<posts> [ARGS=--limit N] - prose words per post, excluding code and references"
 	@echo "docs-query ARGS=\"post <slug>\" - a bounded question about rendered output, without reading it"
 	@echo "freeze-realign SLUG=<slug> [ARGS=--check|--legacy] - accept a prose-only edit to a freeze-backed post without re-executing it"
+	@echo "edition-downloads - rebuild the 1961 edition's .qmd and PDF downloads (needs LaTeX)"
 	@echo "lint / fmt - ruff check + format (read-only / apply)"
 	@echo "spell - codespell over prose"
 	@echo "test - pytest over scripts/"
@@ -173,9 +190,9 @@ help:
 	@echo "quarto - install the pinned Quarto ($(QUARTO_VERSION)) beside the system copy"
 	@echo "which-quarto - print the Quarto the render targets use"
 	@echo "render - full project render to render.log, then the docs/ deletion check"
-	@echo "render-post SLUG=<slug> - execute and render one post"
+	@echo "render-post SLUG=<slug> [PAGE=<stem>] - execute and render one post"
 	@echo "preview SLUG=<slug> - live preview of one post with the pinned Quarto"
 	@echo "docs-deleted - list tracked docs/ files a render removed"
 	@echo "serve - static server for docs/ on :8000"
 
-.PHONY: venv install lock kernel kernels-stub check-posts docs-query freeze-realign lint fmt spell test check quarto check-quarto which-quarto render render-post preview docs-deleted serve help
+.PHONY: venv install lock kernel kernels-stub check-posts wordcount docs-query freeze-realign lint fmt spell test check quarto check-quarto which-quarto render render-post preview docs-deleted serve edition-downloads help

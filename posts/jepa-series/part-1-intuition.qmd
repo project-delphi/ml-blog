@@ -1,0 +1,261 @@
+---
+title: "What Does an Image Encoder Forget?"
+subtitle: "JEPA · Short route 1 of 3 · Choosing the target"
+description: "A moved disk keeps its shape. A handwritten zero and eight get the same vector. When should an encoder ignore a difference?"
+author: "Ravi Kalia"
+date: "2026-12-24"
+order: 1
+categories: [Machine Learning, JEPA, Deep Learning]
+image: "./cover.png"
+jupyter: jepa-series-blog
+format: html
+code-fold: false
+toc: true
+number-sections: true
+css: post.css
+resources: [compare.js]
+---
+
+![Three possible disk positions, their pixel average and a centred disk.](./cover.png)
+
+A ball rolls four pixels to the right. Should a camera report a change? A shape inspector should ignore the shift. A goalkeeper needs its direction.
+
+```{=html}
+<script src="compare.js"></script>
+```
+
+[Series guide](index.qmd) · [Disk experiment](#play-pixels) · [Digit experiment](#play-scans)
+
+## A blurred prediction
+
+A synthetic camera shows a bright point at the left or right with equal probability. Which guess minimises the average sum of squared pixel errors?
+
+| Guess | Point on left | Point on right | Average |
+|---|---:|---:|---:|
+| All light on the left | 0 | 2 | 1 |
+| Half on either side | 0.5 | 0.5 | 0.5 |
+
+The second guess wins even though it never occurs. At one pixel, minimising $[p^2+(p-1)^2]/2$ gives $p=0.5$.
+
+::: {.callout-note collapse="true" title="Python · Score both guesses"}
+
+```{python}
+import numpy as np
+
+futures = np.array([[1., 0., 0.], [0., 0., 1.]])  # (2,3)
+average = futures.mean(axis=0)                     # (3,)
+for guess in [futures[0], average]:
+    errors = futures - guess                       # (2,3)
+    squared = (errors**2).sum(axis=1)              # (2,)
+    print(guess, "average squared distance", squared.mean())
+```
+
+:::
+
+## Shape and position {#embeddings}
+
+An **encoder** turns a picture into measurements. Its output is an **embedding**. Keep only width, height and area.
+
+We simulate two noisy photographs of a disk with radius 14. Moving it four pixels changes the pixel vector by 19.38 in straight-line distance. Both pictures still give $(29,29,613)$. The noise never crosses the ink threshold.
+
+::: {.callout-note collapse="true" title="Python · Shift the disk and measure both distances"}
+
+```{python}
+rng = np.random.default_rng(7)
+y, x = np.indices((64, 64))                         # two (64,64) grids
+
+def photo(cx):
+    disk = (x - cx)**2 + (y - 32)**2 <= 14**2       # (64,64)
+    noise = rng.uniform(-0.24, 0.24, disk.shape)    # (64,64)
+    return disk.astype(float) + noise               # (64,64)
+
+def embed(image):
+    mask = image > 0.5                              # (64,64)
+    rows, cols = np.where(mask)                     # two (N,) arrays
+    return np.array([np.ptp(cols) + 1, np.ptp(rows) + 1, mask.sum()])  # (3,)
+
+a, b = photo(30), photo(34)                         # two (64,64)
+u, v = embed(a), embed(b)                           # two (3,)
+delta = (a - b).ravel()                             # (4096,)
+print("Pixel L2", np.sqrt(delta @ delta).round(2))  # scalar
+print("Features", u, v)
+print("Feature L1", np.abs(u - v).sum())            # scalar
+print("Feature L2", np.sqrt((u - v) @ (u - v)))     # scalar
+print("Cosine", (u @ v) / np.sqrt((u @ u)*(v @ v))) # scalar
+```
+
+:::
+
+## A missing clue
+
+For a smaller disk of radius 6, a marker in one of ten slots gives its position. Cover the marker and all covered positions become equally likely. The pixel forecast averages those pictures and the background noise. The centred sketch shows only the radius.
+
+[]{#play-pixels}
+
+```{ojs}
+//| echo: false
+{
+  const {frame, slider, stat, svg, h, el} = window.WK
+  const f = frame({title: "Pixel vs. Latent Predictor",
+    note: "Striped slots are hidden. The centred disk shows radius only. The sample is one possible frame."})
+  const noise = slider({label: "Background noise", min: 0, max: 0.8, step: 0.05,
+    value: 0.3, fmt: v => v.toFixed(2), oninput: draw})
+  const mask = slider({label: "Masking ratio", min: 0, max: 10, step: 1,
+    value: 8, fmt: v => (10*v) + "%", oninput: draw})
+  f.controls.append(noise.root, mask.root)
+  const cue = svg(400, 30, {"aria-label":"Location cue with ten slots"})
+  f.body.append(cue)
+  const cards = el("div", {style: {display:"grid", gridTemplateColumns:"repeat(2,minmax(0,1fr))",
+    gap:"0.7rem", marginTop:"0.8rem", textAlign:"center", fontSize:"0.9rem"}})
+  f.body.append(cards)
+  function panel(label) {
+    const view = svg(40, 24, {"aria-label": label, "shape-rendering":"crispEdges"})
+    cards.append(el("div", {}, el("strong", {text:label}), view))
+    return view
+  }
+  const pixels = panel("Pixel mean"), shape = panel("Radius sketch")
+  const sample = panel("One future")
+  const count = stat({label:"Possible positions"}), radius = stat({label:"Predicted radius", value:"6 px"})
+  cards.append(el("div", {style:{alignSelf:"center"}}, count.root))
+  f.stats.append(radius.root)
+  const peak = stat({label:"Brightest mean pixel"})
+  f.stats.append(peak.root)
+  function paint(view, values) {
+    view.replaceChildren(h("rect", {width:40, height:24, fill:"paper"}))
+    values.forEach((v,i) => {
+      if (v > 0) view.append(h("rect", {x:i%40, y:Math.floor(i/40), width:1, height:1,
+        fill:"c2", opacity:v}))
+    })
+  }
+  function draw() {
+    const n = mask.get(), a = noise.get(), first = 5 - Math.ceil(n/2)
+    const slots = n ? Array.from({length:n}, (_,i) => first+i) : [4]
+    cue.replaceChildren()
+    for (let j=0; j<10; j++) {
+      const x = 40*j+2, hidden = n && slots.includes(j)
+      cue.append(h("rect", {x, y:2, width:36, height:26, rx:3, fill:"paper", stroke:"rule"}))
+      if (hidden) {
+        for (let k=0; k<3; k++) cue.append(h("line", {x1:x+3+k*9, x2:x+14+k*9,
+          y1:25, y2:5, stroke:"muted", "stroke-width":1.5}))
+      } else if (j===4) cue.append(h("circle", {cx:x+18, cy:15, r:7, fill:"c2"}))
+    }
+    const grid = fn => Array.from({length:960}, (_,i) => fn(i%40, Math.floor(i/40), i))
+    const hit = (x,y,c) => (x-c)**2 + (y-12)**2 <= 36
+    const mean = grid((x,y) => slots.reduce((s,j) => s + (hit(x,y,6+3*j) ? 1 : a/2),0)/slots.length)
+    paint(pixels, mean)
+    paint(shape, grid((x,y) => Number(hit(x,y,20))))
+    let seed = 71
+    paint(sample, grid((x,y) => {
+      seed = seed*16807 % 2147483647
+      return hit(x,y,18) ? 1 : a*seed/2147483647
+    }))
+    count.set(String(slots.length))
+    peak.set(Math.max(...mean).toFixed(2))
+  }
+  draw()
+  return f.root
+}
+```
+
+Set background noise to zero. Cover all ten slots. The brightest mean pixel falls from 1 to 0.5. The radius stays at 6. The sharp sketch gives the goalkeeper no direction.
+
+## Two digits, one vector
+
+A cheque reader must distinguish 0 from 8. Alpaydin and Kaynak collected [scans](optdigits.npz) for digit recognition. Each pixel counts up to 16 ink marks. We chose two training scans that collide at cutoff 8.
+
+Count pixels strictly above the cutoff. The three numbers are width, height and inked area.
+
+::: {.callout-note collapse="true" title="Python · Measure the zero and the eight"}
+
+```{python}
+rows = np.load("optdigits.npz")["train"]             # (3823,65)
+pair = rows[[0, 281], :64].reshape(2, 8, 8)          # (2,8,8)
+for digit in pair:
+    print(embed(digit / 16))                         # (3,)
+```
+
+:::
+
+```{python}
+#| echo: false
+#| output: asis
+import json
+
+def publish(**values):
+    for name, value in values.items():
+        print(f'<script type="application/json" id="jepa-{name}">{json.dumps(value)}</script>')
+
+publish(scans=pair.reshape(2, 64).tolist())
+```
+
+[]{#play-scans}
+
+```{ojs}
+//| echo: false
+{
+  const {frame, slider, el, h, svg, stat} = window.WK
+  const scans=window.WK.data("jepa-scans")
+  const f = frame({title:"Can the encoder tell them apart?",
+    note:"The first row shows measured ink. The second keeps cells strictly above the cutoff. Each vector gives width, height and area."})
+  const cut = slider({label:"Ink cutoff", min:0, max:14, step:1, value:8, oninput:draw})
+  f.controls.append(cut.root)
+  const grid = el("div", {style:{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",
+    gap:"0.9rem",textAlign:"center",maxWidth:"29rem",margin:"auto"}})
+  f.body.append(grid)
+  const tiles = scans.map((values,i) => {
+    const chart = svg(80,174,{"aria-label":i?"Handwritten eight and its mask":"Handwritten zero and its mask"})
+    grid.append(el("div",{},el("strong",{text:i?"Eight":"Zero"}), chart))
+    const numbers = stat({label:i?"Eight · features":"Zero · features"})
+    f.stats.append(numbers.root)
+    return {chart, numbers, values}
+  })
+  const result = el("strong",{"aria-live":"polite",style:{display:"block", textAlign:"center",marginTop:"0.7rem"}})
+  f.body.append(result)
+  function draw() {
+    const keys = tiles.map(({chart,values,numbers})=>{
+      chart.replaceChildren()
+      const xs=[], ys=[]
+      values.forEach((v,k)=>{
+        const x=k%8,y=Math.floor(k/8),on=v>cut.get()
+        if(on){xs.push(x);ys.push(y)}
+        for(const dy of [0,94]){
+          const box={x:x*10,y:y*10+dy,width:9.6,height:9.6,rx:0.8}
+          chart.append(h("rect",{...box,fill:"paper"}),h("rect",{...box,
+            fill:dy?"c2":"ink", opacity:dy?Number(on):v/16}))
+        }
+      })
+      const size = a=>a.length ? Math.max(...a)-Math.min(...a)+1 : 0
+      const key=[size(xs),size(ys),xs.length].join(", ")
+      numbers.set("("+key+")")
+      return key
+    })
+    result.textContent=keys[0]===keys[1]?"Same vector · different digits":"Different vectors"
+  }
+  draw()
+  window.jepaCompare(f, "Lower the cutoff from 8 to 6. Which measurements now distinguish the digits?", [
+    ["Height only", "Both already span all eight rows. Neither can grow taller."],
+    ["Width and area", "The zero grows to width 6 and area 22. The eight stays 4 wide and reaches area 19.", true],
+    ["All three", "Both still span eight rows. Compare the first and last numbers."],
+  ], ["Cutoff 8", "Cutoff 6"], i => { cut.set(i ? 6 : 8) })
+  return f.root
+}
+```
+
+## Learned targets
+
+At cutoff 8 both scans give $(4,8,15)$. Any deterministic classifier reading only that vector must give both the same label.
+
+A masked autoencoder predicts hidden pixels. Image JEPA learns the measurements too. We hide a region and use the intact image to supply target features. This is **self-supervision**. We still need labels to check whether the features separate digits.
+
+**Next** · [Train on handwriting →](part-2-jepa-from-scratch.qmd)
+
+**Optional** · [Linear encoders](part-1a-linear-jepa.qmd) · [One neural update](part-1b-neural-network.qmd)
+
+Pixels. Move. Distances. Grow. Shape. Persists. Position. Matters. Too.
+
+## References
+
+- Alpaydin and Kaynak (1998), [Optical Recognition of Handwritten Digits](https://doi.org/10.24432/C50P49), UCI. Original splits repacked as NumPy arrays under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- He et al. (2022), [Masked Autoencoders Are Scalable Vision Learners](https://arxiv.org/abs/2111.06377).
+
+- Assran et al. (2023), [Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture](https://arxiv.org/abs/2301.08243).

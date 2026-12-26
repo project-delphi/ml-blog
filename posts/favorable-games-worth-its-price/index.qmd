@@ -1,0 +1,360 @@
+---
+title: "Favorable Games, Part 10.6: Is the Option Worth Its Price? It Depends on the Crashes"
+subtitle: "In a bag of 8,264 years cut from 34 real ones, the option is worth 5.57 dollars, and it costs 8. In wilder years 8 dollars is right, and then the program prefers it to stocks. Nobody knows which years will come, so ask which mistake costs less."
+description: "The program of Part 10.5 meets a bag of 8,264 years cut from 34 real ones. With the edge taken out, the option pays back 5.57 dollars on average, and at 8 dollars even the doubter buys none. In a wilder bag 8 dollars is the right price, and then the program prefers the option to stocks, because an insurance can be worth more than it pays back on average. Which bag is right? Nobody knows, and between these two, too many options is the costlier mistake."
+author: "Ravi Kalia"
+date: "2026-12-16"
+order: 10.6
+categories: [Favorable Games, Finance, Statistics]
+image: "./cover.png"
+tags: [kelly-criterion, breiman, options, insurance, option-pricing, python, r]
+jupyter: favorable-games-blog
+series-dir: ../../series/favorable-games
+bibliography: ../../series/favorable-games/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![Is the Option Worth Its Price? It Depends on the Crashes](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import json
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from matplotlib.ticker import FuncFormatter
+
+from favgames import plot as fp
+from favgames import rbridge
+from favgames.paths import CACHE
+
+fp.setup()
+percent = FuncFormatter(lambda v, _: f"{v:.0%}")
+```
+
+```{python}
+#| include: false
+# The program of Part 10.5: the growth rate of a split, and the best split in steps of 5%.
+def growth_rate(split, outcomes, chances):
+    factor = outcomes @ split  # for every outcome, add up what all your bets bring
+    return chances @ np.log(factor)  # then the log, and then the mean
+
+
+def best_split(outcomes, chances):
+    """Try every split in steps of 5%, and keep the best one."""
+    # of 20 equal parts, s go into stocks, o go into options, and the rest into the savings account
+    splits = [np.array([20 - s - o, s, o]) / 20 for s in range(21) for o in range(21 - s)]
+    return max(splits, key=lambda split: growth_rate(split, outcomes, chances))
+
+R_RULES = """
+# What $1 becomes: one row for every outcome, one column for every bet.
+#                    savings stocks options
+outcomes <- rbind(c(1,       0.75,  0.0),    # the fund ends at $75
+                  c(1,       1.00,  0.0),    # at $100
+                  c(1,       1.25,  2.5))    # at $125
+
+growth_rate <- function(split, outcomes, chances) {
+  factor <- outcomes %*% split    # for every outcome, add up what all your bets bring
+  sum(chances * log(factor))      # then the log, and then the mean
+}
+
+# try every split in steps of 5%, and keep the best one:
+# of 20 equal parts, s go into stocks, o go into options, and the rest into the savings account
+best_split <- function(outcomes, chances) {
+  best <- NULL
+  top <- -Inf
+  for (s in 0:20) for (o in 0:(20 - s)) {
+    split <- c(20 - s - o, s, o) / 20
+    rate <- growth_rate(split, outcomes, chances)
+    if (rate > top) { best <- split; top <- rate }
+  }
+  best
+}
+"""
+```
+
+In the small world of [Part 10.5](../favorable-games-several-bets/) you left the option alone. But that world had three outcomes, and we chose them ourselves. Is a real option worth its price? For a real answer we need real years, and a real price.
+
+::: {.callout-note}
+## What you need from Parts 9 and 10.3 to 10.5
+
+- **The bag.** Every year of the past is a slip of paper in a bag, and every coming year is drawn from it ([Part 9.2](../favorable-games-best-stake/)).
+- **The doubter** doesn't know their edge. So they believe in half of the edge of the past ([Part 9.7](../favorable-games-the-test/)).
+- **The right price** of an option is the price at which it pays back on average what it costs, as long as stocks have no edge ([Part 10.3](../favorable-games-hidden-loan/#magnifying-glass)). It is half of the average move of the fund ([Part 10.4](../favorable-games-how-wild/#the-forecast)).
+- **The insurance.** A real option is the built one with an insurance on top. It helps you in a wild year, and you pay for it in every quiet year ([Part 10.4](../favorable-games-how-wild/#insurance)).
+- **The program.** For every outcome it adds up what all your bets bring, then it takes the log, and then the mean. This is the growth rate. It tries every split in steps of 5% ([Part 10.5](../favorable-games-several-bets/#the-program)).
+
+If you forget a letter, look in the [table of all letters](../../series/favorable-games/letters/).
+:::
+
+## The program of Part 10.5 meets a bag of 8,264 years {#the-bag}
+
+In [Part 9.1](../favorable-games-sp500/) we had 8,516 trading days, and 252 of them make a year. So take any 252 days in a row, and you have a year. Our program finds 8,264 such years, because one begins on nearly every day. We put them all into a bag, with the crash of 2008 and everything else. (These years overlap, so they tell us no more than 33 separate years would.)
+
+On each slip we write what \$1 in stocks became in this year, divided by what \$1 in the savings account became. This takes the interest out of the game. It is as if the savings account paid nothing, as in our small world.
+
+In this bag, stocks have an edge of 9.4% a year, nearly the same as in [Part 9.1](../favorable-games-sp500/). But you don't know your edge. So we let it change. We multiply all the slips by the same number, so that their mean is what you believe in. (If you believe in an edge of 2%, the mean has to be 1.02.) The option has the strike \$100 and costs \$8, as in [Part 10.1](../favorable-games-spy-leaps/).
+
+::: {.panel-tabset}
+### Python
+
+```{python}
+#| code-fold: false
+import pandas as pd
+
+days = pd.read_csv("../../series/favorable-games/cache/sp500-days.csv.gz")
+path = ((1 + days.bill + days.extra) / (1 + days.bill)).cumprod()  # $1 in stocks, divided by $1 in savings
+years = (path / path.shift(252)).dropna().to_numpy()  # each day's value, divided by the one 252 days before
+chances = np.full(len(years), 1 / len(years))  # every slip has the same chance
+
+print("edge   $1 in options   savings   stocks   options")
+for edge in (0, 0.02, 0.03, 0.047, 0.06, 0.094, 0.12):
+    stocks = years / years.mean() * (1 + edge)  # the real years, with the edge that you believe in
+    options = np.maximum(stocks - 1, 0) / 0.08  # strike $100, price $8
+    outcomes = np.column_stack([np.ones(len(years)), stocks, options])
+    split = best_split(outcomes, chances)
+    print("{:4.1f}% {:13.2f} {:10.0f}% {:7.0f}% {:8.0f}%".format(100 * edge, options.mean(), *(100 * split)))
+```
+
+### R
+
+```{python}
+#| echo: false
+#| output: asis
+r_years = rbridge.show("""
+days <- read.csv("cache/sp500-days.csv.gz")
+path <- cumprod((1 + days$bill + days$extra) / (1 + days$bill))    # $1 in stocks, divided by $1 in savings
+n <- length(path)
+years <- path[253:n] / path[1:(n - 252)]                           # each day's value, divided by the one 252 days before
+chances <- rep(1 / length(years), length(years))                   # every slip has the same chance
+
+cat("edge   $1 in options   savings   stocks   options\\n")
+for (edge in c(0, 0.02, 0.03, 0.047, 0.06, 0.094, 0.12)) {
+  stocks <- years / mean(years) * (1 + edge)     # the real years, with the edge that you believe in
+  options <- pmax(stocks - 1, 0) / 0.08          # strike $100, price $8
+  split <- best_split(cbind(1, stocks, options), chances)
+  cat(sprintf("%4.1f%% %13.2f %10.0f%% %7.0f%% %8.0f%%\\n", 100 * edge, mean(options),
+              100 * split[1], 100 * split[2], 100 * split[3]))
+}
+""", earlier=R_RULES)
+```
+:::
+
+```{python}
+#| include: false
+# Both tabs print the same eight lines.
+real = ["edge   $1 in options   savings   stocks   options"]
+for edge in (0, 0.02, 0.03, 0.047, 0.06, 0.094, 0.12):
+    stocks = years / years.mean() * (1 + edge)
+    options = np.maximum(stocks - 1, 0) / 0.08
+    split = best_split(np.column_stack([np.ones(len(years)), stocks, options]), chances)
+    real.append("{:4.1f}% {:13.2f} {:10.0f}% {:7.0f}% {:8.0f}%".format(100 * edge, options.mean(), *(100 * split)))
+assert r_years.strip("\n").splitlines() == real, r_years
+```
+
+## In these years the option is worth \$5.57, and at \$8 the doubter buys none {#too-dear}
+
+Look at the last three columns first. As your edge gets larger, your money moves from the savings account into stocks. At 3% all of it is there. In our small world the options came in as soon as you wanted more stocks than you could pay for. Here they come in only at 6%. Why so late?
+
+Because they cost too much. Look at the column "\$1 in options". It says what a dollar in options becomes on average. In the first row stocks have no edge, and you get back only about 70 cents for your dollar. So the option that costs \$8 pays back only \$5.57 on average. This is its right price in our bag.
+
+You can check it with the rule of [Part 10.4](../favorable-games-how-wild/#the-forecast): the right price is half of the average move. Without an edge, the years of our bag move the fund by \$11.13 on average, and half of that is \$5.57. But \$8 pays for a move of \$16. So a price is not a pure forecast. The Market is afraid of wilder years than the ones in our bag, and it makes you pay for its fear.^[Others have found the same, with other methods: the prices of options expect wilder times than those that come [@carr2009].]
+
+Then why not change sides, and sell the option? In years like the ones of our bag you would have the edge. But then you bet that no deeper crash ever comes. The seller keeps the price and loses half of the move. So if the fund falls to \$35, you lose $65/2 - 8 = 24.50$ dollars on an option that you sold for \$8.
+
+Now look at the row with 4.7%. This is the doubter. For them \$1 in options becomes \$1.10 on average, and \$1 in stocks only \$1.047. And still the program buys no options. Why? Move 5 cents of every dollar from stocks to options. On average this brings you only a quarter of a cent more. But in 31% of the years these 5 cents are gone. In logs that is a bad deal: your growth rate falls from 0.034 to 0.029.
+
+Now change only the price. Let the option cost \$5.57, and ask the program again, with the same bag and the same edge. Now it puts 30% into options, and it leaves the other 70% in the savings account. So in these years it was only the price that spoke against the option.
+
+## In wilder years, \$8 is the right price {#wilder-years}
+
+But perhaps the Market is right to be afraid. Our bag begins in 1993, and stocks have seen worse years than the ones in it. From June 1931 to June 1932, American stocks lost more than 60% of their value [@shiller2023].
+
+So we fill a second bag. We stretch every year of the old one: the good years get better, and the bad ones worse, until the average move is \$16.^[We take the log of every slip of the old bag, and move it 1.47 times as far from the average log as it was. Then we multiply all the slips by one number, so that their mean is what it was before.] Then \$8 is the right price. This is the *wilder bag*. In the old bag the worst year takes half of your stocks. In the wilder bag it takes 65% of them.
+
+Now ask the program once more. @tbl-price puts its three answers below one another. Your edge is 4.7% in every row.
+
+| The bag | The right price | The option costs | Savings | Stocks | Options |
+|:-----|:-:|:-:|:-:|:-:|:-:|
+| The old bag | \$5.57 | \$8 | 0% | 100% | 0% |
+| The old bag | \$5.57 | \$5.57 | 70% | 0% | 30% |
+| The wilder bag | \$8 | \$8 | 80% | 0% | 20% |
+
+: The best split for an edge of 4.7%. {#tbl-price}
+
+In the first row the option costs much more than its right price, and the program doesn't touch it. In the other two rows the price is right. There the program takes the option, and it leaves the stocks alone!
+
+**Don't ask whether an option is cheap. Work out its right price for the years that you expect, with the edge taken out, and compare that with what it costs.**
+
+## An insurance can be worth more than it pays back on average {#worth-more}
+
+One thing is still strange. At its right price, an option has no edge of its own. It only magnifies the edge of the stocks. And in [the small world of Part 10.5](../favorable-games-several-bets/#tbl-same) that was the worse deal. Why does the program like it better than stocks now?
+
+We compare two bets again that bring nearly the same on average, but this time with the years of the wilder bag. In the first one you put all your \$100 into stocks, and with the edge of 4.7% they bring you \$4.70. In the second one you buy options. In this bag \$1 in options becomes \$1.397 on average. So \$12 in options are enough: they bring you $12 \times 0.397 = 4.76$ dollars. The other \$88 stay in the savings account.
+
+| | \$100 in stocks | \$12 in options and \$88 in savings |
+|:------|:-:|:-:|
+| In the worst year you have | \$35 | \$88 |
+| If the fund ends where it began, you have | \$100 | \$88 |
+| **On average you have** | **\$104.70** | **\$104.76** |
+| **Growth rate** | **0.020** | **0.030** |
+
+: Two bets that bring nearly the same on average, with the years of the wilder bag. {#tbl-crash}
+
+In the small world the stocks were the better bet. Here it is the option, by 0.010 a year. Where does this lead come from? The growth rate is a mean of logs, so we can add up the bad years and the other years separately.
+
+- **The bad years.** In the small world stocks never lost more than 25%. In this bag they lose more than that in 11 years out of 100. These years bring the option a lead of 0.041.
+- **All the other years.** Most of them are quiet, and then you pay for the insurance. In these years together the option falls 0.031 behind.
+
+So 11 bad years outweigh 89 others. A deep loss counts that much in logs: in the worst year you have \$88 and not \$35, and for this one year that is a lead of $\log(88/35) = 0.92$.
+
+The insurance of your house works in the same way. On average you get back less than you pay. You buy it for the one year in which the house burns down.
+
+**An insurance can be worth more than it pays back on average, if it saves you from a rare but very deep loss.**
+
+## Between these two bags, too many options is the costlier mistake {#costlier-mistake}
+
+Which of the two bags is the right one? The past speaks for the old bag, because its years have really happened. But nobody can be sure. A year like the one after June 1931 is so rare that 34 years can't tell you how often it comes.
+
+So let us see what a mistake costs. The option costs \$8, and your edge is 4.7%. @tbl-mistake has the growth rates of three splits in both bags. They are measured against the savings account, so 0 means: as good as the savings account.
+
+| Your split | If the years stay as they were | If the years get wilder |
+|:-----|:-:|:-:|
+| 100% in stocks | **+0.034** | +0.020 |
+| 95% in stocks, 5% in options | +0.029 | +0.024 |
+| 20% in options, 80% in savings | −0.004 | **+0.035** |
+
+: Three splits and two bags: the growth rate per year. The best split of each bag is bold. {#tbl-mistake}
+
+If you buy only stocks, and the years get wilder, you get 0.020 a year and not 0.035. This mistake costs you 0.015. If you put 20% into options, and the years stay as they were, you get −0.004 and not +0.034. This mistake costs you 0.038, more than twice as much. After 34 years, as long as our data, it has left the gambler in the middle 28 cents for every dollar of the best split. With the other mistake it is 59 cents. (It turns round only if the years get much wilder still. From an average move of about \$18 on, too few options is the costlier mistake.)
+
+The split with 5% in options is never the best one. But whichever of the two bags is the right one, it costs you less than either of these mistakes. So a few options do little harm, and many options can do a lot.
+
+**At a price like \$8, if you know neither your edge nor how deep the crashes will be, buy no options, or very few.**
+
+In the lab you choose how wild the years are, from the old bag at ×1.00 to the wilder bag at ×1.47 and beyond. Your edge stays 4.7%, and the option costs \$8.
+
+```{ojs}
+//| echo: false
+import {nLab} from "../../series/favorable-games/widgets/nlab.js"
+```
+
+```{ojs}
+//| echo: false
+nLab("10.6")
+```
+
+Try three things. Each step starts with what to do, in bold.
+
+1. **Start at 10 years, with the years as they were, ×1.00.** The right price is \$5.57. The gambler in the middle with 100% in stocks holds ×1.40, the one with 20% in options ×0.959, and the chance that stocks are ahead is 0.83.
+2. **Slide to 34 years, and make the years wilder, ×1.47.** The right price is \$7.99, nearly the \$8 that the option costs. Now the gambler in the middle with options holds ×3.32 and the one with stocks ×1.99. But the chance that stocks are ahead is still 0.30.
+3. **Set the wildness to ×1.33.** The right price is \$7.28, a little less than the \$8 that you pay. Now the two gamblers in the middle hold nearly the same, ×2.31 with stocks and ×2.28 with options.
+
+::: {#long-run .callout-note collapse="true"}
+## The long run: what a mistake costs after $n$ years, and when it shows
+
+This box has the letters and the numbers behind the two mistakes. You can read on without it.
+
+**Who decides what.** You decide the split $\vec\lambda$: the shares $\lambda_1$, $\lambda_2$ and $\lambda_3$ in savings, stocks and options. Your edge of 4.7% and the price of \$8 are given. The bag is given too, but you don't know which one it is, the old bag or the wilder one. Chance decides which slips come out. A slip says what \$1 in stocks became in its year, $D_{\text{stocks}}$, and what \$1 in options became, $D_{\text{option}}$, both counted against the savings account. So your factor in a year, the number by which it multiplies your money, is a function of the year's slip,
+
+$$
+V = \lambda_1 + \lambda_2\, D_{\text{stocks}} + \lambda_3\, D_{\text{option}} .
+$$
+
+Number the years, and multiply. Your multiple $Z_n = V_1 \, V_2 \cdots V_n$, which is what every dollar at the start has become after $n$ years, is a function of the $n$ slips. The gambler in the middle holds $e^{n\mu(\vec\lambda; \vec p, o)}$, with the growth rates of @tbl-mistake. The bag gives the chances $\vec p$ and the payouts $o$, as on [Part 10.5](../favorable-games-several-bets/).
+
+**A mistake costs a share of your money that grows with $n$.** Let $\vec\lambda^*$ be the best split for the bag, and $\vec\lambda$ another one. For every dollar of the gambler in the middle with $\vec\lambda^*$, the gambler in the middle with $\vec\lambda$ holds
+
+$$
+\frac{e^{n\mu(\vec\lambda; \vec p, o)}}{e^{n\mu(\vec\lambda^*; \vec p, o)}} = e^{-n\,[\mu(\vec\lambda^*; \vec p, o) - \mu(\vec\lambda; \vec p, o)]} .
+$$
+
+The difference in the bracket is what the mistake costs in @tbl-mistake, and it doesn't change with $n$. So this share shrinks toward 0: in the long run a mistake costs nearly all of your money, compared with the best split.
+
+**When does the mistake show?** Write $V^*$ for your factor with the best split. In logs, the best split's money over yours is the sum $\log(V_1^*/V_1) + \cdots + \log(V_n^*/V_n)$. Every term is drawn from the bag, and it is $\mu(\vec\lambda^*; \vec p, o) - \mu(\vec\lambda; \vec p, o)$ on average, give or take some standard deviation $\sigma$. So by [Part 1.4](../favorable-games-growth-beats-luck/), the sum grows like $n$, and its give-or-take only like $\sqrt{n}$. The chance that the best split is ahead goes to 1, and the bell curve gives it, as in [the box of Part 9.1](../favorable-games-sp500/#long-run).
+
+| Over $n$ years from the bag | In letters | 10 years | 34 years | 100 years | 1,000 years | As $n$ grows |
+|:--------------------|:----------------------:|:------:|:------:|:------:|:------:|:--------|
+| **If the years stay as they were:** what 20% in options holds, for every \$1 of 100% in stocks | $\exp\bigl(-n\,[\mu(\vec\lambda^*; \vec p, o)$ ${} - \mu(\vec\lambda; \vec p, o)]\bigr)$ | \$0.68 | \$0.28 | \$0.023 | $\$3.7 \times 10^{-17}$ | goes to 0 |
+| the chance that 100% in stocks is ahead | $P\bigl(\sum_{k=1}^{n} \log \tfrac{V_k^*}{V_k} > 0\bigr)$ | 0.83 | 0.96 | 0.9988 | $1 - 3.9 \times 10^{-22}$ | goes to 1 |
+| **If the years get wilder:** what 100% in stocks holds, for every \$1 of 20% in options | $\exp\bigl(-n\,[\mu(\vec\lambda^*; \vec p, o)$ ${} - \mu(\vec\lambda; \vec p, o)]\bigr)$ | \$0.86 | \$0.59 | \$0.21 | $\$2.0 \times 10^{-7}$ | goes to 0 |
+| the chance that 20% in options is ahead | $P\bigl(\sum_{k=1}^{n} \log \tfrac{V_k^*}{V_k} > 0\bigr)$ | 0.61 | 0.70 | 0.82 | 0.9978 | goes to 1 |
+
+: The two mistakes of @tbl-mistake, with every year drawn from the bag, an edge of 4.7% and the option at \$8. In the old bag the best split, 100% in stocks, gains 0.0378 a year on 20% in options, give or take 0.125. In the wilder bag the best split, 20% in options, gains 0.0154 a year on 100% in stocks, give or take 0.171. The chances come from the bell curve. {#tbl-n}
+
+Both mistakes cost more and more as the years go on. But they don't show at the same speed. Too many options in years like the old ones costs 0.038 a year, give or take 0.125. After 34 years, as long as our data, 96 gamblers in 100 would see stocks ahead. Too few options in wilder years costs 0.015 a year, give or take 0.171. After 34 years only 70 in 100 would see the options ahead, and after 100 years still only 82. So the costlier mistake is also the one that you would notice first.
+
+The split with 5% in options falls behind too, in both bags, but slowly. It gives up 0.0045 a year in the old bag and 0.0116 in the wilder one. So after 34 years its gambler in the middle holds 86% of the best split's money in the old bag, and about two thirds in the wilder one.
+:::
+
+## Part 10.6 in three sentences
+
+1. In a bag of 8,264 years cut from 34 real ones, with the edge taken out, the option pays back \$5.57 on average, so at \$8 it costs far more than its right price, and even the doubter, with an edge of 4.7%, buys none.
+2. In a wilder bag, where \$8 is the right price, the program prefers the option to stocks, because it saves you from the rare deep loss: an insurance can be worth more than it pays back on average.
+3. Nobody knows which bag is right, and between these two, too many options is the costlier mistake. So at a price like \$8, if you don't know your edge either, buy no options, or very few.
+
+::: {.callout-tip}
+## Try it yourself: price, worth, and mistakes over the years
+
+1. In January 2017 our option cost \$6.04 for a fund of \$100. What move did this price pay for? Compare it with the average moves of the two bags. Was the Market much more afraid than the old bag?
+2. You own \$400,000, and \$300,000 of it is your house. In any year it burns down with a chance of 1 in 500. An insurance costs \$1,000 a year and pays \$300,000 if it burns. On average, what does the insurance pay back each year? Work out your growth rate with it and without it.
+3. A classmate puts 5% into options and 95% into stocks. Use @tbl-mistake: how much growth do they give up against the best split if the years stay as they were, and how much if they get wilder? Compare this with the two mistakes of the page.
+4. A classmate looks at the row with 4.7% in the output: "A dollar in options becomes \$1.10 on average, and a dollar in stocks only \$1.047. So the options are the better bet." What do you answer?
+5. If the years stay as they were, after how many years does the gambler in the middle with 20% in options hold only half of what the one with 100% in stocks holds? And the one with 5% in options? (Without rounding, the two lose 0.0378 and 0.0045 a year against the stocks.)
+:::
+
+::: {.callout-note collapse="true"}
+## Answers
+
+1. The move is twice the price, \$12.08. The old bag moves the fund by \$11.13 on average, and the wilder one by \$16. So the Market was only a little more afraid than the old bag, and the option cost about 8% more than its right price there. At \$6.04 the program does buy some: with the old bag and an edge of 4.7% it puts 25% into options, 25% into stocks, and 50% into the savings account.
+2. On average the insurance pays back $300{,}000/500 = 600$ dollars a year, less than the \$1,000 it costs. Without it, you have \$100,000 left in the year of the fire, a factor of 0.25, so your growth rate is $0.002 \log 0.25 = -0.0028$ a year. With it, you have \$399,000 whatever happens, so your growth rate is $\log(399{,}000/400{,}000) = -0.0025$. The insurance wins, because it saves you from the deep loss.
+3. If the years stay as they were, they get 0.029 and not 0.034, so they give up 0.005. If they get wilder, they get 0.024 and not 0.035, so they give up about 0.012. (The table rounds. Without rounding, the two losses are 0.0045 and 0.0116.) The two mistakes of the page cost 0.015 and 0.038. So 5% in options is never the best split, but its worst case costs the least of the three.
+4. "On average, yes. But the growth rate is the mean of the log. In 31% of the years the option pays nothing, and the log punishes that. Move 5 cents of every dollar from stocks to options, and your growth rate falls from 0.034 to 0.029."
+5. Half means $e^{-n \times 0.0378} = 0.5$, so $n = \log 2 / 0.0378 = 0.693/0.0378 = 18.3$. After 19 years the gambler in the middle with 20% in options holds less than half. With 5% in options the loss is 0.0045 a year, so $n = 0.693/0.0045 = 154$ years. The smaller mistake takes more than eight times as long to cost the same share.
+:::
+
+Next comes [Part 10.7](../favorable-games-options-test/). Four gamblers now play 18 real years with the real prices of the options.
+
+{{< series-nav bottom >}}
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| include: false
+# Cover: the growth rates of @tbl-mistake. Three splits in two bags; the best split of each bag is the darker bar.
+splits = ["100% in stocks", "95% in stocks,\n5% in options", "20% in options,\n80% in savings"]
+stay, wild = np.array([0.034, 0.029, -0.004]), np.array([0.020, 0.024, 0.035])
+fig, ax = plt.subplots(figsize=(1200 / 140, 630 / 140))
+y = np.arange(3)
+ax.barh(y - 0.19, stay, height=0.36, color=fp.AMBER, label="if the years stay as they were")
+ax.barh(y + 0.19, wild, height=0.36, color=fp.PURPLE, label="if the years get wilder")
+for k in range(3):
+    for dy, value, colour in ((-0.19, stay[k], fp.AMBER), (0.19, wild[k], fp.PURPLE)):
+        ax.text(value + (0.0012 if value >= 0 else -0.0012), y[k] + dy, f"{value:+.3f}".replace("-", "−"),
+                ha="left" if value >= 0 else "right", va="center", color=colour, fontsize=12)
+ax.axvline(0, color=fp.INK, lw=1)
+ax.set_yticks(y, splits, fontsize=12)
+ax.invert_yaxis()
+ax.set_xlim(-0.012, 0.045)
+ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:+.2f}".replace("-", "−").replace("+0.00", "0")))
+ax.set_xlabel("growth rate per year, measured against the savings account", fontsize=11)
+ax.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=2, fontsize=12)
+fig.suptitle("Between these two bags, too many options is the costlier mistake", fontsize=15, fontweight="bold")
+fig.tight_layout()
+fp.save_cover(fig, ".")
+```

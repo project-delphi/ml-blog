@@ -1,0 +1,547 @@
+---
+title: "Variable Encoding, Part 7: Encoding the Answer: A Number"
+subtitle: "House prices written as raw dollars, standardised, logged and smeared, and what each does to training, to the size of the errors and to what a prediction means"
+description: "Ames house prices written four ways, three models, five seeds. Raw dollars stall a network trained with Adam, standardising fixes the training without changing the model, and logging changes the model: errors become percentages and predictions become medians."
+author: "Ravi Kalia"
+date: "2026-12-13"
+order: 7
+categories: [Variable Encoding, Machine Learning, Statistics]
+image: "./cover.png"
+tags: [regression, target-transformation, log-transform, standardisation, smearing, adam, house-prices, ames, scikit-learn, pytorch, keras, r, tidymodels]
+jupyter: variable-encoding-blog
+series-dir: ../../series/variable-encoding
+bibliography: ../../series/variable-encoding/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+  - widgets.js
+  - widget-data/data.js
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![Encoding the Answer: A Number](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import os
+
+os.environ.setdefault("KERAS_BACKEND", "tensorflow")
+os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
+
+import warnings
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+import vencoding as ve
+from vencoding import report as R
+from vencoding import train as T
+from vencoding.runs.regression import ENCODINGS, LOGGED, PLAIN, TRAINED, Target
+from vencoding.runs.widgets import price_bands
+
+ve.plot.setup()
+ames = ve.data.ames()
+price = ames.SalePrice.to_numpy(float)
+NAMES = R.labels("regression")
+# Part 4 coloured "log" teal; here it sits next to green, so it gets amber.
+COLOURS = {**R.COLOURS, "log": ve.plot.AMBER}
+scores = R.load("regression_scores")
+curves = R.load("regression_curves")
+preds = R.load("regression_preds")
+NETS = ["linear", "mlp"]
+MODELS = ["linear", "mlp", "gbdt"]
+edges, BANDS = price_bands(price)
+preds["band"] = np.clip(np.searchsorted(edges, preds.price, side="right") - 1, 0, 4)
+preds["ape"] = (preds.pred - preds.price).abs() / preds.price
+band_err = preds.groupby(["model", "encoding", "seed", "band"]).ape.mean()
+
+
+def m(model, enc, col):
+    return R.mean_of(scores, model, enc, col)
+
+
+def usd(v):
+    return f"${v:,.0f}" if v >= 0 else f"−${-v:,.0f}"
+
+
+def pct(v, d=0):
+    return f"{100 * v:.{d}f}%"
+
+
+def per_seed(model, col):
+    return scores[scores.model == model].pivot(index="seed", columns="encoding", values=col)
+
+
+def band(model, enc, b):
+    return float(band_err.loc[model, enc].groupby("band").mean().loc[b])
+
+
+def at(model, enc, epoch, col="val_rmse"):
+    d = curves[(curves.model == model) & (curves.encoding == enc) & (curves.epoch == epoch)]
+    return float(d[col].mean())
+
+
+# Claims the prose makes, checked against the cache.
+assert per_seed("linear", "within_10").raw.max() == 0  # raw dollars never get within 10%
+assert per_seed("linear", "best_epoch").raw.min() == 200  # still improving at the end
+assert per_seed("mlp", "best_epoch").raw.min() >= 199
+_r, _w = per_seed("linear", "rmse"), per_seed("linear", "within_10")
+assert (_r.log_standard < _r.standard).all() and (_w.log_standard > _w.standard).all()
+_b = band_err.loc["linear"].unstack("band")[0].unstack("encoding")
+assert (_b.log_standard < _b.standard).all()  # the cheapest fifth, every seed
+_g = per_seed("gbdt", "rmse")
+GB_GAP = float((_g.raw - _g.standard).abs().max())
+assert GB_GAP < 15 and (_g.log - _g.log_standard).abs().max() < 2
+assert (per_seed("gbdt", "best_epoch").raw == per_seed("gbdt", "best_epoch").standard).all()
+for _m in ["linear", "gbdt"]:
+    assert (per_seed(_m, "bias").log_standard < 0).all()  # log models under-predict on average
+_bias = per_seed("linear", "bias")
+assert (_bias.smeared.abs() < _bias.log_standard.abs()).all()  # smearing shrinks the bias
+for _m in ["mlp", "gbdt"]:  # smeared with validation residuals
+    _bm = per_seed(_m, "bias")
+    assert (per_seed(_m, "smear").smeared >= 1).all()
+    assert abs(_bm.smeared.mean()) < abs(_bm.log_standard.mean())  # closer to zero on average
+    assert not (_bm.smeared.abs() < _bm.log_standard.abs()).all()  # but not on every seed
+NEG = preds[(preds.model == "linear") & (preds.encoding == "standard") & (preds.pred < 0)]
+assert len(NEG) > 0 and (preds[preds.encoding.str.startswith("log") | (preds.encoding == "smeared")].pred > 0).all()
+MLP_LOG_PEAK = curves[(curves.model == "mlp") & (curves.encoding == "log")].groupby("epoch").val_rmse.mean()
+PEAK_EPOCH = int(MLP_LOG_PEAK.loc[1:20].idxmax())
+assert MLP_LOG_PEAK.loc[PEAK_EPOCH] > 400_000  # off the top of fig-curves
+assert MLP_LOG_PEAK.loc[8] > MLP_LOG_PEAK.loc[0]  # still worse than where it started
+```
+
+Parts 5 and 6 wrote answers that were labels. This part's answer is a quantity, the price a house sold for, and a quantity looks as if it needs no encoding at all: a model outputs a number, the answer is a number, so train one on the other.
+
+That works for some models and fails for others, and the reasons are different. Some models can't get to a number as large as a house price in a sensible time. Others get there, but spend all their effort on the expensive houses. And the most common fix, taking the log, quietly changes what the model predicts. This part writes the price four ways and follows each of those three effects through training, the scores and the predictions.
+
+## Prices are large, and a few are very large
+
+The data is the Ames house prices [@decock2011]: `{python} f"{len(ames):,}"` houses sold in Ames, Iowa, between 2006 and 2010, with the sale price and a few dozen facts about each house. The models here read sixteen of them: seven categories (neighbourhood, exterior, zoning, building type, style, kitchen quality, central air), one-hot, and nine numbers (living area and lot area logged, as Part 4 recommends; year built, year remodelled, overall quality and condition, rooms, fireplaces, garage spaces), standardised. Only the answer changes from run to run.
+
+```{python}
+#| label: fig-look
+#| fig-cap: "Sale prices of all 1,460 houses, in dollars (left) and as the log of the dollars (right). The dashed line is the mean; the solid line is the median."
+fig, axes = plt.subplots(1, 2, figsize=(10, 3.4))
+for ax, v, xlab in [(axes[0], price / 1000, "sale price, $ thousands"), (axes[1], np.log(price), "log of the sale price")]:
+    ax.hist(v, bins=50, color=ve.plot.BLUE, alpha=0.8)
+    ax.axvline(v.mean(), color=ve.plot.INK, ls="--", lw=1.2)
+    ax.axvline(np.median(v), color=ve.plot.INK, lw=1.2)
+    ax.set_xlabel(xlab)
+    ax.set_yticks([])
+fig.tight_layout()
+plt.show()
+```
+
+The middle house sold for `{python} usd(np.median(price))`, but the mean is `{python} usd(price.mean())`, pulled up by a long tail that reaches `{python} usd(price.max())`. On a log scale the tail folds in and the shape is close to symmetric: the skewness, a measure of lopsidedness that is 0 for a symmetric shape, drops from `{python} f"{pd.Series(price).skew():.2f}"` to `{python} f"{pd.Series(np.log(price)).skew():.2f}"`.
+
+## Four ways to write a price
+
+```{python}
+#| label: tbl-house
+#| tbl-cap: "A $250,000 house's answer as each encoding hands it to the model, using one training split's mean and standard deviation."
+tr0, va0, te0 = T.split(len(ames), pd.qcut(price, 5, labels=False), 0)
+house = np.array([250_000.0])
+rows = {}
+for enc in TRAINED:
+    t = Target(enc).fit(price[tr0])
+    rows[NAMES[enc]] = [f"{t.encode(house)[0]:,.3f}" if enc != "raw" else "250,000"]
+R.md(pd.DataFrame(rows, index=["the answer the model is trained on"]).T)
+```
+
+- **Raw dollars** hand the model the price as it is.
+- **Standardised dollars** subtract the training houses' mean price and divide by their standard deviation, so a typical answer is between −2 and 2. Predictions are turned back into dollars by undoing both steps.
+- **Log dollars** take the natural log, so every answer is between about 10.5 and 13.5, and a prediction is turned back with `exp`. A difference of 0.1 in log price is about a 10% difference in dollars, whatever the price.
+- **Log, standardised** takes the log, then standardises it.
+
+All four are fitted with squared error on the encoded answer. One more row in the results is not trained separately: **smeared** is the log-standardised model with a correction applied after training, which a later section explains.
+
+Each encoding was used to train three models on five seeds: a linear regression and an MLP (hidden layers of 64 and 32) in PyTorch, trained with Adam for 200 epochs, and gradient-boosted trees (`HistGradientBoostingRegressor`, 200 rounds). Each run is scored at the epoch or round where its validation error, in dollars, was lowest, so a run that finishes learning early isn't then marked down for overfitting in the epochs it didn't need.
+
+## A raw price is too far away for Adam
+
+```{python}
+#| label: fig-curves
+#| fig-cap: "Root mean squared error in dollars on the validation rows after each epoch, on a log scale; mean over five seeds, bands from the lowest to the highest seed."
+fig, axes = plt.subplots(1, 2, figsize=(10, 3.8), sharey=True)
+for ax, model in zip(axes, NETS):
+    for enc in TRAINED:
+        x, mean, lo, hi = R.curve_band(curves, model, enc, "val_rmse")
+        ax.plot(x, mean, color=COLOURS[enc], lw=2, label=NAMES[enc])
+        ax.fill_between(x, lo, hi, color=COLOURS[enc], alpha=0.12, lw=0)
+    ax.set_yscale("log")
+    ax.set_ylim(18_000, 400_000)
+    ax.set_yticks([20_000, 50_000, 100_000, 200_000, 400_000])
+    ax.yaxis.set_minor_formatter(plt.NullFormatter())
+    ax.set_title(R.LABELS[model], fontsize=11, loc="left")
+    ax.set_xlabel("epoch")
+axes[0].yaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"${v / 1000:,.0f}k"))
+axes[0].set_ylabel("validation RMSE")
+handles, labels = axes[0].get_legend_handles_labels()
+fig.legend(handles, labels, loc="lower center", ncol=4, frameon=False)
+fig.tight_layout(rect=(0, 0.08, 1, 1))
+plt.show()
+```
+
+- **The linear regression on raw dollars never gets anywhere.** A fresh model outputs numbers near 0, and after 200 epochs its predictions average `{python} usd(preds[(preds.model == 'linear') & (preds.encoding == 'raw')].pred.mean())` for houses that sold for about `{python} usd(price.mean())`. Not one test house is predicted within 10%, on any seed.
+- **The reason is how Adam takes steps** [@kingma2015]. Adam divides each gradient by a running measure of its own size, so each weight moves by about the learning rate, 0.01, per step, however large the error is. That is what makes Adam work without tuning on most problems. Here there are `{python} int(np.ceil(len(T.split(len(ames), pd.qcut(price, 5, labels=False), 0)[0]) / 64))` batches an epoch, so 200 epochs is under three thousand steps, and the weights can move a few dozen units at most when the answer is in the hundreds of thousands.
+- **The MLP on raw dollars gets there slowly.** Its layers multiply, so its output can grow faster than any one weight, but its best epoch was the last or the one before on every seed: it was still improving when training stopped.
+- **Log dollars start closer, but not close.** The answer is around 12, not 0. The linear model reaches its best after about `{python} f"{m('linear', 'log', 'best_epoch'):.0f}"` epochs. The MLP overshoots on the way: averaged over the seeds, its error jumps to $`{python} f"{MLP_LOG_PEAK.loc[PEAK_EPOCH] / 1e6:.1f}"` million at epoch `{python} PEAK_EPOCH`, off the top of the chart, and is still `{python} usd(at('mlp', 'log', 8))` at epoch 8, worse than where it started, because a log that overshoots by 1 is a price nearly three times too high.
+- **Standardised answers start within a step of the truth.** Both standardised encodings bring the error down within a few epochs.
+
+None of this is about the model. A linear regression solved directly, the way `lm` in R and `LinearRegression` in scikit-learn solve it, gives exactly the same predictions in dollars whether the price is standardised or not (the toolkit tabs below check it). Standardising the answer only helps the training get to the solution. Taking the log is different: it changes which solution is best, and that's what the next two sections are about.
+
+## Logs trade dollars for percentages
+
+```{python}
+#| include: false
+def table(model):
+    rows = []
+    for enc in ENCODINGS:
+        s = scores[(scores.model == model) & (scores.encoding == enc)]
+        rows.append({
+            "price written as": NAMES[enc],
+            "RMSE": f"{usd(s.rmse.mean())} ({usd(s.rmse.min())}–{usd(s.rmse.max())})",
+            "within 10%": f"{pct(s.within_10.mean())} ({pct(s.within_10.min())}–{pct(s.within_10.max())})",
+            "MAE": usd(s.mae.mean()),
+            "bias": usd(s.bias.mean()),
+            "R²": f"{s.r2.mean():.3f}",
+        })
+    return R.md(pd.DataFrame(rows).set_index("price written as"))
+```
+
+Scores on the test rows, mean over five seeds, with the lowest and highest seed in brackets. RMSE is the square root of the mean squared error, so large misses count heavily. "Within 10%" is the share of houses predicted within 10% of their sale price, MAE is the mean absolute error in dollars, and bias is the average of predicted minus actual price: negative means the model under-predicts on average.
+
+::: {.panel-tabset}
+### Linear regression
+
+```{python}
+table("linear")
+```
+
+### MLP
+
+```{python}
+table("mlp")
+```
+
+### Boosted trees
+
+```{python}
+table("gbdt")
+```
+:::
+
+For the linear regression, the log answer wins on everything except bias: RMSE falls from `{python} usd(m('linear', 'standard', 'rmse'))` with standardised dollars to `{python} usd(m('linear', 'log_standard', 'rmse'))`, and the share within 10% rises from `{python} pct(m('linear', 'standard', 'within_10'))` to `{python} pct(m('linear', 'log_standard', 'within_10'))`, on every seed. The reason is in what squared error counts:
+
+```{python}
+#| label: fig-bands
+#| fig-cap: "Mean error as a share of the sale price, in each fifth of the price range, on the test rows; mean over five seeds, whiskers from the lowest to the highest seed."
+fig, axes = plt.subplots(1, 2, figsize=(10, 3.6), sharey=True)
+width = 0.38
+for ax, model in zip(axes, NETS):
+    for k, enc in enumerate(["standard", "log_standard"]):
+        d = band_err.loc[model, enc].unstack("band")
+        x = np.arange(5) + (k - 0.5) * width
+        ax.bar(x, 100 * d.mean(), width, color=COLOURS[enc], label=NAMES[enc])
+        ax.vlines(x, 100 * d.min(), 100 * d.max(), color=ve.plot.INK, lw=1)
+    ax.set_xticks(np.arange(5), [b.replace("$", r"\$") for b in BANDS], fontsize=8.5)
+    ax.set_title(R.LABELS[model], fontsize=11, loc="left")
+    ax.set_xlabel("sale price, cheapest fifth to dearest")
+axes[0].set_ylabel("mean error, % of the price")
+axes[0].legend(frameon=False, loc="upper right")
+fig.tight_layout()
+plt.show()
+```
+
+- **Squared error in dollars cares most about the expensive houses.** A $20,000 miss costs the same whether the house sold for $100,000 or $400,000, so the fit is pulled towards getting the big prices right in dollars, and the cheap houses are left with large errors in proportion. The standardised linear model misses the cheapest fifth of houses by `{python} pct(band('linear', 'standard', 0))` on average.
+- **Squared error in logs counts percentages.** A 10% miss costs about the same at any price, so the cheap houses get their share of the fit: the log model misses the cheapest fifth by `{python} pct(band('linear', 'log_standard', 0))`, lower on every seed.
+- **Dollars can go negative; logs can't.** A straight line in dollars predicted a negative price for `{python} len(NEG)` test houses across the five seeds, the lowest `{python} usd(NEG.pred.min())`. Undoing a log with `exp` can only give a positive number.
+
+The MLP narrows the gap (`{python} pct(m('mlp', 'standard', 'within_10'))` within 10% with standardised dollars, `{python} pct(m('mlp', 'log_standard', 'within_10'))` with the standardised log), since its hidden layers can learn some of the curve the log puts in for it. The standardised MLPs reached their best epoch after `{python} f"{m('mlp', 'standard', 'best_epoch'):.0f}"` and `{python} f"{m('mlp', 'log_standard', 'best_epoch'):.0f}"` epochs on average and overfit after that, which is why each run is scored at its best epoch.
+
+### Trees ignore rescaling, and barely notice the log
+
+Boosted trees give the same predictions for raw and standardised dollars: on every seed their RMSE differs by less than `{python} usd(GB_GAP + 1)` and they stop at the same round. A tree only splits the houses into groups and predicts each group's average, and boosting adds those averages up; shifting and scaling every price the same way shifts and scales every average with it, and leaves the best splits where they were. The log changes which splits look best, so it changes the trees a little, but not consistently: RMSE `{python} usd(m('gbdt', 'raw', 'rmse'))` in dollars against `{python} usd(m('gbdt', 'log_standard', 'rmse'))` in logs, and `{python} pct(m('gbdt', 'raw', 'within_10'))` against `{python} pct(m('gbdt', 'log_standard', 'within_10'))` within 10%.
+
+## A log model predicts the median, not the mean
+
+Every log model's bias is negative on average over the seeds: the linear regression's is `{python} usd(m('linear', 'log_standard', 'bias'))`, and it and the trees under-predict on average on every seed. That's not a mistake in the training. It's what the log does to the answer.
+
+A model trained with squared error predicts the average of its answers. Trained on log prices, it predicts the average log price, and `exp` of the average log is not the average price. For all 1,460 houses, `exp` of the average log price is `{python} usd(np.exp(np.log(price).mean()))`, much closer to the median, `{python} usd(np.median(price))`, than to the mean, `{python} usd(price.mean())`. When the errors in log terms are roughly symmetric, a log model's prediction behaves like a typical price for houses like this one: about half sell for more and half for less. The expensive half's misses are larger in dollars, so the average dollar error comes out negative.
+
+Smearing [@duan1983] corrects for this. It multiplies every prediction by the average of `exp` of the residuals, measured in log terms, which turns a prediction of the typical price into one of the average price. For the linear regression the factor comes from its training residuals, as Duan proposed: `{python} f"{m('linear', 'smeared', 'smear'):.3f}"`, and it shrinks the bias from `{python} usd(m('linear', 'log_standard', 'bias'))` to `{python} usd(m('linear', 'smeared', 'bias'))`, closer to zero on every seed. The MLP and the trees take theirs from the validation rows instead. A model that can bend to its training houses leaves them residuals that say little about how far a new house lands from its prediction. From the validation rows, which also chose each model's stopping point, the factors are `{python} f"{m('mlp', 'smeared', 'smear'):.3f}"` (MLP) and `{python} f"{m('gbdt', 'smeared', 'smear'):.3f}"` (trees), and the bias moves from `{python} usd(m('mlp', 'log_standard', 'bias'))` to `{python} usd(m('mlp', 'smeared', 'bias'))` and from `{python} usd(m('gbdt', 'log_standard', 'bias'))` to `{python} usd(m('gbdt', 'smeared', 'bias'))`: closer to zero on average over the seeds, though not on every seed.
+
+Which one you want depends on the question. To estimate what one house will sell for, the typical price is a fair answer. To add up the value of a thousand houses, a typical price per house comes out short, and the smeared, mean-predicting version is the one to sum.
+
+## The widget shows where each encoding misses
+
+Pick a model and a way of writing the price. The dots are one test split, each house's predicted price against its sale price, on log scales so the cheap and expensive houses get equal room; on the dashed line a prediction is exact. The bars show the error in each fifth of the price range, over all five seeds. Three things to try:
+
+- **Linear regression, raw dollars.** Every dot sits on the bottom edge: after 200 epochs the predictions are still near $0.
+- **Dollars, standardised.** The dots line up along the diagonal, but the cheap houses at the left fan out widely, and the cheapest fifth's error is the largest bar.
+- **Log, standardised.** The fan at the cheap end closes up, and the cheapest fifth's bar shrinks the most.
+
+::: {#widget-prices}
+:::
+
+```{=html}
+<script src="../../series/variable-encoding/widgets/vekit.js"></script>
+<script src="widget-data/data.js"></script>
+<script src="widgets.js"></script>
+```
+
+## Five toolkits, and one hands back prices in logs
+
+::: {.table-responsive}
+
+| | scikit-learn | PyTorch | Keras | base R | tidymodels |
+|---|---|---|---|---|---|
+| a model solved directly | `LinearRegression` | none | none | `lm` | `linear_reg()` |
+| standardise the answer | `TransformedTargetRegressor(transformer=StandardScaler())` | by hand | `Normalization`, and `Normalization(invert=True)` to undo it | by hand | by hand, before the recipe |
+| log the answer | `TransformedTargetRegressor(func=np.log, inverse_func=np.exp)` | by hand | by hand | `lm(log(price) ~ ...)`, then `exp()` | log before the recipe, then `exp()` |
+| undo it on prediction | automatic | by hand | by hand, or an inverted `Normalization` layer | by hand | by hand |
+| smearing | none | none | none | by hand | none |
+
+:::
+
+### Each toolkit fits a linear regression on log price its own way
+
+To keep the code short, each tab uses only the nine numeric columns, with living area and lot area logged, so the scores are below the experiment's. Every fifth house is held out for testing.
+
+::: {.panel-tabset}
+### scikit-learn
+
+```{python}
+#| code-fold: false
+from sklearn.compose import TransformedTargetRegressor, make_column_transformer
+from sklearn.linear_model import LinearRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import FunctionTransformer, StandardScaler
+
+cols = PLAIN + LOGGED
+test = np.arange(len(ames)) % 5 == 4               # every fifth house
+train_df, test_df = ames[~test], ames[test]
+
+def report(name, pred):
+    sold = test_df.SalePrice.to_numpy()
+    rmse = np.sqrt(np.mean((pred - sold) ** 2))
+    w10 = np.mean(np.abs(pred - sold) / sold <= 0.10)
+    print(f"{name:20s} RMSE ${rmse:>9,.0f}  within 10% {w10:.0%}  bias ${np.mean(pred - sold):>8,.0f}")
+    return rmse, w10
+
+inputs = make_column_transformer(
+    (make_pipeline(FunctionTransformer(np.log), StandardScaler()), LOGGED),
+    (StandardScaler(), PLAIN),
+)
+results = {}
+dollars = make_pipeline(inputs, LinearRegression()).fit(train_df[cols], train_df.SalePrice)
+results["dollars"] = report("dollars", dollars.predict(test_df[cols]))
+
+scaled = TransformedTargetRegressor(make_pipeline(inputs, LinearRegression()),
+                                    transformer=StandardScaler())
+scaled.fit(train_df[cols], train_df.SalePrice)
+gap = np.abs(scaled.predict(test_df[cols]) - dollars.predict(test_df[cols])).max()
+print(f"standardised: the largest change in any prediction is ${gap:.6f}")
+
+logged = TransformedTargetRegressor(make_pipeline(inputs, LinearRegression()),
+                                    func=np.log, inverse_func=np.exp)
+logged.fit(train_df[cols], train_df.SalePrice)
+results["log"] = report("log dollars", logged.predict(test_df[cols]))
+```
+
+### PyTorch
+
+```{python}
+#| code-fold: false
+import torch
+from torch import nn
+
+prep = inputs.fit(train_df[cols])
+x_tr = torch.tensor(prep.transform(train_df[cols]), dtype=torch.float32)
+x_te = torch.tensor(prep.transform(test_df[cols]), dtype=torch.float32)
+log_price = np.log(train_df.SalePrice.to_numpy())
+mu, sd = log_price.mean(), log_price.std()
+y_tr = torch.tensor((log_price - mu) / sd, dtype=torch.float32)
+
+torch.manual_seed(0)
+net = nn.Linear(len(cols), 1)
+
+# The trap: net(x) has shape (n, 1) and y has shape (n,). MSELoss broadcasts them
+# to (n, n), every prediction against every price, and only warns.
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    nn.MSELoss()(net(x_tr[:4]), y_tr[:4])
+print("MSELoss:", caught[0].message)
+
+opt = torch.optim.Adam(net.parameters(), lr=0.01)
+for epoch in range(200):
+    for idx in torch.randperm(len(y_tr)).split(64):
+        opt.zero_grad()
+        nn.functional.mse_loss(net(x_tr[idx]).squeeze(1), y_tr[idx]).backward()
+        opt.step()
+with torch.no_grad():
+    pred = np.exp(net(x_te).squeeze(1).numpy() * sd + mu)   # undo both steps
+results["torch"] = report("log, standardised", pred)
+```
+
+### Keras
+
+```{python}
+#| code-fold: false
+import keras
+
+keras.utils.set_random_seed(0)
+xk_tr = prep.transform(train_df[cols]).astype("float32")
+xk_te = prep.transform(test_df[cols]).astype("float32")
+
+def linear():
+    model = keras.Sequential([keras.Input(shape=(len(cols),)), keras.layers.Dense(1)])
+    model.compile(optimizer=keras.optimizers.Adam(0.01), loss="mse")
+    return model
+
+# The trap: nothing stops you training on raw dollars, and Adam crawls.
+raw = linear()
+raw.fit(xk_tr, train_df.SalePrice.to_numpy("float32"), epochs=200, batch_size=64, verbose=0)
+results["keras raw"] = report("raw dollars", raw.predict(xk_te, verbose=0)[:, 0])
+
+# Standardise the log price to train, and undo it with an inverted Normalization layer.
+y_log = np.log(train_df.SalePrice.to_numpy("float32"))[:, None]
+scale, unscale = keras.layers.Normalization(), keras.layers.Normalization(invert=True)
+scale.adapt(y_log)
+unscale.adapt(y_log)
+kmodel = linear()
+kmodel.fit(xk_tr, scale(y_log), epochs=200, batch_size=64, verbose=0)
+pred = np.exp(keras.ops.convert_to_numpy(unscale(kmodel.predict(xk_te, verbose=0)))[:, 0])
+results["keras"] = report("log, standardised", pred)
+```
+
+### base R
+
+```{python}
+#| echo: false
+#| output: asis
+r_base = ve.rbridge.show("""
+d <- read.csv("ames.csv")
+test <- seq_len(nrow(d)) %% 5 == 0
+inputs <- ~ log(GrLivArea) + log(LotArea) + YearBuilt + YearRemodAdd + OverallQual +
+  OverallCond + TotRmsAbvGrd + Fireplaces + GarageCars
+
+score <- function(name, pred) {
+  sold <- d$SalePrice[test]
+  cat(sprintf("%-20s RMSE $%9s  within 10%% %.0f%%  bias $%8s\\n", name,
+              format(round(sqrt(mean((pred - sold)^2))), big.mark = ","),
+              100 * mean(abs(pred - sold) / sold <= 0.1),
+              format(round(mean(pred - sold)), big.mark = ",")))
+}
+dollars <- lm(update(inputs, SalePrice ~ .), data = d[!test, ])
+score("dollars", predict(dollars, d[test, ]))
+
+logged <- lm(update(inputs, log(SalePrice) ~ .), data = d[!test, ])
+typical <- exp(predict(logged, d[test, ]))     # predict() answers in log dollars
+score("log, exp()", typical)
+smear <- mean(exp(residuals(logged)))          # Duan's smearing factor
+cat(sprintf("smearing factor %.4f\\n", smear))
+score("log, exp(), smeared", typical * smear)
+""")
+```
+
+### tidymodels
+
+```{python}
+#| echo: false
+#| output: asis
+r_tidy = ve.rbridge.show("""
+suppressPackageStartupMessages(library(tidymodels))
+d <- read.csv("ames.csv")[c("SalePrice", "GrLivArea", "LotArea", "YearBuilt", "YearRemodAdd",
+                            "OverallQual", "OverallCond", "TotRmsAbvGrd", "Fireplaces", "GarageCars")]
+test <- seq_len(nrow(d)) %% 5 == 0
+
+# The trap: step_log() on the outcome. Without skip = TRUE, predict() wants a
+# SalePrice column for the new houses; with it, the predictions come back in logs.
+rec <- recipe(SalePrice ~ ., data = d[!test, ]) |>
+  step_log(GrLivArea, LotArea) |>
+  step_log(SalePrice, skip = TRUE) |>
+  step_normalize(all_numeric_predictors())
+fitted <- workflow(rec, linear_reg()) |> fit(d[!test, ])
+cat("first predictions with step_log(SalePrice, skip = TRUE):",
+    round(head(predict(fitted, d[test, ])$.pred, 3), 2), "\\n")
+
+# Log the outcome before the recipe instead, and exp() the predictions.
+logged <- transform(d, SalePrice = log(SalePrice))
+rec <- recipe(SalePrice ~ ., data = logged[!test, ]) |>
+  step_log(GrLivArea, LotArea) |>
+  step_normalize(all_numeric_predictors())
+fitted <- workflow(rec, linear_reg()) |> fit(logged[!test, ])
+pred <- exp(predict(fitted, d[test, ])$.pred)
+sold <- d$SalePrice[test]
+cat(sprintf("log, exp()           RMSE $%9s  within 10%% %.0f%%\\n",
+            format(round(sqrt(mean((pred - sold)^2))), big.mark = ","),
+            100 * mean(abs(pred - sold) / sold <= 0.1)))
+""")
+```
+:::
+
+```{python}
+#| include: false
+import re
+
+def parse(out, name):
+    hit = re.search(re.escape(name) + r"\s+RMSE \$\s*([0-9,]+)\s+within 10% ([0-9]+)%", out)
+    return float(hit.group(1).replace(",", "")), float(hit.group(2)) / 100
+
+r_dollars, r_log = parse(r_base, "dollars"), parse(r_base, "log, exp()")
+t_log = parse(r_tidy, "log, exp()")
+LOGS = [results["log"], results["torch"], results["keras"], r_log, t_log]
+W10 = (pct(min(w for _, w in LOGS)), pct(max(w for _, w in LOGS)))
+assert abs(r_dollars[0] - results["dollars"][0]) < 1  # lm and LinearRegression agree
+SMEAR_R = float(re.search(r"smearing factor ([0-9.]+)", r_base).group(1))
+```
+
+The five log models put `{python} W10[0]` to `{python} W10[1]` of houses within 10% of their price, against `{python} pct(results["dollars"][1])` for the same inputs fitted in dollars: the log helps even a regression solved directly, because it changes the model, not just the training. Standardising the price, by contrast, moved no prediction in scikit-learn by more than a fraction of a cent. The traps:
+
+- **scikit-learn does the round trip for you.** `TransformedTargetRegressor` transforms the answer for fitting and undoes it on `predict`, so the predictions come back in dollars.
+- **PyTorch only warns about a shape mismatch.** A model's output of shape (n, 1) against an answer of shape (n,) is broadcast to an n × n grid of every prediction against every price. The loss runs, and training quietly fits the wrong thing. Squeeze the output.
+- **Keras will train on raw dollars and crawl**, as Adam did in the experiment: after 200 epochs its RMSE is still `{python} usd(results["keras raw"][0])`. An inverted `Normalization` layer undoes a standardisation on the way out.
+- **Base R's `lm` doesn't care about scale** and takes `log(SalePrice)` in the formula, but `predict` answers in log dollars and `exp` gives the typical price. The smearing factor here is `{python} f"{SMEAR_R:.3f}"`, one line of code.
+- **tidymodels' `step_log` on the outcome is a trap either way.** Without `skip = TRUE`, predicting needs the price of the houses you are trying to price; with it, the predictions come back in log dollars, about 12, with no warning. Log the outcome before the recipe, and `exp` the predictions yourself.
+
+## Standardise the answer for training, and log it on purpose
+
+- **Standardise a numeric answer before training a network with Adam.** It costs nothing, it changes no model that is solved directly or built from trees, and it decides whether the network learns at all.
+- **Log an answer that is positive and skewed when relative error is what matters.** It made the linear model's errors more even across cheap and expensive houses, and it can't predict a negative price.
+- **Remember what a log model predicts.** It predicts a typical value, not an average, and under-predicts the average. Smear it if you need averages, and for a flexible model, take the residuals from held-out rows.
+- **Undo the encoding exactly once.** Every toolkit except scikit-learn leaves the way back to dollars to you, and tidymodels makes it easy to skip.
+
+Scale. For. Training. Log. For. Percentages. Smear. For. Totals.
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| include: false
+# Cover: the linear model's error in each price fifth, dollars against logs.
+fig, ax = plt.subplots(figsize=(8.57, 4.5))
+width = 0.38
+for k, enc in enumerate(["standard", "log_standard"]):
+    d = band_err.loc["linear", enc].unstack("band").mean()
+    x = np.arange(5) + (k - 0.5) * width
+    ax.bar(x, 100 * d, width, color=COLOURS[enc], label=NAMES[enc])
+ax.set_xticks(np.arange(5), [b.replace("$", r"\$") for b in BANDS], fontsize=10)
+ax.set_ylabel("mean error, % of the price", fontsize=11)
+ax.set_xlabel("Ames house prices, cheapest fifth to dearest; linear regression, five seeds")
+ax.legend(frameon=False, loc="upper right", fontsize=11)
+fig.suptitle("Dollars leave the cheap houses with the big percentage misses", fontsize=14, fontweight="bold")
+fig.tight_layout()
+ve.plot.save_cover(fig, ".")
+```

@@ -1,0 +1,207 @@
+---
+title: "Can a Robot Remember a Doorway?"
+subtitle: "World Models · Lab · Two Rooms with a hidden opening"
+description: "Read one cue, choose four moves and test what a single bit of memory buys. Verify the bound by enumerating every route."
+author: "Ravi Kalia"
+date: "2026-12-25"
+categories: [Machine Learning, World Models, Deep Learning]
+image: "./memory.png"
+jupyter: world-models-series-blog
+format: html
+css: post.css
+code-fold: true
+toc: true
+number-sections: true
+resources: [widgets.js]
+---
+
+![Two door cues lead to a shared observation and different first moves.](./memory.png)
+
+A sign tells a robot which doorway is open, then goes dark. How much does remembering that sign improve its chance of arriving on time?
+
+We adapt the [JEPA Two Rooms lab](../jepa-series/part-4-two-rooms.qmd). The synthetic floor plan lets us check every possible route. In the original lab the opening can move after training. Here it stays fixed during a trip. The robot loses sight of it before choosing a move.
+
+## Trial rules
+
+- The building has eight columns and six rows. Count from 1 at the top left. Only one gap in the wall between columns 4 and 5 permits a crossing.
+- Toss a fair coin to set the opening in row 2 or row 5. Show that row on a sign. The robot cannot move until the sign goes dark.
+- Start at $(4,3)$. The goal is $(5,4)$. A blocked move uses one of the four available ticks.
+- During the trip the robot observes its coordinates and the time left. The opening is hidden. Pay 1 for reaching the goal within four moves.
+
+## Try a route
+
+Choose **Show cue**, remember the row and press **Hide cue**. Choose the four moves. The display reveals the opening at the end of the trial. After a miss, compare your route with the shortest route for that opening. **Retry row** keeps the floor plan fixed. **New trial** draws a fresh row.
+
+::: {#wm-memory}
+:::
+
+```{=html}
+<script src="widgets.js"></script>
+```
+
+Try the two shortest routes in **Compare routes**. Change the opening without changing the commands. The first collision costs one tick, enough to miss the delivery.
+
+## A complete search
+
+At most $4^4=256$ four-letter strings are available. A shorter path might also win. Check lengths 1 through 4 so an early arrival cannot escape the count.
+
+```{python}
+#| code-summary: "Enumerate the routes"
+from itertools import product
+
+steps = dict(U=(0, -1), D=(0, 1), L=(-1, 0), R=(1, 0))
+def walk(door, route):
+    x, y = 4, 3
+    for a in route:
+        dx, dy = steps[a]
+        if 2*x + dx == 9 and y != door:
+            continue
+        x = min(8, max(1, x + dx))
+        y = min(6, max(1, y + dy))
+    return x, y
+
+def winners(door):
+    return ["".join(route)
+            for n in range(1, 5)
+            for route in product(steps, repeat=n)
+            if walk(door, route) == (5, 4)]
+
+routes = {d: winners(d) for d in [2, 5]}
+print(routes)
+assert routes == {2: ["URDD"], 5: ["DDRU"]}
+```
+
+The upper route needs one move up, one right and two down. The lower route needs two down, one right and one up. No spare step remains to probe the wall.
+
+## The bound without memory
+
+Suppose we forget the sign. Both trials present the same observation at the first decision. Let $q_U$ and $q_D$ be the probabilities of starting up and down. They must be identical between trials because the controller has no information about the draw.
+
+Success requires starting up for row 2 and down for row 5. Even if every later decision is perfect,
+
+$$
+P(\text{success})\le\tfrac12q_U+\tfrac12q_D\le\tfrac12.
+$$
+
+The bound also covers a controller that learns from later collisions. The first move has already ruled out one of the two winning routes. Always following the upper route attains $1/2$.
+
+## A one-bit state
+
+Store $h=1$ if the sign shows row 5 and $h=0$ otherwise. Keep the bit after the sign goes dark. The controller can use it to retrieve a route and use the clock to choose a letter.
+
+```{python}
+#| code-summary: "Test both memory rules"
+def controller(bit, tick):
+    return ("URDD", "DDRU")[bit][tick]
+
+def success(read):
+    hits = []
+    for door in [2, 5]:
+        bit = read(door)
+        actions = [controller(bit, t) for t in range(4)]
+        hits.append(walk(door, actions) == (5, 4))
+    return sum(hits) / len(hits)
+
+print("Forget", success(lambda d: 0))
+print("Remember", success(lambda d: int(d == 5)))
+assert success(lambda d: int(d == 5)) == 1
+```
+
+The bit raises success from 50% to 100% under a reliable sign. The search supplied the routes. The bit supplies the missing part of the state.
+
+## Learning what to remember
+
+Can we recover that bit by predicting a crossing? We can give a network examples of successful and blocked attempts without telling it which first move to choose.
+
+Encode an upper sign as $s=-1$ and a lower sign as $s=+1$. Use $a=-1$ for an upper crossing attempt and $a=+1$ for a lower attempt. Use the simulator to label a crossing $y=+1$ if the robot reaches column 5 and $-1$ otherwise.
+
+We fit one recurrent neuron. The sign enters once. During three blank frames the neuron sees only its previous output. It predicts a crossing score by multiplying its final memory by the proposed crossing code.
+
+$$
+h_0=\tanh(ws),\quad h_{t+1}=\tanh(rh_t),\quad \hat y=a h_3.
+$$
+
+The weight $w$ controls what enters memory. The weight $r$ controls what survives. With $r=0$ the first blank frame removes the clue.
+
+```{python}
+#| code-summary: "Build the recurrent model"
+import numpy as np
+
+# Try the upper and lower crossing on each floor plan.
+trials = [(s, a, walk(d, prefix)[0])
+          for s, d in [(-1, 2), (1, 5)]
+          for a, prefix in [(-1, "UR"), (1, "DDR")]]
+s, a, column = np.array(trials).T
+y = np.where(column == 5, 1., -1.)
+
+def remember(sign, w, r, blanks):
+    states = [np.tanh(w * sign)]
+    for _ in range(blanks):
+        states.append(np.tanh(r * states[-1]))
+    return states
+```
+
+### Training through the blank frames
+
+Use half the mean squared prediction error. The derivative of $\tanh$ at an output $h$ is $1-h^2$. Working backwards, multiply by that derivative, add the contribution to the shared weight $r$ and pass the error to the preceding state.
+
+```{python}
+#| code-summary: "Train the two weights"
+w, r = 0.2, 0.6
+for epoch in range(101):
+    states = remember(s, w, r, 3)
+    error = a * states[-1] - y
+    if epoch in [0, 10, 100]:
+        print(epoch, "w, r, loss", np.round([w, r, np.mean(error**2)/2], 4))
+    if epoch == 100:
+        break
+    dh = a * error / len(y)
+    dr = 0.
+    for t in range(3, 0, -1):
+        dz = dh * (1 - states[t]**2)
+        dr += dz @ states[t-1]
+        dh = r * dz
+    dw = (dh * (1 - states[0]**2)) @ s
+    w -= 0.2 * dw
+    r -= 0.2 * dr
+```
+
+At decision time compare the predicted scores for the two crossings. Use the higher one to select a route. Try eight blank frames, five more than the model saw in training.
+
+```{python}
+#| code-summary: "Test a longer delay"
+def choose(door, recurrent):
+    sign = 1 if door == 5 else -1
+    h = remember(sign, w, recurrent, 8)[-1]
+    return int(np.argmax([-h, h]))
+
+for weight in (r, 0.):
+    print("Memory", round(remember(1, w, weight, 8)[-1], 3),
+          "success", success(lambda d: choose(d, weight)))
+```
+
+The fit raises $r$ from 0.60 to about 1.88. After eight blanks the lower sign still gives $h=0.944$. The policy selects the correct route for both signs.
+
+::: {#wm-retention}
+:::
+
+Switch from **Fitted** to **Initial**. The memory shrinks with every blank frame. A small positive number still carries the correct sign in exact arithmetic. With eight blank frames, both fits choose the correct route. Why would the size of the signal matter?
+
+Choose **Round to 0.01**. The controller now reads the final memory to two decimal places. The initial network’s $0.0033$ becomes zero, so both signs produce the upper route. The fitted network keeps the two signs apart. Choose **Erased** to remove the information completely.
+
+Zeroing the recurrent weight makes the predicted scores tie. The tie rule chooses the upper route and restores the 50% result. This experiment tests retention over a longer delay. The training log already covered both openings and both candidate crossings.
+
+## A noisy sign
+
+Keep the two openings equally likely. Write $r$ for the probability that the sign reports the correct row on either floor plan. Here $r$ measures sensor reliability, separate from the recurrent weight. Following it wins with probability $r$. Reversing it wins with probability $1-r$. Ignoring it and choosing the upper route wins with probability $1/2$.
+
+::: {#wm-noise}
+:::
+
+Move the reliability through $0.5$. Which policy wins when the sign is wrong more often than it is right? At $r=0$ the sign is perfectly informative if we reverse it.
+
+For $r=0.8$ the three policies score $0.8$, $0.2$ and $0.5$. At $r=0.5$ even perfect memory buys nothing. The controller retains a bit that carries no information about the opening.
+
+[Return to the series guide](index.qmd) · [Previous · Prediction targets](part-5-targets.qmd)
+
+Identical. Views. Require. Different. Moves. One. Bit. Suffices.

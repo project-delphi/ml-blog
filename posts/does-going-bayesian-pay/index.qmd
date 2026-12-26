@@ -1,0 +1,506 @@
+---
+title: "Does Going Bayesian Pay?"
+subtitle: "Lasso, ridge and CART against their Bayesian versions, on four real datasets"
+description: "The lasso and ridge are already the most probable answer under a prior. Averaging every plausible answer instead cut a single tree's error by 7% to 35% and barely moved the penalised models. For decisions, having a distribution at all mattered more than its source."
+author: "Ravi Kalia"
+date: "2026-12-25"
+order: 1
+series-dir: ../../series/going-bayesian
+categories: [Bayesian, Statistics, Machine Learning]
+image: "./cover.png"
+tags: [Bayesian lasso, ridge, logistic regression, Bayesian CART, MAP estimation, conformal prediction, calibration, decision costs]
+jupyter: bayes-pays-blog
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+    number-sections: true
+execute:
+  warning: false
+---
+
+![Does Going Bayesian Pay?](./cover.png)
+
+{{< series-nav top >}}
+
+Going Bayesian means averaging every plausible model instead of trusting the single best one. On four real datasets, we measure what that does to error, decisions and compute.
+
+If you have tuned a lasso or ridge penalty, you already hold the most probable answer under a prior. The other plausible answers go unused.
+
+```{python}
+#| label: setup
+import json
+import sys
+
+sys.path.insert(0, "src")
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from bayespay import evaluate, pipelines, report
+from bayespay.data import LOADERS
+from bayespay.mode import posterior_mode
+from bayespay.splits import make_folds, outer_splits
+from IPython.display import Markdown
+from matplotlib.lines import Line2D
+
+plt.rcParams.update(
+    {
+        "figure.dpi": 140,
+        "savefig.dpi": 140,
+        "figure.facecolor": "white",
+        "axes.facecolor": "white",
+        "font.size": 9,
+        "axes.titlesize": 9,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "xtick.color": "#5F6672",
+        "ytick.color": "#5F6672",
+    }
+)
+INK, MUTED, RULE = "#1F2430", "#5F6672", "#D8DBE2"
+PENALISED, BAYES = "#C8641B", "#0072B2"  # the two sides, in every figure
+DASH = (0, (6, 4))
+
+
+def dot(colour, label, **kw):
+    kw = {"mfc": colour, "mec": "white", "ms": 8, **kw}
+    return Line2D([], [], color="none", marker="o", label=label, **kw)
+
+
+def dashed(label):
+    return Line2D([], [], color=MUTED, lw=1.3, ls=DASH, label=label)
+
+
+def key(fig, *handles):
+    fig.tight_layout(rect=(0, 0, 1, 1 - 0.27 / fig.get_figheight()))
+    fig.legend(handles=handles, loc="upper center", ncol=len(handles), frameon=False, labelcolor=INK)
+
+
+# Written by src/run_benchmark.py, src/run_timing.py and src/run_checks.py.
+cells, timing = report.load()
+checks = json.loads((report.CACHE / "checks.json").read_text())
+error = report.compare(cells, "score")
+cost = report.compare(cells, "cost10")
+final, final_cost = error[error.full], cost[cost.full]
+
+
+def pick(table, family, data, n=None):
+    rows = table[(table.family == family) & (table.data == data)]
+    return (rows[rows.full] if n is None else rows[rows.n == n]).iloc[0]
+```
+
+## Penalties as priors
+
+Take one coefficient. The data put it near 0.6, give or take 0.5. A prior says small values are likelier. Multiply the two curves to get the **posterior**: how plausible each value is, given both.
+
+```{python}
+#| label: fig-one
+#| fig-cap: "One coefficient, two priors. Penalties pick the peak of the posterior (blue); Bayes averages it."
+#| fig-alt: "Two panels. With a Gaussian prior the posterior is symmetric, and its peak and average are both 0.30. With a Laplace prior the posterior peaks at exactly 0 but averages 0.22."
+b = np.linspace(-1.5, 2.1, 3601)
+step = b[1] - b[0]
+data_curve = np.exp(-0.5 * ((b - 0.6) / 0.5) ** 2)
+fig, axes = plt.subplots(1, 2, figsize=(8, 2.7), sharey=True)
+for ax, title, prior in (
+    (axes[0], "L2: Gaussian prior", np.exp(-4 * b**2 / 2)),
+    (axes[1], "L1: Laplace prior", np.exp(-3 * np.abs(b))),
+):
+    post = data_curve * prior
+    post, prior, seen = (c / (c.sum() * step) for c in (post, prior, data_curve))
+    peak, mean = b[post.argmax()], (b * post).sum() * step
+    ax.plot(b, prior, color=MUTED, lw=1.2, ls=DASH)
+    ax.plot(b, seen, color=MUTED, lw=1.2)
+    ax.fill_between(b, post, color=BAYES, alpha=0.15, lw=0)
+    ax.plot(b, post, color=BAYES, lw=2)
+    ax.vlines(peak, 0, post.max(), color=PENALISED, lw=2)
+    ax.vlines(mean, 0, np.interp(mean, b, post), color=BAYES, lw=2, ls=(0, (2, 1.5)))
+    ax.text(peak - 0.05, post.max() * 1.03, f"peak {abs(peak):.2f}", ha="right", color=INK)
+    ax.text(mean + 0.08, np.interp(mean, b, post) + 0.03, f"average {mean:.2f}", color=INK)
+    ax.text(1.35, np.interp(1.35, b, seen) + 0.05, "data", color=MUTED)
+    ax.text(-1.0, np.interp(-1.0, b, prior) + 0.09, "prior", color=MUTED, ha="right")
+    ax.set_title(title, color=INK, fontweight="bold")
+    ax.set_xlabel("coefficient", color=INK)
+    ax.set_yticks([])
+    ax.spines["left"].set_visible(False)
+    ax.set_ylim(0, 1.75)
+fig.tight_layout()
+plt.show()
+```
+
+The peak is the penalised fit, for one coefficient or a vector $\beta$. Negate and exponentiate: a sum to minimise becomes a product to maximise.
+
+$$
+\underbrace{\min_\beta \; L(\beta) + \lambda P(\beta)}_{\text{penalised fit}}
+\quad\Longleftrightarrow\quad
+\underbrace{\max_\beta \; e^{-L(\beta)} \times e^{-\lambda P(\beta)}}_{\text{likelihood} \,\times\, \text{prior}}
+$$
+
+Here $L$ is the misfit (negative log likelihood), $P$ the penalty and $\lambda$ its strength.
+
+- **L2**, $P = \tfrac12 \sum_j \beta_j^2$: a Gaussian prior with variance $1/\lambda$.
+- **L1**, $P = \sum_j |\beta_j|$: a Laplace prior with rate $\lambda$.
+- **CART** has no exact twin. Its price per leaf resembles Bayesian CART's prior on tree size, but greedy growth can miss the peak.
+
+In regression, the noise variance divides both $L$ and $\lambda P$; the peak stays put.
+
+```{python}
+#| label: map-check
+gaps, moves = [], {}
+for name in ("diabetes", "cancer"):
+    data = LOADERS[name]()
+    _, _, train, test = next(outer_splits(data, 1, 5))
+    X, y, X_new = data.X[train], data.y[train], data.X[test]
+    folds = make_folds(y, data.groups[train], 10, np.random.default_rng(0), data.binary)
+    for family in ("L1", "L2"):
+        fit = pipelines.fit_penalised(family, data, X, y, folds)
+        level, peak = posterior_mode(fit, family == "L1")  # knows only the posterior
+        eta = level + fit.prep(X_new) @ peak
+        at_peak = 1 / (1 + np.exp(-eta)) if data.binary else fit.centre + fit.scale * eta
+        gaps.append(np.abs(at_peak - fit.predict(X_new)).max())
+        mean = pipelines.predict_bayes(family, data, fit, X_new, False, 0).mean
+        moves[name, family] = np.abs(mean - fit.predict(X_new)).max()
+assert max(gaps) < 1e-4
+assert moves["diabetes", "L2"] < 1e-8 < moves["diabetes", "L1"]
+```
+
+Climbing the posterior reproduces scikit-learn's predictions to three decimals.
+
+## What averaging changes
+
+Two equally plausible models give a patient a 50% and a 99% chance of cancer. Bayes averages their answers: about 75%. The posterior's peak, midway between them in log-odds, says 91%.
+
+- **Ridge regression: nothing.** The posterior is symmetric and predictions are linear, so average and peak agree. Only the spread is new.
+- **Lasso and logistic models: a little.** Coefficients the lasso zeroes come back small. Extreme chances move toward 50%.
+- **Trees: a lot.** One tree jumps at its cuts, which slightly different data would move. Averaging smooths the jumps.
+
+## From prediction to decision
+
+A clinic reserves care for each patient. A unit short costs 10; a unit spare costs 1. If the next unit is needed with chance $p$, adding it saves $10p$ and wastes $1 - p$. So keep adding until $p$ falls to 1 in 11. Yes-or-no choices follow the same rule: act when the chance passes 1 in 11, not 1 in 2.
+
+The rule needs a distribution of outcomes. Bayes has one: every plausible model predicts, noise included. Penalised regression borrows one by adding held-out errors to its prediction: a **conformal** method, CV+.
+
+## Data
+
+We assumed the decisions and their 10-to-1 costs.
+
+| Data | We predict | We decide | Costly mistake |
+|:-----|:-----------|:----------|:---------------|
+| [**Diabetes**](https://doi.org/10.1214/009053604000000067), 442 patients | disease progression after a year, from ten measurements | how much care to reserve | running short |
+| [**Concrete**](https://doi.org/10.1016/S0008-8846(98)00165-3), 1,005 tests of 428 mixes | strength, from recipe and age | what strength to promise | promising too much |
+| [**Cancer**](https://doi.org/10.1117/12.148698), 569 breast masses | malignancy, from cell nuclei | whom to refer | missing a cancer |
+| [**Biodegradation**](https://doi.org/10.1021/ci4000213), 1,052 chemicals | which ones persist, from structure | which to test | clearing one that persists |
+
+## Protocol
+
+1. **Splits.** Five-fold cross-validation, repeated five times, shared by all models. Tests of one concrete mix stay together.
+2. **Preprocessing.** Learned from training rows only. Linear models get standardised inputs; regression adds squares and products.
+3. **Penalised.** Inner ten-fold cross-validation picks the penalty or tree size.
+4. **Bayesian.** Same likelihood, inputs and penalty, so linear pairs differ only in peak against average. Both CARTs share candidate cuts and minimum leaf. A random walk (MCMC) through plausible models supplies averages that lack a formula.
+5. **Verdicts.** Paired differences, with 95% intervals [corrected for overlapping splits](https://doi.org/10.1023/A:1024068626366). A win or loss excludes zero; a tie is too close to call.
+
+## Results
+
+```{python}
+#| label: tbl-results
+#| tbl-cap: "Penalised → Bayesian at full training size. Error is RMSE (diabetes, concrete) or log loss. Time runs from training rows to decision, on one Apple M1 core."
+NAME = {"diabetes": "Diabetes", "concrete": "Concrete", "cancer": "Cancer", "biodegradation": "Biodegradation"}
+PAIR = {"L1": "L1", "L2": "L2", "tree": "CART"}
+seconds = timing.groupby(["data", "family", "side"]).decide.median()
+
+
+def signed(x, digits):
+    text = f"{x:+.{digits}f}"
+    return text[1:] if float(text) == 0 else text.replace("-", "−")
+
+
+def change(r, digits, percent=False):
+    a, lo, hi = (r.pct, r.pct_lo, r.pct_hi) if percent else (r["diff"], r.lo, r.hi)
+    if lo == hi:
+        return "0 (exact) tie"
+    span = f"{signed(a, digits)}{'%' * percent} [{signed(lo, digits)}, {signed(hi, digits)}]"
+    return f"{span} {r.verdict}" if r.verdict == "tie" else f"{span} **{r.verdict}**"
+
+
+def clock(s):
+    return f"{s:.2f}" if s < 1 else f"{s:.1f}"
+
+
+rows = []
+for family in report.FAMILIES:
+    for d in report.DATA:
+        e, k = pick(error, family, d), pick(cost, family, d)
+        digits = 2 if d in ("diabetes", "concrete") else 3
+        t = seconds[d, family]
+        rows.append(
+            {
+                "Pair": f"**{PAIR[family]}**" if d == "diabetes" else "",
+                "Data": NAME[d],
+                "Error": f"{e.before:.{digits}f} → {e.after:.{digits}f}",
+                "Change in error": change(e, digits),
+                "Change in decision\u00a0cost": change(k, 0, percent=True),
+                "CPU seconds": f"{clock(t['penalised'])} → {clock(t['bayes'])}",
+            }
+        )
+table = pd.DataFrame(rows).to_markdown(index=False, disable_numparse=True)
+head, _, *body = table.replace(" → ", "\u00a0→\u00a0").split("\n")
+rule = "|".join(":" + "-" * width for width in (15, 31, 30, 56, 41, 26))  # sets the column widths
+Markdown("\n".join([head, f"|{rule}|", *body]))
+```
+
+```{python}
+#| label: numbers
+#| include: false
+tally = final.verdict.value_counts()
+trees = final[final.family == "tree"]
+bagged = report.compare(cells, "score", side="bayes", against="bagged")
+small, large = pick(error, "L1", "biodegradation", 50), pick(error, "L1", "biodegradation")
+other = pd.concat([report.compare(cells, f"cost{k}").query("full") for k in (3, 30)])
+sides = cells[cells.full].groupby(["data", "family", "side"]).mean(numeric_only=True)
+fits = cells[cells.side.isin(["bayes", "own"]) & (cells.family != "tree") & cells.rhat.notna()]
+stuck = fits[fits.rhat > 1.1]
+own = report.compare(cells, "score", side="own").query("full")
+runs = pd.concat(  # Bayesian CART's error after 3,000, 12,000 and 60,000 steps
+    {s: report.compare(cells[cells.family == "tree"], "score", side=s).set_index(["data", "n"]).after for s in ("short", "bayes", "long")},
+    axis=1,
+    join="inner",
+)
+drift = 100 * (runs.long / runs.bayes - 1).abs().max()
+pairs = seconds.unstack()[["penalised", "bayes"]]
+linear_time = pairs.drop("tree", level="family")
+numeric = linear_time.loc[["diabetes", "concrete"]]
+extra = linear_time.bayes.loc[["cancer", "biodegradation"]] - linear_time.penalised.loc[["cancer", "biodegradation"]]
+value = report.compare(cells, "cost10", against="penalised", other="plain10").query("full")
+halved = value[value.data != "cancer"]
+near = final_cost[(final_cost.family != "tree") & (final_cost.data != "cancer")]
+lopsided = other[other.family == "tree"]
+
+# Every claim in the prose that a re-run could break.
+assert sides.loc["diabetes"].drop("none").cover.between(0.90, 0.94).all()
+mix = checks["mix"]  # errors correlate within a concrete mix, and coverage recovers without the split
+assert mix["apart"]["correlation"] > 0.5 and mix["shared"]["coverage"] > mix["apart"]["coverage"] + 0.02
+assert (sides.cover.loc["concrete", "tree"][["bayes", "penalised"]] > 0.95).all()
+linear = 100 * sides.cover.loc["concrete"].loc[["L1", "L2"]].unstack()[["bayes", "penalised"]]
+assert (linear.round().nunique() == 1).all()  # one number speaks for L1 and L2
+assert (numeric.bayes < numeric.penalised).all() and extra.between(1, 2.5).all()
+assert (round(-trees.pct.max()), round(-trees.pct.min())) == (7, 35)  # the description
+rows_in = {name: len(load().y) for name, load in LOADERS.items()}
+assert rows_in == {"diabetes": 442, "concrete": 1005, "cancer": 569, "biodegradation": 1052}
+assert len(np.unique(LOADERS["concrete"]().groups)) == 428
+assert dict(tally) == {"tie": 7, "win": 5}
+assert (trees.verdict == "win").all()
+assert set(final[(final.family == "L1") & (final.verdict == "win")].data) == {"biodegradation"}
+assert dict(bagged.verdict.value_counts()) == {"tie": 3, "loss": 1}
+assert (final_cost.verdict == "tie").all() and (final_cost[final_cost.family == "tree"].pct < 0).all()
+assert set(other[other.verdict != "tie"].family) == {"tree"} and (other.verdict != "loss").all()
+assert (halved.pct < -50).all() and (halved.verdict == "win").all()
+assert set(stuck.data) == {"cancer"} and stuck.n.max() <= 200
+assert len(own) == 8 and (own.verdict == "tie").all()  # a prior scale learned from the training rows changes nothing
+assert (error[error.family == "tree"].verdict == "win").all()  # every training size
+assert len(runs) == 4 and drift < 3 and runs.short.div(runs.long).sub(1).abs().max() < 0.1
+assert sum(r.lo != r.hi for t in (final, final_cost) for r in t.itertuples()) == 22  # two are exact
+nothing = sides.xs(("none", "baseline"), level=["family", "side"]).cost10
+for d in ("diabetes", "concrete", "biodegradation"):
+    assert (sides.loc[d].xs("penalised", level="side").plain10 > nothing[d]).all()
+assert (sides.loc["cancer"].xs("penalised", level="side").plain10 < nothing["cancer"]).all()
+```
+
+Bayes wins `{python} int(tally["win"])` of 12 pairs on error, ties `{python} int(tally["tie"])` and loses none.
+
+- **Trees gain at every size.** Error falls `{python} f"{-trees.pct.max():.0f}"`% to `{python} f"{-trees.pct.min():.0f}"`%. Bagging, 500 CARTs on resampled rows, does as well: three ties and a win over Bayes.
+- **Penalties barely notice.** L1's one win, on biodegradation, fades as data arrive: `{python} f"{-small.pct:.0f}"`% at 50 rows, `{python} f"{-large.pct:.0f}"`% at `{python} int(large.n)`.
+
+```{python}
+#| label: fig-curve
+#| fig-cap: "Learning curves. Below zero, going Bayesian cuts error."
+#| fig-alt: "Twelve small panels, one per model pair and dataset. The L1 and L2 lines sit on or near zero, dipping below it on the two classification sets when rows are few. The CART lines stay 7 to 39 percent below zero at every training size."
+fig, axes = plt.subplots(3, 4, figsize=(8.6, 5.8), sharex="col", sharey="row")
+for i, family in enumerate(report.FAMILIES):
+    for j, d in enumerate(report.DATA):
+        ax, g = axes[i, j], error[(error.family == family) & (error.data == d)]
+        ax.axhline(0, color=PENALISED, lw=1.8)
+        ax.fill_between(g.n, g.pct_lo, g.pct_hi, color=BAYES, alpha=0.15, lw=0)
+        ax.plot(g.n, g.pct, color=BAYES, lw=2, marker="o", ms=5.5, mec="white")
+        ax.set_xscale("log")
+        ax.set_xticks(g.n, [str(n) for n in g.n])
+        ax.minorticks_off()
+        ax.grid(axis="y", color=RULE, lw=0.6)
+        ax.set_axisbelow(True)
+        ax.tick_params(length=0)
+        if i == 0:
+            ax.set_title(NAME[d], color=INK, fontweight="bold")
+        if j == 0:
+            ax.set_ylabel(f"{PAIR[family]}: change, %", color=INK)
+        if i == 2:
+            ax.set_xlabel("training rows", color=INK)
+key(
+    fig,
+    Line2D([], [], color=PENALISED, lw=1.8, label="penalised"),
+    Line2D([], [], color=BAYES, lw=2, marker="o", mec="white", label="Bayes, with 95% interval"),
+)
+plt.show()
+```
+
+## Decisions
+
+```{python}
+#| label: fig-decisions
+#| fig-cap: "Cost per decision, in units of the milder mistake."
+#| fig-alt: "Four panels, one per dataset. Bayes and the penalised model with the 1-in-11 rule sit almost on top of each other. Acting on the bare prediction costs two to three times as much on diabetes, concrete and biodegradation, more than using no model."
+UNIT = {"diabetes": "points per patient", "concrete": "MPa per test", "cancer": "referrals per patient", "biodegradation": "tests per chemical"}
+fig, axes = plt.subplots(1, 4, figsize=(8.6, 2.9), sharey=True)
+for ax, d in zip(axes, report.DATA):
+    for y, family in enumerate(reversed(report.FAMILIES)):
+        s = sides.loc[d, family]
+        bare, pen, bay = s.plain10["penalised"], s.cost10["penalised"], s.cost10["bayes"]
+        ax.plot([min(pen, bay), bare], [y, y], color=RULE, lw=2, zorder=1)
+        ax.scatter(bare, y, s=48, facecolor="white", edgecolor=PENALISED, lw=1.4, zorder=2)
+        ax.scatter(pen, y + 0.17, s=48, color=PENALISED, edgecolor="white", zorder=3)
+        ax.scatter(bay, y - 0.17, s=48, color=BAYES, edgecolor="white", zorder=4)
+    ax.axvline(nothing[d], color=MUTED, lw=1.3, ls=DASH, zorder=0)
+    ax.set_title(NAME[d], color=INK, fontweight="bold")
+    ax.set_xlabel(UNIT[d], color=INK)
+    ax.set_xlim(0, 1.08 * max(nothing[d], sides.loc[d].xs("penalised", level="side").plain10.max()))
+    ax.set_ylim(-0.6, 2.6)
+    ax.grid(axis="x", color=RULE, lw=0.6)
+    ax.set_axisbelow(True)
+    ax.tick_params(length=0)
+axes[0].set_yticks([0, 1, 2], ["CART", "L2", "L1"], color=INK)
+key(
+    fig,
+    dot("white", "penalised, mean or 50% cut", mec=PENALISED, mew=1.4),
+    dot(PENALISED, "penalised, 1-in-11 rule"),
+    dot(BAYES, "Bayes, 1-in-11 rule"),
+    dashed("no model: past outcomes"),
+)
+plt.show()
+```
+
+- **The distribution pays.** On all but cancer, applying the 1-in-11 rule to the posterior costs `{python} f"{-halved.pct.max():.0f}"`% to `{python} f"{-halved.pct.min():.0f}"`% less than the bare penalised prediction, which does worse than no model.
+- **Its source matters less.** Give the penalised model the same rule and all 12 pairs tie, the linear ones within `{python} f"{np.ceil(near.pct.abs().max()):.0f}"`% except on cancer.
+- **Trees lean to Bayes.** It leads on all four datasets. At 3-to-1 and 30-to-1 it wins `{python} int((lopsided.verdict == "win").sum())` of `{python} len(lopsided)` and loses none. Per 1,000 patients it misses `{python} f"{1000 * sides.hurt['cancer', 'tree', 'bayes']:.0f}"` cancers to CART's `{python} f"{1000 * sides.hurt['cancer', 'tree', 'penalised']:.0f}"`, for `{python} f"{1000 * (sides.mild['cancer', 'tree', 'bayes'] - sides.mild['cancer', 'tree', 'penalised']):.0f}"` more needless referrals.
+
+## Intervals and calibration
+
+```{python}
+#| label: fig-trust
+#| fig-cap: "Left: coverage and width of 90% intervals. Right: how often the trees' forecasts come true."
+#| fig-alt: "Four panels. On diabetes both sides cover 90 percent or slightly more, and Bayesian CART intervals are narrower than CART's. On concrete the Bayesian L1 and L2 intervals cover only 86 percent. In the two calibration panels CART's forecasts are too extreme and Bayesian CART's not extreme enough."
+chances = pd.read_csv(report.CACHE / "chances.csv.gz")
+fig, axes = plt.subplots(1, 4, figsize=(8.6, 3.0))
+for ax, d, unit in zip(axes, ("diabetes", "concrete"), ("points", "MPa")):
+    for family in report.FAMILIES:
+        s = sides.loc[d, family]
+        w, c = s.width[["penalised", "bayes"]], 100 * s.cover[["penalised", "bayes"]]
+        ax.plot(w, c, color=RULE, lw=2, zorder=1)
+        ax.scatter(w, c, s=48, color=[PENALISED, BAYES], edgecolor="white", zorder=3)
+        if family == "tree":
+            ax.annotate("CART", (w.mean(), c.mean()), (0, 7), textcoords="offset points", ha="center", color=INK)
+    linear = sides.loc[d].loc[["L1", "L2"]]
+    ax.annotate("L1, L2", (linear.width.min(), 100 * linear.cover.min()), (4, -13), textcoords="offset points", color=INK)
+    ax.axhline(90, color=MUTED, lw=1.3, ls=DASH, zorder=0)
+    ax.set_ylim(84, 100)
+    ax.set_yticks(range(84, 101, 4))
+    ax.margins(x=0.15)
+    ax.set_title(f"{NAME[d]} intervals", color=INK, fontweight="bold")
+    ax.set_xlabel(f"mean width, {unit}", color=INK)
+axes[0].set_ylabel("coverage: outcomes inside, %", color=INK)
+slope, gap = {}, {}
+for d in ("cancer", "biodegradation"):
+    g = chances[chances.data == d]
+    for family in report.FAMILIES:
+        for side in ("penalised", "bayes"):
+            p, y = g[f"{family}_{side}"].to_numpy(), g.y.to_numpy()
+            slope[d, family, side] = evaluate.calibration_slope(p, y)
+            gap[d, family, side] = 100 * evaluate.calibration_error(p, y)
+for ax, d in zip(axes[2:], ("cancer", "biodegradation")):
+    g = chances[chances.data == d]
+    ax.plot([0, 1], [0, 1], color=MUTED, lw=1.3, ls=DASH)
+    for side, colour in (("penalised", PENALISED), ("bayes", BAYES)):
+        forecast, share, _ = evaluate.reliability(g[f"tree_{side}"].to_numpy(), g.y.to_numpy())
+        ax.plot(forecast, share, color=colour, lw=2, marker="o", ms=5, mec="white")
+    ax.set_title(f"{NAME[d]} trees", color=INK, fontweight="bold")
+    ax.set_xlabel("forecast chance", color=INK)
+axes[2].set_ylabel("observed share", color=INK)
+for ax in axes:
+    ax.grid(color=RULE, lw=0.6)
+    ax.set_axisbelow(True)
+    ax.tick_params(length=0)
+key(fig, dot(PENALISED, "penalised"), dot(BAYES, "Bayes"), dashed("ideal"))
+plt.show()
+for d, family, _ in slope:
+    if family != "tree":
+        assert abs(slope[d, family, "bayes"] - slope[d, family, "penalised"]) < 0.1
+assert max(slope[d, "tree", "penalised"] for d in ("cancer", "biodegradation")) < 0.9
+assert min(slope[d, "tree", "bayes"] for d in ("cancer", "biodegradation")) > 1.2
+rise = {d: gap[d, "tree", "bayes"] - gap[d, "tree", "penalised"] for d in ("cancer", "biodegradation")}
+assert rise["cancer"] > rise["biodegradation"] > 0
+```
+
+- **Diabetes.** Both sides cover at least 90%. Bayesian CART's intervals are `{python} f"{100 - 100 * sides.width['diabetes', 'tree', 'bayes'] / sides.width['diabetes', 'tree', 'penalised']:.0f}"`% narrower.
+- **Concrete.** Bayesian L1 and L2 cover only `{python} f"{100 * sides.cover['concrete', 'L2', 'bayes']:.0f}"`%; conformal covers `{python} f"{100 * sides.cover['concrete', 'L2', 'penalised']:.0f}"`%. Tests of one mix share their error, which the likelihood ignores until {{< series-link 3 >}}. Both trees over-cover.
+- **Calibration.** The linear pairs match. CART's chances are too extreme, Bayesian CART's too timid and further off: `{python} f"{gap['cancer', 'tree', 'bayes']:.1f}"` points against `{python} f"{gap['cancer', 'tree', 'penalised']:.1f}"` on cancer.
+
+## When it pays
+
+Compute is cheap at this size: every pair decides within `{python} f"{np.ceil(pairs.max(axis=None)):.0f}"` CPU seconds.
+
+- **Instead of one tree: yes.** Up to `{python} f"{-trees.pct.min():.0f}"`% less error, as from bagging.
+- **In linear regression: for fast intervals, if rows are independent.** They take `{python} f"{numeric.bayes.min():.2f}"` to `{python} f"{numeric.bayes.max():.1f}"` seconds; conformal refits take `{python} f"{numeric.penalised.min():.1f}"` to `{python} f"{numeric.penalised.max():.0f}"`.
+- **In linear classification: rarely.** One or two more seconds buy three ties and one `{python} f"{-large.pct:.0f}"`% gain.
+- **When mistakes cost unequally: use a distribution, Bayesian or borrowed.**
+
+## Constraints
+
+- Four small datasets. Of the table's 22 intervals, about one would exclude zero by luck.
+- Bayesian CART's walks settle on different trees, so we average 20. Walking five times longer moved error at most `{python} f"{drift:.0f}"`%.
+- `{python} len(stuck)` of `{python} f"{len(fits):,}"` linear walks never settled, all on cancer with few rows.
+
+```{python}
+#| label: cover
+#| include: false
+with plt.rc_context({"font.size": 22}):
+    fig, ax = plt.subplots(figsize=(12, 6.3))
+    for i, family in enumerate(report.FAMILIES):
+        g, x = final[final.family == family], 5 * i + np.arange(4)
+        ax.vlines(x, g.pct_lo, g.pct_hi, color=BAYES, lw=9, alpha=0.3)
+        ax.scatter(x, g.pct, s=420, color=BAYES, edgecolor="white", lw=2, zorder=3)
+        ax.text(x.mean(), 22, PAIR[family], ha="center", color=INK, fontsize=34, fontweight="bold")
+    ax.axhline(0, color=PENALISED, lw=6, zorder=2)
+    ax.set_xticks([])
+    ax.set_xlim(-0.8, 13.8)
+    ax.set_ylim(-70, 34)
+    ax.set_yticks([-60, -40, -20, 0, 20], ["−60%", "−40%", "−20%", "0", "+20%"])
+    ax.tick_params(length=0)
+    ax.grid(axis="y", color=RULE)
+    ax.set_axisbelow(True)
+    ax.spines["bottom"].set_visible(False)
+    ax.set_ylabel("change in error", color=INK)
+    handles = [Line2D([], [], color=PENALISED, lw=6, label="penalised"), dot(BAYES, "Bayesian, on four datasets", ms=20)]
+    ax.legend(handles=handles, loc="lower left", frameon=False, labelcolor=INK)
+    fig.tight_layout()
+    fig.savefig("cover.png", dpi=100)
+plt.close(fig)
+```
+
+{{< series-nav bottom >}}
+
+Penalties. Are. Priors. Averaging. Rescues. Trees. Decisions. Need. Distributions. Bayes. Is. Optional.
+
+## References
+
+- Barber, R. F., Candès, E. J., Ramdas, A., and Tibshirani, R. J. (2021). [Predictive inference with the jackknife+](https://doi.org/10.1214/20-AOS1965). *Annals of Statistics* 49(1), 486–507. The CV+ interval.
+- Breiman, L. (1996). [Bagging predictors](https://doi.org/10.1007/BF00058655). *Machine Learning* 24(2), 123–140.
+- Breiman, L., Friedman, J. H., Olshen, R. A., and Stone, C. J. (1984). [*Classification and Regression Trees*](https://doi.org/10.1201/9781315139470). Wadsworth.
+- Chipman, H. A., George, E. I., and McCulloch, R. E. (1998). [Bayesian CART model search](https://doi.org/10.1080/01621459.1998.10473750). *Journal of the American Statistical Association* 93(443), 935–948.
+- Efron, B., Hastie, T., Johnstone, I., and Tibshirani, R. (2004). [Least angle regression](https://doi.org/10.1214/009053604000000067). *Annals of Statistics* 32(2), 407–499. The diabetes data, read from scikit-learn.
+- Mansouri, K., Ringsted, T., Ballabio, D., Todeschini, R., and Consonni, V. (2013). [Quantitative structure–activity relationship models for ready biodegradability of chemicals](https://doi.org/10.1021/ci4000213). *Journal of Chemical Information and Modeling* 53(4), 867–878. [Data, UCI](https://doi.org/10.24432/C5H60M), CC BY 4.0.
+- Nadeau, C., and Bengio, Y. (2003). [Inference for the generalization error](https://doi.org/10.1023/A:1024068626366). *Machine Learning* 52(3), 239–281.
+- Park, T., and Casella, G. (2008). [The Bayesian lasso](https://doi.org/10.1198/016214508000000337). *Journal of the American Statistical Association* 103(482), 681–686.
+- Polson, N. G., Scott, J. G., and Windle, J. (2013). [Bayesian inference for logistic models using Pólya–Gamma latent variables](https://doi.org/10.1080/01621459.2013.829001). *Journal of the American Statistical Association* 108(504), 1339–1349.
+- Street, W. N., Wolberg, W. H., and Mangasarian, O. L. (1993). [Nuclear feature extraction for breast tumor diagnosis](https://doi.org/10.1117/12.148698). *Proceedings of SPIE* 1905, 861–870. [Data, UCI](https://doi.org/10.24432/C5DW2B), CC BY 4.0, read from scikit-learn.
+- Tibshirani, R. (1996). [Regression shrinkage and selection via the lasso](https://doi.org/10.1111/j.2517-6161.1996.tb02080.x). *Journal of the Royal Statistical Society B* 58(1), 267–288.
+- Yeh, I.-C. (1998). [Modeling of strength of high-performance concrete using artificial neural networks](https://doi.org/10.1016/S0008-8846(98)00165-3). *Cement and Concrete Research* 28(12), 1797–1808. [Data, UCI](https://doi.org/10.24432/C5PK67), CC BY 4.0.
+- [Code, data and tests for this post](https://github.com/project-delphi/ml-blog/tree/main/posts/does-going-bayesian-pay).

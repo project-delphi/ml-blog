@@ -1,0 +1,229 @@
+---
+title: "How Machines Learn to Speak, Part 8: How Can Noise Turn Into Speech?"
+subtitle: "Start from random numbers and move them, a small step at a time, until they are a spectrogram. One step lands on the average that nobody says. More steps arrive."
+description: "Diffusion and flow matching for speech, from a toy in two dimensions: the straight path from noise to an answer, the velocity a network is trained to give, why that velocity is an average, and what Euler steps do with it. A lab moves 300 noise points to two right answers and compares their mean and spread with the target. With Grad-TTS and F5-TTS."
+author: "Ravi Kalia"
+date: "2026-12-24"
+order: 8
+categories: [Voice, Deep Learning, Machine Learning]
+image: "./cover.png"
+tags: [text-to-speech, diffusion, flow-matching, grad-tts, f5-tts, euler-method, generative-models]
+jupyter: how-machines-speak-blog
+series-dir: ../../series/how-machines-speak
+bibliography: ../../series/how-machines-speak/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![How Can Noise Turn Into Speech?](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import json
+
+import matplotlib.pyplot as plt
+import numpy as np
+
+from hmspeak import flow as F
+from hmspeak import paths
+from hmspeak import plot as hp
+
+hp.setup()
+
+ref = json.loads((paths.SERIES / "checks" / "ref" / "flow.json").read_text(encoding="utf-8"))
+sim = ref["simulation"]
+rng = np.random.default_rng(7)
+Z = rng.standard_normal((300, 2))
+ends = {n: np.array([F.euler(z, n, "A")[-1] for z in Z]) for n in (1, 2, 4, 32)}
+
+
+def near(points: np.ndarray, cond: str = "A") -> int:
+    """How many points are within three spreads of a right answer."""
+    d = np.hypot(*(points[:, None, :] - F.TARGETS[cond]["modes"][None]).transpose(2, 0, 1))
+    return int((d.min(axis=1) <= 3 * F.SPREAD).sum())
+
+
+z0, a0 = np.array([-0.5, 0.3]), np.array([1.5, 1.0])
+assert np.allclose(0.75 * z0 + 0.25 * a0, [0, 0.475]) and np.allclose(a0 - z0, [2.0, 0.7])
+assert np.allclose(F.euler(z0, 1, "A")[-1], [1.5, 0.0]) and np.allclose(F.velocity(z0, 0, "A"), [2.0, -0.3])
+assert near(ends[1]) == 0 and 120 < near(ends[2]) < 200 and near(ends[4]) > 260 and near(ends[32]) > 288
+assert abs(sim["mean"][0] - sim["formula"][0]) < 0.05 and abs(sim["mean"][1] - sim["formula"][1]) < 0.05
+assert 98 * 80 == 7840
+# the exercise
+ze, ae = np.array([1.0, -1.0]), np.array([-1.5, 0.6])
+assert np.allclose(0.6 * ze + 0.4 * ae, [0.0, -0.36]) and np.allclose(ae - ze, [-2.5, 1.6])
+assert np.allclose(F.target_stats("B")["mean"], [-0.95, -0.4]) and np.allclose(F.euler(ze, 1, "B")[-1], [-0.95, -0.4])
+```
+
+[Part 6](../how-machines-speak-many-correct-outputs/index.qmd) showed why a model has to choose among right answers. [Part 7](../how-machines-speak-speech-as-language/index.qmd) chose from a list, one whole number at a time. This part is about a third way, used by many recent systems: begin with pure noise, and move it.
+
+## The plan
+
+Think of every correct mel spectrogram for a sentence as a point. The toy second of Part 2 has $98 \times 80 = 7{,}840$ numbers, so the point lives in a space with 7,840 directions, and all the right ways of saying the sentence form a small cloud somewhere in it.
+
+Noise is a point too, and a kind that is easy to make: draw every number at random. The plan is to learn how to *move* a noise point until it lands in the cloud. To speak, draw noise, and move it.
+
+This page uses two numbers instead of 7,840, so that everything fits in a square. Each text has two right answers, two small clouds, as the question and the statement did in Part 6.
+
+## What the network is trained to say
+
+Training needs no cleverness about the route. Take one noise point $z$ and one real answer $a$, and join them with a straight line. In words: at time $t$, the point is a fraction $t$ of the way from $z$ to $a$.
+
+$$
+m_t = (1 - t)\,z + t\,a .
+$$
+
+With $z = (-0.5,\ 0.3)$, $a = (1.5,\ 1.0)$ and $t = 0.25$:
+
+$$
+m_t = 0.75 \times (-0.5,\ 0.3) + 0.25 \times (1.5,\ 1.0) = (0,\ 0.475) .
+$$
+
+To travel that line in one unit of time, the point must move at a steady velocity of $a - z = (2.0,\ 0.7)$. So the network is shown the place $m_t$, the time $t$ and the text, and is asked for the velocity. Its answer is scored by squared distance from $a - z$. This recipe is called **flow matching** [@lipman2022flowmatching].
+
+There is a catch, and Part 6 named it. The pairs are made at random. Many different pairs pass through the same place at the same time, heading for different answers. A network scored on squared distance learns their **average**.
+
+At time 0 that is as bad as it sounds. The point is pure noise and says nothing about which answer it will get, so the average velocity points at the average of all the answers. But the average is taken again at every place and time. Once a point has moved a little towards one answer, most of the pairs passing through its new place are heading there too, and the average sharpens.
+
+## Taking steps
+
+To use the network, start at the noise and take $N$ equal steps. In words: ask for the velocity where you are, and move that way for a time of $1/N$.
+
+$$
+m \leftarrow m + \frac{1}{N} \times \text{velocity}(m,\ t) .
+$$
+
+This is **Euler's method**. With $N = 1$ there is a single question, asked at time 0, and its answer points at the average. From $z = (-0.5, 0.3)$, with right answers at $(1.5, 1.0)$ and $(1.5, -1.0)$, the velocity is $(1.5, 0) - z = (2.0, -0.3)$, and the step lands on $(1.5,\ 0)$: exactly between the two answers.
+
+**Before you open the lab, a guess.** Three hundred noise points take one step. How many end near a right answer? And how many steps do they need before nine in ten arrive?
+
+```{ojs}
+//| echo: false
+import {flowLab} from "../../series/how-machines-speak/widgets/flowlab.js"
+```
+
+```{ojs}
+//| echo: false
+flowLab()
+```
+
+```{=html}
+<noscript><p><em>The lab needs JavaScript. The figure below shows where its points end after 1, 2, 4 and 32 steps.</em></p></noscript>
+```
+
+Try three things.
+
+1. **Set the steps to 1.** All 300 points sit on the cross, the average of the two answers, and none is inside a ring. That is Part 6's wrong answer, produced by a model that was meant to avoid it. Now try 2 steps (about half arrive), then 4 (more than nine in ten), then 8.
+2. **At 8 steps, slide the time from 0 to 1.** Watch the small arrows. At time 0 they all point at the cross. By the middle they have split, each towards the nearer ring. Points close to the line between the answers stay undecided longest.
+3. **Switch to Text B.** The same 300 noise points now go somewhere else. The text decides *where* the answers are. The noise decides *which* answer a point gets. Press *New noise*: other points, the same picture.
+
+```{python}
+#| label: fig-steps
+#| fig-cap: "Where 300 noise points end for Text A, after 1, 2, 4 and 32 steps. Rings mark the two right answers. A toy; the same arithmetic as the lab, with other noise."
+#| fig-alt: "Four square panels. With one step all points are a single dot midway between two rings. With two steps they form a vertical streak between the rings. With four steps most are inside the rings. With thirty-two steps almost all are inside the rings."
+fig, axes = plt.subplots(1, 4, figsize=(7.6, 2.3), sharex=True, sharey=True)
+for ax, n in zip(axes, (1, 2, 4, 32)):
+    ax.scatter(*ends[n].T, s=5, color=hp.PREDICTED, alpha=0.6)
+    for mu in F.TARGETS["A"]["modes"]:
+        ax.add_patch(plt.Circle(mu, 3 * F.SPREAD, fill=False, color=hp.INK, lw=1.2))
+    ax.set_title(f"{n} step{'s' if n > 1 else ''}: {near(ends[n])} of 300 arrive", fontsize=8)
+    ax.set_xlim(-0.5, 3)
+    ax.set_ylim(-1.75, 1.75)
+    ax.set_aspect("equal")
+    ax.set_xticks([])
+    ax.set_yticks([])
+fig.tight_layout()
+plt.show()
+```
+
+## Two real systems
+
+**Grad-TTS** (2021) moves noise into a mel spectrogram, and a vocoder makes the wave [@popov2021gradtts]. It does not start from plain noise: it starts from noise centred on a rough guess made from the text, so the points have less far to go. Its listeners gave 10 steps a score of 4.38 and 1,000 steps 4.44, against 4.53 for the recordings. Four steps scored 3.96.
+
+**F5-TTS** (2024) uses the straight lines of this page exactly: the point $(1 - t)\,x_0 + t\,x_1$ and the target $x_1 - x_0$, in its own letters [@chen2024f5tts]. It has no model of how long each sound lasts, only a total length. The text is padded to the length of the speech, and the network works out the alignment of [Part 5](../how-machines-speak-wavenet-tacotron-fastspeech/index.qmd) for itself. It is trained to fill in a hidden stretch of a recording, given the rest and the text. So at speaking time a few seconds of any voice can serve as "the rest".
+
+In the series' terms: the noise is **sampled**, the answer $a$ is **observed** (in training only), the velocity is **predicted**, and the text is the condition $s$.
+
+## "It cleans up a noisy recording"
+
+Models of this family are often called *denoising* models. The word suggests a recording hidden under hiss, which the model uncovers. Nothing is hidden. The starting noise holds no trace of any answer: step 3 of the lab sent the same noise to two different texts' answers.
+
+What the noise does carry is the *choice*. It plays the part of Part 6's random draw: a different draw lands in a different right answer.
+
+A second confusion is that more steps always help. They help until the points arrive, and after that they only cost time. Every step is a full pass through the network, so 32 steps cost 32 times as much as one. Grad-TTS lost almost nothing by using 10 steps in place of 1,000.
+
+::: {.callout-note collapse="true"}
+## The best velocity is an average, and here it has a formula
+
+For a place $m$ and a time $t$, collect every pair $(z, a)$ whose line passes through $m$ at time $t$. The velocity with the smallest squared error is the average of $a - z$ over those pairs.
+
+For this toy the average can be written down, because noise and answers are both bell-shaped clouds. The lab uses that formula, so no network is trained on this page. To check it, the page's test script made 400,000 random pairs, kept those that passed close to $m = (1.0, 0.5)$ at $t = 0.6$, and averaged their $a - z$. The formula says (`{python} f"{sim['formula'][0]:.2f}"`, `{python} f"{sim['formula'][1]:.2f}"`). The `{python} f"{sim['pairs']:,}"` pairs that passed nearby average (`{python} f"{sim['mean'][0]:.2f}"`, `{python} f"{sim['mean'][1]:.2f}"`).
+
+A real network has to learn this average from examples, for 7,840 numbers and every possible text. That is the hard part, and the toy skips it.
+:::
+
+::: {.callout-note collapse="true"}
+## Diffusion, flow matching, and the flow of Part 6
+
+**Diffusion** was the first recipe of this kind. It defines the route by adding a little noise to a recording, many times, until nothing is left of it, and trains a network to undo one small addition. The routes it gives are curved. **Flow matching** chooses straight routes and asks for the velocity. Its authors' argument is that straight routes are simpler to follow than curved ones [@lipman2022flowmatching].
+
+The **flow** inside VITS, in Part 6, also turns a simple cloud into a complicated one. But it is trained differently. It must be built from steps that can be run backwards and whose effect on probability is cheap to compute. A model trained by flow matching has neither limit: any network that returns a velocity will do.
+:::
+
+## Try it yourself
+
+1. A noise point is $z = (1, -1)$ and an answer is $a = (-1.5,\ 0.6)$. Where is the point at $t = 0.4$, and what velocity does this pair teach?
+2. Text B's answers are at $(-1.5,\ 0.6)$ and $(-0.4,\ -1.4)$, equally common. Where does one Euler step send *any* noise point?
+3. Why can no network do better than that at time 0?
+
+::: {.callout-tip collapse="true"}
+## Worked answer
+
+1. $m_t = 0.6 \times (1, -1) + 0.4 \times (-1.5,\ 0.6) = (0.6 - 0.6,\ -0.6 + 0.24) = (0,\ -0.36)$. The velocity is $a - z = (-2.5,\ 1.6)$.
+2. At time 0 the average velocity is (average answer) $- z$. The average answer is $(-0.95,\ -0.4)$. One step of length 1 gives $z + (-0.95, -0.4) - z = (-0.95,\ -0.4)$, whatever $z$ was.
+3. At time 0 the point *is* the noise, and the noise was drawn without looking at the answer. It carries no information about which answer it was paired with. The best guess for something you know nothing about is its average.
+:::
+
+## What the steps leave us with
+
+Speech can be made by moving noise. The network learns one thing, a velocity for every place, time and text. It is an average, and the remedy for an average is to ask again after every small move.
+
+We now have three families that choose among right answers: a model that samples a hidden variable, a language model over codes, and a model that moves noise. Which is best? The listening scores quoted on these pages came from different listeners, on different sentences, so they cannot be set side by side. [Part 9](../how-machines-speak-which-system-spoke/index.qmd) asks what a fair comparison needs, and lets you run one.
+
+One step gives the average. Many small steps give an answer.
+
+{{< series-nav bottom >}}
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| label: cover
+#| include: false
+fig, ax = plt.subplots()
+for z in Z[:120]:
+    p = F.euler(z, 32, "A")
+    ax.plot(*p.T, color=hp.PREDICTED, lw=0.7, alpha=0.5)
+ax.scatter(*Z[:120].T, s=14, color=hp.LATENT, zorder=3)
+for mu in F.TARGETS["A"]["modes"]:
+    ax.add_patch(plt.Circle(mu, 3 * F.SPREAD, fill=False, color=hp.INK, lw=2.5, zorder=4))
+ax.set_xlim(-3, 3)
+ax.set_ylim(-2.4, 2.4)
+ax.set_aspect("equal")
+ax.axis("off")
+ax.set_title("From noise to two right answers, in small steps", fontsize=18)
+fig.tight_layout(pad=2)
+hp.save_cover(fig)
+```

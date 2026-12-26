@@ -1,0 +1,470 @@
+---
+title: "Does a Video JEPA Learn the Order of a Pen Stroke?"
+subtitle: "JEPA · Video · A test of motion"
+description: "Test for collapse, follow two bouncing digits, then compete with a video predictor on real pen strokes."
+author: "Ravi Kalia"
+date: "2026-12-24"
+order: 3
+categories: [Machine Learning, JEPA, Deep Learning]
+image: "./traces.png"
+jupyter: jepa-series-blog
+format: html
+code-fold: false
+toc: true
+number-sections: true
+css: post.css
+resources: [compare.js]
+---
+
+![Six recorded points of a pen stroke and the same two final points in opposite orders.](./traces.png)
+
+Can a model tell which of two pen positions came first? Swap the final two frames. The pictures stay the same, so any preference must come from their order.
+
+```{=html}
+<script src="compare.js"></script>
+```
+
+[Series guide](index.qmd) · [Break JEPA](#play-collapse) · [Follow digits](#play-flight) · [Finish a stroke](#play-trials)
+
+## The constant answer
+
+A student sees six frames and predicts features of frames 7 and 8. A teacher encodes the two endings. The closer match wins. If both networks always return zero, the loss vanishes and every comparison ties.
+
+Check two things before trusting a low loss.
+
+- **Spread.** Does the code vary across clips?
+- **Redundancy.** Does one coordinate merely repeat another?
+
+::: {.callout-note collapse="true" title="Python · Compare a circle, a line and a point"}
+
+Take four evenly spaced samples of a sine wave and a second wave a quarter cycle ahead. These synthetic signals trace a circle. Keep both coordinates, duplicate the first, or return zeros. Only the first choice distinguishes all four positions.
+
+```{python}
+import numpy as np
+
+t = np.arange(4) * np.pi / 2                          # (4,)
+waves = np.stack([np.sin(t), np.cos(t)], axis=1).round(8)  # (4,2)
+copies = waves[:, [0, 0]]                              # (4,2)
+zeros = np.zeros_like(waves)                         # (4,2)
+
+def diagnose(batch):
+    centered = batch - batch.mean(axis=0)              # (B,D)
+    cov = centered.T @ centered / (len(batch) - 1)     # (D,D)
+    return np.diag(cov), cov                           # (D,), (D,D)
+
+for name, batch in [("xy", waves), ("xx", copies), ("zero", zeros)]:
+    variance, covariance = diagnose(batch)
+    print(name, variance.round(2), "\n", covariance.round(2))
+```
+
+Subtract the column means, then dot every column with every other column. Dividing by $B-1$ gives the sample covariance matrix. The diagonal holds the variances. Both `xy` and `xx` give $2/3$ on the diagonal. Only `xx` gives $2/3$ off it too.
+
+:::
+
+## A collapse experiment
+
+Simulate two noisy measurements of one signal. Both have unit variance. The student scales its measurement by $w$. Its output variance is $w^2$. Watch this alongside the loss.
+
+**Stop-gradient** blocks the teacher’s derivative. An **exponential moving average** (EMA) gives the teacher separate weights and moves them gradually towards the student. With EMA off the encoders share a weight.
+
+::: {.callout-note collapse="true" title="Derive the two curves"}
+
+Try two noisy scalar measurements $x,y$ of one signal. Both have mean zero and variance one, and their average product is 0.6. Our context embedding is $wx$, our prediction is $pwx$, and the answer is $vy$.
+
+Expanding the mean of $(pwx-vy)^2/2$ gives the loss. Scaling $x$ by $w$ scales variance by $w^2$.
+
+$$
+\begin{aligned}
+2L&=(pw)^2-1.2pwv+v^2,\\
+\mathrm{Var}(wx)&=w^2.
+\end{aligned}
+$$
+
+Gradient descent starts at $w=v=1,\ p=0.9$ with step size 0.1. It uses the derivatives of this equation.
+
+- With EMA off, the two encoders share one weight. With EMA on, the target keeps 95% of its own updated weight and takes 5% of the new context weight.
+- Stop-gradient switches off the derivative through $v$. Turning it off allows that derivative to update the shared weight or the separate target before averaging.
+
+:::
+
+[]{#play-collapse}
+
+```{ojs}
+//| echo: false
+{
+  const {frame, toggle, slider, stat, svg, h, lin} = window.WK
+  const f = frame({title:"Break the JEPA",
+    note:"Every change restarts the same experiment. The vertical scale stays fixed for comparison."})
+  function switcher(label) {
+    return toggle({label, value:true, onchange:draw,
+      options:[{label:"ON",value:true},{label:"OFF",value:false}]})
+  }
+  const stop = switcher("Stop-Gradient"), ema = switcher("EMA")
+  const steps = slider({label:"Updates",min:1,max:120,step:1,value:120,oninput:draw})
+  f.controls.append(stop.root, ema.root, steps.root)
+  const plot = svg(490,250, {"aria-label":"Embedding variance and mean half-squared loss by update"})
+  f.body.append(plot)
+  const variance = stat({label:"Embedding variance"}), loss = stat({label:"Loss"})
+  f.stats.append(variance.root, loss.root)
+  function run(detach, smooth, n) {
+    let w=1, v=1, p=0.9
+    const rows = []
+    for (let i=0; i<=n; i++) {
+      rows.push([w*w, ((p*w)**2 - 1.2*p*w*v + v*v)/2])
+      const error = p*w - 0.6*v
+      const dv = detach ? 0 : v - 0.6*p*w
+      const dw = p*error + (smooth ? 0 : dv)
+      const dp = w*error
+      w -= 0.1*dw
+      p -= 0.1*dp
+      v = smooth ? 0.95*(v - 0.1*dv) + 0.05*w : w
+    }
+    return rows
+  }
+  const x=lin([0,120],[46,466]), y=lin([0,1],[205,36])
+  function draw() {
+    const rows = run(stop.get(), ema.get(), steps.get())
+    plot.replaceChildren()
+    function label(x,y,text,fill="muted",anchor="middle") {
+      plot.append(h("text",{x,y,text,fill,"text-anchor":anchor,"font-size":16}))
+    }
+    for (const v of [0,0.25,0.5,0.75,1]) {
+      plot.append(h("line",{x1:x(0),x2:x(120),y1:y(v),y2:y(v),stroke:"rule"}))
+      label(39,y(v)+5,v,"muted","end")
+    }
+    for (const i of [0,30,60,90,120]) label(x(i),226,i)
+    label(255,246,"Update")
+    for (const [j,name,color,pos] of [[0,"Variance","c2",110],[1,"Loss","c1",330]]) {
+      const line = {stroke:color,"stroke-width":3,"stroke-dasharray":j?"7 4":"none"}
+      plot.append(h("line",{x1:pos-42,x2:pos-6,y1:13,y2:13,...line}))
+      label(pos,18,name,color,"start")
+      plot.append(h("polyline",{points:rows.map((row,i)=>x(i)+","+y(row[j])).join(" "),fill:"none",...line}))
+      plot.append(h("circle",{cx:x(steps.get()),cy:y(rows[steps.get()][j]),r:4,fill:color}))
+    }
+    const fmt = v => v < 0.0001 ? v.toExponential(2) : v.toFixed(4)
+    variance.set(fmt(rows[steps.get()][0]))
+    loss.set(fmt(rows[steps.get()][1]))
+  }
+  draw()
+  window.jepaCompare(f, "Turn off both safeguards for 120 updates. What happens in this example?", [
+    ["Only loss falls to zero", "The shared weight shrinks too. Its square is the variance."],
+    ["Loss rises", "The target can move as well as the prediction. Both shrink towards zero."],
+    ["Both approach zero", "The same near-zero answer fits every pair. Restore stop-gradient and compare the variance.", true],
+  ], ["Both on", "Both off"], i => { steps.set(120,true); stop.set(!i,true); ema.set(!i) })
+  return f.root
+}
+```
+
+Turn on stop-gradient alone. Variance stays above 0.5 here. This experiment gives no guarantee for a larger network. [VICReg’s spread and redundancy penalties](part-2b-regularization.qmd) change the loss itself.
+
+## Three motion tests
+
+A **tubelet** is a patch that spans several frames. We ask a small video model to predict four tubelets covering the final pair. Reversing the pair tests whether those features preserve order.
+
+1. **Bouncing dot.** A synthetic point moves one cell per axis per step. Folding its path at 7 gives $0,1,\ldots,7,6,\ldots,1$ and repeats. This checks the code on predictable motion.
+2. **Bouncing handwriting.** Like Moving MNIST, we move two digits around a $64\times64$ canvas. We use [UCI scans](optdigits.npz) from [the handwriting lesson](part-2-jepa-from-scratch.qmd) and generate the paths. The handwriting is real, the bounces simulated.
+3. **Pen strokes.** Alpaydin and Alimoglu recorded tablet coordinates for digit recognition. Their [UCI pen data](pendigits.npz) give eight positions spaced by distance along the stroke. We render one dot per position. The full stroke determined the spacing and scale, so this tests order on processed traces. It cannot measure live writing speed.
+
+Save both files beside your notebook. The two datasets use separate writers for training and testing.
+
+::: {.callout-note collapse="true" title="Python · Generate bounces and turn pen traces into frames"}
+
+```{python}
+import copy
+import torch
+from torch import nn
+from torch.nn.functional import avg_pool2d, pixel_shuffle
+
+torch.manual_seed(12)
+torch.set_num_threads(1)
+B, D = 64, 8
+
+def frames(row, col):
+    n = len(row)
+    dot = torch.zeros(n, 8, 8, 8)                    # (N,T,H,W)
+    dot[torch.arange(n)[:, None], torch.arange(8), row, col] = 1  # (N,8)
+    return dot[:, None]                              # (N,1,8,8,8)
+
+def bounce(n):
+    start = torch.randint(8, (n, 2, 1))              # (N,2,1)
+    speed = 2 * torch.randint(2, (n, 2, 1)) - 1      # (N,2,1)
+    path = (start + speed * torch.arange(8)) % 14    # (N,2,8)
+    row, col = (7 - (7 - path).abs()).unbind(1)      # two (N,8)
+    return frames(row, col)
+
+def pen(rows):
+    xy = torch.tensor(rows[:, :16]).view(-1, 8, 2)    # (N,8,2)
+    x, y = (xy.float() * 7/100).round().long().unbind(2)  # two (N,8)
+    return frames(7-y, x)                             # (N,1,8,8,8)
+```
+
+:::
+
+::: {.callout-note collapse="true" title="Python · Animate the scanned digits"}
+
+One cell in the bouncing grid holds one scan. `avg_pool2d` replaces blocks of pixels by their means. `pixel_shuffle` rearranges $S^2$ numbers into an $S\times S$ tile. With $S=8$ we see the original digits. With $S=2$ the model sees $16\times16$ frames. Intensities add where digits overlap.
+
+```{python}
+def moving(scans, n, scale=2):
+    ids = torch.randint(len(scans), (2*n,))          # (2N,)
+    ink = torch.tensor(scans[:, :64]).float() / 16   # (M,64)
+    tiles = ink[ids].view(-1, 1, 8, 8)               # (2N,1,8,8)
+    small = avg_pool2d(tiles, 8//scale)              # (2N,1,S,S)
+    pixels = small.view(2*n, scale**2, 1, 1, 1)      # (2N,S²,1,1,1)
+    layers = pixels * bounce(2*n)                    # (2N,S²,8,8,8)
+    both = layers[:n] + layers[n:]                   # (N,S²,8,8,8)
+    clip = pixel_shuffle(both.transpose(1, 2), scale)  # (N,8,1,8S,8S)
+    return clip.transpose(1, 2)                       # (N,1,8,8S,8S)
+```
+
+:::
+
+```{python}
+#| echo: false
+#| output: asis
+import json
+
+def publish(**values):
+    for name, value in values.items():
+        print(f'<script type="application/json" id="jepa-{name}">{json.dumps(value)}</script>')
+
+with torch.random.fork_rng():
+    torch.manual_seed(51)
+    scans = np.load("optdigits.npz")["test"]
+    full = moving(scans, 1, 8)[0, 0]                  # (8,64,64)
+    small = avg_pool2d(full, 4)                       # (8,16,16)
+    torch.manual_seed(51)
+    assert torch.allclose(small, moving(scans, 1)[0, 0])
+    def sparse(clip):
+        return [[[x, y, float(frame[y, x])] for y, x in frame.nonzero().tolist()]
+                for frame in clip]
+    publish(flight=[sparse(full), sparse(small)])
+```
+
+[]{#play-flight}
+
+```{ojs}
+//| echo: false
+{
+  const {frame,el,slider,toggle,svg,h}=window.WK
+  const flight=window.WK.data("jepa-flight")
+  const f=frame({title:"Follow a pair of digits",
+    note:"One quadrant in both panels forms one tubelet. Frames 7 and 8 are hidden during prediction. Scrub forward to inspect the answers."})
+  const step=slider({label:"First frame of pair",min:1,max:7,step:2,value:1,oninput:draw})
+  const scale=toggle({label:"Resolution",value:0,onchange:draw,
+    options:[{value:0,label:"64 × 64"},{value:1,label:"16 × 16"}]})
+  f.controls.append(step.root,scale.root)
+  function draw(){
+    const i=step.get()-1, s=scale.get(), n=s?16:64
+    const strip=el("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:".75rem",textAlign:"center"}})
+    f.body.replaceChildren(strip)
+    for (const t of [i,i+1]){
+      const label=(i<6?"Context ":"Target ")+(t+1)
+      const g=svg(n,n,{"aria-label":label,"shape-rendering":"crispEdges"})
+      g.append(h("rect",{width:n,height:n,fill:"paper"}))
+      for(const [x,y,v] of flight[s][t])g.append(h("rect",{x,y,width:1,height:1,
+        fill:i<6?"c2":"c3",opacity:Math.min(1,v)}))
+      g.append(h("path",{d:"M0 "+n/2+"H"+n+" M"+n/2+" 0V"+n,
+        stroke:"muted","stroke-width":n/180,fill:"none"}))
+      strip.append(el("div",{},el("strong",{text:label}),g))
+    }
+  }
+  draw()
+  return f.root
+}
+```
+
+## Two possible endings
+
+The first six frames give three pairs of four quadrants. Encode each quadrant as eight numbers. That gives $3\times4\times8=96$ inputs. Predict $4\times8=32$ features for the last pair.
+
+The teacher sees the true ending during training. At test time, compare its features for **both** orders with the student’s one prediction. Smaller mean squared error wins. Ties earn half a point.
+
+::: {.callout-note collapse="true" title="Video filters and the published V-JEPA objective"}
+
+Take an $8\times8$ pen clip. A tubelet covers two frames of one $4\times4$ quadrant. Flatten those $2\times4\times4=32$ brightnesses into $u$. One `Conv3d` layer computes $Fu$, using the same learned $8\times32$ matrix $F$ at every location.
+
+1. **Context.** Three visible pairs times four quadrants give 12 vectors of length 8. Flatten the output into $c$ of length 96.
+2. **Predictor.** Compute $\hat y=W_2\,\mathrm{GELU}(W_1 c+b_1)+b_2$. The matrices have shapes $128\times96$ and $32\times128$. The 32 outputs correspond to eight features at four locations. Fixed output slots tell us which quadrant each number belongs to.
+3. **Target.** The teacher applies its own slowly updated filter $\bar F$ to the four tubelets in frames 7 and 8, then flattens the results in the same order to get $y$.
+4. **Loss.** Average $\|\hat y-y\|_2^2/32$ over clips. The ordering test compares two such losses after training. The predictor never receives a correct-order label.
+
+The $16\times16$ digit clips use $2\times8\times8=128$ inputs per filter. The predictor dimensions stay fixed. The original V-JEPA can hide regions anywhere in a clip and uses absolute errors. This CPU exercise always hides the end.
+
+:::
+
+::: {.callout-note collapse="true" title="Python · Train and score three predictors"}
+
+```{python}
+def experiment(train, test):
+    patch = (2, train.size(-1)//2, train.size(-1)//2)
+    context = nn.Conv3d(1, D, patch, stride=patch, bias=False)
+    target = copy.deepcopy(context)
+    predictor = nn.Sequential(nn.Linear(12*D, 128), nn.GELU(),  # (B,128)
+                              nn.Linear(128, 4*D))               # (B,32)
+    opt = torch.optim.Adam([*context.parameters(), *predictor.parameters()],
+                           lr=0.005)
+
+    def predict(past):
+        tokens = context(past)                        # (B,D,3,2,2)
+        return predictor(tokens.flatten(1))           # (B,4D)
+
+    for step in range(240):
+        video = train[torch.randint(len(train), (B,))]  # (B,1,8,H,W)
+        guess = predict(video[:, :, :6])              # (B,4D)
+        goal = target(video[:, :, 6:]).flatten(1).detach()  # (B,4D)
+        loss = (guess - goal).square().mean()         # scalar
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+        with torch.no_grad():
+            target.weight.mul_(0.99).add_(context.weight, alpha=0.01)
+
+    with torch.no_grad():
+        guess = predict(test[:, :, :6])               # (N,4D)
+        end = test[:, :, 6:]                          # (N,1,2,H,W)
+        goal = target(end).flatten(1)                 # (N,4D)
+        swapped = target(end.flip(2)).flatten(1)      # (N,4D)
+        error = (guess - goal).square().mean(1)       # (N,)
+        other = (guess - swapped).square().mean(1)    # (N,)
+        print("Mean target variance", goal.var(0).mean().item())  # scalar
+        return error, other
+
+def score(a, b):
+    return ((a < b).float() + 0.5*(a == b)).mean().item()  # scalar
+
+images = np.load("optdigits.npz")
+strokes = np.load("pendigits.npz")
+dots = experiment(bounce(4096), bounce(512))
+digits = experiment(moving(images["train"], 4096), moving(images["test"], 512))
+test = pen(strokes["test"])                          # (3498,1,8,8,8)
+written = experiment(pen(strokes["train"]), test)
+for left, right in (dots, digits, written):
+    print(f"{score(left, right):.1%}")
+```
+
+:::
+
+The model orders all 512 test pairs correctly on each bouncing task. Paths can repeat. On 3,498 pen traces from 14 unseen writers it gets 89.0%. Can a shorter rule do better?
+
+## A rule that uses one visible point
+
+Put the point nearest to point six first. A smooth stroke usually travels further in two steps than in one. Try to find a turn that fools this rule.
+
+::: {.callout-note collapse="true" title="Python · Score the nearer point first"}
+
+```{python}
+cells = test[:, 0].flatten(2).argmax(2)              # (3498,8)
+xy = torch.stack([cells % 8, cells // 8], dim=2)     # (3498,8,2)
+delta = xy[:, 6:] - xy[:, 5:6]                       # (3498,2,2)
+distance = delta.square().sum(2)                      # (3498,2)
+print(f"Nearer first {score(distance[:, 0], distance[:, 1]):.1%}")
+```
+
+:::
+
+```{python}
+#| echo: false
+#| output: asis
+rng = np.random.default_rng(7)
+cases = [[xy[i].tolist(), float(written[0][i]), float(written[1][i]),
+              distance[i].tolist(), int(rng.integers(2))] for i in range(32)]
+publish(penTrials=cases)
+```
+
+[]{#play-trials}
+
+```{ojs}
+//| echo: false
+{
+  const {frame,slider,el,svg,h}=window.WK
+  const penTrials=window.WK.data("jepa-penTrials")
+  const f=frame({title:"Which point comes next?",
+    note:"First 32 test strokes. The line connects sampled positions. A and B are the two possible next points. The model scores both complete endings."})
+  const pick=slider({label:"Test stroke",min:1,max:penTrials.length,step:1,value:1,oninput:draw})
+  f.controls.append(pick.root)
+  const box=el("div",{style:{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,215px),1fr))",
+    alignItems:"center",gap:"1rem"}})
+  f.body.append(box)
+  function draw(){
+    const [points,real,swap,dist,side]=penTrials[pick.get()-1]
+    const g=svg(256,256,{"aria-label":"Six visible pen positions, followed by two candidate points"})
+    const panel=el("div",{}), answer=el("p",{"aria-live":"polite",text:"Follow points 1 to 6. Choose the order of the two remaining points."})
+    box.replaceChildren(g,panel)
+    const pos=([x,y])=>[23+30*x,23+30*y]
+    const mark=(i,label,color,offset=0)=>{
+      const [x,y]=pos(points[i])
+      g.append(h("circle",{cx:x+offset,cy:y,r:11,fill:color}),
+        h("text",{x:x+offset,y:y+4,"text-anchor":"middle",fill:"surface","font-size":13,"font-weight":700,text:label}))
+    }
+    for(let i=0;i<64;i++)g.append(h("circle",{cx:23+30*(i%8),cy:23+30*Math.floor(i/8),r:2,fill:"rule"}))
+    const path=n=>points.slice(0,n).map(q=>pos(q).join(",")).join(" ")
+    const line=h("polyline",{points:path(6),stroke:"muted",fill:"none","stroke-width":2})
+    g.append(line)
+    const seen={}
+    const letters=["A","B"]
+    points.forEach((p,i)=>{
+      const key=p.join(",")
+      const count=points.filter(q=>q.join(",")===key).length
+      const k=seen[key]||0
+      seen[key]=k+1
+      mark(i,i<6?i+1:letters[(i-6+side)%2],i<6?"c2":"c1",count>1?(k-.5)*15:0)
+    })
+    const options=el("div",{style:{display:"flex",gap:".4rem",flexWrap:"wrap",marginBottom:".8rem"}})
+    const result=el("div",{style:{fontSize:".93rem"}})
+    panel.append(options,answer,result)
+    function verdict(a,b){return a===b?"Tie":letters[a<b?side:1-side]+" first"}
+    function choose(choice){
+      line.setAttribute("points",path(8))
+      answer.textContent=(choice===side?"Correct. ":"Look at the last turn. ")+letters[side]+" came first."
+      result.replaceChildren(el("p",{text:"JEPA · "+verdict(real,swap)}),
+        el("p",{text:"Nearer point · "+verdict(...dist)}),
+        el("div",{text:"Error for A → B / B → A"}),el("strong",{text:(side?[swap,real]:[real,swap]).map(v=>v.toFixed(5)).join(" / ")}))
+    }
+    for(let j=0;j<2;j++) options.append(el("button",{type:"button",class:"btn btn-outline-primary btn-sm",style:{border:"1px solid var(--w-accent)",color:"var(--w-ink)",background:"var(--w-paper)",padding:".4rem .8rem"},
+      text:letters[j]+" → "+letters[1-j],onclick:()=>choose(j)}))
+    panel.append(el("button",{type:"button",class:"btn btn-link btn-sm",text:"Next stroke →",
+      onclick:()=>pick.set(pick.get()%penTrials.length+1)}))
+  }
+  draw()
+  return f.root
+}
+```
+
+The distance rule scores **96.1%** against the model’s **89.0%**. This test rewards local continuity. To take away that clue, offer two candidate points equally far from point six.
+
+::: {.callout-note collapse="true" title="Why ranking needs no probability estimate"}
+
+How do we rank two possible endings? An **energy-based model** gives compatible pairs low scores. One possible energy is the squared distance between the predicted vector $g(x)$ and the encoded continuation $f(y)$.
+
+$$
+\begin{aligned}
+E(x,y)&=\|g(x)-f(y)\|_2^2,\\
+P(y\mid x)&=\frac{\exp[-E(x,y)]}{Z(x)}.
+\end{aligned}
+$$
+
+For continuous video, the probability density needs a **partition function** $Z(x)=\int \exp[-E(x,u)]\,du$ over possible videos. Even six tiny grayscale frames of $8\times8$ pixels have 384 brightness values to integrate over.
+
+For a fixed context, the denominator is common to both candidates. JEPA trains on embedding error directly, so it avoids this integral. The score gives no calibrated probability. Collapse ties all candidates.
+
+:::
+
+## Action-conditioned prediction
+
+Two different gripper actions can follow the same image. V-JEPA 2-AC adds the proposed actions and gripper states to the visual features. It predicts what the camera will see after a move.
+
+A planner compares those predictions with a goal image. [Training error](index.qmd#two-steps-with-v-jepa-2-ac) measures how well we predicted the move. Distance to the goal measures whether we want it.
+
+[Next · Choose a route through Two Rooms →](part-4-two-rooms.qmd)
+
+Loss. Falls. Check. Variance. Swap. Frames. Test. Shortcuts.
+
+## References
+
+- Alpaydin and Alimoglu (1996), [Pen-Based Recognition of Handwritten Digits](https://doi.org/10.24432/C5MG6K), UCI. Original splits repacked as NumPy arrays under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- Alpaydin and Kaynak (1998), [Optical Recognition of Handwritten Digits](https://doi.org/10.24432/C50P49), UCI. Original splits repacked as NumPy arrays under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- Bardes, Ponce and LeCun (2022), [VICReg](https://arxiv.org/abs/2105.04906).
+- Bardes et al. (2024), [Revisiting Feature Prediction for Learning Visual Representations from Video](https://arxiv.org/abs/2404.08471).
+- Assran et al. (2025), [V-JEPA 2](https://arxiv.org/abs/2506.09985).
+- Srivastava, Mansimov and Salakhutdinov (2015), [Unsupervised Learning of Video Representations Using LSTMs](https://arxiv.org/abs/1502.04681).

@@ -1,0 +1,489 @@
+---
+title: "Building JEPA from Scratch"
+subtitle: "JEPA · Short route 2 of 3 · Handwriting"
+description: "Mask handwritten digits, inspect prediction errors and find out when raw pixels beat a trained encoder."
+author: "Ravi Kalia"
+date: "2026-12-24"
+order: 2
+categories: [Machine Learning, JEPA, Deep Learning]
+image: "./scans.png"
+jupyter: jepa-series-blog
+format: html
+code-fold: false
+toc: true
+number-sections: true
+css: post.css
+resources: [compare.js]
+---
+
+![A handwritten zero and eight with the four centre patches of the eight hidden.](./scans.png)
+
+Can the strokes around a hole tell us what belongs inside? We can check that prediction without knowing the digit. To read a cheque, we need a second test.
+
+```{=html}
+<script src="compare.js"></script>
+```
+
+[Series guide](index.qmd) · [Tune momentum](#play-momentum) · [Move the mask](#play-mask) · [Compare neighbours](#play-matches)
+
+## One zero, four missing patches
+
+Alpaydin and Kaynak collected [handwriting scans](optdigits.npz) for digit recognition. We train on 3,823 images from 30 writers and test on 1,797 from 13 other writers. Labels stay hidden during training.
+
+Split an $8\times8$ scan into a $4\times4$ grid. Number the patches 0 to 15 in row order. Cover the four centre patches (5, 6, 9 and 10).
+
+| Network | What it sees | What it returns |
+|---|---|---|
+| Student | Scan with a hole | 12 visible feature vectors and four empty slots |
+| Predictor | Student output and one requested position | 16 guesses for that patch |
+| Teacher | Intact scan | 16 target values for that patch |
+
+Four requests give **64 comparisons**. The position tells the predictor which patch to describe. Without it, all four requests would look identical.
+
+## One update
+
+Suppose a guess of 2 misses a target of 4. Moving the target would also close the gap. We hold it fixed during differentiation (**stop-gradient**), update the student, then move the teacher a fraction of the way towards the student.
+
+With momentum $\tau$, the teacher keeps $\tau$ of its old weight. This is an **exponential moving average** (EMA). At 0.9, a student step from 2 to 3 moves the teacher from 2 to 2.1.
+
+::: {.callout-note collapse="true" title="Python · Update one weight"}
+
+```{python}
+import numpy as np
+
+x = np.array([1., 0.])                     # (2,) visible
+full = np.array([1., 1.])                  # (2,) complete
+theta = np.array([2., 2.])                 # (2,)
+teacher = theta.copy()                     # (2,)
+tau, rate = 0.9, 0.5
+guess = x @ theta                          # scalar
+answer = full @ teacher                    # scalar, held fixed
+error = guess - answer                     # scalar
+loss = error**2 / 2                        # scalar
+grad = error * x                           # (2,) context only
+theta = theta - rate * grad                # (2,)
+print("Context", theta, "target before EMA", teacher)
+teacher = tau * teacher + (1-tau) * theta  # (2,)
+print("Target after EMA", teacher)
+```
+
+:::
+
+The simulated student weight jumps halfway through training. Compare momentum 0, 0.9 and 0.999. How much of the jump reaches the teacher?
+
+[]{#play-momentum}
+
+```{ojs}
+//| echo: false
+{
+  const {frame, slider, stat, svg, h, lin} = window.WK
+  const f = frame({title:"How quickly does the teacher follow?",
+    note:"Both weights start at 0. The target uses the new context weight after every update."})
+  const tau = slider({label:"Momentum τ", min:0, max:0.999, step:0.001, value:0.9,
+    fmt:v => v.toFixed(3), oninput:draw})
+  f.controls.append(tau.root)
+  const plot = svg(500, 260, {"aria-label":"Noisy context and moving target weight over 100 updates"})
+  f.body.append(plot)
+  const last = stat({label:"Final target weight"}), fresh = stat({label:"New weight per update"})
+  f.stats.append(last.root, fresh.root)
+  const x = lin([0,100],[40,480]), y = lin([-0.5,1.5],[220,35])
+  const context = [0]
+  let seed = 42
+  for (let t=1; t<=100; t++) {
+    seed = seed*16807 % 2147483647
+    context.push((t<50 ? 0 : 1) + 0.7*(seed/2147483647 - 0.5))
+  }
+  function draw() {
+    const k = tau.get(), target = [context[0]]
+    for (let t=1; t<=100; t++) target.push(k*target[t-1]+(1-k)*context[t])
+    plot.replaceChildren()
+    function label(x,y,text,fill="muted",anchor="middle") {
+      plot.append(h("text",{x,y,text,fill,"text-anchor":anchor,"font-size":16}))
+    }
+    for (const v of [-0.5,0,0.5,1,1.5]) {
+      plot.append(h("line",{x1:x(0),x2:x(100),y1:y(v),y2:y(v),stroke:"rule"}))
+      label(33,y(v)+5,v,"muted","end")
+    }
+    for (const t of [0,25,50,75,100]) label(x(t),239,t)
+    label(255,257,"Training step")
+    for (const [values, name, color, dashed, pos] of [
+      [context,"Context","c2",true,115],[target,"Target","c1",false,320]]) {
+      const line = {stroke:color,"stroke-width":dashed?2:3,"stroke-dasharray":dashed?"5 3":"none"}
+      plot.append(h("line",{x1:pos-42,x2:pos-6,y1:13,y2:13,...line}))
+      label(pos,18,name,color,"start")
+      plot.append(h("polyline",{points:values.map((v,i)=>x(i)+","+y(v)).join(" "),fill:"none",...line}))
+    }
+    last.set(target[100].toFixed(3))
+    fresh.set((100*(1-k)).toFixed(1)+"%")
+  }
+  draw()
+  return f.root
+}
+```
+
+At 0 the traces coincide. At 0.999 only 0.1% of the new weight enters per step. Our handwriting run uses 0.99.
+
+## Training on handwriting
+
+Cover pixels **before** the student runs. Otherwise its neighbouring filters can read the answer. Standardise each teacher feature at its location using batch statistics during training and training statistics at test time.
+
+Train for 250 steps. Each batch contributes $64$ scans $\times$ $4$ patches $\times$ $16$ features. Average the 4,096 squared errors.
+
+::: {.callout-note collapse="true" title="Inside the two convolution layers and predictor"}
+
+Start with the [two-neuron example](part-1b-neural-network.qmd) if matrix derivatives are new. Here we reuse each neuron's weights at many locations. This is a **convolution**.
+
+- **First layer.** Lay out the four pixels of one patch as a column $x$. Compute $a=\mathrm{GELU}(Fx+b)$ with $F$ of shape $24\times4$. Each of the 24 rows is a filter. GELU is a smooth function that reduces the effect of negative inputs. We now have 24 values at each of 16 locations.
+- **Second layer.** Gather a $3\times3$ neighbourhood of those locations. Its $9\times24=216$ entries go through a $16\times216$ matrix plus a bias. Use zeros outside the grid. The result is a $4\times4$ grid of 16-number vectors.
+- **Predictor.** Zero the four hidden output slots. Join all 16 slots into a 256-number column $c$. Append a 16-number location request $z_j$ to get $q_j$. Two more learned matrices produce one answer.
+
+$$
+\begin{aligned}
+h_j &= \mathrm{GELU}(W_1q_j+b_1),\\
+\hat y_j &= W_2 h_j+b_2.
+\end{aligned}
+$$
+
+$W_1$ has shape $64\times272$ and $W_2$ has shape $16\times64$. Reuse them at all four requested positions. Each bias adds one learned offset per output. The original I-JEPA uses transformers, which learn how strongly patches should interact. Our small model uses fixed neighbourhoods in its encoders.
+
+Each pixel counts up to 16 ink marks. Dividing by 16 puts brightness in $[0,1]$. `B` counts images, `D` features per patch.
+
+In PyTorch, `Conv2d` implements the shared filters and `Linear` computes a matrix product plus a bias. A stride of 2 moves the first filter two pixels at a time. Adam uses gradients to set the size and direction of weight updates.
+
+:::
+
+::: {.callout-note collapse="true" title="Python · Build the networks, mask pixels and train"}
+
+```{python}
+import copy
+import torch
+from torch import nn
+import matplotlib.pyplot as plt
+
+torch.manual_seed(7)
+torch.set_num_threads(1)
+B, D = 64, 16
+
+def digits(rows):
+    x = torch.tensor(rows[:, :64], dtype=torch.float32) / 16  # (N,64)
+    return x.view(-1, 1, 8, 8), torch.tensor(rows[:, 64])       # (N,1,8,8), (N,)
+
+data = np.load("optdigits.npz")
+train, train_y = digits(data["train"])
+test, test_y = digits(data["test"])
+context = nn.Sequential(
+    nn.Conv2d(1, 24, 2, stride=2), nn.GELU(),        # (B,24,4,4)
+    nn.Conv2d(24, D, 3, padding=1),                   # (B,D,4,4)
+    nn.Flatten(2),                                    # (B,D,16)
+)
+before = copy.deepcopy(context)
+target = copy.deepcopy(context)
+mask_token = nn.Parameter(torch.zeros(D))             # (D,)
+position = nn.Embedding(16, D)                        # (16,D)
+predictor = nn.Sequential(
+    nn.Linear(17 * D, 64), nn.GELU(), nn.Linear(64, D)
+)
+params = [*context.parameters(), mask_token,
+          *position.parameters(), *predictor.parameters()]
+opt = torch.optim.Adam(params, lr=0.003)
+history = []
+```
+
+`transpose` puts patch number before feature number. `expand` repeats the image summary for four requests. `cat` joins features, giving $16D+D$ numbers per request.
+
+```{python}
+def encode(net, images):
+    return net(images).transpose(1, 2)                 # (B,16,D)
+
+def task(images, r, c, reference=None):
+    ids = 4*r + c + torch.tensor([0, 1, 4, 5])          # (4,)
+    hidden = torch.zeros(16, dtype=torch.bool)         # (16,)
+    hidden[ids] = True
+    mask = hidden.view(4, 4).repeat_interleave(2, 0)  # (8,4)
+    mask = mask.repeat_interleave(2, 1)                # (8,8)
+    visible = images.masked_fill(mask, 0)              # (B,1,8,8)
+    tokens = encode(context, visible)                  # (B,16,D)
+    summary = tokens.masked_fill(hidden[:, None], 0).flatten(1)  # (B,16D)
+    z = mask_token + position(ids)                     # (4,D)
+    inputs = torch.cat([summary[:, None].expand(-1, 4, -1),
+                        z.expand(len(images), -1, -1)], dim=-1)  # (B,4,17D)
+    guess = predictor(inputs)                          # (B,4,D)
+    goal = encode(target, images)[:, ids].detach()     # (B,4,D)
+    ref = goal if reference is None else reference[:, ids]  # (N,4,D)
+    goal = (goal - ref.mean(0)) / (ref.std(0) + 1e-4)  # (B,4,D)
+    return guess, goal
+```
+
+PyTorch records operations for automatic differentiation. `detach()` cuts the path back to the target. `backward()` computes the remaining gradients. `no_grad()` keeps the EMA update outside the calculation.
+
+```{python}
+for step in range(250):
+    images = train[torch.randint(len(train), (B,))]     # (B,1,8,8)
+    r, c = torch.randint(3, (2,))                      # two scalars
+    guess, goal = task(images, r, c)                   # two (B,4,D)
+    loss = (guess - goal).square().mean()              # scalar
+    opt.zero_grad()
+    loss.backward()
+    opt.step()
+    with torch.no_grad():
+        for old, new in zip(target.parameters(), context.parameters()):
+            old.mul_(0.99).add_(new, alpha=0.01)       # matching shapes
+    history.append(loss.item())
+```
+
+:::
+
+## Test 1 · Does the image matter?
+
+Keep patch locations fixed. Pair every prediction with the next scan’s targets, wrapping at the end. A predictor using only position would score equally well.
+
+::: {.callout-note collapse="true" title="Python · Compare matched and shifted targets"}
+
+```{python}
+with torch.no_grad():
+    ref = encode(target, train)                       # (3823,16,D)
+    errors, shuffled = [], []
+    for r in range(3):
+        for c in range(3):
+            guess, goal = task(test, r, c, ref)       # two (1797,4,D)
+            errors.append((guess - goal).square().mean(2))  # (1797,4)
+            shuffled.append((guess - goal.roll(1, 0)).square().mean())
+    scores = torch.stack(errors)                      # (9,1797,4)
+    print("Matched", scores.mean().item(), "shuffled", torch.stack(shuffled).mean().item())
+```
+
+:::
+
+Over all nine mask positions, mean squared error rises from **0.649 to 1.300**. The prediction depends on the image. We still know nothing about its label.
+
+On the first zero, start at block position 5. One feature contributes $(-0.4314+1.2009)^2\approx0.592$. Averaging 16 such terms gives 0.562 for patch 5. Averaging the four patches gives 0.619.
+
+```{python}
+#| echo: false
+#| output: asis
+import json
+
+def publish(**values):
+    for name, value in values.items():
+        print(f'<script type="application/json" id="jepa-{name}">{json.dumps(value)}</script>')
+
+with torch.no_grad():
+    pairs = [task(test[:10], r, c, ref) for r in range(3) for c in range(3)]
+    preds, answers = [torch.stack(xs) for xs in zip(*pairs)]  # two (9,10,4,16)
+    assert torch.allclose((preds-answers).square().mean(-1), scores[:, :10], atol=1e-5)
+publish(patchVectors=[preds.tolist(), answers.tolist()],
+        inkGrid=data["test"][:10, :64].tolist(),
+        patchErrors=scores[:, :10].tolist())
+```
+
+[]{#play-mask}
+
+```{ojs}
+//| echo: false
+{
+  const {frame,slider,el,svg,h,stat} = window.WK
+  const inkGrid=window.WK.data("jepa-inkGrid")
+  const patchErrors=window.WK.data("jepa-patchErrors")
+  const [guesses,targets]=window.WK.data("jepa-patchVectors")
+  const f=frame({title:"Move the missing block",
+    note:"Choose a position with the slider or click the context image. The selected patch has an outline. Each number in the grid is the mean squared error for one hidden patch. Stronger shading means larger error."})
+  const digit=slider({label:"Test digit",min:0,max:9,step:1,value:0,oninput:draw})
+  const pos=slider({label:"Block position",min:1,max:9,step:1,value:5,oninput:draw})
+  f.controls.append(digit.root,pos.root)
+  const board=el("div",{style:{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:"1rem",textAlign:"center",maxWidth:"35rem",margin:"auto"}})
+  const input=svg(160,160,{"aria-label":"Visible ink with the selected square hidden",style:{cursor:"pointer"}})
+  const grid=svg(160,160,{"aria-label":"Complete scan with hidden patch errors"})
+  board.append(el("div",{},el("strong",{text:"Context"}),input),el("div",{},el("strong",{text:"Patch errors"}),grid))
+  const slot=slider({label:"Hidden patch in reading order",min:1,max:4,step:1,value:1,oninput:draw})
+  const feature=slider({label:"Feature number",min:1,max:16,step:1,value:1,oninput:draw})
+  const vectors=svg(370,204,{"aria-label":"Predictions and targets for the 16 features of one hidden patch"})
+  Object.assign(vectors.style,{display:"block",maxWidth:"32rem",margin:"auto"})
+  const calc=el("div",{"aria-live":"polite",style:{textAlign:"center"}})
+  const detail=el("details",{},el("summary",{text:"Inspect the 16 feature errors"}),slot.root,feature.root,vectors,calc)
+  f.body.append(board,detail)
+  const ids=stat({label:"Requested positions"}),mean=stat({label:"Mean error"})
+  f.stats.append(ids.root,mean.root)
+  input.addEventListener("click",e=>{
+    const box=input.getBoundingClientRect()
+    const cell=t=>Math.max(0,Math.min(2,Math.floor(3*t)))
+    pos.set(1+3*cell((e.clientY-box.top)/box.height)+cell((e.clientX-box.left)/box.width))
+  })
+  function draw(){
+    const d=digit.get(),p=pos.get()-1,corner=4*Math.floor(p/3)+p%3
+    const patches=[corner,corner+1,corner+4,corner+5],error=patchErrors[p][d]
+    for(const panel of [input,grid]){
+      panel.replaceChildren(h("rect",{width:160,height:160,fill:"paper"}))
+      inkGrid[d].forEach((v,i)=>panel.append(h("rect",{x:20*(i%8),y:20*Math.floor(i/8),
+        width:20,height:20,fill:"ink",opacity:v/16})))
+      for(let j=0;j<16;j++){
+        const x=40*(j%4),y=40*Math.floor(j/4),k=patches.indexOf(j)
+        panel.append(h("rect",{x,y,width:40,height:40,fill:k<0?"none":panel===input?"c1":"surface",stroke:"rule","stroke-width":0.7}))
+        if(k>=0 && panel===grid) {
+          panel.append(h("rect",{x,y,width:40,height:40,fill:"c3",opacity:Math.min(.48,error[k]*.28)}),
+            h("text",{x:x+20,y:y+24,"text-anchor":"middle","font-size":13,fill:"ink",text:error[k].toFixed(2)}))
+        }
+      }
+    }
+    const n=slot.get()-1,k=feature.get()-1,idx=patches[n]
+    grid.append(h("rect",{x:40*(idx%4)+1,y:40*Math.floor(idx/4)+1,width:38,height:38,fill:"none",stroke:"c1","stroke-width":2}))
+    const a=guesses[p][d][n],b=targets[p][d][n],limit=Math.max(1,...a.map(Math.abs),...b.map(Math.abs))
+    const label=(x,y,text,fill="ink")=>h("text",{x,y,text,fill,"font-size":14,"text-anchor":"middle"})
+    vectors.replaceChildren(label(115,16,"● Guess","c1"),label(254,16,"■ Target","c2"),
+      h("rect",{x:34+21*k,y:27,width:20,height:150,fill:"muted",opacity:.14}))
+    for(const sign of [-1,0,1]){
+      const y=102-sign*70
+      vectors.append(h("line",{x1:34,x2:370,y1:y,y2:y,stroke:sign?"rule":"muted"}),label(14,y+5,(sign*limit).toFixed(1)))
+    }
+    a.forEach((v,i)=>{
+      const x=44+21*i,y=102-70*v/limit,t=102-70*b[i]/limit
+      vectors.append(h("line",{x1:x-2,x2:x+2,y1:y,y2:t,stroke:"muted"}),
+        h("circle",{cx:x-2,cy:y,r:4,fill:"c1"}),h("rect",{x:x-2,y:t-4,width:8,height:8,fill:"c2"}),
+        label(x,197,i+1))
+    })
+    calc.replaceChildren(el("strong",{text:"Patch "+idx+" · feature "+(k+1)}),
+      el("div",{text:"("+a[k].toFixed(4)+" − ("+b[k].toFixed(4)+"))² ≈ "+((a[k]-b[k])**2).toFixed(3)}),
+      el("div",{text:"Mean of 16 squares = "+error[n].toFixed(3)}))
+    ids.set(patches.join(" · "))
+    mean.set((error.reduce((a,b)=>a+b,0)/4).toFixed(3))
+  }
+  draw()
+  window.jepaCompare(f, "Move the hole from the centre to the top left of this zero. What happens to the mean error?", [
+    ["It rises", "The corner includes predictable blank space. Its four targets are easier here."],
+    ["It falls", "The mean falls from 0.62 to 0.28. The corner includes more blank space.", true],
+    ["It stays fixed", "The number of guesses stays at 64. The visible strokes and the targets change."],
+  ], ["Centre block", "Corner block"], i => { digit.set(0,true); slot.set(1,true); feature.set(1,true); pos.set(i ? 1 : 5) })
+  return f.root
+}
+```
+
+## Test 2 · Do the features vary? {#spread}
+
+Hold patch 5 fixed and vary the scan. The average standard deviation of the 16 raw features grows from 0.044 to 0.349. All 16 directions vary even before training. **A random encoder passes this check.**
+
+::: {.callout-note collapse="true" title="Python · Check feature spread and rank"}
+
+```{python}
+with torch.no_grad():
+    for net in (before, context):
+        H = encode(net, test)[:, 5]                   # (1797,16)
+        C = torch.cov(H.T)                            # (16,16)
+        print(H.std(0).mean().item(), torch.linalg.matrix_rank(C).item())
+```
+
+:::
+
+## Test 3 · Can we read the digit?
+
+Give the student an intact test scan. Find the nearest training scan by straight-line distance and copy its label. Repeat with raw pixels and the initial student.
+
+| Input | Correct out of 1,797 |
+|---|---:|
+| Raw pixels | 1,761 |
+| Initial student | 1,754 |
+| Trained student | 1,749 |
+
+Where did the twelve lost labels go? Switch between the two groups of disagreements.
+
+::: {.callout-note collapse="true" title="Python · Find the nearest training scans"}
+
+```{python}
+def nearest(ref, query):
+    match = torch.cdist(query, ref).argmin(1)         # (1797,)
+    right = train_y[match] == test_y                  # (1797,)
+    print(f"{right.sum()}/{len(test)} = {right.float().mean():.1%}")
+    return match, right
+
+with torch.no_grad():
+    raw, a = nearest(train.flatten(1), test.flatten(1))
+    for net in (before, context):
+        bank = net(train).flatten(1)                  # (3823,256)
+        z = net(test).flatten(1)                      # (1797,256)
+        learned, b = nearest(bank, z)
+    print("Only pixels", (a & ~b).sum().item(), "only JEPA", (~a & b).sum().item())
+```
+
+:::
+
+```{python}
+#| echo: false
+#| output: asis
+train_rows, test_rows = data["train"], data["test"]
+
+def examples(keep):
+    rows = []
+    for i in torch.where(keep)[0].tolist():
+        rows.append([i, test_rows[i].tolist(), train_rows[raw[i].item()].tolist(),
+                     train_rows[learned[i].item()].tolist()])
+    return rows
+
+publish(matchesByMethod=[examples(~a & b), examples(a & ~b)])
+```
+
+[]{#play-matches}
+
+```{ojs}
+//| echo: false
+{
+  const {frame,el,svg,h,toggle,slider}=window.WK
+  const matchesByMethod=window.WK.data("jepa-matchesByMethod")
+  const f=frame({title:"When the neighbours disagree",
+    note:"These are all test cases where exactly one method got the label right. The reference images come from other writers."})
+  const mode=toggle({label:"Correct method",value:0,onchange:reset,
+    options:[{value:0,label:"JEPA only"},{value:1,label:"Pixels only"}]})
+  const index=slider({label:"Example",min:1,max:matchesByMethod[0].length,step:1,value:1,oninput:draw})
+  f.controls.append(mode.root,index.root)
+  function reset(){
+    index.input.max=matchesByMethod[mode.get()].length
+    index.set(1)
+  }
+  function draw(){
+    const list=matchesByMethod[mode.get()], [id,...rows]=list[index.get()-1]
+    const strip=el("div",{style:{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:"0.6rem",textAlign:"center"}})
+    f.body.replaceChildren(el("p",{text:"Test row "+id+" · "+index.get()+" of "+list.length}),strip)
+    rows.forEach((row,j)=>{
+      const title=["Test","Pixels","JEPA"][j]
+      const chart=svg(80,80,{"aria-label":title+" digit "+row[64]})
+      row.slice(0,64).forEach((v,i)=>chart.append(h("rect",{x:i%8*10,y:Math.floor(i/8)*10,
+        width:9.8,height:9.8,fill:j===0?"ink":j===1?"c1":"c2",opacity:v/16})))
+      strip.append(el("div",{},el("strong",{text:title}),chart,el("strong",{text:String(row[64])})))
+    })
+  }
+  draw()
+  return f.root
+}
+```
+
+The trained features rescue 14 cases but lose 26. With this classifier, $1761+14-26=1749$. Using image content and avoiding collapse were both insufficient for better recognition.
+
+::: {.callout-note collapse="true" title="Learning curve and the overlap between zeros and eights"}
+
+Principal component analysis (PCA) finds perpendicular directions with the most spread. The first two rows of `axes` give those directions. Project all test vectors onto them and display just the zeros and eights as in [Part 1](part-1-intuition.qmd).
+
+```{python}
+#| fig-alt: "Loss during training and a two-dimensional projection of the test embeddings for zeros and eights."
+centered = z - z.mean(0)                              # (1797,256)
+_, _, axes = torch.linalg.svd(centered, full_matrices=False)  # axes (256,256)
+points = centered @ axes[:2].T                        # (1797,2)
+fig, (left, right) = plt.subplots(1, 2, figsize=(8, 3), layout="constrained")
+left.plot(range(1, 251), history, color="#5044a5")
+left.set(xlabel="Update", ylabel="Mean squared error")
+for k, color in [(0, "#5044a5"), (8, "#157569")]:
+    right.scatter(*points[test_y == k].T, label=str(k), color=color, s=12, alpha=0.6)
+right.set(xlabel="PC 1", ylabel="PC 2")
+right.legend(title="Digit")
+plt.show()
+```
+
+:::
+
+**Next** · [Give the predictor a shortcut →](part-5-limits.qmd)
+
+**Optional** · [Penalise collapse](part-2b-regularization.qmd) · [Predict motion](part-3-collapse-and-vjepa.qmd)
+
+Mask. Predict. Shuffle. Check. Change. Tasks. Check. Again.
+
+## References
+
+- Alpaydin and Kaynak (1998), [Optical Recognition of Handwritten Digits](https://doi.org/10.24432/C50P49), UCI. Original splits repacked as NumPy arrays under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+- Assran et al. (2023), [Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture](https://arxiv.org/abs/2301.08243), sections 3–4.

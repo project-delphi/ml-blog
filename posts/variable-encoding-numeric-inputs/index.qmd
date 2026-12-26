@@ -1,0 +1,591 @@
+---
+title: "Variable Encoding, Part 4: Numbers That Need Encoding"
+subtitle: "Raw, standardised, min-max, logged, binned and spline-expanded numbers, and what each does to training and the scorecard"
+description: "The five numeric census columns written six ways, three models, five seeds. Raw numbers make gradient descent lurch, trees give identical answers under any rescaling, and splines let a straight-line model bend."
+author: "Ravi Kalia"
+date: "2026-12-13"
+order: 4
+categories: [Variable Encoding, Machine Learning, Statistics]
+image: "./cover.png"
+tags: [standardisation, log-transform, binning, splines, adult-income, scikit-learn, pytorch, keras, r, tidymodels]
+jupyter: variable-encoding-blog
+series-dir: ../../series/variable-encoding
+bibliography: ../../series/variable-encoding/references.bib
+link-citations: true
+resources:
+  - requirements.txt
+  - widgets.js
+  - widget-data/data.js
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+---
+
+![Numbers That Need Encoding](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import os
+
+os.environ.setdefault("KERAS_BACKEND", "tensorflow")
+os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
+
+import warnings
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+import vencoding as ve
+from vencoding import report as R
+from vencoding import train as T
+from vencoding.runs.numeric import ENCODINGS, NAMES, NUM, SKEW, empirical, make
+
+warnings.filterwarnings("ignore", message=".*[Bb]ins whose width.*")
+ve.plot.setup()
+ad = ve.data.adult()
+y = ad.income.to_numpy()
+scores = R.load("numeric_scores")
+curves = R.load("numeric_curves")
+effects = R.load("numeric_effects")
+ORDER = ENCODINGS
+tr, va, te = T.split(len(ad), y, 0)
+train0, test0 = ad.iloc[tr], ad.iloc[te]
+
+
+def m(model, enc, col="f1", d=3):
+    return f"{R.mean_of(scores, model, enc, col):.{d}f}"
+
+
+def rng(model, enc, col="f1", d=3):
+    lo, hi = R.range_of(scores, model, enc, col)
+    return f"{lo:.{d}f} to {hi:.{d}f}"
+
+
+def per_seed(model, col="f1"):
+    return scores[scores.model == model].pivot(index="seed", columns="encoding", values=col)
+
+
+def val_curve(model, enc):
+    d = curves[(curves.model == model) & (curves.encoding == enc) & (curves.epoch > 0)]
+    return d.pivot(index="epoch", columns="seed", values="val_loss")
+
+
+# Claims the prose makes, checked against the cache.
+_t = per_seed("gbdt")
+SAME = ["raw", "standard", "minmax", "log"]
+for _col, _tol in [("f1", 1e-12), ("auc", 1e-5), ("log_loss", 1e-5)]:  # "the same F1", "five decimal places"
+    _c = per_seed("gbdt", _col)
+    assert all(np.allclose(_c[e], _c["raw"], rtol=0, atol=_tol) for e in SAME)
+_l = per_seed("logistic")
+assert (_l.spline > _l.standard).all()  # splines beat standardised on every seed
+assert (_l.minmax < _l.standard).all()
+assert R.mean_of(scores, "mlp", "standard", "f1") - R.mean_of(scores, "logistic", "spline", "f1") < 0.01  # "within a point"
+assert (per_seed("gbdt").bins < per_seed("gbdt").standard).all()
+
+JUMP = {
+    e: val_curve("logistic", e).diff().abs().mean().mean() for e in ["raw", "standard"]
+}
+FIRST = {e: val_curve("logistic", e).loc[1].mean() for e in ["raw", "standard"]}
+_mm = val_curve("logistic", "minmax").mean(axis=1)
+assert (_mm.diff().iloc[-5:] < 0).all()  # "still falling at epoch 30"
+
+
+def settle(model, enc):
+    """First epoch whose mean validation loss is within 1% of its final value."""
+    v = val_curve(model, enc).mean(axis=1)
+    return int(v.index[np.argmax(np.abs(v - v.iloc[-1]) <= 0.01 * v.iloc[-1])])
+
+
+SETTLE = {e: settle("logistic", e) for e in ENCODINGS}
+assert max(SETTLE[e] for e in ["standard", "log", "bins"]) <= 5 < min(SETTLE[e] for e in ["spline", "minmax", "raw"])
+_s = train0.capital_gain
+CGMAX = (ad.capital_gain.max() - _s.mean()) / _s.std(ddof=0)
+ZERO = {c: 100 * (ad[c] == 0).mean() for c in SKEW}
+```
+
+A number already looks like something a model can use. Part 2 had to invent numbers for a category such as marital status, and Part 3 had to invent them for a job with hundreds of levels, but age arrives as 37 and hours worked as 40. It's tempting to hand them over as they are.
+
+The trouble is that a model doesn't read 37 as an age. A network multiplies it by a weight, adds the product to the others, and nudges the weight by an amount proportional to the input. A logistic regression draws a straight line through it. A tree asks whether it is above some cut-off. Each of those operations cares about something different: the size of the number, its shape, or only its order. So the way a number is written changes what a model can learn from it, just as it did for categories.
+
+This part feeds models only the five numeric columns of the Adult census data and writes them six ways. One of the six stops gradient descent from training properly. Four of them make no difference at all to boosted trees. And one lets a straight-line model bend.
+
+## Five numeric columns, on wildly different scales
+
+The data is Adult again [@kohavi1996]: `{python} f"{len(ad):,}"` people from the 1994 US Census, and whether each earned over $50,000 a year. Its five numeric columns:
+
+```{python}
+#| label: tbl-cols
+#| tbl-cap: "The five numeric Adult columns, over all rows."
+rows = {}
+for c in NUM:
+    v = ad[c]
+    rows[NAMES[c]] = {
+        "median": f"{v.median():,.0f}",
+        "mean": f"{v.mean():,.0f}",
+        "smallest": f"{v.min():,.0f}",
+        "largest": f"{v.max():,.0f}",
+        "rows at 0": f"{100 * (v == 0).mean():.0f}%",
+    }
+R.md(pd.DataFrame(rows).T)
+```
+
+Age and hours sit in the tens, but capital gain runs to $99,999. And `{python} f"{ZERO['capital_gain']:.0f}"`% of people have no capital gain at all, so its median is 0 while its mean is in the thousands: a few large values pull the mean up and leave almost everyone bunched at zero. Capital loss has the same shape. Neither kind of column is wrong as data. Both are awkward as input.
+
+## Six encodings write the same person very differently
+
+```{python}
+#| include: false
+pick = test0[(test0.capital_gain > 0) & test0.age.between(45, 55)].iloc[[0]]
+PERSON = {c: int(pick[c].iloc[0]) for c in NUM}
+look = {}
+for name in ["raw", "standard", "minmax", "log"]:
+    enc = make(name).fit(train0)
+    X = enc.transform(pick)[0][0]
+    if name == "log":  # Combined puts the plain columns first, then the logged ones
+        X = dict(zip([c for c in NUM if c not in SKEW] + SKEW, X))
+        X = [X[c] for c in NUM]
+    look[R.LABELS[name]] = {NAMES[c]: (f"{x:,.0f}" if name == "raw" else f"{x:.2f}") for c, x in zip(NUM, X)}
+WIDE = {name: make(name).fit(train0).transform(pick)[0].shape[1] for name in ["bins", "spline"]}
+BINS = {c: int(make("bins", [c]).fit(train0).model.n_bins_[0]) for c in NUM}
+assert BINS["capital_gain"] == BINS["capital_loss"] == 1  # "each for the two capital columns"
+# Spline columns that are 0 for every training row: the quantile knots collapse too.
+DEAD = {c: int((make("spline", [c]).fit(train0).transform(train0)[0].std(axis=0) == 0).sum()) for c in NUM}
+assert DEAD["capital_gain"] == DEAD["capital_loss"] == 4 and not any(DEAD[c] for c in NUM if c not in SKEW)
+LIVE = WIDE["spline"] - sum(DEAD.values())
+```
+
+Take one person from the test rows: `{python} PERSON["age"]` years old, `{python} PERSON["education_num"]` years of education, `{python} PERSON["hours_per_week"]` hours a week, and a capital gain of $`{python} f"{PERSON['capital_gain']:,}"`. Here are the numbers a model receives under the four encodings that keep one column per input:
+
+```{python}
+#| label: tbl-person
+#| tbl-cap: "One person's five numbers under four encodings. Every encoding is fitted on the training rows of one split."
+R.md(pd.DataFrame(look).T)
+```
+
+### Scaling changes the units, not the shape
+
+**Standardising** subtracts each column's training mean and divides by its standard deviation, so a value says how many standard deviations the person sits from the average. Age `{python} PERSON["age"]` becomes `{python} look["standardised"]["age"]`. **Min-max scaling** maps the smallest training value to 0 and the largest to 1. Both are straight-line rewrites: they move and stretch the numbers but keep their spacing, so whatever was bunched up stays bunched up.
+
+That matters for capital gain. Standardised, this person's $`{python} f"{PERSON['capital_gain']:,}"` is `{python} look["standardised"]["capital gain"]`, and the largest gain in the data is `{python} f"{CGMAX:.0f}"`. Min-max scaled, it is `{python} look["min-max, 0 to 1"]["capital gain"]`: almost everyone sits within a few hundredths of 0, and the column barely moves at all.
+
+### A log squeezes the long tail
+
+The fourth encoding takes `log(1 + x)` of the two capital columns before standardising (the 1 keeps the zeros at zero, since the log of 0 is minus infinity). A log turns ratios into differences: a gain of $1,000 and one of $10,000 end up as far apart as $10,000 and $100,000. Under the log the person's gain becomes `{python} look["standardised, capital logged"]["capital gain"]`, and the zeros sit together just below the mean. The other three columns are only standardised, which is why the person's age is the same in both standardised rows of the table.
+
+### Bins and splines turn one number into several columns
+
+The last two encodings don't rescale a column. They replace it with several.
+
+**Binning** cuts the column at its training quantiles into eight bins, then one-hot encodes the bin, so age 52 becomes a 1 in the "47 to 54" column and a 0 everywhere else. **Splines** cover the column with eight smooth bumps, each peaking at a different age and overlapping its neighbours, so age 52 becomes a few non-zero numbers that rise and fall smoothly as age changes [@harrell2015]. In both cases the model learns one weight per column, and the weights together trace a curve.
+
+```{python}
+#| label: fig-basis
+#| fig-cap: "Age written as eight quantile bins (left) and as eight cubic spline columns (right), each fitted on one split's training rows. Left, each row is one column, filled over the ages where it is 1. Right, each line is one column; a person's age picks out a value on each."
+fig, axes = plt.subplots(1, 2, figsize=(10, 3.4))
+ages = pd.DataFrame({"age": np.arange(17, 91)})
+palette = [ve.plot.BLUE, ve.plot.PINK, ve.plot.GREEN, ve.plot.AMBER, ve.plot.PURPLE, ve.plot.TEAL, ve.plot.MUTED, ve.plot.INK]
+for ax, name in zip(axes, ["bins", "spline"]):
+    B = make(name, ["age"]).fit(train0).transform(ages)[0]
+    for j in range(B.shape[1]):
+        colour = palette[j % len(palette)]
+        if name == "bins":  # one row per column, filled where that column is 1
+            ax.fill_between(ages.age, j + 0.1, j + 0.1 + 0.8 * B[:, j], step="mid", color=colour, lw=0)
+        else:
+            ax.plot(ages.age, B[:, j], color=colour, lw=1.8)
+    ax.set_title(f"{R.LABELS[name]}: {B.shape[1]} columns", fontsize=11, loc="left")
+    ax.set_xlabel("age")
+axes[0].set_yticks(np.arange(8) + 0.5, [f"column {j + 1}" for j in range(8)])
+axes[0].set_ylabel("1 where the age falls in the bin")
+axes[1].set_ylabel("value in each column")
+fig.tight_layout()
+plt.show()
+```
+
+Binning has a trap. Quantile bins cut a column where its rows are evenly shared, and when `{python} f"{ZERO['capital_gain']:.0f}"`% of the rows are 0, every cut-point lands on 0. The bins collapse into one, and a column that is 1 for everybody carries no information. On these training rows, the eight bins asked for come out as `{python} BINS["age"]` for age, `{python} BINS["hours_per_week"]` for hours, `{python} BINS["education_num"]` for years of education (it has only `{python} train0.education_num.nunique()` distinct values to cut), and `{python} BINS["capital_gain"]` each for the two capital columns. The binned encoding has thrown both capital columns away.
+
+Splines fall into a milder version of the same trap, since their knots sit at the quantiles too. On the capital columns every knot inside the range lands on 0, so `{python} DEAD["capital_gain"]` of each one's eight spline columns are 0 for every row, and the other four make a single cubic curve from 0 to the column's largest value. That keeps the column, unlike the one bin, but the curve can't bend where most of the gains are. Splines suit numbers that bend, such as age and hours; a skewed column wants the log, which is what the toolkit tabs at the end do.
+
+## Raw numbers make gradient descent lurch
+
+Each encoding was used to train the same three models as Parts 2 and 3, on five seeds: a logistic regression and an MLP (hidden layers of 64 and 32) in PyTorch, trained with Adam for 30 epochs, and gradient-boosted trees (`HistGradientBoostingClassifier`, 200 rounds). A seed reshuffles the 60/20/20 split and the starting weights, and every encoder is fitted on the training rows only.
+
+```{python}
+#| label: fig-curves
+#| fig-cap: "Validation loss (log loss, lower is better, log scale) after each epoch, averaged over five seeds; bands span the lowest and highest seed."
+fig, axes = plt.subplots(1, 2, figsize=(10, 3.8), sharey=True)
+for ax, model in zip(axes, ["logistic", "mlp"]):
+    for enc in ORDER:
+        x, mean, lo, hi = R.curve_band(curves, model, enc)
+        keep = x > 0
+        ax.plot(x[keep], mean[keep], color=R.COLOURS[enc], lw=2, label=R.LABELS[enc])
+        ax.fill_between(x[keep], lo[keep], hi[keep], color=R.COLOURS[enc], alpha=0.12, lw=0)
+    ax.set_yscale("log")
+    ax.set_title(R.LABELS[model], fontsize=11, loc="left")
+    ax.set_xlabel("epoch")
+axes[0].set_ylabel("validation log loss")
+handles, labels = axes[0].get_legend_handles_labels()
+fig.legend(handles, labels, loc="lower center", ncol=3, frameon=False)
+fig.tight_layout(rect=(0, 0.14, 1, 1))
+plt.show()
+```
+
+Only three of the six curves settle within a few epochs. Splines take longer, min-max is still falling when training stops, and the raw one lurches from epoch to epoch.
+
+- **Raw numbers swing the loss wildly.** After one epoch the raw logistic regression's validation loss averages `{python} f"{FIRST['raw']:.1f}"`, against `{python} f"{FIRST['standard']:.2f}"` standardised, and from then on it jumps by `{python} f"{JUMP['raw']:.2f}"` from one epoch to the next on average, against `{python} f"{JUMP['standard']:.3f}"`. Adam, the optimiser used here, moves each weight by roughly the same small amount per step, about its learning rate of 0.01. For age that is gentle: a change of 0.01 in age's weight moves a 40-year-old's log-odds by 0.4. For capital gain it is violent: the same change moves the log-odds of someone with a $99,999 gain by about 1,000. So the model overshoots back and forth. Where training happens to stop decides the score: the raw logistic regression's F1 runs from `{python} rng("logistic", "raw")` across the five seeds.
+- **Min-max scaling is steady but slow.** Squeezed onto 0 to 1, capital gain is within a few hundredths of 0 for nearly everyone, so its weight needs many more updates to grow large enough to matter. Logistic regression's loss is still falling at epoch 30.
+- **The rest settle quickly.** Standardised, logged and binned inputs bring logistic regression's validation loss within 1% of where it ends by epoch `{python} max(SETTLE[e] for e in ["standard", "log", "bins"])`. Splines take until epoch `{python} SETTLE["spline"]`, since there are `{python} LIVE` columns that vary, rather than five.
+
+The MLP shows the same pattern with smaller swings, and its raw version ends `{python} f"{100 * (R.mean_of(scores, 'mlp', 'standard', 'f1') - R.mean_of(scores, 'mlp', 'raw', 'f1')):.0f}"` points of F1 behind its standardised one.
+
+## Trees give identical answers for any rescaling
+
+```{python}
+#| include: false
+def table(model):
+    t = R.score_table(scores, model, ORDER)
+    s = scores[scores.model == model].groupby("encoding")["columns"].mean()
+    t["columns"] = [f"{s.loc[e]:.0f}" for e in ORDER]
+    return R.md(t)
+```
+
+Scores on the test rows at the default threshold of 0.5, mean over five seeds with the lowest and highest seed in brackets. The last column is the number of columns the model sees.
+
+::: {.panel-tabset}
+### Logistic regression
+
+```{python}
+table("logistic")
+```
+
+### MLP
+
+```{python}
+table("mlp")
+```
+
+### Boosted trees
+
+```{python}
+table("gbdt")
+```
+:::
+
+Recall is low across the board because the models see only five numbers per person, without the categorical columns of Parts 2 and 3. What matters here is the comparison.
+
+Look first at the boosted trees. Raw, standardised, min-max and logged give F1 `{python} m("gbdt", "raw")` all four, and not just on average: on every seed the four give the same F1, and their AUC and log loss agree to five decimal places. A tree split asks whether a value is above a cut-off, such as "is capital gain above $5,000?". Standardising, scaling or logging the column moves the cut-off to a new number but sends exactly the same people left and right, because none of them changes which of two people has the larger value. Any rewrite that keeps the order keeps the tree.
+
+Bins are the exception, and they cost the trees `{python} f"{100 * (R.mean_of(scores, 'gbdt', 'standard', 'f1') - R.mean_of(scores, 'gbdt', 'bins', 'f1')):.0f}"` points of F1 (`{python} m("gbdt", "bins")`). Binning throws away order within each bin, which a tree could have used, and here it threw away both capital columns outright.
+
+## Splines let a straight-line model bend
+
+Logistic regression and the MLP tell a different story.
+
+- **The MLP scores the same on everything except raw and binned numbers.** Standardised, min-max, logged and splines all land between `{python} min(m("mlp", e) for e in ["standard", "minmax", "log", "spline"])` and `{python} max(m("mlp", e) for e in ["standard", "minmax", "log", "spline"])`. Its hidden layers can bend a number however the data asks, so once the scale is tame the encoding has little left to do.
+- **Logistic regression does best with splines**: F1 `{python} m("logistic", "spline")` against `{python} m("logistic", "standard")` standardised, better on every seed, and within a point of the MLP. Min-max (`{python} m("logistic", "minmax")`) pays for its slow start, and logging the capital columns (`{python} m("logistic", "log")`) makes no real difference to F1.
+
+Why do splines help a linear model so much? @fig-effects shows what logistic regression learned about each input: how its log-odds of a high income change as one column moves and the others stay at their training medians.
+
+```{python}
+#| label: fig-effects
+#| fig-cap: "What logistic regression learned: the change in log-odds of earning over $50,000 as one input moves, the others held at their training medians; mean over five seeds. Grey dots are the raw log-odds among training rows at each value (centred on the median), which mix in the other inputs."
+eff = effects.groupby(["column", "encoding", "x"]).effect.mean().reset_index()
+show = ["standard", "log", "bins", "spline"]
+
+
+
+fig, axes = plt.subplots(1, 3, figsize=(11, 3.6), sharey=True)
+for ax, c in zip(axes, ["age", "hours_per_week", "capital_gain"]):
+    def at(v):  # capital gain is drawn on log10(1 + dollars)
+        return np.log10(1 + np.asarray(v, float)) if c == "capital_gain" else v
+    ex, ey = empirical(train0, c)
+    ax.scatter(at(ex), ey, s=10, color=ve.plot.MUTED, alpha=0.6, zorder=1)
+    for enc in show:
+        d = eff[(eff.column == c) & (eff.encoding == enc)]
+        ax.plot(at(d.x), d.effect, color=R.COLOURS[enc], lw=2, label=R.LABELS[enc], zorder=2)
+    ax.set_title(NAMES[c], fontsize=11, loc="left")
+    ax.set_xlabel(NAMES[c] + (", log scale" if c == "capital_gain" else ""))
+    if c == "capital_gain":
+        ax.set_xticks(np.log10(1 + np.array([0, 100, 1_000, 10_000, 100_000])))
+        ax.set_xticklabels(["$0", "$100", "$1k", "$10k", "$100k"])
+ax.set_ylim(-4.5, 6)
+axes[0].set_ylabel("change in log-odds")
+handles, labels = axes[0].get_legend_handles_labels()
+fig.legend(handles, labels, loc="lower center", ncol=4, frameon=False)
+fig.tight_layout(rect=(0, 0.1, 1, 1))
+plt.show()
+
+AGE = {e: eff[(eff.column == "age") & (eff.encoding == e)].set_index("x").effect for e in show}
+PEAK = int(AGE["spline"].loc[30:80].idxmax())
+CG = eff[(eff.column == "capital_gain")].pivot(index="x", columns="encoding", values="effect").iloc[-1]
+HRS = {e: eff[(eff.column == "hours_per_week") & (eff.encoding == e)].set_index("x").effect for e in show}
+HPEAK = int(HRS["spline"].idxmax())
+SHARE = train0.groupby(pd.cut(train0.age, [16, 25, 45, 55, 65, 90])).income.mean()
+```
+
+- **A standardised age can only go one way.** High earners peak in middle age: `{python} f"{100 * SHARE.iloc[2]:.0f}"`% of people aged 46 to 55 earn over $50,000, against `{python} f"{100 * SHARE.iloc[4]:.0f}"`% of those over 65. A straight line can't rise and then fall, so logistic regression on standardised age keeps climbing, to `{python} f"{AGE['standard'].loc[90]:+.1f}"` log-odds at 90. With splines it learns the hump: a peak near `{python} PEAK` and a fall to `{python} f"{AGE['spline'].loc[90]:+.1f}"` by 90. Bins learn a staircase, flat beyond their last cut-point.
+- **Hours a week bends too.** In the data the log-odds climb until about 50 hours and then level off. The splines follow the climb and bend over after about `{python} HPEAK` hours; a straight line keeps climbing, to `{python} f"{HRS['standard'].loc[99]:+.1f}"` at 99 hours.
+- **Capital gain needs its tail tamed.** Standardised, a straight line through capital gain reaches `{python} f"{CG['standard']:+.0f}"` log-odds at $99,999, a certainty no data supports. The log bends that line into one that rises fast for the first few thousand dollars and then levels off, at `{python} f"{CG['log']:+.1f}"`. The bins learned nothing at all, because there was only one bin.
+
+So the log barely moved F1 (`{python} m("logistic", "log")` against `{python} m("logistic", "standard")`), but it made the model's beliefs about large gains sane, which a scorecard at one threshold can't see.
+
+## The widget shows what a straight line can learn from each encoding
+
+Pick an input and an encoding. The top panel draws the columns the model receives as the input moves across its range; the bottom panel draws what logistic regression learned from them, against the raw log-odds in the data. Three things to try:
+
+- **Age, then switch from standardised to cubic splines.** The straight line turns into the hump the grey dotted line traces.
+- **Capital gain under 8 quantile bins.** One column, flat at 1, and a learned effect of zero: the bins threw the column away.
+- **Capital gain under raw, then standardised, then the log.** The columns differ only in scale until the log. Raw and standardised, the learned line runs off the top of the chart, and the panel's title says how far; under the log it levels off at `{python} f"{CG['log']:+.1f}"`.
+
+::: {#widget-numeric}
+:::
+
+```{=html}
+<script src="../../series/variable-encoding/widgets/vekit.js"></script>
+<script src="widget-data/data.js"></script>
+<script src="widgets.js"></script>
+```
+
+## Five toolkits, five names for the same rescaling
+
+Every library can standardise. They disagree about what it's called, about which standard deviation to use, and about what happens when you reach for a log or a bin.
+
+::: {.table-responsive}
+
+| | scikit-learn | PyTorch | Keras | base R | tidymodels |
+|---|---|---|---|---|---|
+| standardise | `StandardScaler` (divides by the population SD, n) | none; `(x - mean) / std` by hand | `Normalization` layer, `adapt` on training data | `scale()` (sample SD, n − 1) | `step_normalize` |
+| min-max | `MinMaxScaler` | none | `Rescaling` (fixed numbers, not fitted) | none; by hand | `step_range` |
+| log | `FunctionTransformer(np.log1p)` | `torch.log1p` | none; before the model, or `keras.ops.log1p` | `log1p()` | `step_log`, which gives `-Inf` for zeros unless `offset = 1` |
+| quantile bins | `KBinsDiscretizer` (5 bins by default; warns and drops bins that collapse) | none | `Discretization(num_bins=...)` (collapses silently) | `cut()` with `quantile()` breaks | `step_discretize` (4 bins by default; warns when they collapse) |
+| splines | `SplineTransformer` | none | none | `splines::ns()`, `bs()` | `step_spline_natural`, `step_spline_b` |
+
+:::
+
+Two rows deserve a second look. Every toolkit that bins by quantiles collapses capital gain, and only two of the three say so. And tidymodels' `step_log` is the plain log, so a column of mostly zeros becomes a column of mostly minus infinity.
+
+### Each toolkit fits a logistic regression its own way
+
+Each tab fits a logistic regression, or its equivalent, on the five numbers and nothing else, with every fifth row held out for testing as in Parts 2 and 3. Where the toolkit offers splines, age and hours a week get them; the capital columns are logged; everything is standardised.
+
+::: {.panel-tabset}
+### scikit-learn
+
+```{python}
+#| code-fold: false
+from sklearn.compose import ColumnTransformer
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import f1_score
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import (FunctionTransformer, KBinsDiscretizer,
+                                   SplineTransformer, StandardScaler)
+
+test = np.arange(len(ad)) % 5 == 4          # every fifth row
+train_df, test_df = ad[~test], ad[test]
+
+model = make_pipeline(
+    ColumnTransformer([
+        ("bend", SplineTransformer(n_knots=6, degree=3, knots="quantile"),
+         ["age", "hours_per_week"]),
+        ("tail", make_pipeline(FunctionTransformer(np.log1p), StandardScaler()),
+         ["capital_gain", "capital_loss"]),
+        ("scale", StandardScaler(), ["education_num"]),
+    ]),
+    LogisticRegression(max_iter=1000),
+)
+model.fit(train_df[NUM], train_df.income)
+f1_sk = f1_score(test_df.income, model.predict(test_df[NUM]))
+print("F1:", round(f1_sk, 3))
+
+# The trap: quantile bins of a column that is mostly zero.
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    bins = KBinsDiscretizer(n_bins=8, encode="onehot-dense", strategy="quantile",
+                            quantile_method="averaged_inverted_cdf")
+    bins.fit(train_df[["capital_gain"]])
+print("bins kept for capital gain:", bins.n_bins_[0], " warnings:", len(caught))
+```
+
+### PyTorch
+
+```{python}
+#| code-fold: false
+import torch
+from torch import nn
+
+def tensors(df):
+    x = torch.tensor(df[NUM].to_numpy(), dtype=torch.float32)
+    return x, torch.tensor(df.income.to_numpy(), dtype=torch.float32)
+
+def train(x_tr, x_te, epochs=10):
+    torch.manual_seed(0)
+    net = nn.Linear(x_tr.shape[1], 1)
+    opt = torch.optim.Adam(net.parameters(), lr=0.01)
+    losses = []
+    for epoch in range(epochs):
+        for idx in torch.randperm(len(y_tr)).split(256):
+            opt.zero_grad()
+            loss = nn.functional.binary_cross_entropy_with_logits(net(x_tr[idx]).squeeze(1), y_tr[idx])
+            loss.backward()
+            opt.step()
+        with torch.no_grad():
+            losses.append(nn.functional.binary_cross_entropy_with_logits(
+                net(x_tr).squeeze(1), y_tr).item())
+    with torch.no_grad():
+        pred = (net(x_te).squeeze(1) > 0).numpy()
+    return losses, f1_score(test_df.income, pred)
+
+(x_tr, y_tr), (x_te, _) = tensors(train_df), tensors(test_df)
+raw_losses, f1_raw = train(x_tr, x_te)
+
+# PyTorch leaves the encoding to you: log the tails, then standardise with
+# the training rows' mean and standard deviation.
+skew = [NUM.index(c) for c in SKEW]
+x_tr[:, skew], x_te[:, skew] = torch.log1p(x_tr[:, skew]), torch.log1p(x_te[:, skew])
+mean, sd = x_tr.mean(0), x_tr.std(0)
+std_losses, f1_torch = train((x_tr - mean) / sd, (x_te - mean) / sd)
+print("training loss by epoch, raw:         ", [round(v, 2) for v in raw_losses])
+print("training loss by epoch, standardised:", [round(v, 2) for v in std_losses])
+print("F1, raw:", round(f1_raw, 3), " standardised:", round(f1_torch, 3))
+```
+
+### Keras
+
+```{python}
+#| code-fold: false
+import keras
+
+keras.utils.set_random_seed(0)
+def logged(df):                                       # Keras has no log layer
+    x = df[NUM].to_numpy("float32").copy()
+    x[:, [NUM.index(c) for c in SKEW]] = np.log1p(x[:, [NUM.index(c) for c in SKEW]])
+    return x
+
+norm = keras.layers.Normalization()                   # learns mean and variance...
+norm.adapt(logged(train_df))                          # ...from the training rows only
+kmodel = keras.Sequential([keras.Input(shape=(len(NUM),)), norm,
+                           keras.layers.Dense(1, activation="sigmoid")])
+kmodel.compile(optimizer=keras.optimizers.Adam(0.01), loss="binary_crossentropy")
+kmodel.fit(logged(train_df), train_df.income.to_numpy(), epochs=10, batch_size=256, verbose=0)
+f1_keras = f1_score(test_df.income, kmodel.predict(logged(test_df), verbose=0).ravel() >= 0.5)
+print("F1:", round(f1_keras, 3))
+
+# The trap: Discretization collapses capital gain without a word.
+disc = keras.layers.Discretization(num_bins=8)
+disc.adapt(train_df.capital_gain.to_numpy("float32"))
+print("bin boundaries for capital gain:", disc.bin_boundaries)
+```
+
+### base R
+
+```{python}
+#| echo: false
+#| output: asis
+r_base = ve.rbridge.show("""
+library(splines)
+d <- read.csv("adult.csv.gz")
+test <- seq_len(nrow(d)) %% 5 == 0            # every fifth row
+tr <- d[!test, ]
+te <- d[test, ]
+
+fit <- glm(income ~ ns(age, df = 8) + ns(hours_per_week, df = 8) +
+             scale(log1p(capital_gain)) + scale(log1p(capital_loss)) + scale(education_num),
+           family = binomial, data = tr)
+pred <- predict(fit, te, type = "response") >= 0.5
+truth <- te$income == 1
+precision <- sum(pred & truth) / sum(pred)
+recall <- sum(pred & truth) / sum(truth)
+cat("F1:", round(2 * precision * recall / (precision + recall), 3), "\\n")
+
+# Inside a formula, scale() and ns() remember the training rows when predicting.
+# Outside it, scale() uses whatever rows it is given:
+cat("mean age, training rows:", round(attr(scale(tr$age), "scaled:center"), 2),
+    " test rows:", round(attr(scale(te$age), "scaled:center"), 2), "\\n")
+""")
+```
+
+### tidymodels
+
+```{python}
+#| echo: false
+#| output: asis
+r_tidy = ve.rbridge.show("""
+suppressPackageStartupMessages(library(tidymodels))
+d <- read.csv("adult.csv.gz")
+d$income <- factor(d$income, levels = c(1, 0))   # first level = the event
+test <- seq_len(nrow(d)) %% 5 == 0
+
+rec <- recipe(income ~ age + education_num + hours_per_week + capital_gain + capital_loss,
+              data = d[!test, ]) |>
+  step_log(capital_gain, capital_loss, offset = 1) |>
+  step_spline_natural(age, hours_per_week, deg_free = 8) |>
+  step_normalize(all_numeric_predictors())
+fit <- workflow(rec, logistic_reg()) |> fit(d[!test, ])
+augment(fit, d[test, ]) |> f_meas(truth = income, estimate = .pred_class)
+
+# The trap: step_log without an offset.
+plain <- recipe(income ~ capital_gain, data = d[!test, ]) |> step_log(capital_gain) |> prep()
+cat("rows with capital gain -Inf:", sum(is.infinite(bake(plain, NULL)$capital_gain)), "\\n")
+""")
+```
+:::
+
+```{python}
+#| include: false
+import re
+
+f1_base = float(re.search(r"F1: ([0-9.]+)", r_base).group(1))
+f1_tidy = float(re.search(r"f_meas\s+binary\s+([0-9.]+)", r_tidy).group(1))
+TK = {"scikit-learn": f1_sk, "PyTorch": f1_torch, "Keras": f1_keras, "base R": f1_base, "tidymodels": f1_tidy}
+BENT = [f1_sk, f1_base, f1_tidy]
+STRAIGHT = [f1_torch, f1_keras]
+assert min(BENT) > max(STRAIGHT)  # "the three with splines score higher"
+NEG_INF = int(re.search(r"-Inf: ([0-9]+)", r_tidy).group(1))
+TRAIN_N = int((~test).sum())
+```
+
+The three toolkits with splines score `{python} f"{min(BENT):.3f}"` to `{python} f"{max(BENT):.3f}"`; PyTorch and Keras, which have no spline and so fit straight lines, score `{python} f"{min(STRAIGHT):.3f}"` to `{python} f"{max(STRAIGHT):.3f}"`, as in the experiment. The more useful output is each toolkit's trap:
+
+- **scikit-learn warns, then drops the bins.** `KBinsDiscretizer` keeps `{python} bins.n_bins_[0]` bin of the eight asked for, and says why.
+- **PyTorch trains on whatever it is given.** Raw, the training loss swings from epoch to epoch; standardised, it falls smoothly. Nothing in PyTorch suggests the second.
+- **Keras collapses capital gain silently.** Every boundary `Discretization` learns is 0, so every person, with or without a gain, lands in the same bin.
+- **Base R remembers, but only inside a formula.** `scale()` and `ns()` written in a model formula reuse the training rows' mean and knots when predicting new rows. Called on the test rows directly, `scale()` centres them on their own mean, a slightly different number.
+- **tidymodels logs zeros to minus infinity.** Without `offset = 1`, `step_log` turns `{python} f"{NEG_INF:,}"` of the `{python} f"{TRAIN_N:,}"` training rows' capital gain into `-Inf`.
+
+## Standardise for gradient descent, spline for a straight line, and leave trees alone
+
+- **For anything trained by gradient descent, standardise.** Raw numbers on different scales made the loss jump from epoch to epoch and left the score to chance. Min-max scaling is steady but slow when a column has a long tail.
+- **For a linear model, give it a way to bend.** Splines let logistic regression learn that income rises and then falls with age, and closed most of the gap to the MLP. An MLP bends by itself.
+- **Log a long-tailed column**, mainly so the model's beliefs about the largest values stay sane.
+- **Don't bin by quantiles without looking at the bins.** A column that is mostly one value collapses to a single bin in every toolkit, and the column is gone.
+- **For trees, any rescaling is wasted effort.** Order is all a tree reads, so raw, standardised and logged give identical predictions.
+
+Scale. Or. Lurch. Bend. With. Splines. Trees. Shrug.
+
+## References
+
+::: {#refs}
+:::
+
+```{python}
+#| include: false
+# Cover: the post's main claim, a straight line against a spline for age.
+fig, ax = plt.subplots(figsize=(8.57, 4.5))
+ex, ey = empirical(train0, "age")
+ax.scatter(ex, ey, s=14, color=ve.plot.MUTED, alpha=0.7, label="the data, age by age")
+ax.plot(AGE["standard"].index, AGE["standard"], color=ve.plot.BLUE, lw=3, label="standardised age: a straight line")
+ax.plot(AGE["spline"].index, AGE["spline"], color=ve.plot.PURPLE, lw=3, label="age as splines: a curve")
+ax.set_xlabel("age")
+ax.set_ylabel("change in log-odds of a high income")
+ax.set_ylim(-4.5, 3)
+ax.legend(frameon=False, loc="lower right")
+fig.suptitle("The same logistic regression, two ways to write age", fontsize=14, fontweight="bold")
+fig.tight_layout()
+ve.plot.save_cover(fig, ".")
+```
