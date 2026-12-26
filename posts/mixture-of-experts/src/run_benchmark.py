@@ -9,20 +9,23 @@ through them once, and the others three times, with new folds each time. Three m
 inside each training part choose one setting: how many experts or groups, or for how many
 rounds the trees learn. It takes three hours or so on eight cores.
 Finished jobs stay in data/parts/ (ignored by git), so a stopped run picks up where it
-left off. The results go to cache/:
+left off. A change to moe.py starts a new folder there. The results go to cache/:
 
 - scores.csv: one row per data set, model and test fold. `rounds` says how long the mixture
   trained; 2000 is its limit.
 - found.npz: which expert has the weight where, in five runs on bikes and five on houses.
 - starts.csv: whether one start, and five, found the rules in 200 made-up data sets.
-- timing.csv: the seconds that one training takes on all the bikes, with nothing else
-  running.
+- timing.csv: the seconds that one training takes on all the bikes, on one core, with
+  nothing else running.
 """
 
 import os
 
-os.environ.update(OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1")  # one core per job
+# One core per job. Each maths library has its own setting, and Apple's is VECLIB's.
+for library in ("OMP_NUM", "OPENBLAS_NUM", "VECLIB_MAXIMUM"):
+    os.environ[f"{library}_THREADS"] = "1"
 
+import hashlib  # noqa: E402
 import time  # noqa: E402
 import warnings  # noqa: E402
 from concurrent.futures import ProcessPoolExecutor, as_completed  # noqa: E402
@@ -58,7 +61,8 @@ from sklearn.preprocessing import (  # noqa: E402
 )
 
 POST = Path(__file__).resolve().parents[1]
-PARTS = POST / "data" / "parts"
+VERSION = hashlib.md5((POST / "src" / "moe.py").read_bytes()).hexdigest()[:8]
+PARTS = POST / "data" / "parts" / VERSION  # so that two versions never mix
 FOLDS = 5
 # How often each data set goes through the folds. The slowest come first.
 PASSES = {"bikes": 1, "digits": 3, "forest": 1, "houses": 1, "tumours": 3, "crash": 3}

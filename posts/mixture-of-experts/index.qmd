@@ -345,7 +345,7 @@ Four kinds of model compete:
 - **Mixture** is our class.
 - **Boosted trees** are a strong rival: scikit-learn's `HistGradientBoosting`, at a learning rate of 0.03.
 
-A grid search on the training rows chose 1, 2, 4 or 8 groups or experts, and 100, 300, 1,000 or 3,000 rounds for the trees.
+A grid search on the training rows chose 1, 2, 4 or 8 groups or experts, and 100, 300, 1,000 or 3,000 rounds for the trees. It went by scikit-learn's default scores: R² for numbers, and the share of right labels.
 
 The scores are the average miss, or the percentage of wrong labels, on rows that the model never saw, so lower is better. They come from five folds, done three times on the three smaller datasets and split by whole weeks on the bikes.
 
@@ -367,6 +367,11 @@ def score(data, model):
     return f"{mean.loc[data, model]:.1f}"
 
 
+def wrong(model):
+    """How many of the 569 tumours a model gets wrong each time."""
+    return round(569 * mean.loc["tumours", model] / 100)
+
+
 SHOWN = ("one model", "groups", "mixture", "boosted trees")
 rows = ["| | One model | Grouped first | Mixture | Boosted trees |", "|:---|--:|--:|--:|--:|"]
 for data, (name, unit) in UNITS.items():
@@ -377,8 +382,10 @@ Markdown("\n".join(rows))
 - **Crash, bikes and houses: the mixture helps a lot.** No one rule fits all the rows. The average miss falls by more than half on the crash and the bikes, and by a fifth on the houses.
 - **Digits: it helps too.** It misreads over a quarter fewer than one model does.
 - **Forest: it helps a little.** A few linear rules and a gate can't follow all that the trees find there.
-- **Tumours: it doesn't help.** One model is enough.
-- **Boosted trees are hard to beat.** They do about as well as the mixture on the crash, the bikes and the digits, win on the houses and the forest, and lose on the tumours. (If big misses count extra, they win on the bikes too.) What the mixture offers is that you can read it: a few lines, and a gate that says where each one counts.
+- **Tumours: one model is enough.** It gets `{python} wrong("one model")` of the 569 wrong, and the mixture `{python} wrong("mixture")`.
+- **Boosted trees are hard to beat.** They do about as well as the mixture on the crash, the bikes and the digits, win on the houses and the forest, and lose on the tumours.
+- **Another measure can change the winner.** If big misses count extra (root mean squared miss), the trees win on the bikes too. If you need chances and not only labels (log loss), the mixture wins on the forest.
+- **You can read a small mixture**, which is its advantage over the trees: a few lines, and a gate that says where each one counts. With 8 experts and dozens of inputs, that gets hard.
 
 On the bikes, the houses and the forest, the search always took 8 experts, the most we offered. More may do better there.
 
@@ -461,15 +468,22 @@ seconds = pd.read_csv("cache/timing.csv").set_index("model")["seconds"]
 # Every comparison in the text, tested on the numbers that it is about.
 gain = 1 - mean["mixture"] / mean["one model"]
 assert gain[["crash", "bikes"]].between(0.5, 0.6).all() and 0.18 < gain["houses"] < 0.22
-assert 0.25 < gain["digits"] < 0.33 and 0.08 < gain["forest"] < 0.12 and gain["tumours"] < 0.02
-# The mixture's lead over the trees, in standard errors over the folds.
+assert 0.25 < gain["digits"] < 0.33 and 0.08 < gain["forest"] < 0.12
 folds = scores.pivot_table(index=["data", "repeat", "fold"], columns="model", values="error")
-lead = (folds["boosted trees"] - folds["mixture"]).groupby("data").agg(["mean", "sem"])
-lead = lead["mean"] / lead["sem"]
-assert lead[["crash", "bikes", "digits"]].abs().max() < 2 < lead["tumours"]
-assert lead[["houses", "forest"]].max() < -5
-other = scores.pivot_table(index="data", columns="model", values="other")  # root mean square
+
+
+def lead(winner, loser):
+    """How far one model is ahead of another, in standard errors over the folds."""
+    gap = (folds[loser] - folds[winner]).groupby("data").agg(["mean", "sem"])
+    return gap["mean"] / gap["sem"]
+
+
+trees = lead("boosted trees", "mixture")
+assert trees[["crash", "bikes", "digits"]].abs().max() < 2 and trees["tumours"] < -2
+assert trees[["houses", "forest"]].min() > 5 and lead("one model", "mixture")["tumours"] > 2
+other = scores.pivot_table(index="data", columns="model", values="other")
 assert other.loc["bikes", "boosted trees"] < 0.95 * other.loc["bikes", "mixture"]
+assert other.loc["forest", "mixture"] < 0.95 * other.loc["forest"].drop("mixture").min()
 
 groups = (mean["one model"] - mean["groups"]) / (mean["one model"] - mean["mixture"])
 assert groups["crash"] > 0.97

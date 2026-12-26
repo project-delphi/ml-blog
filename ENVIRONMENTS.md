@@ -668,8 +668,9 @@ caffeinate -i $py src/run_benchmark.py         # three hours or so; resumes if s
 
 - **Quarto hashes `index.qmd` alone**, so a change to `cache/`, `src/` or `figures/`
   re-executes nothing. Run `make render-post` after one.
-- **Clear `data/parts/` after a change to `moe.py`**, or the new scores mix two versions.
-  Stop a run with care too: its worker processes can outlive it and go on writing there.
+- **A change to `moe.py` starts a new folder in `data/parts/`.** After a change to
+  `run_benchmark.py`, clear the folder yourself, or the new scores mix two versions. Stop a
+  run with care too: its worker processes can outlive it and go on writing there.
 
 ## The How Machines Learn to Speak posts share one venv and one package
 
