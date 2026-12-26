@@ -13,3 +13,5 @@ Navigation comes from `_extensions/series-nav/`: each post sets
 
 All four posts pin the kernel `categorical-blog` over `.venv-categorical`
 (`ENVIRONMENTS.md` has the recipe) and read `data/housing.csv` by relative path.
+Part 2 also uses the monthly sea temperatures that ship inside statsmodels
+(`statsmodels.datasets.elnino`), for one example.

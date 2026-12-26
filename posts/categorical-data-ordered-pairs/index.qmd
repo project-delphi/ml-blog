@@ -107,13 +107,19 @@ n0 = n * (n - 1) // 2
 tied_share = 1 - (C + D) / n0
 ```
 
-Of `{python} f"{n0:,}"` pairs, `{python} f"{C:,}"` are concordant and
-`{python} f"{D:,}"` discordant. The other `{python} f"{100 * tied_share:.0f}%"` tie:
+Of `{python} f"{n0:,}"` pairs, $C$ = `{python} f"{C:,}"` are concordant and
+$D$ = `{python} f"{D:,}"` discordant. The other `{python} f"{100 * tied_share:.0f}%"` tie:
 with three levels per variable, ties are the rule.
 
 ## Rank correlation
 
-The four common coefficients differ in what they do with ties.
+Draw two tenants at random. The chance that they agree, minus the chance that they
+disagree, is Kendall's $\tau_a = (C - D) / n_0$, where $n_0$ counts all pairs. Here it is
+`{python} f"{(C - D) / n0:.2f}"`. A tie adds nothing to $C$ or $D$ but still counts in
+$n_0$. With three levels, roughly a third of the pairs must tie, so $\tau_a$ cannot pass
+about 0.67.
+
+The four common coefficients differ in how they make up for ties.
 
 $$
 \gamma = \frac{C - D}{C + D}, \qquad
@@ -121,8 +127,8 @@ $$
 \tau_c = \frac{2m\,(C - D)}{n^2 (m - 1)},
 $$
 
-where $n_0$ counts all pairs, $n_X$ and $n_Y$ the pairs tied on $X$ and on $Y$, and $m$
-the smaller number of levels.
+where $n_X$ and $n_Y$ count the pairs tied on $X$ and on $Y$, and $m$ is the smaller
+number of levels.
 
 ```{python}
 #| label: tbl-corr
@@ -136,7 +142,7 @@ nY = sum(c * (c - 1) // 2 for c in t.sum(0))
 assert np.isclose(tau_b, (C - D) / np.sqrt((n0 - nX) * (n0 - nY)))
 corr = pd.DataFrame(
     {
-        "Coefficient": ["Goodman–Kruskal γ", "Kendall τ_b", "Kendall τ_c", "Spearman ρ"],
+        "Coefficient": ["Goodman–Kruskal γ", r"Kendall $\tau_b$", r"Kendall $\tau_c$", "Spearman ρ"],
         "Value": [f"{v:.2f}" for v in (gamma, tau_b, tau_c, rho)],
     }
 )
@@ -145,14 +151,91 @@ md(corr, index=False)
 
 - **γ** [@goodman1954] drops ties. It answers "among pairs that differ on both
   variables, how much more often do they agree?", so it runs high when ties are many.
-- **τ_b** [@kendall1938] keeps ties in the denominator. It reaches ±1 only on a square
+- **$\tau_b$** [@kendall1938] keeps ties in the denominator. It reaches ±1 only on a square
   table.
-- **τ_c** (Stuart's) rescales for a rectangular table, such as 3 × 5.
+- **$\tau_c$** (Stuart's) rescales for a rectangular table, such as 3 × 5.
 - **Spearman's ρ** is Pearson's correlation on midranks. It is not a pair count, and
   its value is not on τ's scale.
 
-All four depend on order alone, so no recoding changes them. Report γ beside τ_b, since
-γ alone overstates association on coarse scales.
+All four depend on order alone, so no recoding that keeps the order changes them. Report
+γ beside $\tau_b$, since γ alone overstates association on coarse scales.
+
+## Association without a direction
+
+Agreements and disagreements can cancel. A coefficient near 0 therefore means that
+neither variable tends to rise or fall with the other, not that they are unrelated.
+
+Months show the difference. They have an order, but it runs in a circle, so which month
+comes first is a choice. NOAA's
+[record of the sea off Peru and Ecuador](https://www.statsmodels.org/stable/datasets/generated/elnino.html),
+kept to watch for El Niño, gives a temperature for every month from 1950 to 2010. The
+water is warmest in March and coldest in September (@fig-months, left).
+
+```{python}
+#| label: months
+from statsmodels.datasets import elnino
+
+sea = elnino.load_pandas().data.drop(columns="YEAR")
+MONTHS = [name.title() for name in sea.columns]
+month = np.tile(np.arange(12), len(sea))
+degrees = sea.to_numpy().ravel()
+by_month = sea.mean().to_numpy()
+
+# tau-b when the year is numbered from each month in turn
+from_month = {
+    name: stats.kendalltau((month - first) % 12, degrees).statistic
+    for first, name in enumerate(MONTHS)
+}
+
+
+def signed(v):
+    return f"{v:+.2f}".replace("-", "−")
+
+
+# Cramer's V on thirds of temperature: blind to the order of the months
+thirds = np.digitize(degrees, np.quantile(degrees, [1 / 3, 2 / 3]))
+by_third = pd.crosstab(month, thirds)
+V = np.sqrt(stats.chi2_contingency(by_third).statistic / (len(degrees) * 2))
+```
+
+- **Numbered from January**, the warm months come early: $\tau_b$ =
+  `{python} signed(from_month["Jan"])`.
+- **Numbered from June**, they come late: the same `{python} len(degrees)` readings give
+  `{python} signed(from_month["Jun"])`.
+- **Numbered from March or September**, the peak or the trough, $\tau_b$ is
+  `{python} signed(from_month["Mar"])` or `{python} signed(from_month["Sep"])`.
+
+```{python}
+#| label: fig-months
+#| fig-cap: 'Left: mean sea temperature by month. Right: $\tau_b$ between month number and temperature, by the month numbered first.'
+#| fig-alt: "Two line charts with the months from January to December along the bottom. Left: mean temperature rises from 24.4 degrees in January to 26.2 in March, falls to 20.6 in September and climbs back to 22.7 in December. Right: tau-b by starting month runs from minus 0.48 for January up through zero between March and April to plus 0.46 for June, then back down through zero between September and October to minus 0.46 for December."
+fig, (ax_sea, ax_tau) = plt.subplots(1, 2, figsize=(6.4, 2.6))
+ax_sea.plot(range(12), by_month, "o-", color=SEQ[2], ms=4)
+ax_sea.set_ylabel("°C")
+ax_sea.set_xlabel("Month")
+ax_tau.axhline(0, color=MUTED, lw=0.8, ls=":")
+ax_tau.plot(range(12), list(from_month.values()), "o-", color=SEQ[2], ms=4)
+for name, dx, dy, align in [("Jan", 8, -3, "left"), ("Jun", 0, 7, "center")]:
+    ax_tau.annotate(
+        signed(from_month[name]),
+        (MONTHS.index(name), from_month[name]),
+        xytext=(dx, dy),
+        textcoords="offset points",
+        ha=align,
+        color=INK,
+    )
+ax_tau.set_ylim(-0.6, 0.65)
+ax_tau.set_ylabel(r"$\tau_b$")
+ax_tau.set_xlabel("Month numbered first")
+for ax in (ax_sea, ax_tau):
+    ax.set_xticks(range(12), [name[0] for name in MONTHS])
+fig.tight_layout()
+plt.show()
+```
+
+γ, $\tau_c$ and ρ change sign in the same way. Cramér's V, in {{< series-link 3 >}}, ignores
+the order: with the temperatures cut into equal thirds, it is `{python} f"{V:.2f}"`
+whichever month comes first. Plot the relation before you choose a coefficient.
 
 ## Comparing groups
 
@@ -222,7 +305,7 @@ plt.show()
   whether medians differ. Every building type has median Medium, and the
   Kruskal–Wallis p-value is still tiny.
 - With heavy ties, use the tie-corrected variance. SciPy applies it.
-- A p-value from 1,681 tenants detects small effects. Report δ or τ_b beside it.
+- A p-value from 1,681 tenants detects small effects. Report δ or $\tau_b$ beside it.
 
 {{< series-nav bottom >}}
 
