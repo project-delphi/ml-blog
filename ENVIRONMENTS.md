@@ -446,6 +446,24 @@ uv pip install --python .venv-categorical/bin/python \
 
 Re-render all four posts when you bump this venv.
 
+## The Linear SCM posts share one venv and two data files
+
+The five parts (`linear-scm-edit-the-program`, `-hidden-parent`, `-one-dial`,
+`-extra-column`, `-varying-effects`) pin the kernel **`linear-scm-blog`** over
+`.venv-linear-scm`. They model in plain NumPy, so the venv holds no statistics package.
+They read `series/linear-scm-mixed-effects/data/*.csv` (committed) by relative path.
+
+```bash
+uv venv .venv-linear-scm --python 3.12
+uv pip install --python .venv-linear-scm/bin/python \
+  -r posts/linear-scm-edit-the-program/requirements.txt
+.venv-linear-scm/bin/python -m ipykernel install --user --name linear-scm-blog
+```
+
+Several functions appear in more than one part, and the widgets repeat the estimators in
+JavaScript, and the covers draw their numbers. After a change to a code cell, run the four
+scripts that `series/linear-scm-mixed-effects/README.md` lists, then re-render all five.
+
 ## The Favorable Games posts share one venv, one R environment and one package
 
 The ten parts (`favorable-games-*`) and the standalone post
@@ -557,9 +575,9 @@ pages.
 
 ## The Going Bayesian posts render light and compute heavy
 
-The four parts (`does-going-bayesian-pay`, `going-bayesian-r-and-python`,
-`going-bayesian-one-more-term`, `going-bayesian-on-big-data`) pin the kernel
-**`bayes-pays-blog`** over `.venv-bayes-pays`. A render only reads each post's committed
+The five parts (`does-going-bayesian-pay`, `going-bayesian-r-and-python`,
+`going-bayesian-one-more-term`, `going-bayesian-on-big-data`, `going-bayesian-on-images`)
+pin the kernel **`bayes-pays-blog`** over `.venv-bayes-pays`. A render only reads each post's committed
 `cache/`, so that venv has no Stan and no R in it.
 
 ```bash
@@ -588,7 +606,22 @@ caffeinate -i ../../.venv-going-bayesian/bin/python src/run_benchmark.py
 caffeinate -i ../../.venv-going-bayesian/bin/python src/run_stan.py
 ```
 
-Five things are not obvious:
+Part 5 needs PyTorch and a GPU instead. The benchmark took about three hours on an M1 Pro
+and resumes where it stopped:
+
+```bash
+uv venv .venv-going-bayesian-images --python 3.12
+uv pip install --python .venv-going-bayesian-images/bin/python \
+  -r series/going-bayesian/python/requirements-images.txt
+cd posts/going-bayesian-on-images
+../../.venv-going-bayesian-images/bin/python src/fetch_data.py                # 42 MB
+caffeinate -i ../../.venv-going-bayesian-images/bin/python src/run_benchmark.py
+rm -f cache/{timing,longer,exact}.csv   # run_checks.py keeps any table it finds
+caffeinate -i ../../.venv-going-bayesian-images/bin/python src/run_checks.py  # timings: run it alone
+../../.venv-going-bayesian-images/bin/python src/collect.py
+```
+
+Five things are not obvious about Parts 2 to 4:
 
 - **PyStan may stop at `'sstream' file not found` on a Mac.** Command Line Tools can hold a
   partial copy of the C++ headers that hides the SDK's. The scripts point
