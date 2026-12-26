@@ -1,0 +1,410 @@
+---
+title: "Bagging, Blending, Stacking and Mixture of Experts"
+subtitle: "Four ways to get one answer from several models, tried on MNIST and Fashion-MNIST"
+description: "Ensembling means asking several models and combining their answers. Bagging, blending, stacking and mixture of experts differ in two things: what makes the models different, and who decides how much each one counts. Each gets a picture, a few lines of code and a test on handwritten digits and photos of clothes."
+author: "Ravi Kalia"
+date: "2026-12-25"
+categories: [Machine Learning, Deep Learning]
+image: "./cover.png"
+tags: [ensembles, bagging, random forests, blending, stacking, mixture of experts, gating, model averaging, MNIST, Fashion-MNIST, scikit-learn, PyTorch]
+jupyter: ensembles-blog
+css: post.css
+format:
+  html:
+    toc: true
+    number-sections: true
+execute:
+  echo: false
+---
+
+![Bagging, Blending, Stacking and Mixture of Experts](./cover.png)
+
+Bagging, blending, stacking and mixture of experts are four ways to get one answer from several models.
+
+You already do this with people. When you can't read a digit on a parcel, you ask two colleagues and go with the majority. One of you can misread it and the group still gets it right. Doing the same with models is called **ensembling**. The models are its **members**, and how much a member's answer counts is its **weight**.
+
+Two questions separate the four methods:
+
+1. **What makes the members different?** Asking one person three times is no help.
+2. **Who sets the weights?** The colleague with the best eyes may deserve more say.
+
+| | What makes the members different? | Who sets the weights? |
+|:---|:-----|:-----|
+| **Bagging** | each learns from a different redraw of the data | nobody: all are equal |
+| **Blending** | they are different kinds of model | a small model that learns from one part of the data, held out from the members |
+| **Stacking** | they are different kinds of model | the same small model, but every part of the data takes a turn at being held out |
+| **Mixture of experts** | each learns its own share of the inputs | a small model that looks at each input and decides afresh |
+
+```{python}
+#| label: setup
+import ast
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import numpy as np
+from IPython.display import Markdown
+
+INK, MUTED, RULE, BLUE = "#1F2430", "#5F6672", "#E6E8ED", "#0072B2"
+plt.rcParams.update(
+    {"figure.dpi": 140, "figure.facecolor": "white", "axes.facecolor": "white"}
+)
+
+# Written by src/run_experiments.py: the labels that every method gave to the 10,000
+# test images in each of five runs, and the images that the figures draw.
+given = np.load("cache/predictions.npz")
+drawn = np.load("cache/examples.npz")
+DATA = {"mnist": "Digits (MNIST)", "fashion": "Clothes (Fashion-MNIST)"}
+
+
+def wrong(data, method):
+    """Percent of the test images labelled wrongly, one number per run."""
+    return 100 * (given[f"{data}/{method}"] != given[f"{data}/truth"]).mean(axis=-1)
+
+
+def pct(data, method, digits=1):
+    return f"{wrong(data, method).mean():.{digits}f}%"
+
+
+missed = {m: given[f"mnist/{m}"] != given["mnist/truth"] for m in ("network", "forest")}
+slips = f"{missed['network'].sum(axis=1).mean():.0f}"
+rescued = f"{(missed['network'] & ~missed['forest']).sum(axis=1).mean():.0f}"
+
+# Clothes on which the forest and the network disagree: how often a combiner trained on
+# the members' own training images takes the forest's side, and how often the forest is right.
+forest, network = given["fashion/forest"], given["fashion/network"]
+split = forest != network
+sided = f"{100 * (given['fashion/leaky stack'] == forest)[split].mean():.0f}%"
+justified = f"{100 * (given['fashion/truth'] == forest)[split].mean():.0f}%"
+
+source = Path("src/ensembles.py").read_text()
+functions = {
+    node.name: ast.get_source_segment(source, node)
+    for node in ast.parse(source).body
+    if hasattr(node, "name")
+}
+
+
+def code(title, *names):
+    """The functions as the experiments ran them, folded."""
+    body = "\n\n\n".join(functions[name] for name in names)
+    return Markdown(
+        f'<details class="code-fold">\n<summary>Code: {title}</summary>\n\n'
+        f"```python\n{body}\n```\n\n</details>"
+    )
+```
+
+## Data
+
+Both datasets hold small grey images, 28 × 28 pixels, with ten labels: 60,000 images to learn from and 10,000 to test on.
+
+- **MNIST** is handwritten digits from US census workers and high-school students, collected to train and test machines that read handwriting. A mistake misreads a digit.
+- **Fashion-MNIST** is product photos from the online shop Zalando, made as a harder stand-in for MNIST. A mistake files a shirt under coats.
+
+Scores are the share of test images labelled wrongly, averaged over five runs.
+
+## Ensembling
+
+Three models look at one test digit, and each gives every label from 0 to 9 a chance. We picked this digit because they disagree. The simplest ensemble is their **plain average**.
+
+:::: {.with-digit}
+![](digit.png){fig-alt="A thick handwritten 9 whose loop is almost filled in, so that it could pass for a 4."}
+
+```{python}
+#| label: digit
+RIGHT, RIVAL = 9, 4
+MEMBERS = {
+    "Network": "one hidden layer of 128 units",
+    "Forest": "100 decision trees, averaged",
+    "Neighbours": "the 5 most similar training images vote",
+}
+chances = drawn["digit chances"]  # one row per member, one column per label
+rows = [
+    f"| | How it decides | Chance of {RIGHT} | Chance of {RIVAL} |",
+    "|:---|:------|--:|--:|",
+]
+for (member, how), row in zip(MEMBERS.items(), chances):
+    rows.append(f"| {member} | {how} | {row[RIGHT]:.0%} | {row[RIVAL]:.0%} |")
+mean = chances.mean(axis=0)
+rows.append(f"| **Average** | equal weights | **{mean[RIGHT]:.0%}** | **{mean[RIVAL]:.0%}** |")
+Markdown("\n".join(rows))
+```
+::::
+
+The true label is 9. The network alone says 4, and the plain average gets it right.
+
+- **Why averaging helps:** the members don't all slip on the same images. The network mislabels `{python} slips` of the 10,000 digits, and the forest gets `{python} rescued` of those right.
+- **Why weights matter:** give the network half of the weight and the others a quarter each, and the answer goes back to 4.
+
+**Result:** the plain average gets `{python} pct("mnist", "average")` of digits wrong, against `{python} pct("mnist", "network")` for the best member alone. On clothes it is `{python} pct("fashion", "average")` against `{python} pct("fashion", "network")`.
+
+## Bagging
+
+**Bagging**, short for *bootstrap aggregating*, trains copies of one model, each on its own redraw of the training images, and averages their answers. A redraw picks 60,000 images at random from the 60,000. An image can come up more than once, and about 37% never come up at all.
+
+::: {#fig-bagging}
+{{< include figures/_fig-bagging.qmd >}}
+
+Bagging. Every tree learns from a redraw of its own.
+:::
+
+```{python}
+code("bagging", "bagging")
+```
+
+**Result:** one decision tree gets `{python} pct("mnist", "tree")` of digits wrong, and 50 bagged trees get `{python} pct("mnist", "bagged trees")`. On clothes, `{python} pct("fashion", "tree")` drops to `{python} pct("fashion", "bagged trees")`.
+
+- **Bagging needs an unstable model**, one that changes a lot when its training images change a little. A decision tree is a chain of yes-or-no questions about pixels: change the first, and the later ones change too. A logistic regression, which just adds up each pixel's evidence for a label, hardly moves. Bagging four of them gains next to nothing: `{python} pct("mnist", "logistic")` becomes `{python} pct("mnist", "bagged logistic")` on digits, and `{python} pct("fashion", "logistic")` becomes `{python} pct("fashion", "bagged logistic")` on clothes.
+- **A random forest is bagged trees with a twist:** each question has to choose its pixel from a small random handful, so the trees differ more.
+
+## Blending
+
+Equal weights ignore that some members are better than others. **Blending** learns how far to trust each one. A small extra model, the **combiner**, takes in the members' chances and gives the final answer. Ours is a logistic regression: it adds up the chances, and learns how much each one should count.
+
+1. Hold out a fifth of the training images.
+2. Train the members on the other four fifths.
+3. Let them label the held-out fifth, and train the combiner to turn those answers into the right label.
+
+::: {#fig-blending}
+{{< include figures/_fig-blending.qmd >}}
+
+Blending. The members learn from the blue images, and the combiner from their answers on the held-out one.
+:::
+
+**Why hold out?** Members look better than they are on images they have learned from, some more than others: the forest gets every one of its own training images right. We trained a combiner on those images anyway. On digits it only tied the plain average. On clothes it did worse, with `{python} pct("fashion", "leaky stack")` wrong, because it trusted the forest too much. When forest and network disagreed, it sided with the forest `{python} sided` of the time, though the forest was right only `{python} justified` of the time.
+
+```{python}
+code("blending", "answers", "blending")
+```
+
+**Result:** the blend gets `{python} pct("mnist", "blend")` of digits and `{python} pct("fashion", "blend")` of clothes wrong. That beats every member alone, but it only ties the plain average on digits and barely beats it on clothes. The price is data: the members never see the held-out fifth. Retrain them on all the images afterwards, and digits improve to `{python} pct("mnist", "blend, retrained")`, while clothes stay at `{python} pct("fashion", "blend, retrained")`.
+
+## Stacking
+
+**Stacking** is blending in which every fifth takes a turn at being held out, so no image is wasted.
+
+1. Hold out one fifth, train the members on the other four, and let them label it.
+2. Do the same for every other fifth. Each image now has answers from members that never saw it.
+3. Train the combiner on all those answers.
+4. Train the members once more, on all the images. These are the ones we keep.
+
+::: {#fig-stacking}
+{{< include figures/_fig-stacking.qmd >}}
+
+Stacking. Turn 5 is the blend, and four more turns do the same for the other images. Step 4 is not drawn.
+:::
+
+```{python}
+code("stacking", "stacking")
+```
+
+**Result:** `{python} pct("mnist", "stack")` of digits and `{python} pct("fashion", "stack")` of clothes wrong, better than the plain average in every run. The price is time: every member is trained six times.
+
+Many people use the two names for the same thing, so check which one is meant.
+
+## Mixture of experts
+
+So far, a member's weight has been the same for every image. A **mixture of experts** sets the weights afresh for each one. A small extra model, the **gate**, looks at the image and shares out the weight among the members, called **experts**. Ours are four logistic regressions.
+
+::: {#fig-mixture}
+{{< include figures/_fig-mixture.qmd >}}
+
+A mixture of experts on a test image of a boot, picked because the gate changes the answer. With equal weights it would be sandal: experts 3 and 4 are surer than the other two.
+:::
+
+The gate and the experts learn together. When one expert does better on an image than the others, the gate gives it more weight on images like that. That expert then learns more from those images, and gets even better at them. This is how the experts come to differ. Experts 3 and 4 above get almost only sandals, so they call nearly every shoe a sandal.
+
+```{python}
+#| label: fig-gate
+#| fig-cap: "Random test images, sorted by the expert that gets the most weight, in the first run. Digits and clothes have their own four experts. Nobody told the gate what goes together."
+#| fig-alt: "Two panels of small images, four rows each. Digits: rows group by shape, such as round 0s and 6s, or 4s, 7s and 9s. Clothes: one row of tops, trousers and coats, one of sneakers, bags and T-shirts, one of heeled sandals and one of flat sandals."
+SIDE, ROW = 32, 38  # pixels from one image to the next, and from one expert to the next
+fig, axes = plt.subplots(2, 1, figsize=(8.4, 5.3))
+for ax, (data, title) in zip(axes, DATA.items()):
+    sheet = np.full((4 * ROW, 16 * SIDE), 255)
+    for e, row in enumerate(drawn[f"{data}/images"]):
+        for j, image in enumerate(row):
+            top, left = e * ROW + 5, j * SIDE + 2
+            sheet[top : top + 28, left : left + 28] = 255 - image.reshape(28, 28)
+    ax.imshow(sheet, cmap="gray", vmin=0, vmax=255, interpolation="antialiased")
+    side = {"ha": "right", "va": "center"}
+    for e, share in enumerate(drawn[f"{data}/share"]):
+        y = e * ROW
+        ax.text(-10, y + 15, f"Expert {e + 1}", color=INK, size=9.5, weight="bold", **side)
+        ax.text(-10, y + 27, f"{share:.0%} of images", color=MUTED, size=8, **side)
+        if e:
+            ax.axhline(y, color=RULE, lw=1)
+    ax.set_title(title, loc="left", x=-0.155, size=10.5, color=INK, weight="bold")
+    ax.axis("off")
+fig.tight_layout(h_pad=1.2)
+plt.show()
+```
+
+```{python}
+code("mixture of experts", "MixtureOfExperts", "train")
+```
+
+**Result:** one logistic regression gets `{python} pct("mnist", "logistic")` of digits wrong, and four behind a gate get `{python} pct("mnist", "experts")`. On clothes, `{python} pct("fashion", "logistic")` drops to `{python} pct("fashion", "experts")`.
+
+- **The gate makes it work.** With equal weights, the same four experts get `{python} pct("mnist", "experts, no gate", 0)` of digits and `{python} pct("fashion", "experts, no gate", 0)` of clothes wrong, because each has only learned its own images.
+- **Most experts can sit out.** The boot is an exception: the gate usually gives one expert nearly all the weight. Ask only that one, and the mistakes rise just a little, to `{python} pct("mnist", "top expert")` and `{python} pct("fashion", "top expert")`.
+
+Many large language models use this to save work. For each token (a word or part of one), Mixtral 8x7B runs two of the eight experts in every layer, so only 13 of its 47 billion parameters do any work.
+
+## Results
+
+```{python}
+#| label: fig-results
+#| fig-cap: "Every method on both datasets. Grey is one model alone (a forest counts as one here), and blue is several combined. Dots are the five runs, and the numbers are their averages."
+#| fig-alt: "Two dot plots of the percentage of test images labelled wrongly, one row per method. In both, bagging helps trees but hardly moves logistic regressions, a mixture of experts does help logistic regressions, and the plain average, the blend and the stack beat the network, the forest and the neighbours. One convolutional network has the fewest mistakes of all."
+BLOCKS = {
+    "Decision trees": {"One tree": "tree", "50 trees, bagged": "bagged trees"},
+    "Three different models": {
+        "Network": "network",
+        "Forest": "forest",
+        "Neighbours": "neighbours",
+        "Plain average": "average",
+        "Blend": "blend",
+        "Stack": "stack",
+    },
+    "Logistic regressions": {
+        "One": "logistic",
+        "Four, bagged": "bagged logistic",
+        "Mixture of experts": "experts",
+    },
+    "For scale": {"Convolutional network": "convolutional"},
+}
+COMBINED = {"bagged trees", "average", "blend", "stack", "bagged logistic", "experts"}
+fig, axes = plt.subplots(1, 2, figsize=(8.4, 5.2), sharey=True)
+for ax, (data, title) in zip(axes, DATA.items()):
+    y, ticks = 0, {}
+    beside = {"transform": ax.get_yaxis_transform(), "va": "center"}
+    for block, methods in BLOCKS.items():
+        if ax is axes[0]:
+            ax.text(-0.52, y, block, color=INK, size=9.5, weight="bold", **beside)
+        for name, method in methods.items():
+            y += 1
+            ticks[y] = name
+            errors, blue = wrong(data, method), method in COMBINED
+            ax.axhline(y, color=RULE, lw=0.8, zorder=0)
+            ax.plot(errors, [y] * 5, "o", color=BLUE if blue else MUTED, ms=6, alpha=0.55, mew=0)
+            bold = {"color": BLUE, "weight": "bold"} if blue else {"color": INK}
+            ax.text(1.02, y, f"{errors.mean():.1f}", size=9, **bold, **beside)
+        y += 1.35
+    ax.set_yticks(list(ticks), list(ticks.values()))
+    ax.set_xticks(range(0, 21, 5))
+    ax.set_xlim(0, 1.04 * wrong(data, "tree").max())
+    ax.set_ylim(y - 0.7, -0.7)
+    ax.set_title(title, loc="left", size=10.5, color=INK, weight="bold")
+    ax.set_xlabel("test images labelled wrongly (%)", color=MUTED, size=9)
+    ax.tick_params(length=0, labelsize=9, labelcolor=MUTED)
+    ax.tick_params(axis="y", labelcolor=INK)
+    ax.spines[:].set_visible(False)
+fig.tight_layout(w_pad=2.5)
+plt.show()
+```
+
+- **The plain average does most of the work.** Stacking only takes digits from `{python} pct("mnist", "average")` to `{python} pct("mnist", "stack")`, and clothes from `{python} pct("fashion", "average")` to `{python} pct("fashion", "stack")`.
+- **A better model beats a clever combination.** One small convolutional network, which looks at neighbouring pixels together, gets only `{python} pct("mnist", "convolutional")` of digits and `{python} pct("fashion", "convolutional")` of clothes wrong.
+
+## Which one to use
+
+- **Plain average:** start here. It needs a few good models of different kinds, and no extra training.
+- **Bagging:** when one model is unstable. For trees, use a random forest.
+- **Stacking:** when tenths of a percent matter and you can train every member six times.
+- **Blending:** when you can't. Compare it with the plain average, which did about as well here.
+- **Mixture of experts:** when inputs fall into groups that need different treatment, or when a model is too big to run whole.
+
+scikit-learn has three of these ready-made: `VotingClassifier(voting="soft")` for the plain average, `BaggingClassifier` and `StackingClassifier`.
+
+Two relatives: *boosting* trains members one after another, each on what the earlier ones got wrong, and [Bayesian model averaging](../bayesian-model-averaging/index.qmd) weights models by how well they explain the data.
+
+```{python}
+#| label: checks
+#| include: false
+# Every claim in the text that compares two scores, tested on the numbers behind it.
+# A failure stops the render.
+def always(data, better, worse):
+    """The first method makes fewer mistakes than the second in every run."""
+    return (wrong(data, better) < wrong(data, worse)).all()
+
+
+heavy = 0.5 * chances[0] + 0.25 * chances[1] + 0.25 * chances[2]
+assert chances[0].argmax() == RIVAL and mean.argmax() == RIGHT and heavy.argmax() == RIVAL
+for data in DATA:
+    alone = ("network", "forest", "neighbours")
+    error = {method: wrong(data, method).mean() for method in ("average", "blend", "stack", *alone)}
+    assert min(alone, key=error.get) == "network"
+    assert all(always(data, combined, m) for m in alone for combined in ("average", "blend", "stack"))
+    assert always(data, "stack", "average") and error["stack"] < error["blend"]
+    # The plain average gets more than half of what stacking gains on the best member.
+    assert error["network"] - error["average"] > (error["network"] - error["stack"]) / 2
+    assert always(data, "bagged trees", "tree")
+    assert always(data, "experts", "logistic") and always(data, "logistic", "experts, no gate")
+    # On its own training images every member looks better, and the forest looks perfect.
+    own = 100 * given[f"{data}/own mistakes"]
+    assert all((own[:, i] < wrong(data, m)).all() for i, m in enumerate(alone))
+    assert own[:, alone.index("forest")].max() == 0
+    assert given[f"{data}/largest weight"].min() > 0.95
+    # Asking only the expert with the most weight costs a little.
+    assert 0 < (wrong(data, "top expert") - wrong(data, "experts")).mean() < 0.5
+    # Every expert, in every run, is far worse on the images that go to the others.
+    for sent, experts in zip(given[f"{data}/sent to"], given[f"{data}/each expert"]):
+        for e, slips in enumerate(experts != given[f"{data}/truth"]):
+            assert slips[sent == e].mean() < slips[sent != e].mean() / 2
+    others = {m for block in BLOCKS.values() for m in block.values()} - {"convolutional"}
+    assert all(always(data, "convolutional", m) for m in others)
+# The two worked examples are test images 4425 and 9193, as the first run answered them.
+SANDAL, SNEAKER, BOOT = 5, 7, 9
+answers = {"mnist/network": RIVAL, "mnist/average": RIGHT, "mnist/truth": RIGHT}
+assert all(np.atleast_2d(given[method])[0, 4425] == label for method, label in answers.items())
+answers = {"fashion/experts, no gate": SANDAL, "fashion/experts": BOOT, "fashion/truth": BOOT}
+assert all(np.atleast_2d(given[method])[0, 9193] == label for method, label in answers.items())
+# The boot: experts 3 and 4 say sandal and are surer, so equal weights would say sandal too.
+says, weights = drawn["boot chances"], drawn["boot weights"]
+assert says.argmax(axis=1).tolist() == [BOOT, BOOT, SANDAL, SANDAL]
+assert says[2:].max(axis=1).min() > says[:2].max()
+assert says.mean(axis=0).argmax() == SANDAL and (weights @ says).argmax() == BOOT
+assert weights[2:].max() < 0.03 and weights.max() < 0.55
+diagram = Path("figures/_fig-mixture.qmd").read_text()
+assert all(f">{share:.0%}<" in diagram for share in weights)
+assert diagram.count(">boot<") == 3 and diagram.count(">sandal<") == 2
+# Those two get almost only sandals, and call nearly every shoe one.
+truth = given["fashion/truth"]
+for e in (2, 3):
+    assert (truth[given["fashion/sent to"][0] == e] == SANDAL).mean() > 0.95
+    for shoe in (SANDAL, SNEAKER, BOOT):
+        assert (given["fashion/each expert"][0, e][truth == shoe] == SANDAL).mean() > 0.9
+# The blend, with its members trained once more on every image.
+assert pct("mnist", "blend") == pct("mnist", "average")
+assert 0 < (wrong("fashion", "average") - wrong("fashion", "blend")).mean() < 0.2
+assert always("mnist", "blend, retrained", "blend")
+assert pct("fashion", "blend, retrained") == pct("fashion", "blend")
+# The combiner that learned from the members' own training images. The forest flatters
+# itself most there, and on clothes, in every run, the combiner takes its side too often
+# and loses to the plain average on just those images.
+gap = [(wrong("fashion", m) - 100 * given["fashion/own mistakes"][:, i]).min() for i, m in enumerate(alone)]
+assert np.argmax(gap) == alone.index("forest")
+took = [(given["fashion/leaky stack"] == forest)[r][split[r]].mean() for r in range(5)]
+due = [(truth == forest)[r][split[r]].mean() for r in range(5)]
+assert min(took) > 0.75 and max(due) < 0.45
+assert always("fashion", "average", "leaky stack")
+leaky, average = (given[f"fashion/{m}"] for m in ("leaky stack", "average"))
+extra = (leaky != truth).astype(int) - (average != truth)
+assert (np.where(split & (leaky == forest), extra, 0).sum(axis=1) > 0.8 * extra.sum(axis=1)).all()
+assert pct("mnist", "leaky stack") == pct("mnist", "average")
+for data in DATA:
+    assert abs((wrong(data, "bagged logistic") - wrong(data, "logistic")).mean()) < 0.15
+```
+
+Ask. Several. Models. Average. Them. First. Then. Learn. Weights. Or. Gate.
+
+## References
+
+- Breiman, L. (1996). [Bagging predictors](https://doi.org/10.1007/BF00058655). *Machine Learning*, 24, 123–140.
+- Breiman, L. (2001). [Random forests](https://doi.org/10.1023/A:1010933404324). *Machine Learning*, 45, 5–32.
+- Jacobs, R. A., Jordan, M. I., Nowlan, S. J., and Hinton, G. E. (1991). [Adaptive mixtures of local experts](https://doi.org/10.1162/neco.1991.3.1.79). *Neural Computation*, 3(1), 79–87.
+- Jiang, A. Q., et al. (2024). [Mixtral of experts](https://arxiv.org/abs/2401.04088). arXiv:2401.04088.
+- LeCun, Y., Bottou, L., Bengio, Y., and Haffner, P. (1998). [Gradient-based learning applied to document recognition](https://doi.org/10.1109/5.726791). *Proceedings of the IEEE*, 86(11), 2278–2324. The source of MNIST.
+- van Veen, H. (2015). [Ensembles in Kaggle data science competitions](https://www.kdnuggets.com/2015/06/ensembles-kaggle-data-science-competition-p2.html). KDnuggets. On blending against stacking.
+- Wolpert, D. H. (1992). [Stacked generalization](https://doi.org/10.1016/S0893-6080(05)80023-1). *Neural Networks*, 5(2), 241–259.
+- Xiao, H., Rasul, K., and Vollgraf, R. (2017). [Fashion-MNIST: a novel image dataset for benchmarking machine learning algorithms](https://arxiv.org/abs/1708.07747). arXiv:1708.07747.
