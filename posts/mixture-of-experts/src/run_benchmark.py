@@ -12,7 +12,7 @@ Finished jobs stay in data/parts/ (ignored by git), so a stopped run picks up wh
 left off. The results go to cache/:
 
 - scores.csv: one row per data set, model and test fold. `rounds` says how long the mixture
-  trained; 1000 is its limit.
+  trained; 2000 is its limit.
 - found.npz: which expert has the weight where, in five runs on bikes and five on houses.
 - starts.csv: whether one start, and five, found the rules in 200 made-up data sets.
 - timing.csv: the seconds that one training takes on all the bikes, with nothing else
@@ -134,8 +134,9 @@ class Shuffled:
 class FixedGroups:
     """K-means finds the groups, one model learns each, and that is that: one round."""
 
-    def _first_groups(self, X, rng):
-        return KMeans(self.n_experts, n_init=10, random_state=0).fit_predict(X)
+    def _first_credit(self, X, rng):
+        groups = KMeans(self.n_experts, n_init=10, random_state=0).fit_predict(X)
+        return np.eye(self.n_experts)[groups]
 
 
 class GroupedRegressor(FixedGroups, MixtureOfExpertsRegressor):
@@ -208,7 +209,7 @@ def misses(truth, answer):
 
 
 def scores(model, X, y, number):
-    """`error` is what the post reports; `other` checks that a second score agrees."""
+    """`error` is what the post reports, and `other` is a second opinion."""
     if number:
         return misses(y, model.predict(X))
     wrong = 100 * (model.predict(X) != y).mean()

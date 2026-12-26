@@ -137,14 +137,16 @@ w, a, _ = (part[0] if part.ndim > 1 else part for part in in_time_order(model, [
 answer = float(w @ a)
 
 
-def signed(number):
-    return f"{round(float(number)):,}".replace("-", "−")
+def signed(number, digits=0):
+    """With a real minus sign, and never "−0"."""
+    return f"{round(float(number), digits) + 0:.{digits}f}".replace("-", "−")
 
 
 rows = ["| Expert | Its answer | Gate's weight | Answer × weight |", "|:---|--:|--:|--:|"]
 for name, its_answer, weight in zip(NAMES, a, w):
-    rows.append(f"| {name} | {signed(its_answer)} g | {weight:.0%} | {signed(its_answer * weight)} g |")
-rows.append(f"| **Mixture** | | **{w.sum():.0%}** | **{signed(answer)} g** |")
+    part = signed(its_answer * weight, 1)
+    rows.append(f"| {name} | {signed(its_answer, 1)} g | {weight:.1%} | {part} g |")
+rows.append(f"| **Mixture** | | **{w.sum():.0%}** | **{signed(answer, 1)} g** |")
 Markdown("\n".join(rows))
 ```
 
@@ -172,7 +174,7 @@ There is a circle to break. To fit the experts, we need to know which rows are w
 
 Each row has one unit of **credit** (papers say *responsibility*), shared out among the experts by how well they explain its answer.
 
-1. **Start with a guess.** Pick a row at random for each expert. Every row gives its credit to the expert with the nearest pick.
+1. **Start with a guess.** Pick a row at random for each expert. Every row gives half its credit to the expert with the nearest pick, and shares the other half among all of them. (Why only half? With many inputs, the gate could learn a firm guess by heart, and nothing would move after that.)
 2. **Fit the experts.** Each one learns from all the rows, and a row counts as much as the credit that the expert has for it.
 3. **Fit the gate.** It learns to tell, from the input alone, who has the credit.
 4. **Share the credit out again.** Multiply the gate's weight for an expert by the chance that this expert gave to the right answer. The expert's credit is its part of the total.
@@ -187,7 +189,7 @@ chance = norm.pdf(truth, a, noise)  # the chance of an answer within half a g of
 credit = w * chance / (w @ chance)
 ```
 
-Here is step 4 for the dot at `{python} MOMENT` ms, where the right answer was `{python} f"{truth:.0f}"` g. The rebound's line had said `{python} signed(a[2])` g, give or take `{python} f"{noise[2]:.0f}"`, and the calm's `{python} signed(a[3])` g, give or take `{python} f"{noise[3]:.0f}"`. A bell curve of that width around the line's answer gives the chance of `{python} f"{truth:.0f}"`, to the nearest whole g.
+Here is step 4 for the dot at `{python} MOMENT` ms, where the right answer was `{python} f"{truth:.0f}"` g. The rebound's line had said `{python} signed(a[2])` g, give or take `{python} f"{noise[2]:.0f}"`, which is how far off it usually is. The calm's had said `{python} signed(a[3])` g, give or take `{python} f"{noise[3]:.0f}"`. A bell curve of that width around the line's answer gives the chance of `{python} f"{truth:.0f}"`, to the nearest whole g.
 
 ```{python}
 #| label: credit-table
@@ -197,7 +199,7 @@ rows = [
 ]
 for k in np.flatnonzero(w > 0.005):
     part = w[k] * chance[k]
-    rows.append(f"| {NAMES[k]} | {w[k]:.0%} | {chance[k]:.3%} | {part:.3%} | {credit[k]:.0%} |")
+    rows.append(f"| {NAMES[k]} | {w[k]:.1%} | {chance[k]:.3%} | {part:.3%} | {credit[k]:.0%} |")
 Markdown("\n".join(rows))
 ```
 
@@ -215,27 +217,27 @@ $$
 
 ```{python}
 #| label: fig-training
-#| fig-cap: "Training from one rough start. A dot has the colour of the expert with its credit, and a line is drawn where its expert has most of the weight. At first the blue expert holds the wait and the blow together, and no line fits both."
-#| fig-alt: "Four small panels of the crash data. In the first, dots are coloured by a rough split in time, with one colour covering both the flat start and the plunge. After round 1 a slanted blue line fits neither part. By round 15 it has let go of most of the plunge. After the last round four lines follow the four phases."
-START = 127  # a start that begins badly and ends well
-last = mixture(n_init=1, random_state=START).fit(X, y)[-1].n_iter_
+#| fig-cap: "Training, from the first of five starts. A dot has the colour of the expert with its credit, or a mix of colours if several share it. A line is drawn where its expert has the most weight. After round 1 the experts share every dot, and neither line fits. By round 5 there are four lines, but two of them are still far too flat."
+#| fig-alt: "Four small panels of the crash data. In the first, the dots have four muted colours, one after another in time. After round 1 most dots are grey, and two slanted lines miss them. After round 5 there are four lines, but the two in the middle are far too flat. After the last round, four lines follow the four phases, and the dots have clear colours."
+final = mixture(n_init=1, random_state=0).fit(X, y)
+order = in_time_order(final, X)[2]  # an expert has one colour in all four panels
 fig, axes = plt.subplots(1, 4, figsize=(8.4, 2.35), sharex=True, sharey=True, layout="constrained")
-for ax, rounds in zip(axes, (0, 1, 15, last)):
+for ax, rounds in zip(axes, (0, 1, 5, final[-1].n_iter_)):
     with warnings.catch_warnings():  # these runs stop early on purpose
         warnings.simplefilter("ignore", ConvergenceWarning)
-        shown = mixture(n_init=1, random_state=START, max_iter=max(rounds, 1)).fit(X, y)
-    gate, lines, order = in_time_order(shown, X)
+        scale, shown = mixture(n_init=1, random_state=0, max_iter=max(rounds, 1)).fit(X, y)
     if rounds:
-        shares = gate * norm.pdf(y[:, None], lines, shown[-1].noise_[order])
+        chances = norm.pdf(y[:, None], shown.expert_answers(scale.transform(X)), shown.noise_)
+        shares = shown.gate_weights(scale.transform(X)) * chances
         shares /= shares.sum(axis=1, keepdims=True)
-        gate, lines, _ = in_time_order(shown, clock)
-        for k, colour in enumerate(COLOURS):
-            leads = np.where(gate[:, k] > 0.5, lines[:, k], np.nan)
+        leader = shown.gate_weights(scale.transform(clock)).argmax(axis=1)
+        lines = shown.expert_answers(scale.transform(clock))
+        for expert, colour in zip(order, COLOURS):
+            leads = np.where(leader == expert, lines[:, expert], np.nan)
             ax.plot(clock, leads, color=colour, lw=2.4)
     else:
-        first = shown[-1]._first_groups(shown[0].transform(X), np.random.RandomState(START))
-        shares = np.eye(4)[np.argsort(order)[first]]
-    ax.scatter(X, y, s=9, c=np.clip(shares @ PAINT, 0, 1), lw=0)
+        shares = shown._first_credit(scale.transform(X), np.random.RandomState(0))
+    ax.scatter(X, y, s=9, c=np.clip(shares[:, order] @ PAINT, 0, 1), lw=0)
     title = f"Round {rounds}" if rounds else "The first guess"
     ax.set_title(title, loc="left", size=9.5, color=INK, weight="bold")
     ax.set(ylim=(-155, 95), xticks=[0, 20, 40, 60], yticks=[-100, 0])
@@ -372,13 +374,13 @@ for data, (name, unit) in UNITS.items():
 Markdown("\n".join(rows))
 ```
 
-- **Crash, bikes and houses: the mixture helps a lot.** No one rule fits all the rows. The average miss falls by half, by more than half and by a fifth.
-- **Digits: it helps too.** It misreads a third fewer than one model does, and has the best score of the four.
+- **Crash, bikes and houses: the mixture helps a lot.** No one rule fits all the rows. The average miss falls by more than half on the crash and the bikes, and by a fifth on the houses.
+- **Digits: it helps too.** It misreads over a quarter fewer than one model does.
 - **Forest: it helps a little.** A few linear rules and a gate can't follow all that the trees find there.
 - **Tumours: it doesn't help.** One model is enough.
-- **Boosted trees are hard to beat.** They tie with the mixture on the crash and the bikes, win on the houses and the forest, and lose on the tumours and, narrowly, on the digits. What the mixture offers is that you can read it: a few lines, and a gate that says where each one counts.
+- **Boosted trees are hard to beat.** They do about as well as the mixture on the crash, the bikes and the digits, win on the houses and the forest, and lose on the tumours. (If big misses count extra, they win on the bikes too.) What the mixture offers is that you can read it: a few lines, and a gate that says where each one counts.
 
-On the crash, the bikes, the houses and the forest, the search usually took 8 experts, the most we offered. More may do better there.
+On the bikes, the houses and the forest, the search always took 8 experts, the most we offered. More may do better there.
 
 ### What the gates found
 
@@ -387,7 +389,7 @@ Nobody told the gates how to divide the rows. @fig-found shows what they came up
 ```{python}
 #| label: fig-found
 #| fig-cap: "Which expert has the most weight, in the best of five runs on all the rows. Left and middle: the average number of bikes rented in each hour, with our names for the groups. Right: the districts of California, with the average house price where each expert leads."
-#| fig-alt: "Two bar charts of bike rentals by hour and a map of California. On working days, one expert has the hours from midnight to 5:00, one has the rush hours, and one has nearly all the others. On days off, the rush-hour expert has 10:00 to 20:00, and a fourth has most of the night. On the map, one expert has most of the inland, with an average price of 115,000 dollars. Two follow the coast, and the more expensive one averages 285,000 dollars. A small fourth group is scattered over both."
+#| fig-alt: "Two bar charts of bike rentals by hour and a map of California. On working days, one expert has the hours from midnight to 6:00, one has the rush hours, and one has nearly all the others. On days off, the rush-hour expert has 10:00 to 20:00, and a fourth has most of the night. On the map, one expert has most of the inland, with an average price of 114,000 dollars. Two follow the coast, and the more expensive one averages 285,000 dollars. A small fourth group is scattered over both."
 learned = np.load("cache/found.npz")
 rentals = learned["bikes/rentals"].reshape(2, 24)  # days off, then working days
 runs = learned["bikes/weights"].argmax(axis=2).reshape(-1, 2, 24)  # the best run first
@@ -429,7 +431,7 @@ for ax, title in zip(axes, ("Bikes, working days", "Bikes, days off", "Houses"))
 plt.show()
 ```
 
-- **Bikes:** in all five runs, one expert took the small hours of working days. In four of them, the middle of working days and the early afternoon of days off went to two others. In the best run, the rush hours share an expert with the daytime of days off.
+- **Bikes:** in all five runs, one expert took the small hours of working days, another the middle of those days, and a third the early afternoon of days off. In the best run, the rush hours share an expert with the daytime of days off.
 - **Houses:** in all five runs, one expert got mostly cheap districts inland, and another mostly expensive ones near the coast.
 
 Other runs put some of the borders elsewhere. So use the groups to describe your data, not to prove that it has four kinds of rows.
@@ -451,19 +453,23 @@ seconds = pd.read_csv("cache/timing.csv").set_index("model")["seconds"]
 ```
 
 - **Scale the inputs first.** The first guess goes by distance, and a column of large numbers would drown out the others.
-- **Use several starts.** On `{python} int(starts.loc[1, "count"])` made-up datasets that follow two known rules, one start missed the rules `{python} int(starts.loc[1, "sum"])` times. The best of five missed them `{python} {1: "once", 2: "twice"}[starts.loc[5, "sum"]]`.
+- **Use several starts.** On `{python} int(starts.loc[1, "count"])` made-up datasets that follow two known rules, one start missed the rules `{python} int(starts.loc[1, "sum"])` times. The best of five found them every time.
 - **Expect a wait.** Training 8 experts on the bikes took `{python} f"{seconds['mixture'] / 60:.0f}"` minutes on one core of a laptop, and a grid search trains many more. The boosted trees took `{python} f"{seconds['boosted trees']:.0f}"` seconds.
 
 ```{python}
 #| label: checks
 # Every comparison in the text, tested on the numbers that it is about.
 gain = 1 - mean["mixture"] / mean["one model"]
-assert 0.48 < gain["crash"] < 0.52 < gain["bikes"] and 0.18 < gain["houses"] < 0.22
-assert 0.3 < gain["digits"] < 0.37 and mean[[*SHOWN]].loc["digits"].idxmin() == "mixture"
-assert 0.08 < gain["forest"] < 0.12 and abs(gain["tumours"]) < 0.05
-edge = 1 - mean["boosted trees"] / mean["mixture"]  # above 0 where the trees win
-assert edge[["crash", "bikes"]].abs().max() < 0.02
-assert edge[["houses", "forest"]].min() > 0.15 and edge[["digits", "tumours"]].max() < -0.15
+assert gain[["crash", "bikes"]].between(0.5, 0.6).all() and 0.18 < gain["houses"] < 0.22
+assert 0.25 < gain["digits"] < 0.33 and 0.08 < gain["forest"] < 0.12 and gain["tumours"] < 0.02
+# The mixture's lead over the trees, in standard errors over the folds.
+folds = scores.pivot_table(index=["data", "repeat", "fold"], columns="model", values="error")
+lead = (folds["boosted trees"] - folds["mixture"]).groupby("data").agg(["mean", "sem"])
+lead = lead["mean"] / lead["sem"]
+assert lead[["crash", "bikes", "digits"]].abs().max() < 2 < lead["tumours"]
+assert lead[["houses", "forest"]].max() < -5
+other = scores.pivot_table(index="data", columns="model", values="other")  # root mean square
+assert other.loc["bikes", "boosted trees"] < 0.95 * other.loc["bikes", "mixture"]
 
 groups = (mean["one model"] - mean["groups"]) / (mean["one model"] - mean["mixture"])
 assert groups["crash"] > 0.97
@@ -473,20 +479,19 @@ assert mean.loc["digits", "same mix"] > 1.1 * mean.loc["digits", "one model"]
 assert mean.loc["bikes", ["mixture", "by hand", "one model"]].is_monotonic_increasing
 
 chosen = scores[scores["model"] == "mixture"].set_index("data")["chosen"]
-assert all((chosen[data] == 8).mean() > 0.7 for data in ("crash", "bikes", "houses", "forest"))
-assert chosen["bikes"].min() > 2
+assert (chosen[["bikes", "houses", "forest"]] == 8).all()
 one, two, four, eight = search.cv_results_["mean_test_score"]
-assert max(one, two) < 0.5 < 0.7 < min(four, eight) and abs(four - eight) < 0.02
+assert max(one, two) < 0.6 < 0.7 < min(four, eight) and abs(four - eight) < 0.02
+assert starts.loc[5, "sum"] == 0
 
 assert w[:2].max() < 0.005
-apart = 0  # runs with three different experts for these three parts of the week
 for run in runs:
+    # Three parts of the week, each led by one expert, and by a different one.
     blocks = run[WORK, :6], run[WORK, 10:15], run[OFF, 13:16]
     assert [len(set(block)) for block in blocks] == [1, 1, 1]
-    assert (run == blocks[0][0]).sum() < 10  # the small hours, and little else
-    apart += len({block[0] for block in blocks}) == 3
-assert apart == 4
-assert {*runs[0, WORK, [7, 8, 17, 18]], *runs[0, OFF, 10:21]} == {rush}
+    assert len({block[0] for block in blocks}) == 3
+    assert (run == blocks[0][0]).sum() <= 10  # the small hours, and little else
+assert {*runs[0, WORK, [7, 8, 17, 18]], *runs[0, OFF, 10:20]} == {rush}
 busy = [rentals[runs[0] == expert].mean() for expert in GROUPS]
 assert busy == sorted(busy)  # small, quiet, medium, busy
 east, north = learned["houses/place"].T

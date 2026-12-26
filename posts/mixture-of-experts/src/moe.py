@@ -41,7 +41,7 @@ class MixtureOfExperts(BaseEstimator):
         gate=None,
         n_experts=2,
         n_init=5,
-        max_iter=1000,
+        max_iter=2000,
         tol=3e-4,
         random_state=None,
     ):
@@ -55,6 +55,9 @@ class MixtureOfExperts(BaseEstimator):
 
     def _train(self, X, y, expert, gate):
         """Train from n_init different starts, and keep the run with the best score."""
+        for setting in ("n_experts", "n_init", "max_iter"):
+            if getattr(self, setting) < 1:
+                raise ValueError(f"{setting} must be 1 or more.")
         expert = expert if self.expert is None else self.expert
         gate = gate if self.gate is None else self.gate
         rng, best = check_random_state(self.random_state), None
@@ -70,12 +73,11 @@ class MixtureOfExperts(BaseEstimator):
         return self
 
     def _train_once(self, X, y, expert, gate, rng):
+        # 1. Start with a guess: each expert has more credit for one group of similar rows.
+        credit = self._first_credit(X, rng) + TINY
         K = self.n_experts
-        self.experts_ = [clone(expert) for _ in range(K)]
-        self.gate_ = clone(gate)
-
-        # 1. Start with a guess: each expert has the credit for one group of similar rows.
-        credit = np.eye(K)[self._first_groups(X, rng)] + TINY
+        self.experts_ = [untrained(expert, rng) for _ in range(K)]
+        self.gate_ = untrained(gate, rng)
         self.scores_, self.converged_ = [], False
         while len(self.scores_) < self.max_iter and not self.converged_:
             # 2. Fit the experts: each learns from all the rows, weighted by its credit.
@@ -94,13 +96,16 @@ class MixtureOfExperts(BaseEstimator):
             moved = np.abs(credit - before).sum(axis=1).mean() / 2
             self.converged_ = moved < self.tol
 
-    def _first_groups(self, X, rng):
-        """Pick a row at random for each expert; every row joins the nearest pick."""
+    def _first_credit(self, X, rng):
+        """Pick a row at random for each expert; every row leans towards the nearest pick."""
         shuffled = X[rng.permutation(len(X))]
-        # Two equal picks would leave one expert with no rows, so take different ones.
+        # Two equal picks would leave one expert without a group, so take different ones.
         _, first_seen = np.unique(shuffled, axis=0, return_index=True)
         picks = shuffled[np.sort(first_seen)[: self.n_experts]]
-        return pairwise_distances_argmin(X, picks)
+        nearest = np.eye(self.n_experts)[pairwise_distances_argmin(X, picks)]
+        # Half the credit goes there, and all share the rest. A gate with many inputs could
+        # learn a firmer guess by heart, and nothing would move after that.
+        return nearest / 2 + 0.5 / self.n_experts
 
     def _weights(self, X):
         if len(self.experts_) == 1:
@@ -153,9 +158,11 @@ class MixtureOfExpertsRegressor(RegressorMixin, MixtureOfExperts):
 
     def _log_chance(self, X, y, credit):
         # An expert's noise is how far off it usually is, on the rows it gets credit for.
+        # One imaginary row, missed by a tenth of y's spread, keeps an expert from staking
+        # everything on a few rows that it happens to fit exactly.
         miss = y[:, None] - self._answers(X)
-        noise = np.sqrt((credit * miss**2).sum(axis=0) / credit.sum(axis=0))
-        self.noise_ = np.maximum(noise, 1e-3 * y.std() + TINY)
+        squares = (credit * miss**2).sum(axis=0) + (y.std() / 10 + TINY) ** 2
+        self.noise_ = np.sqrt(squares / (credit.sum(axis=0) + 1))
         return norm.logpdf(miss, scale=self.noise_)
 
     def _answers(self, X):
@@ -168,6 +175,17 @@ class MixtureOfExpertsRegressor(RegressorMixin, MixtureOfExperts):
     def predict(self, X):
         X = self._checked(X)
         return (self._weights(X) * self._answers(X)).sum(axis=1)
+
+
+def untrained(model, rng):
+    """A fresh copy. If it leaves anything to chance, random_state now settles that too."""
+    copy = clone(model)
+    seeds = {
+        name: rng.randint(2**31 - 1)
+        for name, value in copy.get_params().items()
+        if name.endswith("random_state") and value is None
+    }
+    return copy.set_params(**seeds)
 
 
 def real_shares(credit):
