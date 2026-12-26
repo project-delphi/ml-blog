@@ -11,17 +11,18 @@ fails=0
 # verdict <command> -> prints BLOCKED or allowed
 verdict() {
   local out
-  out=$(printf '{"tool_input":{"command":%s}}' "$(jq -Rn --arg c "$1" '$c')" | "$hook")
+  out=$(printf '%s' "$1" | jq -Rs '{tool_input: {command: .}}' | "$hook")
   [ -n "$out" ] && echo BLOCKED || echo allowed
 }
 
+# check <verdict> <command> [label]: the label stands in for a command too long to print
 check() {
-  local want=$1 cmd=$2 got
+  local want=$1 cmd=$2 label=${3:-$2} got
   got=$(verdict "$cmd")
   if [ "$got" = "$want" ]; then
-    printf '  ok   %-62s %s\n' "$cmd" "$got"
+    printf '  ok   %-62s %s\n' "$label" "$got"
   else
-    printf '  FAIL %-62s want %s, got %s\n' "$cmd" "$want" "$got"
+    printf '  FAIL %-62s want %s, got %s\n' "$label" "$want" "$got"
     fails=$((fails + 1))
   fi
 }
@@ -43,6 +44,11 @@ check BLOCKED 'ls *.py | xargs python3 lint.py'
 check BLOCKED 'echo `python3 -c "print(1)"`'
 check BLOCKED 'find . -name "*.py" -exec python3 {} \;'
 check BLOCKED 'xargs -n1 python3 lint.py'
+# A long command must not slip past. The hook once piped it into `grep -q`, which
+# stops reading at the first match. Past the 64 kB a pipe holds, the writer then died of
+# SIGPIPE, and `pipefail` turned the match into "no match".
+long_body=$(printf 'print(1) %.0s\n' {1..20000})
+check BLOCKED "python3 -c '$long_body'" 'python3 -c <200 kB script>'
 check BLOCKED 'sudo -H python3 setup.py install'
 check BLOCKED 'command python3 x.py'
 check BLOCKED 'bash -c "python3 -c 1"'

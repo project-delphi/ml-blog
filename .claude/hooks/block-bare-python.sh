@@ -17,6 +17,12 @@ if ! command -v jq >/dev/null 2>&1; then
   exit 0
 fi
 
+# matches <regex> <text>. Not `grep -q`: it stops reading at the first match, which kills
+# the writer of a long command, and `pipefail` then reports "no match". Not a here-string
+# either: bash 3.2 writes those to a temp file, so a full disk would switch the hook off.
+# shellcheck disable=SC2143
+matches() { [ -n "$(printf '%s\n' "$2" | grep -E "$1")" ]; }
+
 cmd=$(jq -r '.tool_input.command // ""')
 
 # Drop whole-line shell comments before matching. Without this the hook denies
@@ -58,7 +64,7 @@ shell_re='(bash|sh|zsh|dash|ksh)[[:space:]]+([^[:space:]]+[[:space:]]+)*-c[[:spa
 
 matched=0
 for re in "$bare_re" "$exec_re" "$shell_re"; do
-  if printf '%s' "$cmd" | grep -Eq "$re"; then
+  if matches "$re" "$cmd"; then
     matched=1
     break
   fi

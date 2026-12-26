@@ -11,6 +11,12 @@ if ! command -v jq >/dev/null 2>&1; then
   exit 0
 fi
 
+# matches <regex> <text>. Not `grep -q`: it stops reading at the first match, which kills
+# the writer of a long command, and `pipefail` then reports "no match". Not a here-string
+# either: bash 3.2 writes those to a temp file, so a full disk would switch the hook off.
+# shellcheck disable=SC2143
+matches() { [ -n "$(printf '%s\n' "$2" | grep -E "$1")" ]; }
+
 cmd=$(jq -r '.tool_input.command // ""')
 
 # Only intervene when `commit` is the actual git subcommand — i.e. the first
@@ -18,7 +24,7 @@ cmd=$(jq -r '.tool_input.command // ""')
 # Anchoring this way still catches compound forms (`git add -A && git commit …`)
 # without snagging commands that merely mention the word (`git help commit`).
 commit_re='(^|[^[:alnum:]_./-])git([[:space:]]+(-[cC][[:space:]]+[^;&|[:space:]]+|--[^;&|[:space:]]+|-[^-;&|[:space:]]+))*[[:space:]]+commit([^[:alnum:]_-]|$)'
-if ! printf '%s' "$cmd" | grep -Eq "$commit_re"; then
+if ! matches "$commit_re" "$cmd"; then
   exit 0
 fi
 
@@ -27,7 +33,8 @@ fi
 # Deliberately narrow: a bare `git switch main && git commit` must still be
 # blocked, so plain switches/checkouts do not count as an escape hatch.
 create_re='git[[:space:]]+(switch[[:space:]]+-[cC]|checkout[[:space:]]+-[bB]|worktree[[:space:]]+add)([^[:alnum:]_-]|$)'
-if printf '%s' "${cmd%%commit*}" | grep -Eq "$create_re"; then
+before_commit=${cmd%%commit*}
+if matches "$create_re" "$before_commit"; then
   exit 0
 fi
 
@@ -44,12 +51,14 @@ fi
 # commit message spanning lines, say) would otherwise glue every later line
 # onto the path and resolve nothing.
 target=""
-if printf '%s' "$cmd" | head -n 1 | grep -Eq '^[[:space:]]*cd[[:space:]]'; then
-  target=$(printf '%s' "$cmd" | head -n 1 |
+first_line=${cmd%%$'\n'*}
+before_commit_line=${before_commit%%$'\n'*}
+if matches '^[[:space:]]*cd[[:space:]]' "$first_line"; then
+  target=$(printf '%s\n' "$first_line" |
     sed -E 's/^[[:space:]]*cd[[:space:]]+//; s/[[:space:]]*(&&|\|\||;).*$//' |
     tr -d '\042\047')
-elif printf '%s' "${cmd%%commit*}" | head -n 1 | grep -Eq 'git[[:space:]]+-C[[:space:]]'; then
-  target=$(printf '%s' "${cmd%%commit*}" | head -n 1 |
+elif matches 'git[[:space:]]+-C[[:space:]]' "$before_commit_line"; then
+  target=$(printf '%s\n' "$before_commit_line" |
     sed -E 's/.*git[[:space:]]+-C[[:space:]]+//; s/[[:space:]].*$//' |
     tr -d '\042\047')
 fi
