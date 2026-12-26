@@ -17,15 +17,16 @@ format:
   html:
     toc: true
     code-fold: false
+    css: ../../series/linear-scm-mixed-effects/tables.css
 ---
 
 ![One Extra Column Repairs Random Effects](./cover.png)
 
 {{< series-nav top >}}
 
-Random effects can be repaired with one extra column, and once we see why it breaks, the repair is obvious.
+**Which method finds the effect of an hour of homework whether or not a hidden cause moves the hours too?** Random effects does not. But it can be repaired with one extra column, and once we see why it breaks, the repair is obvious.
 
-{{< series-link 3 >}} ended with a failure. In a simulated world where an hour of study is worth 2 points, random effects reported 2.83 and gave no warning. That was world B, where every school has a hidden number that raises or lowers its students' scores *and* their study hours. In world A, where the hidden number leaves the hours alone, random effects was fine. With real data, nobody tells us which world we are in. A method that works in both would save us from having to know.
+{{< series-link 3 >}} ended with the failure. In a simulated world where an hour of study is worth 2 points, random effects reported 2.83 and gave no warning. That was world B, where every school has a hidden number that raises or lowers its students' scores *and* their study hours. In world A, where the hidden number leaves the hours alone, random effects was fine. With real data, nobody tells us which world we are in. A method that works in both would save us from having to know.
 
 ```{python}
 #| code-fold: true
@@ -158,23 +159,23 @@ Why does a column of averages do the work of a cause that nobody measured? Becau
 
 ## Four estimators, two worlds
 
-We now have all four estimators of this series. Here they are on one survey from each world.
+We now have all four estimators of this series. **Pooled OLS** ignores the schools. **Random effects** takes a part of each school's average off, and **fixed effects** takes all of it off. **Mundlak** is random effects with the extra column. Here they are on one survey from each world.
 
 ```{python}
 #| label: tbl-four-estimators
-#| tbl-cap: "Points per extra hour, by four estimators, on one simulated survey of 500 students from each world."
+#| tbl-cap: "Four estimators, all trying to find the true effect in the first row."
 ESTIMATORS = {
     "Pooled OLS":     pooled_ols,
     "Random effects": random_effects,
     "Fixed effects":  fixed_effects,
     "Mundlak":        lambda *d: mundlak(*d)[0],
 }
-table(["", "World A, no arrow", "World B, an arrow"],
-      *([name, f"{f(*A):.2f}", f"{f(*B):.2f}"] for name, f in ESTIMATORS.items()),
-      ["**True effect**", "**2**", "**2**"])
+table(["Points per hour", "World A, no arrow", "World B, an arrow"],
+      [r"**True effect $\beta_1$**", "**2**", "**2**"],
+      *([name, f"{f(*A):.2f}", f"{f(*B):.2f}"] for name, f in ESTIMATORS.items()))
 ```
 
-If this were all, we would use fixed effects or Mundlak every time and stop here. But the four-way tie in world A is the luck of this one survey. An estimator is a machine that turns a survey into a number, and to judge a machine we should feed it many surveys.
+In world B, only the last two rows of @tbl-four-estimators are close. If this were all, we would use fixed effects or Mundlak every time and stop here. But the four-way tie in world A is the luck of this one survey. An estimator is a machine that turns a survey into a number, and to judge a machine we should feed it many surveys.
 
 ## Five hundred surveys show the price
 
@@ -223,21 +224,24 @@ fig.tight_layout()
 plt.show()
 ```
 
-Two things can be wrong with a machine like this. Its answers can be centred on the wrong value, which is **bias**. Or they can differ a lot from survey to survey, which is **spread**. The last column of the table puts them together: the *typical miss* is the square root of the average squared error, and its square is the bias squared plus the spread squared.
+Two things can be wrong with a machine like this. Its answers can be centred on the wrong value, which is **bias**. Or they can differ a lot from survey to survey, which is **spread**. @tbl-monte-carlo measures both, and its last column puts them together: the **typical miss** is the square root of the average squared error, and its square is the bias squared plus the spread squared. Close to 0 is good in all three.
 
 ```{python}
 #| label: tbl-monte-carlo
-#| tbl-cap: "The same 500 surveys in numbers, in points per hour."
-def judge(world, answers):
-    for name, column in zip(ESTIMATORS, answers.T):
-        bias, spread = column.mean() - beta1, column.std()
-        miss = np.sqrt(bias**2 + spread**2)
-        yield [f"{world}: {name}", f"{column.mean():.2f}", f"{bias:+.2f}",
-               f"{spread:.2f}", f"{miss:.2f}"]
+#| tbl-cap: "The same 500 surveys in numbers, in points per hour. The true effect is 2. The smallest typical miss in each world is in bold."
+def judge(answers):
+    """One row for each estimator: average answer, bias, spread, typical miss."""
+    bias, spread = answers.mean(axis=0) - beta1, answers.std(axis=0)
+    miss = np.round(np.sqrt(bias**2 + spread**2), 2)
+    for name, b, s, m in zip(ESTIMATORS, bias, spread, miss):
+        bold = "**" if m == miss.min() else ""
+        yield [name, f"{beta1 + b:.2f}", f"{b:+.2f}", f"{s:.2f}",
+               f"{bold}{m:.2f}{bold}"]
 
-table(["", "Average answer", "Bias", "Spread", "Typical miss"],
-      *judge("World A", many["World A, no arrow"]),
-      *judge("World B", many["World B, an arrow"]))
+rows = []
+for world, answers in many.items():
+    rows += [[f"**{world}**", "", "", "", ""], *judge(answers)]   # a title row first
+table(["Estimator", "Average answer", "Bias", "Spread", "Typical miss"], *rows)
 ```
 
 ```{python}
@@ -249,7 +253,7 @@ assert (re_b > beta1).all()                              # "every one of the 500
 assert (re_b <= random_effects(*B)).mean() < 0.2         # "one of the luckier ones"
 ```
 
-In **world A**, all four are centred on the truth, and now the tie breaks. The random-effects answers are packed about a fifth more tightly than those of fixed effects and Mundlak (`{python} f"{sd_a[1]:.2f}"` against `{python} f"{sd_a[2]:.2f}"`). That is the price of ignoring the comparisons between schools. To be as steady as random effects is with 100 schools, fixed effects would need about `{python} f"{round(as_steady, -1):.0f}"`.
+In **world A**, all four are centred on the truth, and now the spread breaks the tie. The random-effects answers are packed about a fifth more tightly than those of fixed effects and Mundlak (`{python} f"{sd_a[1]:.2f}"` against `{python} f"{sd_a[2]:.2f}"`). That is the price of ignoring the comparisons between schools. To be as steady as random effects is with 100 schools, fixed effects would need about `{python} f"{round(as_steady, -1):.0f}"`.
 
 In **world B**, the picture turns over. Pooled OLS and random effects are the tightest of all, around the wrong number. Every one of the 500 random-effects answers is above 2. (The 2.83 of our one survey was one of the luckier ones.) Fixed effects and Mundlak are as wide as before and still in the right place.
 
@@ -264,7 +268,7 @@ Then go to 10 schools and $\alpha = 0.05$. Random effects is still biased there,
 
 ## The real data get a say on $\pi$
 
-The extra column gives us something else, and that is a question we can put to real data. If $\pi$ is 0, the averages climb no faster than schoolmates do, and there is no sign of an arrow. So how far is $\pi$ from 0? For that we need its standard error, which measures how much luck alone would move it. (In another form, this check is the well-known **Hausman test**.)
+The extra column gives us something else, and that is a question we can put to real data. If $\pi$ is 0, the averages climb no faster than schoolmates do, and there is no sign of an arrow. So how far is $\pi$ from 0? For that we need its standard error, which measures how much luck alone would move it. Luck seldom moves a number by more than two standard errors. (In another form, this check is the well-known **Hausman test**.)
 
 ```{python}
 def with_errors(y, x, school):
@@ -283,23 +287,27 @@ We ask two surveys. The first is the one from Parts 1 to 3: 519 eighth-graders i
 
 ```{python}
 #| label: tbl-real-pi
-#| tbl-cap: "Mundlak's two slopes in two real surveys, each with its standard error after the ±."
-surveys = {
-    "NELS:88, score per hour (23 schools)":
-        (nels["score"], nels["hours"], nels["school"].astype(int)),
-    "HSB, score per step of SES (160 schools)":
-        (hsb["score"], hsb["family_ses"], hsb["school"].astype(int)),
-}
-fits = {name: with_errors(*d) for name, d in surveys.items()}
-nels_fit, hsb_fit = fits.values()
+#| tbl-cap: "Is the slope between schools steeper than luck can explain? Slopes are in points of score for one more hour (NELS:88) or one more step of SES (HSB). The number after a ± is a standard error."
+nels_fit = with_errors(nels["score"], nels["hours"], nels["school"].astype(int))
+hsb_fit  = with_errors(hsb["score"], hsb["family_ses"], hsb["school"].astype(int))
 
-table(["", r"Inside schools, $\beta_1$", r"Extra between schools, $\pi$",
-       r"$\pi$ in standard errors"],
-      *([name, f"{b1:.2f} ± {e1:.2f}", f"{pi:.2f} ± {e_pi:.2f}", f"{pi / e_pi:.1f}"]
-        for name, ((b1, pi), (e1, e_pi)) in fits.items()))
+def compare(label, show):
+    """One row: show() turns a survey's slopes b and standard errors e into a cell."""
+    return [label, *(show(b, e) for b, e in (nels_fit, hsb_fit))]
+
+table(["Survey", "NELS:88, 23 schools", "HSB, 160 schools"],
+      ["What $X$ is", "hours of homework", "SES of the family"],
+      compare(r"Slope inside schools, $\beta_1$",
+              lambda b, e: f"{b[0]:.2f} ± {e[0]:.2f}"),
+      compare(r"Slope between schools, $\beta_1 + \pi$",
+              lambda b, e: f"{b.sum():.2f}"),
+      compare(r"The difference, $\pi$", lambda b, e: f"{b[1]:.2f} ± {e[1]:.2f}"),
+      compare(r"$\pi$ counted in standard errors", lambda b, e: f"{b[1] / e[1]:.1f}"),
+      compare(r"**Could luck make a $\pi$ this large?**",
+              lambda b, e: "**yes**" if b[1] < 2 * e[1] else "**no**"))
 ```
 
-The 23 schools cannot settle it. A $\pi$ of `{python} f"{nels_fit[0][1]:.1f}"` looks large, but it is less than two standard errors from 0, so luck could have made it. (The two slopes add up to `{python} f"{sum(nels_fit[0]):.1f}"` points between schools, not to the 6.2 of Part 2. There, every student had a vote, and 67 of them sat in one school. Here, large and small schools count almost alike.)
+The last row of @tbl-real-pi gives the two verdicts. The 23 schools cannot settle it. A $\pi$ of `{python} f"{nels_fit[0][1]:.1f}"` looks large, but it is less than two standard errors from 0, so luck could have made it. (The slope between schools is `{python} f"{sum(nels_fit[0]):.1f}"` here, and it was 6.2 in Part 2. There, every student had a vote, and 67 of them sat in one school. Here, large and small schools count almost alike.)
 
 The 160 schools leave no doubt. Inside a school, a student one step up in SES scores about 2.2 points higher. Between two schools whose average SES is one step apart, the gap is `{python} f"{sum(hsb_fit[0]):.1f}"` points. One slope for both would have told neither story.
 

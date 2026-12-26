@@ -1,7 +1,7 @@
 ---
 title: "A Causal Model Is a Program You Can Edit"
-subtitle: "Three assignments make a small world, and overwriting one of them is an intervention. The gap between a fitted slope and a causal effect needs two arrows, and we can work it out in advance."
-description: "Part 1 of a series that goes from linear structural causal models to mixed-effects models in NumPy. A fitted line says each extra hour of homework comes with 2.7 more points. A three-line program shows what that number means, what changes when we set the hours ourselves, and how to work out the bias before running anything."
+subtitle: "A fitted line tells us about students who happen to study an hour more. A three-line program tells us what would happen if we made them, and why the two answers differ."
+description: "Part 1 of a series that goes from linear structural causal models to mixed-effects models in NumPy. What does one more hour of homework do to a test score? A line through 519 real students says 2.7 points. A causal model, written as a program, shows why that is the answer to a different question, and how to work out the bias before running anything."
 author: "Ravi Kalia"
 date: "2026-12-25"
 order: 1
@@ -17,21 +17,22 @@ format:
   html:
     toc: true
     code-fold: false
+    css: ../../series/linear-scm-mixed-effects/tables.css
 ---
 
 ![A Causal Model Is a Program You Can Edit](./cover.png)
 
 {{< series-nav top >}}
 
-Does one more hour of maths homework raise a test score, and by how much? Take 519 real students, put their weekly hours on one axis and their scores on the other, and fit a straight line. It climbs 2.7 points for each extra hour.
+**What does one more hour of maths homework do to a test score?** The five parts of this series are after that one number. The obvious way to get it goes wrong, and this first part shows why.
 
-It is tempting to read that as a promise: set an hour more homework, get 2.7 more points. The line makes no such promise. It compares students who already do more homework with students who already do less, and these two groups differ in other ways too. The parents in the first group, for a start, spent longer in school.
+Take 519 real students, put their weekly hours on one axis and their scores on the other, and fit a straight line. It climbs 2.7 points for each extra hour. It is tempting to read that as a promise: set an hour more homework, get 2.7 more points. The line makes no such promise. It compares students who already do more homework with students who already do less, and these two groups differ in other ways too. The parents in the first group, for a start, spent longer in school.
 
-So there are two questions here, and they sound alike. What score do we **see** in students who study an hour more? What score would we get if we **made** a student study an hour more? A fitted line answers the first one. Before we can even ask the second one, we have to write down what causes what.
+So there are two questions here, and they sound alike. What score do we **see** in students who study an hour more? What score would we get if we **made** a student study an hour more? A fitted line answers the first one. We want the second one, and before we can even ask it, we have to write down what causes what.
 
 The tool for that is a **structural causal model**, or SCM. When every effect is a straight line, an SCM is a short program with one assignment for each variable. To ask "what would happen if", edit a line and run the program again.
 
-This is the first of five parts. They lead to the **mixed-effects model**, the standard tool for students in schools, patients in hospitals and other data that comes in groups. Read as a program, it is an SCM too. Its "random effects" are causes that a whole group shares and that nobody measured.
+The other four parts put the students into schools. Data often come in groups like that, such as patients in hospitals, and the standard tool for them is the **mixed-effects model**. Read as a program, it is an SCM too. Its "random effects" are causes that a whole group shares and that nobody measured. Reading it that way tells us when to trust its answer.
 
 ## The line describes the students we have
 
@@ -61,15 +62,17 @@ That is where the 2.7 comes from. We cannot check whether it is also what an hou
 
 ## Three assignments make a small world
 
-Think of how one student's score comes about. The parents had some amount of schooling. That shapes how many hours the student studies. The parents' schooling and the student's hours both shape the score. Written as a program, that is three lines:
+Think of how one student's score comes about. The parents had some amount of schooling. That shapes how many hours the student studies. The parents' schooling and the student's hours both shape the score. Written as a program, that is the three lines of @tbl-program.
 
-| In words | In maths | In code |
-|:-----------------------------|:--------------------|:-------------------------------|
-| Parents' education $E$ comes from outside the program. | $E := \varepsilon_E$ | `E = noise` |
-| Study hours $X$ start at 6. Each step of parents' education adds $\alpha$ hours. | $X := 6 + \alpha E + \varepsilon_X$ | `X = 6 + alpha*E + noise` |
-| A score $Y$ starts at 40. Each hour adds $\beta_1$ points, and each step of parents' education adds $\gamma$ points. | $Y := 40 + \beta_1 X + \gamma E + \varepsilon_Y$ | `Y = 40 + beta1*X + gamma*E + noise` |
+| Line | In words | In maths | In code |
+|:----:|:----------------------|:-----------------------|:----------------------------------|
+| 1 | Parents' education $E$: noise from outside the program, nothing else. | $E := \varepsilon_E$ | `E = noise` |
+| 2 | Study hours $X$: 6, plus $\alpha$ for each step of $E$, plus noise. | $X := 6 + \alpha E + \varepsilon_X$ | `X = 6 + alpha*E + noise` |
+| 3 | Score $Y$: 40, plus $\beta_1$ for each hour, plus $\gamma$ for each step of $E$, plus noise. | $Y := 40 + \beta_1 X + \gamma E + \varepsilon_Y$ | `Y = 40 + beta1*X + gamma*E + noise` |
 
-: One student, one line per variable. {#tbl-program}
+: The program for one student, said in three ways. Line 1 runs first and line 3 last. {#tbl-program}
+
+**The number we are after is $\beta_1$ in line 3.** It says how many points one more hour adds when the parents stay as they are.
 
 Two symbols need a word.
 
@@ -120,7 +123,7 @@ def table(header, *rows):
 
 ```{python}
 #| label: tbl-see-do
-#| tbl-cap: "The same four study times, seen and set. Parents' education is in steps above or below the average."
+#| tbl-cap: "Averages at four study times. *Seen*: the students who happen to study that long. *Set*: all students, made to study that long. Parents' education is in steps above or below the average."
 def see(x):
     near = abs(X - x) < 0.25                # those who happen to study about x hours
     return Y[near].mean(), E[near].mean()
@@ -131,17 +134,19 @@ def do(x):
 
 times = [5, 6, 7, 8]
 seen, done = np.array([see(x) for x in times]), np.array([do(x) for x in times])
+grid = np.column_stack([seen[:, 0], done[:, 0], seen[:, 1], done[:, 1]])
+climb = (grid[-1] - grid[0]) / 3            # per hour, from 5 hours to 8
+
 signed = lambda v: f"{v:+.1f}" if abs(v) >= 0.05 else "0.0"
-table(["Study hours $x$", *times],
-      ["Average score, hours seen", *(f"{v:.1f}" for v in seen[:, 0])],
-      ["Average score, hours set", *(f"{v:.1f}" for v in done[:, 0])],
-      ["Parents' education, hours seen", *(signed(v) for v in seen[:, 1])],
-      ["Parents' education, hours set", *(signed(v) for v in done[:, 1])])
+show = lambda row: [f"{row[0]:.1f}", f"{row[1]:.1f}", signed(row[2]), signed(row[3])]
+table(["Study hours", "Score, seen", "Score, set", "Parents, seen", "Parents, set"],
+      *([x, *show(row)] for x, row in zip(times, grid)),
+      ["**Climb per hour**", *(f"**{cell}**" for cell in show(climb))])
 ```
 
-From 5 to 8 hours, the scores we see climb by about `{python} f"{(seen[-1, 0] - seen[0, 0]) / 3:.1f}"` points an hour. The scores we get by setting the hours climb by `{python} f"{(done[-1, 0] - done[0, 0]) / 3:.1f}"`, the number in the program.
+The last row of @tbl-see-do answers our two questions. The scores we *see* climb by about `{python} f"{climb[0]:.1f}"` points an hour. The scores we get by *setting* the hours climb by `{python} f"{climb[1]:.1f}"`, the number in the program.
 
-The last two rows say why. The students we see at 8 hours have parents a whole step above average, because line 2 hands more hours to students with such parents. Their scores are high partly for that reason. When everyone is set to 8 hours, the group is everyone, and its parents are average.
+The two columns about the parents say why. The students we see at 8 hours have parents a whole step above average, because line 2 hands more hours to students with such parents. Their scores are high partly for that reason. When everyone is set to 8 hours, the group is everyone, and its parents are average.
 
 Try it. Start with **Watch** and move $x$ from 4 to 8: the amber diamonds climb along the fitted line. Then press **Set the hours** and move $x$ back. Line 2 is crossed out, the arrow $E \to X$ fades, and the green diamonds climb more gently.
 
@@ -165,7 +170,7 @@ $$
 \qquad \text{where } \delta \text{ is the slope of } E \text{ on } X.
 $$
 
-What is $\delta$ in our world? It is not $\alpha$. The arrow $\alpha$ says how many hours a step of education adds. $\delta$ asks the other way round: when we *see* one hour more, how much more education comes with it?
+What is $\delta$ in our world? It is not $\alpha$. The arrow $\alpha$ says how many hours a step of education adds. $\delta$ asks the other way round: when we *see* one hour more, how much more education comes with it? About half a step, says the last row of @tbl-see-do. Here is where the half comes from.
 
 Hours differ from student to student for two reasons, the parents and the noise in line 2. The parents bring a variance of $\alpha^2 = 1$, and the noise brings 1 as well. So when we see one hour more, half of it comes from the parents on average. Half an hour is half a step of education, because a whole step adds one hour. That makes $\delta = 0.5$, and it predicts a naive slope of $2 + 3 \times 0.5 = 3.5$. We saw `{python} f"{ols(Y, X)[1]:.2f}"`.
 

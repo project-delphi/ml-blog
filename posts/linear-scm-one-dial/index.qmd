@@ -17,17 +17,18 @@ format:
   html:
     toc: true
     code-fold: false
+    css: ../../series/linear-scm-mixed-effects/tables.css
 ---
 
 ![One Dial Runs from Pooled OLS to Fixed Effects](./cover.png)
 
 {{< series-nav top >}}
 
-Inside every mixed-effects package is a method called **random effects**. It sits between two simpler methods, and one number says where. (In Part 2, *a* random effect was a hidden number. The method is named after it.)
+**How much should we trust a comparison between schools?** To find out what an hour of homework does, we can compare students with their schoolmates, and we can compare students in different schools. The second kind is useful, and it is risky.
 
-We met the two simpler ones in {{< series-link 2 >}}. The **pooled** slope puts all the students in one cloud. It uses every comparison there is, and a hidden cause such as the quality of the school can spoil it. (Its textbook name is **pooled OLS**. OLS is short for ordinary least squares, the plain line fit of Part 1.) The slope **inside schools** compares students only with their schoolmates. No cause that the school shares can touch it, but it throws away everything we could learn by comparing schools.
+{{< series-link 2 >}} gave two answers. The **pooled** slope counts every comparison alike, and so a hidden cause such as the quality of the school can spoil it. (Its textbook name is **pooled OLS**. OLS is short for ordinary least squares, the plain line fit of Part 1.) The slope **inside schools** compares students only with their schoolmates. No cause that the school shares can touch it, but it throws away everything we could learn by comparing schools.
 
-Most of the time we don't know which of the two we need. So it is tempting to go halfway: take only a *part* of the school's average off each student.
+Every mixed-effects package has a method that settles somewhere in between. It is called **random effects**, and one number says how far it goes. (In Part 2, *a* random effect was a hidden number. The method is named after it.) To build it, take only a *part* of the school's average off each student.
 
 ```{python}
 #| code-fold: true
@@ -117,18 +118,21 @@ def fit_at(theta, y, columns, school):
 
 ```{python}
 #| label: tbl-dial
-#| tbl-cap: "The slope at five settings of the dial. In worlds A and B the truth is 2."
-settings = [0, 0.25, 0.5, 0.75, 1]
-data = {"World A, no arrow": A, "World B, an arrow": B, "The 519 real students": real}
+#| tbl-cap: "Points per hour at five values of $\\theta$. Going down a column takes more of the school's average off."
+data = {"World A, no arrow": A, "World B, an arrow": B, "519 real students": real}
+shares = {"0, pooled OLS": 0, "0.25": 0.25, "0.5": 0.5, "0.75": 0.75,
+          "1, fixed effects": 1}
+truth = [r"**True effect $\beta_1$**", "**2**", "**2**", "unknown"]
 
-def along_the_dial(y, x, school):
-    return [f"{fit_at(theta, y, [x], school)[1]:.2f}" for theta in settings]
+def slope_at(theta, y, x, school):
+    return f"{fit_at(theta, y, [x], school)[1]:.2f}"
 
-table([r"Share $\theta$ taken off", *settings],
-      *([name, *along_the_dial(*d)] for name, d in data.items()))
+table([r"Share $\theta$ taken off", *data], truth,
+      *([name, *(slope_at(theta, *d) for d in data.values())]
+        for name, theta in shares.items()))
 ```
 
-At $\theta = 0$ we get the pooled slope and at $\theta = 1$ the fixed-effects slope, with a smooth path from one to the other. So $\theta$ is a dial. In world A, every setting lands close to 2. In world B, the setting decides how wrong we are.
+In @tbl-dial, $\theta = 0$ gives the pooled slope and $\theta = 1$ the fixed-effects slope, with a smooth path from one to the other. So $\theta$ is a dial. In world A, every setting lands close to 2. In world B, the setting decides how wrong we are.
 
 What does the dial turn down? The comparisons *between* schools. Every slope in the table is a blend of the slope inside schools and the slope between them, and $\theta$ sets the recipe. Watch it happen. Choose **World B** and move $\theta$ from 0 to 1. The schools slide into one another, the differences between them shrink to nothing, and the line settles at the slope that schoolmates show. The middle box counts how much of the answer still comes from comparing schools: 71% at the start, 0% at the end. Then do the same in **World A**: the schools slide together just the same, and the line barely moves.
 
@@ -155,13 +159,17 @@ With $\tau = 4$ and $\sigma = 8$, as in our worlds, the number of students per s
 
 ```{python}
 #| label: tbl-theta-n
-#| tbl-cap: "The dial for schools of different sizes, when schools differ by 4 points and students by 8."
-sizes = np.array([1, 5, 20, 100, 1000])
-luck = sigma**2 / sizes                           # the variance of luck in an average
-theta_n = 1 - np.sqrt(luck / (luck + tau**2))
-table(["Students per school, $n$", *sizes],
-      [r"Share $\theta$ taken off", *(f"{t:.2f}" for t in theta_n)])
+#| tbl-cap: "How the size of the schools sets the dial, when the hidden numbers have a spread of 4 points and the students a spread of 8."
+def luck_share(n):
+    return (sigma**2 / n) / (sigma**2 / n + tau**2)
+
+table(["Students per school, $n$", "Share of luck in the average",
+       r"Share $\theta$ taken off"],
+      *([n, f"{luck_share(n):.1%}", f"{1 - np.sqrt(luck_share(n)):.2f}"]
+        for n in [1, 5, 20, 100, 1000]))
 ```
+
+With 5 students in a school, `{python} f"{luck_share(5):.0%}"` of what makes its average differ is luck, and we take a third of the average off. With 1,000 students there is hardly any luck left, and we take off nearly the whole average.
 
 Why the square root? It is there for the errors. The model's error for a student is $u_{0j} + \varepsilon_{ij}$. Schoolmates share the first part, so their errors rise and fall together, and least squares is at its best when errors have nothing to do with each other. **Correlation** measures that: 1 is in step, 0 is unrelated, and a negative number means that one tends to be high when the other is low. Here are 100,000 schools with 3 students each, and three shares that we could take off:
 
@@ -169,11 +177,10 @@ Why the square root? It is there for the errors. The model's error for a student
 rng = np.random.default_rng(42)
 u0 = rng.normal(0, tau, (100_000, 1))                 # one row per school
 errors = u0 + rng.normal(0, sigma, (100_000, 3))      # its 3 students share its u0
-luck_share = (sigma**2 / 3) / (sigma**2 / 3 + tau**2)
 
-shares = {"nothing": 0, "with the root": 1 - np.sqrt(luck_share),
-          "without the root": 1 - luck_share}
-for name, theta in shares.items():
+three = {"nothing": 0, "with the root": 1 - np.sqrt(luck_share(3)),
+         "without the root": 1 - luck_share(3)}
+for name, theta in three.items():
     left = errors - theta * errors.mean(axis=1, keepdims=True)
     together = np.corrcoef(left[:, 0], left[:, 1])[0, 1]          # two schoolmates
     print(f"{name:17s}theta {theta:.2f}   correlation {together:5.2f}   "
@@ -221,26 +228,38 @@ The real schools have between `{python} int(np.bincount(real[2]).min())` and `{p
 
 ## The dial never looks at the arrows
 
-Now the data can turn the dial, for all three sets of students.
+Now the data can turn the dial. First come the two spreads and the setting that they lead to, for all three sets of students.
+
+```{python}
+#| label: tbl-setting
+#| tbl-cap: "What sets the dial. In worlds A and B the true spreads are 4 points for schools and 8 for students."
+def setting(theta):
+    low, high = f"{theta.min():.2f}", f"{theta.max():.2f}"
+    return low if low == high else f"{low} to {high}"
+
+sigmas, taus = np.sqrt([spreads(*d) for d in data.values()]).T    # from variances
+table(["Estimate", *data],
+      [r"Spread of schools, $\tau$", *(f"{t:.1f}" for t in taus)],
+      [r"Spread of students, $\sigma$", *(f"{s:.1f}" for s in sigmas)],
+      [r"**Share $\theta$ taken off**",
+       *(f"**{setting(dial(*d))}**" for d in data.values())])
+```
+
+In worlds A and B, the dial ends up in much the same place. Now see what that setting does in each of them.
 
 ```{python}
 #| label: tbl-three-estimators
-#| tbl-cap: "Three estimators, and the numbers that set the dial. In worlds A and B the truth is 2, with $\\tau = 4$ and $\\sigma = 8$."
-def report(name, d):
-    (sigma2, tau2), theta = spreads(*d), dial(*d)
-    low, high = f"{theta.min():.2f}", f"{theta.max():.2f}"
-    return [name, f"{pooled_ols(*d):.2f}", f"**{random_effects(*d):.2f}**",
-            f"{fixed_effects(*d):.2f}", f"{tau2**0.5:.1f}", f"{sigma2**0.5:.1f}",
-            low if low == high else f"{low} to {high}"]
-
-table(["", "Pooled OLS", "Random effects", "Fixed effects",
-       r"$\tau$ estimate", r"$\sigma$ estimate", r"$\theta$"],
-      *(report(name, d) for name, d in data.items()))
+#| tbl-cap: "Three estimators, all trying to find the true effect in the first row."
+estimators = {"Pooled OLS": pooled_ols, "Random effects": random_effects,
+              "Fixed effects": fixed_effects}
+table(["Points per hour", *data], truth,
+      *([name, *(f"{f(*d):.2f}" for d in data.values())]
+        for name, f in estimators.items()))
 ```
 
 In world A, random effects does what it promises. It lands near 2 and uses both kinds of comparison. {{< series-link 4 >}} shows what that buys.
 
-In world B, it says `{python} f"{random_effects(*B):.2f}"`. That is closer to the truth than pooled OLS, and still wrong by `{python} f"{random_effects(*B) - 2:.2f}"` points an hour. No warning light comes on. The dial stands at `{python} f"{dial(*B)[0]:.2f}"`, much as in world A, because the recipe looks only at spreads: how much schools differ, and how much students do. It takes for granted that $u_{0j}$ and $X_{ij}$ are unrelated. Statisticians call this the **random-effects assumption**. In our picture it says that no arrow runs from $u_{0j}$ to $X$, and nobody asks the data whether that is so.
+In world B, it says `{python} f"{random_effects(*B):.2f}"`. That is closer to the truth than pooled OLS, and still wrong by `{python} f"{random_effects(*B) - 2:.2f}"` points an hour. No warning light comes on, and nobody could tell from world B's column in @tbl-setting that something is wrong. The recipe looks only at spreads: how much schools differ, and how much students do. It takes for granted that $u_{0j}$ and $X_{ij}$ are unrelated. Statisticians call this the **random-effects assumption**. In our picture it says that no arrow runs from $u_{0j}$ to $X$, and nobody asks the data whether that is so.
 
 For the real students, random effects gives `{python} f"{random_effects(*real):.2f}"`, and so does `nlme`, a standard mixed-effects package for R. Fixed effects gives `{python} f"{fixed_effects(*real):.2f}"`, which is close. That is no proof that the arrow is missing. Choose **Real students** in the widget and press **Random effects' setting**: only 2% of the answer comes from comparing schools. With so little weight on the schools, the two slopes are close whatever the arrows do. And a cause that differs among schoolmates would pull both off in the same way.
 

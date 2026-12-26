@@ -1,7 +1,7 @@
 ---
 title: "When the Effect Itself Varies"
 subtitle: "In 23 real schools, the slope of maths scores on homework runs from steeply down to steeply up. A second hidden number per school allows for that, and it changes how sure we can be of the average."
-description: "Part 5 of a series that goes from linear structural causal models to mixed-effects models in NumPy. A random slope is a hidden number that sits on an arrow. On 519 real students it leaves the average effect where it was and makes the error bar five times as wide. The series ends with a dictionary from causal models to mixed-effects models."
+description: "Part 5 of a series that goes from linear structural causal models to mixed-effects models in NumPy. A random slope is a hidden number that sits on an arrow. On 519 real students it leaves the average effect where it was and makes the error bar five times as wide. The series ends with its answer to the homework question, and with a dictionary from causal models to mixed-effects models."
 author: "Ravi Kalia"
 date: "2026-12-25"
 order: 5
@@ -17,27 +17,33 @@ format:
   html:
     toc: true
     code-fold: false
+    css: ../../series/linear-scm-mixed-effects/tables.css
 ---
 
 ![When the Effect Itself Varies](./cover.png)
 
 {{< series-nav top >}}
 
-What if an hour of homework is worth more in one school than in the next? A mixed-effects model has a term for that. In our data it hardly moves the best guess of the average effect, and it changes completely how far we can trust it.
+**What if an hour of homework is worth more in one school than in the next?** Then there is no single effect to find, only an average and a spread around it. A mixed-effects model has a term for that. In our data it hardly moves the average, and it changes completely how far we can trust it.
 
 Up to now, every hour was worth the same $\beta_1$ to every student. We wrote that into the program ourselves in {{< series-link 1 >}}, and pooled OLS, random effects, fixed effects and Mundlak all take it for granted. Nobody asked the students.
 
-So let us ask. The data are the 519 eighth-graders in 23 American schools that we have used all along, from the NELS:88 survey, with their weekly hours of maths homework and a maths score.
+So let us ask. The data are the 519 eighth-graders in 23 American schools that we have used all along, from the NELS:88 survey, with their weekly hours of maths homework and a maths score. Once they have spoken, we can answer the question that opened Part 1: what does one more hour do to a score?
 
 ```{python}
 #| code-fold: true
-#| code-summary: "Show the code from earlier parts: the data, the school average and the table helper"
+#| code-summary: "Show the code from earlier parts: the data, least squares, the school average and the table helper"
 import numpy as np
 from IPython.display import Markdown
 
 path = "../../series/linear-scm-mixed-effects/data/nels88_schools.csv"
 nels = np.genfromtxt(path, delimiter=",", names=True)
 Y, X, school = nels["score"], nels["hours"], nels["school"].astype(int)
+
+def ols(y, *columns):
+    """Least squares. Returns the intercept, then one slope for each column."""
+    A = np.column_stack([np.ones(len(y)), *columns])  # the ones give the intercept
+    return np.linalg.lstsq(A, y, rcond=None)[0]       # the b with A @ b closest to y
 
 def table(header, *rows):
     """Column names and rows of cells, as a Markdown table."""
@@ -135,33 +141,35 @@ Turn the dial yourself. A solid dot is the slope that a school shows on its own.
 
 ## The average stays, the certainty goes
 
-Here are two settings of the dial side by side. The first is $\tau_1 = 0$, one effect for all. The second is the one we just found, a spread of `{python} f"{tau1:.1f}"` points.
+@tbl-second-dial puts two settings of the dial side by side. One is $\tau_1 = 0$, one effect for all. The other is the one we just found, a spread of `{python} f"{tau1:.1f}"` points.
 
 ```{python}
 #| label: tbl-second-dial
-#| tbl-cap: "The average effect of an hour of homework under two settings of the second dial, in points."
-def dial_row(name, tau1):
+#| tbl-cap: "The average effect of an hour over the 23 schools, in points, at two settings of the second dial."
+def column(tau1):
     average, error, weight = average_effect(slope, se, tau1)
-    return [name, f"{average:.2f}", f"{error:.2f}",
+    return [f"**{average:.2f}**", f"{error:.2f}",
             f"{average - 2*error:.1f} to {average + 2*error:.1f}",
             f"{weight[students.argmax()]:.0%}"]
 
-table(["", "Average effect", "Standard error", "Two standard errors either side",
-       "Weight of the largest school"],
-      dial_row("One effect for all", 0), dial_row("Effects that vary", tau1))
+labels = ["**Average effect**", "Its standard error",
+          "Two standard errors either side", "Weight of the largest school"]
+table(["Model", r"One effect for all, $\tau_1 = 0$",
+       rf"Effects that vary, $\tau_1 = {tau1:.1f}$"],
+      *zip(labels, column(0), column(tau1)))
 ```
 
-The first row is an old friend: `{python} f"{average_effect(slope, se, 0)[0]:.2f}"` is the fixed-effects slope from Parts 2 to 4. With $\tau_1 = 0$, the weight of a school is $1/\text{se}_j^2$, which grows with the number of its students and with how much their hours differ. The average then becomes the slope inside schools. (Its standard error was 0.25 in Part 4. Here every school has a line of its own, its students lie closer to that line, and so there is less luck to allow for.)
+The first column holds an old friend: `{python} f"{average_effect(slope, se, 0)[0]:.2f}"` is the fixed-effects slope from Parts 2 to 4. With $\tau_1 = 0$, the weight of a school is $1/\text{se}_j^2$, which grows with the number of its students and with how much their hours differ. The average then becomes the slope inside schools. (Its standard error was 0.25 in Part 4. Here every school has a line of its own, its students lie closer to that line, and so there is less luck to allow for.)
 
-The second row has nearly the same average and a very different message. Its standard error is about `{python} f"{average_effect(slope, se, tau1)[1] / average_effect(slope, se, 0)[1]:.0f}"` times as large. In the first row, the average is clearly above 0. In the second, the data cannot quite rule out 0. (That the two averages agree is a coincidence. On the way from one setting to the other, the average climbs to `{python} f"{max(average_effect(slope, se, t)[0] for t in np.arange(0, 5, 0.1)):.1f}"` and comes back.)
+The second column has nearly the same average and a very different message. Its standard error is about `{python} f"{average_effect(slope, se, tau1)[1] / average_effect(slope, se, 0)[1]:.0f}"` times as large. In the first column, the average is clearly above 0. In the second, the data cannot quite rule out 0. (That the two averages agree is a coincidence. On the way from one setting to the other, the average climbs to `{python} f"{max(average_effect(slope, se, t)[0] for t in np.arange(0, 5, 0.1)):.1f}"` and comes back.)
 
 What happened? As long as one effect holds for all, 519 students vote on it, and a school with 67 of them, whose hours vary a lot, has a loud voice. Once effects differ, students in one school can only tell us about *that* school. To learn about the average over schools we have 23 votes, however many students stand behind each.
 
-So who is right? We can let a simulation decide. We keep the real schools and the real hours, and make up the scores. An hour is worth 2 points on average, and its worth differs between schools with a spread of 4. We do that 500 times, and neither method is told the 2 or the 4.
+So which model is right? We can let a simulation decide. We keep the real schools and the real hours, and make up the scores. An hour is worth 2 points on average, and its worth differs between schools with a spread of 4. We do that 500 times, and neither model is told the 2 or the 4.
 
 ```{python}
 #| label: tbl-honest
-#| tbl-cap: "500 simulated surveys in which effects vary. How much the two averages really move from survey to survey, and how much their standard errors say they do."
+#| tbl-cap: "Two models on 500 simulated surveys in which effects vary, in points per hour. An error bar can be trusted when the last two rows agree."
 rng, beta1 = np.random.default_rng(42), 2      # the true average is 2 points
 one_for_all, varying = [], []                  # an average and its error per survey
 for _ in range(500):
@@ -171,16 +179,17 @@ for _ in range(500):
     one_for_all.append(average_effect(b, b_se, tau1=0)[:2])
     varying.append(average_effect(b, b_se, find_spread(b, b_se))[:2])
 
-def moves(name, method):
+def summary(method):
     average, error = np.array(method).T
-    return [name, f"{average.mean():.2f}", f"{average.std():.2f}",
-            f"{error.mean():.2f}"]
+    return [f"{average.mean():.2f}", f"{average.std():.2f}", f"{error.mean():.2f}"]
 
-table(["", "Average answer", "Really moves by", "Says it moves by"],
-      moves("One effect for all", one_for_all), moves("Effects that vary", varying))
+labels = ["Average answer (the truth is 2)", "How far its answers really spread",
+          "How far its standard error says they spread"]
+table(["Model", "One effect for all", "Effects that vary"],
+      *zip(labels, summary(one_for_all), summary(varying)))
 ```
 
-Both methods are right on average. But the first one says that it moves by about `{python} f"{np.mean(one_for_all, axis=0)[1]:.1f}"` points from survey to survey, when it really moves by `{python} f"{np.std(one_for_all, axis=0)[0]:.1f}"`. Its error bar answers a narrower question: how far would the answer move if we surveyed the same 23 schools again? The second one knows how unsure it is.
+In @tbl-honest, both models are right on average. But the first one claims a spread of about `{python} f"{np.mean(one_for_all, axis=0)[1]:.1f}"` points from survey to survey, and its answers really spread by `{python} f"{np.std(one_for_all, axis=0)[0]:.1f}"`. Its error bar answers a narrower question: how far would the answer move if we surveyed the same 23 schools again? The second one knows how unsure it is.
 
 ## Caveat: a negative slope does not mean that homework hurts
 
@@ -188,24 +197,49 @@ Eight schools have negative slopes. Should they stop setting homework? Think abo
 
 So $u_{1j}$ collects every reason why the slopes differ, and only one of them is that homework works better in some schools. The model describes the variety. It takes an argument about arrows, or an experiment that overwrites line 2, to say what causes it.
 
+## Our best answer is a little under two points an hour
+
+Back to the question that opened Part 1. **What does one more hour of maths homework do to a test score?** The series has taken two kinds of causes out of the comparison: the parents' education, which has a column in the file, and everything that a school shares, which has none. Each can be left in or taken out.
+
+```{python}
+#| label: tbl-answers
+#| tbl-cap: "Points per hour, from the same 519 students. Moving right takes the parents' education out of the comparison. Moving down takes out everything that a school shares."
+def slopes(y, x, parents):
+    return [f"{ols(y, x)[1]:.2f}", f"{ols(y, x, parents)[1]:.2f}"]
+
+real = [Y, X, nels["parent_education"]]
+inside = [v - school_mean(v, school) for v in real]    # less the school's average
+table(["Who is compared", "Hours alone", "Hours and parents' education"],
+      ["All the students", *slopes(*real)],
+      ["Only schoolmates", *slopes(*inside)])
+```
+
+The plain line of Part 1, at the top left of @tbl-answers, is the odd one out. Take out the parents, or the school, or both, and an hour goes with a little under 2 points, not 2.7. Letting the effect differ between schools gave `{python} f"{average_effect(slope, se, tau1)[0]:.2f}"`, a little under 2 again.
+
+Two limits come with that answer. It is an average over schools that differ, and 23 schools can only place it between about 0 and 4 points. And it is what an hour *does* only if no other cause moves both the hours and the scores. A love of maths could, and it differs among schoolmates. No estimator in this series can take it out. The causal model cannot either, but it tells us what to look for.
+
 ## One program, two vocabularies
 
-We set out with a three-line program and arrived at a mixed-effects model by adding hidden numbers to it, one per school. Here is the dictionary that we have built on the way.
+That was the homework. The way there went from a three-line program to a mixed-effects model, by adding hidden numbers, one per school. The two have different words for the same things, and @tbl-dictionary puts them side by side.
 
-| In a causal program | In a mixed-effects model | In our code |
-|:-------------------------------------|:-----------------------------------------|:----------------------------|
-| **Exogenous noise** $\varepsilon_{ij}$, a new draw for each student | Residual, with variance $\sigma^2$ | `rng.normal(0, sigma)` |
-| **Hidden parent** $u_{0j}$ of $Y$, shared by a group | Random intercept, with variance $\tau^2$ | `u0[school]` |
-| **No arrow** $u_{0j} \to X$, and no cause that the two share | The random-effects assumption | `alpha = 0` |
-| **Confounder**: the hidden parent has an arrow $u_{0j} \to X$ too | Correlated random effect. Use fixed effects, or add Mundlak's column $\overline X_j$ | `alpha = 0.25`, `school_mean(x, school)` |
-| **Effect heterogeneity**: the effect of $X$ differs between groups | Random slope $u_{1j}$, with variance $\tau_1^2$ | `(beta1 + u1[school])*X` |
-| **Intervention** $do(X = x)$ | No entry | `do_x` |
+| In plain words | Causal model | Mixed-effects model | Our code |
+|:------------------------|:-----------------------|:-----------------------|:-------------------------|
+| What we did not name, drawn anew for each student | exogenous noise $\varepsilon_{ij}$ | residual, with variance $\sigma^2$ | `rng.normal(0, sigma)` |
+| A cause that a whole school shares and nobody measured | hidden parent $u_{0j}$ of $Y$ | random intercept, with variance $\tau^2$ | `u0[school]` |
+| That cause has no tie to the hours | no arrow $u_{0j} \to X$, and no cause that the two share | random-effects assumption | `alpha = 0` |
+| That cause moves the hours too | confounder, with an arrow $u_{0j} \to X$ | correlated random effect | `alpha = 0.25` |
+| An hour is worth more in some schools | effect heterogeneity | random slope $u_{1j}$, with variance $\tau_1^2$ | `beta1 + u1[school]` |
+| We set the hours ourselves | intervention $do(X = x)$ | no word for it | `do_x` |
 
-: From causal models to mixed-effects models, and back. {#tbl-dictionary}
+: One idea per row, in four languages. {#tbl-dictionary}
 
 The last row matters most. A mixed-effects model describes how scores spread and how schoolmates resemble each other, and it does that well. It has no way to say "overwrite line 2". Whether its $\beta_1$ is the effect of *setting* the hours depends on arrows that are not in the model.
 
-That is why "fixed or random effects?" is the wrong question to start with. Ask the causal one: **is the hidden parent tied to $X$, by an arrow or by a cause that the two share?** If that is possible, and it usually is, add the column of averages. That costs some spread, as Part 4 showed, and saves you from a bias that gives no warning. If the effect may differ between groups, add the random slope, so that the error bar tells the truth. Neither one can remove a cause that differs among schoolmates, so keep looking for those.
+That is why "fixed or random effects?" is the wrong question to start with. Ask three questions about causes instead:
+
+1. **Could the hidden parent be tied to $X$, by an arrow or by a cause that the two share?** Usually it could. Add the column of averages. That makes the answer a little less steady, as Part 4 showed, and saves you from a bias that gives no warning.
+2. **Could the effect differ between groups?** Add the random slope, so that the error bar tells the truth.
+3. **Could another cause differ among schoolmates and move both $X$ and $Y$?** Neither of the two repairs removes that one. Measure it if you can, and say so if you can't.
 
 {{< series-nav bottom >}}
 

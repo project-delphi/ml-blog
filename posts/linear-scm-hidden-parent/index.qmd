@@ -17,15 +17,18 @@ format:
   html:
     toc: true
     code-fold: false
+    css: ../../series/linear-scm-mixed-effects/tables.css
 ---
 
 ![A Random Effect Is a Hidden Parent](./cover.png)
 
 {{< series-nav top >}}
 
-A cause that nobody measured can still be dealt with, as long as a whole group shares it. The trick is to compare people inside the group, where it makes no difference.
+**How do we find the effect of an hour of homework when the cause that spoils the comparison was never measured?** If a whole group shares that cause, there is a way: compare people inside the group, where it makes no difference.
 
 {{< series-link 1 >}} left us with causes of that kind. Among 519 American eighth-graders, an extra hour of maths homework came with 2.68 more points. Giving the parents' education a column of its own brought that down to 1.96. The quality of the school got no column, because the file has none. But the file does say which student sat in which school. That is enough to go on.
+
+It also takes us to the model in the title of this series. Write the unmeasured cause into the program, as one hidden number for each school, and the program's last line *is* a mixed-effects model.
 
 ## Split the students by school, and the slope drops
 
@@ -82,17 +85,17 @@ One question, three answers. Among schoolmates, an extra hour goes with less tha
 
 Let us write that other reason down. Give each school $j$ one number, $u_{0j}$. It stands for all the ways in which the school lifts or lowers its students' scores: the teachers, the money, who enrols. Nobody recorded that number, and nobody could. The program can still have a line for it. (The 0 is part of its name. Part 5 adds a second number per school, $u_{1j}$.)
 
-Every student now carries two labels, $i$ for the student and $j$ for the school. So $X_{ij}$ is the study hours of student $i$ in school $j$, and all the students of school $j$ share the same $u_{0j}$. (We leave parents' education out this time, so that the hidden number is the only cause to watch.)
+Every student now carries two labels, $i$ for the student and $j$ for the school. So $X_{ij}$ is the study hours of student $i$ in school $j$, and all the students of school $j$ share the same $u_{0j}$. (We leave parents' education out this time, so that the hidden number is the only cause to watch.) @tbl-program is the new program. We are still after $\beta_1$, the points that one more hour adds.
 
-| In words | In maths |
-|:-------------------------------------------|:-------------------------------|
-| Each school draws one hidden number. | $u_{0j} := \varepsilon^{u}_{j}$ |
-| Study hours start at 6. Each point of $u_{0j}$ adds $\alpha$ hours. The school's homework policy $p_j$, another random number, moves them for everybody in it, and each student has their own reasons. | $X_{ij} := 6 + \alpha\, u_{0j} + p_j + \varepsilon^{X}_{ij}$ |
-| A score starts at 40. Each hour adds $\beta_1$ points, and the school adds $u_{0j}$ points. | $Y_{ij} := 40 + \beta_1 X_{ij} + u_{0j} + \varepsilon^{Y}_{ij}$ |
+| Line | In words | In maths |
+|:----:|:--------------------------------------------|:-------------------------------|
+| 1 | Hidden number $u_{0j}$: one random draw for each school $j$. | $u_{0j} := \varepsilon^{u}_{j}$ |
+| 2 | Study hours $X_{ij}$: 6, plus $\alpha$ for each point of $u_{0j}$, plus the school's homework policy $p_j$, plus the student's own noise. | $X_{ij} := 6 + \alpha\, u_{0j} + p_j + \varepsilon^{X}_{ij}$ |
+| 3 | Score $Y_{ij}$: 40, plus $\beta_1$ for each hour, plus the hidden number $u_{0j}$, plus the student's own noise. | $Y_{ij} := 40 + \beta_1 X_{ij} + u_{0j} + \varepsilon^{Y}_{ij}$ |
 
-: The program for students in schools. The $\varepsilon$ terms are noise, as in Part 1, and the letter on top says which line they belong to. {#tbl-program}
+: The program for student $i$ in school $j$. The letter on top of an $\varepsilon$ says which line that noise belongs to. {#tbl-program}
 
-The whole school shares the policy $p_j$ as well. But no arrow runs from it to the score, so it is no confounder. In code, `u0[school]` hands every student a copy of their school's number:
+The policy $p_j$ is one more random number for each school, and it moves the hours of everybody in it. But no arrow runs from it to the score, so it is no confounder. In code, `u0[school]` hands every student a copy of their school's number:
 
 ```{python}
 beta1, tau, sigma = 2, 4, 8     # points per hour, spread of schools, of students
@@ -171,20 +174,19 @@ We give both worlds the same seed. They hold the same 100 schools and the same 5
 
 ```{python}
 #| label: tbl-three-slopes
-#| tbl-cap: "Points per extra hour, measured in three ways. In worlds A and B the truth is 2."
+#| tbl-cap: "Three slopes, all trying to find the true effect in the first row."
 A = simulate_schools(alpha=0,    rng=np.random.default_rng(42))
 B = simulate_schools(alpha=0.25, rng=np.random.default_rng(42))
 
-def slopes_row(name, data):
-    return [name, *(f"{s:.2f}" for s in three_slopes(*data))]
-
-table(["", "Pooled", "Inside schools", "Between schools"],
-      slopes_row("World A, no arrow", A),
-      slopes_row("World B, an arrow", B),
-      slopes_row("The 519 real students", real))
+groups = {"World A, no arrow": A, "World B, an arrow": B, "519 real students": real}
+found = zip(*(three_slopes(*g) for g in groups.values()))        # one row per slope
+names = ["Pooled slope", "Slope inside schools", "Slope between schools"]
+table(["Points per hour", *groups],
+      [r"**True effect $\beta_1$**", "**2**", "**2**", "unknown"],
+      *([name, *(f"{s:.2f}" for s in row)] for name, row in zip(names, found)))
 ```
 
-In world A, all three slopes land near 2: without the arrow, none of them is biased. In world B, the pooled slope is a whole point too high, and the slope between schools is worse. This is the bias of Part 1 with a new culprit: $u_{0j}$ points at both $X$ and $Y$, so it is a confounder, and we have no column for it.
+Read @tbl-three-slopes one column at a time. In world A, all three slopes land near 2: without the arrow, none of them is biased. In world B, the pooled slope is a whole point too high, and the slope between schools is worse. This is the bias of Part 1 with a new culprit: $u_{0j}$ points at both $X$ and $Y$, so it is a confounder, and we have no column for it.
 
 The slope inside schools does not care. It is `{python} f"{three_slopes(*A)[1]:.2f}"` in both worlds, the same number apart from the computer's rounding. To see why, take line 3 for one student and subtract the average of line 3 over their school. A bar means that average, so $\overline X_j$ is the mean study time in school $j$:
 
@@ -274,7 +276,7 @@ The order never changes, but the size does. Without the largest school, the slop
 
 ## Caveat: the subtraction removes only what the school shares
 
-Comparing schoolmates deals with every cause that a whole school has in common, whether or not we can name it. It does nothing about causes that differ among schoolmates. Parents' education is one of them, and a love of maths is another. If those send arrows into both hours and scores, the slope inside schools is biased too.
+So what is an hour of homework worth to the real students? The slope inside schools says `{python} f"{three_slopes(*real)[1]:.2f}"` points. No cause that a whole school has in common can have spoiled that number, whether or not we can name it. But comparing schoolmates does nothing about causes that differ from one schoolmate to the next. Parents' education is one of them, and a love of maths is another. If those send arrows into both hours and scores, the slope inside schools is biased too.
 
 It also has a price. Subtracting the averages throws away all that a comparison between schools could teach us. In world B that comparison is spoiled, and good riddance. In world A it is sound, and dropping it is a waste. We would like something in between, a method that uses the schools only as far as they can be trusted. The method inside mixed-effects software does sit in between. {{< series-link 3 >}} builds it, and finds that it is one dial.
 

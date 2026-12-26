@@ -8,6 +8,7 @@
 | `widgets/model.js` | The arithmetic behind the widgets (global `LS`), free of drawing |
 | `widgets/draw.js` | The drawing parts they share (global `LD`), on top of `widget-kit/kit.js` |
 | `widgets/data.js` | The students the widgets draw, written by `checks/make_widget_data.py` |
+| `tables.css` | Two rules for the tables of the posts; each post links it under `format: html: css:` |
 | `checks/` | Scripts that keep the code, the prose and the widgets in step |
 
 Navigation comes from `_extensions/series-nav/`: each post sets
@@ -21,13 +22,19 @@ and the last one redraws the covers from the posts' numbers:
 
 ```bash
 PY=.venv-linear-scm/bin/python
-$PY series/linear-scm-mixed-effects/checks/posts.py               # runs all five posts' cells; same function, same code
+$PY series/linear-scm-mixed-effects/checks/posts.py               # runs all five posts' cells; same function, same code; the landing page's table
 $PY series/linear-scm-mixed-effects/checks/make_widget_data.py    # rewrites widgets/data.js from the posts' own functions
 node series/linear-scm-mixed-effects/checks/check_model.mjs       # the widgets' numbers against the posts' numbers
 $PY series/linear-scm-mixed-effects/checks/make_covers.py         # the five cover.png files
 ```
 
 `posts.py --prose` also prints every number the prose quotes, in its sentence.
+
+## How the tables are laid out
+
+- The first column has a heading, and the true effect stands in the first row, in bold.
+- A world keeps its column: world A, world B, then the real students.
+- One table holds one kind of number, and the caption says how to read it.
 
 ## Two choices that are easy to undo by accident
 

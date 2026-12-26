@@ -4,7 +4,8 @@
 
 Executes every cell of each post in order, as the render does, and evaluates each inline
 `{python}` expression at the place where it stands. Then it checks that a function shown in
-two posts has the same code in both. `--prose` prints the prose with its numbers filled in.
+two posts has the same code in both, and that the table on the landing page, which runs no
+code, has Part 4's numbers. `--prose` prints the prose with its numbers filled in.
 """
 
 import ast
@@ -31,6 +32,7 @@ SLUGS = [
     "linear-scm-extra-column",
     "linear-scm-varying-effects",
 ]
+LANDING = ROOT / "series" / "linear-scm-mixed-effects" / "index.qmd"
 CELL = re.compile(r"^```\{python\}\n(.*?)^```$", re.M | re.S)
 INLINE = re.compile(r"`\{python\} (.*?)`")
 
@@ -95,12 +97,27 @@ def functions(slug: str) -> dict[str, str]:
     return found
 
 
+def landing_misses(space: dict) -> int:
+    """How many rows of the landing page's table do not have Part 4's answer for world B."""
+    page, misses = LANDING.read_text(), 0
+    for name, estimator in space["ESTIMATORS"].items():
+        answer = f"{estimator(*space['B']):.2f}"
+        if not re.search(rf"^\| {name} \|.*\| {re.escape(answer)} \|$", page, re.M):
+            misses += 1
+            print(f"DIFFERS: {name} says {answer} in Part 4, not on the landing page")
+    return misses
+
+
 def main() -> None:
     parts = [int(a) for a in sys.argv[1:] if a.isdigit()] or range(1, 6)
-    for part in parts:
-        run(SLUGS[part - 1], quiet="--prose" not in sys.argv)
-        print(f"part {part}: every cell and every inline number runs")
     first, wrong = {}, 0
+    for part in parts:
+        space, _ = run(SLUGS[part - 1], quiet="--prose" not in sys.argv)
+        print(f"part {part}: every cell and every inline number runs")
+        if part == 4:
+            misses = landing_misses(space)
+            wrong += misses
+            print(f"landing page: {misses} rows that differ from part 4")
     for slug in SLUGS:
         if not (ROOT / "posts" / slug / "index.qmd").exists():
             continue
@@ -109,7 +126,7 @@ def main() -> None:
             if code != original:
                 wrong += 1
                 print(f"DIFFERS: {name} in {slug} is not the one in {home}")
-    print(f"{len(first)} functions, {wrong} that differ between posts")
+    print(f"{len(first)} functions compared, {wrong} differences in all")
     sys.exit(bool(wrong))
 
 
