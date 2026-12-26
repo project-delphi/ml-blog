@@ -1,0 +1,425 @@
+---
+title: "Going Bayesian on Images"
+subtitle: "Handwritten digits and photos of clothes: one trained network against an average of many"
+description: "Does a Bayesian average of networks beat ordinary training? With 60,000 images, it cuts mistakes on Fashion-MNIST from 10.3% to 9.3%. On MNIST, where one network is already 98.6% right, it saves little. The big gain is on pictures of the wrong kind: Bayes mislabels far fewer of them without asking."
+author: "Ravi Kalia"
+date: "2026-12-25"
+order: 5
+series-dir: ../../series/going-bayesian
+categories: [Bayesian, Statistics, Machine Learning, Deep Learning]
+image: "./cover.png"
+tags: [MNIST, Fashion-MNIST, Bayesian neural network, SGHMC, deep ensemble, temperature scaling, calibration, out-of-distribution, PyTorch]
+jupyter: bayes-pays-blog
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+    number-sections: true
+execute:
+  warning: false
+---
+
+![Going Bayesian on Images](./cover.png)
+
+{{< series-nav top >}}
+
+```{python}
+#| label: setup
+#| include: false
+import re
+import textwrap
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from IPython.display import Markdown
+from matplotlib.lines import Line2D
+
+plt.rcParams.update(
+    {
+        "figure.dpi": 140,
+        "savefig.dpi": 140,
+        "figure.facecolor": "white",
+        "axes.facecolor": "white",
+        "font.size": 9,
+        "axes.titlesize": 9,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "xtick.color": "#5F6672",
+        "ytick.color": "#5F6672",
+    }
+)
+INK, MUTED, RULE = "#1F2430", "#5F6672", "#D8DBE2"
+PENALISED, BAYES = "#C8641B", "#0072B2"  # the two sides, in every figure of the series
+
+
+def listing(path, name, label):
+    """The lines a script ran between `# [name]` and the next mark, as a code block."""
+    lines, keep = [], False
+    for line in Path("src", path).read_text().splitlines():
+        mark = re.fullmatch(r"\s*# \[(\w+)\]", line)
+        if mark:
+            keep = mark[1] == name
+        elif keep:
+            lines.append(line)
+    code = textwrap.dedent("\n".join(lines)).strip("\n")
+    return Markdown(f'```{{.python filename="{label}"}}\n{code}\n```')
+
+
+# Written by src/collect.py and src/run_checks.py.
+scores, gaps = pd.read_csv("cache/scores.csv"), pd.read_csv("cache/gaps.csv")
+examples, tuning = pd.read_csv("cache/examples.csv"), pd.read_csv("cache/tuning.csv")
+exact, longer = pd.read_csv("cache/exact.csv"), pd.read_csv("cache/longer.csv")
+timing = pd.read_csv("cache/timing.csv", index_col="what").seconds
+FULL = scores.n.max()
+mean = scores.groupby(["net", "data", "n", "rule"]).mean(numeric_only=True)
+full = mean.loc["conv"].xs(FULL, level="n")
+
+
+def gap(data, rival, score="cost", rule="bayes, scaled", n=FULL, net="conv"):
+    rows = gaps[(gaps.net == net) & (gaps.data == data) & (gaps.n == n) & (gaps.score == score)]
+    return rows[(rows.rival == rival) & (rows.rule == rule)].iloc[0]
+```
+
+Is it worth averaging many plausible networks, the Bayesian way, over the standard way of training one network, or ten? We test this on handwritten digits (MNIST) and photos of clothes (Fashion-MNIST), with three questions:
+
+1. **Mistakes.** How many test images get the wrong label?
+2. **Cost.** What do the decisions cost, when a network may ask a person instead of guessing?
+3. **Strangers.** How often does a picture of the wrong kind get a label, such as a boot shown to a digit reader?
+
+Bayes helps most with strangers. On clothes it also makes fewer mistakes than one network, and costs less than either rival. On digits there is little left to save: one network is already `{python} f"{100 - 100 * full.loc[('digits', 'one'), 'error']:.1f}"`% right. Training takes `{python} f"{timing['bayes'] / timing['one']:.0f}"` times as long as for one network.
+
+```{python}
+#| label: fig-three
+#| fig-cap: "Three pictures, picked by hand, shown to digit readers trained on 60,000 digits. Bars are the chances they give each digit, before any temperature."
+#| fig-alt: "Three columns: a clear 7, a 2 that looks like a 7, and an ankle boot. One network says 7 at 100%, 7 at 99.1% and 3 at 99.8%. Bayes says 7 at 100%, 7 at 56% with some chance of 2 and 8, and 3 at 46% with 44% on 1."
+def sure(p):
+    """A percentage, with a decimal where rounding would claim certainty."""
+    return f"{100 * p:.{int(0.99 <= p < 0.9995)}f}%"
+
+
+names = list(examples.name.unique())
+fig, axes = plt.subplots(3, 3, figsize=(8, 3.6), height_ratios=(1.5, 1, 1), sharex="row", sharey="row")
+for j, name in enumerate(names):
+    rows = examples[examples.name == name].set_index("rule")
+    pixels = np.frombuffer(bytes.fromhex(rows.pixels.iloc[0]), np.uint8).reshape(28, 28)
+    axes[0, j].imshow(pixels, cmap="gray_r")
+    axes[0, j].axis("off")
+    axes[0, j].set_title(name.capitalize(), color=INK, fontweight="bold")
+    for i, (rule, colour, label) in enumerate((("one", PENALISED, "one network"), ("bayes", BAYES, "Bayes")), 1):
+        ax, p = axes[i, j], rows.loc[rule, [f"p{k}" for k in range(10)]].to_numpy(float)
+        ax.bar(range(10), 100 * p, color=colour, width=0.75)
+        ax.annotate(
+            f"{p.argmax()}: {sure(p.max())}", (0.5, 0.84), xycoords="axes fraction", ha="center", color=INK
+        )
+        ax.set_ylim(0, 150)
+        ax.set_yticks([])
+        ax.set_xticks(range(10))
+        ax.tick_params(length=0)
+        ax.spines["left"].set_visible(False)
+        if j == 0:
+            ax.set_ylabel(label, color=colour, fontweight="bold", rotation=0, ha="right", va="center")
+fig.tight_layout(h_pad=0.4)
+plt.show()
+```
+
+The odd digit is a 2, and the last picture is a boot. One network is sure of both wrong answers. Bayes makes the same guesses, but says that they are weak.
+
+## One network or many
+
+Training searches for the weights $w$ with the lowest loss: the misfit to every image $i$, plus weight decay of strength $\lambda$.
+
+$$
+\text{loss}(w) \;=\; -\sum_i \log p(\text{label}_i \mid \text{image}_i, w) \;+\; \frac{\lambda}{2} \sum_j w_j^2
+$$
+
+As in {{< series-link 1 >}}, weight decay is a Gaussian prior, and $e^{-\text{loss}(w)}$ is proportional to the posterior: how plausible network $w$ is, given the images. So training looks for one peak. Bayes averages over the plausible networks, and one extra line of code finds them. Here `slope` is the gradient of the loss, `v` the speed, `rate` the step size and `drag` the friction:
+
+```{python}
+#| echo: false
+listing("images.py", "step", "one step, for training and for Bayes")
+```
+
+- **Without noise**, the weights roll downhill and stop. This is ordinary training.
+- **With noise**, they never settle. They walk from network to network and, given enough steps, visit each in proportion to its plausibility. The walk also takes smaller steps than training, with half the friction, and never slows down. This is [SGHMC](https://arxiv.org/abs/1402.4102).
+
+Bayes averages the chances that the visited networks give. They agree on what the training images taught them. No digit taught them about boots, so there the guesses scatter and the average is unsure.
+
+## From chances to decisions
+
+Suppose a wrong label costs 10 and asking a person costs 1. *Reading* an image means labelling it without asking. If the top chance is $p$, reading costs $10(1 - p)$ on average. So read when $p$ is at least 90%, and ask otherwise.
+
+## Data
+
+Both sets hold 60,000 training and 10,000 test images: 28 by 28 grey pixels, ten classes. We assumed the decisions and their costs.
+
+- **Digits.** [MNIST](https://doi.org/10.1109/5.726791) holds digits written by US census staff and high-school students.
+- **Clothes.** [Fashion-MNIST](https://arxiv.org/abs/1708.07747) holds product photos from Zalando, an online shop, released as a harder replacement. Shirts, coats and pullovers look alike at this size.
+
+Each set also plays the **stranger** for the other: digit readers see clothes, and clothes readers see digits. Reading a stranger is always a mistake.
+
+## Protocol
+
+1. **One network.** Two convolutions and a linear layer, 20,490 weights. Its scores are averages over ten such networks, which share a temperature.
+2. **Vote of ten.** The same ten, from different random starts, with their chances averaged: a [deep ensemble](https://arxiv.org/abs/1612.01474).
+3. **Bayes.** A noisy walk from each of the ten. We save 40 networks along each walk and average all 400.
+4. **Temperature.** One number that divides a rule's scores before they become chances: above 1 softens them, below 1 sharpens them. It is the [standard cure](https://arxiv.org/abs/1706.04599) for overconfidence.
+5. **Tuning.** Each rule picks its $\lambda$ and temperature on a held-out fifth of its training images, then trains on all. To save time, three networks and shorter walks choose the $\lambda$.
+6. **Repeats.** We train on 100, 1,000, 10,000 and 60,000 images: five draws of them at the first two sizes, three at the others. At 60,000 every draw holds all the images, so only the random starts and the held-out fifth change. The 95% intervals allow for the luck of these draws and of the test images, so at 60,000 they leave out the luck of the training set. *Too close to call* means that the interval includes zero.
+
+## Results
+
+The first table answers the three questions. Every rule has its temperature, unless we say otherwise.
+
+```{python}
+#| label: tbl-results
+#| tbl-cap: "All 60,000 training images. Lower is better in every row, and the best is bold. Cost is per 100 test images: asking about them all costs 100. Bayes clearly beats a rule when the 95% interval of the difference excludes zero."
+RULES = {"One network": "one", "Vote of ten": "vote", "Bayes": "bayes"}
+SHOWN = [("digits", "Digits", "clothes"), ("clothes", "Clothes", "digits")]
+MEASURES = [
+    ("error", "Mistakes", "{:.2f}%"),
+    ("cost", "Cost", "{:.1f}"),
+    ("fooled", "Strangers read ({})", "{:.0f}%"),
+]
+
+
+def beaten(data, score):
+    """The rules that Bayes beats by more than the luck of the draw."""
+    names = [k for k, rule in RULES.items() if rule != "bayes" and gap(data, f"{rule}, scaled", score).hi < 0]
+    return "both" if len(names) == 2 else names[0].lower() if names else "neither"
+
+
+rows = []
+for data, title, stranger in SHOWN:
+    for score, measure, form in MEASURES:
+        cells = [form.format(100 * full.loc[(data, f"{rule}, scaled"), score]) for rule in RULES.values()]
+        lead = min(cells, key=lambda c: float(c.strip("%")))
+        cells = [f"**{c}**" if c == lead else c for c in cells]
+        rows.append([title, measure.format(stranger), *cells, beaten(data, score)])
+head = ["Trained on", "Measure", *RULES, "Bayes clearly beats"]
+Markdown(pd.DataFrame(rows, columns=head).to_markdown(index=False, disable_numparse=True))
+```
+
+```{python}
+#| label: fig-sizes
+#| fig-cap: "Every rule with its temperature, and Bayes also without. Top: change in cost against one network, on familiar images. Bottom: strangers read without asking. Lower is better in both."
+#| fig-alt: "Four panels against the number of training images. With its temperature, Bayes costs 5% to 17% less than one network at every size on both sets, though on clothes at 100 images the interval includes zero. Without it, Bayes costs about 15% more on digits at 1,000 and 10,000 images. The vote stays within 3% of one network up to 1,000 images. Below, both blue lines stay far under the orange ones: at 60,000 images Bayes reads 15% and 25% of strangers and one network 32% and 50%."
+sizes = sorted(scores.n.unique())
+fig, axes = plt.subplots(2, 2, figsize=(8, 4.6), sharex=True, sharey="row")
+STYLES = {
+    "one, scaled": dict(color=PENALISED, marker="o", mfc=PENALISED, mec="white", lw=2, ms=7),
+    "vote, scaled": dict(color=PENALISED, marker="s", mfc="white", mec=PENALISED, lw=1.3, ms=5.5, ls=(0, (4, 2))),
+    "bayes": dict(color=BAYES, marker="o", mfc="white", mec=BAYES, lw=1.3, ms=5.5, ls=(0, (1, 1.5))),
+    "bayes, scaled": dict(color=BAYES, marker="o", mfc=BAYES, mec="white", lw=2, ms=7),
+}
+for j, (data, title, _) in enumerate(SHOWN):
+    m = mean.loc[("conv", data)]
+    base = np.array([m.loc[(n, "one, scaled"), "cost"] for n in sizes])
+    band = [gap(data, "one, scaled", n=n) for n in sizes]
+    lo, hi = (100 * np.array([b[k] for b in band]) / base for k in ("lo", "hi"))
+    axes[0, j].fill_between(sizes, lo, hi, color=BAYES, alpha=0.15, lw=0)
+    for rule, style in STYLES.items():
+        cost = np.array([m.loc[(n, rule), "cost"] for n in sizes])
+        axes[0, j].plot(sizes, 100 * (cost / base - 1), **style)
+        axes[1, j].plot(sizes, [100 * m.loc[(n, rule), "fooled"] for n in sizes], **style)
+    axes[0, j].set_title(f"{title.replace('Digits', 'Digit')} readers", color=INK, fontweight="bold")
+    axes[1, j].set_xlabel("training images", color=INK)
+axes[0, 0].set_ylabel("change in cost, %", color=INK)
+axes[1, 0].set_ylabel("strangers read, %", color=INK)
+axes[0, 0].set_xscale("log")
+axes[0, 0].set_xticks(sizes, [f"{n:,}" for n in sizes])
+for ax in axes.flat:
+    ax.minorticks_off()
+    ax.grid(axis="y", color=RULE, lw=0.6)
+    ax.set_axisbelow(True)
+    ax.tick_params(length=0)
+fig.tight_layout(rect=(0, 0, 1, 0.94))
+handles = [
+    Line2D([], [], label=label, **STYLES[rule])
+    for rule, label in (
+        ("one, scaled", "one network"),
+        ("vote, scaled", "vote of ten"),
+        ("bayes, scaled", "Bayes, with 95% interval"),
+        ("bayes", "Bayes, no temperature"),
+    )
+]
+fig.legend(handles=handles, loc="upper center", ncol=4, frameon=False, labelcolor=INK)
+plt.show()
+```
+
+```{python}
+#| label: numbers
+#| include: false
+def value(data, rule, score="cost", n=FULL):
+    return 100 * mean.loc[("conv", data, n, rule), score]
+
+
+def ahead(data, rival, score="cost", n=FULL, rule="bayes, scaled"):
+    """How many points Bayes saves, with its 95% interval, as text."""
+    g = gap(data, rival, score, rule, n)
+    return f"{-100 * g.gap:.1f} (95% interval {-100 * g.hi:.1f} to {-100 * g.lo:.1f})"
+
+
+def best(data, rule, n=FULL):
+    """The cheaper setting of a rule: with its temperature or without."""
+    return min((rule, f"{rule}, scaled"), key=lambda r: value(data, r, n=n))
+
+
+def less(data, rule, n):
+    """Percent saved against one network, each rule at its better setting."""
+    return f"{100 * (1 - value(data, best(data, rule, n), n=n) / value(data, best(data, 'one', n), n=n)):.0f}"
+
+
+pair = exact.pivot(index="data", columns="how", values=["cost", "fooled"])
+off = 100 * (pair.xs("walk", axis=1, level="how") - pair.xs("exact", axis=1, level="how")).abs().max()
+far = longer.pivot(index="data", columns="longer", values=["cost", "fooled"])
+far = 100 * (far.xs(longer.longer.max(), axis=1, level="longer") - far.xs(1, axis=1, level="longer"))
+
+
+def near(data, how):
+    """Strangers read on the first draw of 1,000 images, in percent, before any temperature."""
+    if how == "one":
+        rows = scores[(scores.net == "conv") & (scores.n == 1_000) & (scores.draw == 0)]
+        return 100 * rows[(rows.data == data) & (rows.rule == "one")].fooled.iloc[0]
+    return 100 * pair.loc[data, ("fooled", how)]
+
+
+ONE, VOTE, WARM = "one, scaled", "vote, scaled", "bayes, scaled"
+timid = value("digits", "bayes", n=10_000) / value("digits", ONE, n=10_000) - 1
+
+# The claims in the prose that a re-run could break.
+for data in ("digits", "clothes"):
+    for n in (1_000, 10_000, FULL):
+        for rival in ("one", ONE):  # cheaper than one network at every size from 1,000
+            assert gap(data, rival, n=n).hi < 0
+        for rival in (ONE, VOTE):
+            assert gap(data, rival, "fooled", n=n).hi < 0
+    assert 0.4 < value(data, WARM, "fooled") / value(data, ONE, "fooled") < 0.55
+    for rule in RULES.values():  # a temperature never changes the top class
+        assert value(data, rule, "error") == value(data, f"{rule}, scaled", "error")
+    assert all(best(data, "bayes", n) == WARM for n in (1_000, 10_000, FULL))
+    assert gap(data, best(data, "one", 100), n=100).hi > 0
+    assert 5 < float(less(data, "bayes", 1_000)) < float(less(data, "bayes", FULL))
+    assert gap(data, best(data, "vote", 100), n=100).hi > 0
+    assert -1 < float(less(data, "vote", 1_000)) <= 1
+    assert value(data, "one visit", "error") > value(data, "one", "error")
+    assert gap(data, VOTE, "error").lo < 0 < gap(data, VOTE, "error").hi
+assert gap("clothes", ONE, "error").hi < 0
+assert best("clothes", "vote") == "vote" and gap("clothes", "vote").hi < 0 and gap("clothes", VOTE).hi < 0
+assert all(gap("digits", rival).lo < 0 < gap("digits", rival).hi for rival in ("vote", VOTE))
+assert 0.2 < timing["vote"] / timing["bayes"] < 0.32
+assert gap("digits", ONE, rule="bayes", n=10_000).lo > 0  # without a temperature, Bayes costs more
+assert value("digits", "bayes", n=1_000) > value("digits", ONE, n=1_000) and value("digits", "bayes") < value("digits", ONE)
+sharp = scores[(scores.net == "conv") & (scores.rule == "bayes") & (scores.data == "digits")]
+assert sharp[sharp.n >= 1_000].temperature.max() < 1
+part = (value("clothes", ONE) - value("clothes", "vote")) / (value("clothes", ONE) - value("clothes", WARM))
+assert 0.6 < part < 0.75
+assert off.cost < 2 and (exact.chains == 5).all()
+for _, walk in exact[exact.how == "walk"].iterrows():  # the exact sampler is within the walks' spread
+    assert walk.least < near(walk.data, "exact") / 100 < walk.most
+assert best("digits", "one", 100) == "one" and gap("digits", ONE, n=100).hi < 0  # as the figure shows
+saved = 1 - value("digits", "vote, scaled") / value("digits", ONE), 1 - value("digits", WARM) / value("digits", ONE)
+assert 0.6 < saved[0] / saved[1] < 0.85
+assert far.cost.abs().max() < 1 and far.fooled.max() < -2
+top = examples.set_index(["name", "rule"])[[f"p{k}" for k in range(10)]].T
+assert (top.idxmax() == pd.Series({(n, r): d for n, d in zip(names, ("p7", "p7", "p3")) for r in ("one", "bayes")})).all()
+assert (top.max()[["an odd digit", "not a digit"]].xs("one", level="rule") > 0.99).all()
+assert (top.max()[["an odd digit", "not a digit"]].xs("bayes", level="rule") < 0.6).all()
+assert [round(value(d, r, "error"), 1) for d, r in (("clothes", "one"), ("clothes", "bayes"), ("digits", "one"))] == [10.3, 9.3, 1.4]
+assert all(value(d, "one visit", "error", n) > value(d, "one", "error", n) for d in ("digits", "clothes") for n in (10_000, FULL))
+picked = scores[(scores.n == FULL) & scores.rule.isin(["one", "vote", "bayes"]) & (scores.lam == tuning.lam.min())]
+assert picked.groupby(["net", "data", "rule"]).size().to_dict() == {
+    **{("linear", d, r): 3 for d in ("digits", "clothes") for r in ("one", "vote", "bayes")},
+    ("conv", "clothes", "bayes"): 3,
+    ("conv", "clothes", "vote"): 1,
+}
+held = tuning[tuning.n == FULL].groupby(["net", "data", "lam"])[["one", "vote", "bayes"]].mean()
+for net, data, rule in picked.groupby(["net", "data", "rule"]).size().index:
+    assert held.loc[(net, data, 4), rule] / held.loc[(net, data, 0.25), rule] < 1.01
+softmax = gaps[(gaps.net == "linear") & (gaps.score == "cost")]
+for rule, rival in (("bayes", "one"), (WARM, ONE)):
+    assert (softmax[(softmax.rule == rule) & (softmax.rival == rival)].hi > 0).all()
+```
+
+- **Strangers: Bayes is hardest to fool.** It reads about half as many as one network does. The ten networks in the vote differ only in where they started and the order of their images. The noise also moves the weights that the training images do not pin down.
+- **Clothes: lower cost.** Bayes makes fewer mistakes than one network, but against the vote that is too close to call. Against one network, cost per 100 images falls by `{python} ahead('clothes', ONE)`. Against the vote at its better setting, without a temperature, Bayes still saves `{python} ahead('clothes', 'vote')`.
+- **Digits: few points left to win.** Bayes saves `{python} ahead('digits', ONE)`. That is `{python} f"{100 * saved[1]:.0f}"`%, but of a small bill. Against the vote it is too close to call.
+- **With 1,000 images, Bayes gains and the vote does not.** Bayes costs `{python} less('digits', 'bayes', 1_000)`% less than one network on digits and `{python} less('clothes', 'bayes', 1_000)`% less on clothes, each at its better setting. The vote saves at most 1%. With 100, no such saving is clear: the one in the figure, on digits, comes from a temperature that hurts one network.
+- **On 1,000 or 10,000 digits, Bayes needs its temperature.** Without it, readers trained on 10,000 ask about `{python} f"{value('digits', 'bayes', 'asked', 10_000):.0f}"`% of digits, against `{python} f"{value('digits', ONE, 'asked', 10_000):.0f}"`% for one network, and cost `{python} f"{100 * timid:.0f}"`% more. Single visited networks are worse than trained ones, and they water down the good answers. The temperature sharpens these again. At 60,000 it is optional: it lowers the cost further, but lets in more strangers.
+
+```{python}
+#| label: tbl-temperature
+#| tbl-cap: "What a temperature changes with 60,000 training images: without it → with it. Mistakes stay the same."
+rows = [
+    [title, measure.format(stranger)]
+    + [
+        " → ".join(form.format(100 * full.loc[(data, r), score]) for r in (rule, f"{rule}, scaled"))
+        for rule in RULES.values()
+    ]
+    for data, title, stranger in SHOWN
+    for score, measure, form in MEASURES[1:]
+]
+Markdown(pd.DataFrame(rows, columns=head[:-1]).to_markdown(index=False, disable_numparse=True))
+```
+
+## When it pays
+
+| Rule | Time to train on 60,000 images | Against one network | Time to label 10,000 images |
+|:--|--:|--:|--:|
+| One network | `{python} f"{timing['one']:.0f}"` s | 1× | `{python} f"{timing['one, 10,000 forecasts']:.2f}"` s |
+| Vote of ten | `{python} f"{timing['vote']:.0f}"` s | `{python} f"{timing['vote'] / timing['one']:.0f}"`× | `{python} f"{timing['vote, 10,000 forecasts']:.1f}"` s |
+| Bayes | `{python} f"{timing['bayes']:.0f}"` s | `{python} f"{timing['bayes'] / timing['one']:.0f}"`× | `{python} f"{timing['bayes, 10,000 forecasts']:.0f}"` s |
+
+: Seconds on the GPU of an Apple M1 Pro, for one $\lambda$ {#tbl-time}
+
+- **Strangers may turn up: yes.** This is the largest gain, and a temperature alone does not deliver it.
+- **Classes overlap: yes**, if the extra minutes are cheap. With all 60,000 clothes, a vote of ten gets about two thirds of the saving for a quarter of the training time.
+- **Clean classes and no strangers: rarely.** With 60,000 digits Bayes saves about one point per 100 images, and the vote gets most of that.
+- **No hidden layers: not for cost.** In softmax regression, with four networks instead of ten, Bayes never clearly beat one trained model, as with {{< series-link 1 >}}'s linear models.
+
+## Constraints
+
+- **One small network.** Larger ones make fewer mistakes.
+- **Two kinds of stranger.** On blurred or noisy versions of familiar images, Bayes [can do worse](https://arxiv.org/abs/2106.11905) than one network.
+- **The walk is approximate.** On 1,000 images, an exact sampler read `{python} f"{near('digits', 'exact'):.1f}"`% and `{python} f"{near('clothes', 'exact'):.1f}"`% of strangers, against `{python} f"{near('digits', 'walk'):.1f}"`% and `{python} f"{near('clothes', 'walk'):.1f}"`% for as many of our walks and `{python} f"{near('digits', 'one'):.0f}"`% and `{python} f"{near('clothes', 'one'):.0f}"`% for one network. With 60,000, our walks are too short to visit every plausible network. Walks `{python} f"{longer.longer.max()}"` times as long, tried once per set, read `{python} f"{-far.fooled.max():.0f}"` to `{python} f"{-far.fooled.min():.0f}"` points fewer strangers. Costs moved by at most `{python} f"{np.ceil(10 * max(off.cost, far.cost.abs().max())) / 10:.1f}"` points in either check. Neither used a temperature.
+- **Some $\lambda$ sit at the edge.** With 60,000 images, every softmax regression, Bayes on clothes and one vote on clothes picked the smallest on offer, 0.25. So did a few runs on 100 images. At 60,000, held-out scores rose by less than 1% from there up to 4.
+
+```{python}
+#| label: cover
+#| include: false
+boot = examples[examples.name == "not a digit"].set_index("rule")
+with plt.rc_context({"font.size": 24}):
+    fig, (left, right) = plt.subplots(1, 2, figsize=(12, 6.3), width_ratios=(1, 1.45))
+    left.imshow(np.frombuffer(bytes.fromhex(boot.pixels.iloc[0]), np.uint8).reshape(28, 28), cmap="gray_r")
+    left.axis("off")
+    left.set_title("Which digit is this?", color=INK, fontweight="bold", fontsize=27)
+    for y, rule, colour, label in ((1, "one", PENALISED, "One network"), (0, "bayes", BAYES, "Bayes")):
+        p = boot.loc[rule, "p3"]
+        right.barh(y, 100, color=RULE, height=0.42)
+        right.barh(y, 100 * p, color=colour, height=0.42)
+        right.text(0, y + 0.29, f"{label}: a 3, {sure(p)} sure", color=INK, fontsize=25, fontweight="bold")
+    right.set_xlim(0, 100)
+    right.set_ylim(-0.5, 1.6)
+    right.axis("off")
+    fig.tight_layout()
+    fig.savefig("cover.png", dpi=100)
+plt.close(fig)
+```
+
+{{< series-nav bottom >}}
+
+Train. Then. Wander. Average. Plausible. Networks. Strangers. Deserve. Doubt.
+
+## References
+
+- Chen, T., Fox, E. B., and Guestrin, C. (2014). [Stochastic gradient Hamiltonian Monte Carlo](https://arxiv.org/abs/1402.4102). *ICML*. The noisy walk.
+- Guo, C., Pleiss, G., Sun, Y., and Weinberger, K. Q. (2017). [On calibration of modern neural networks](https://arxiv.org/abs/1706.04599). *ICML*. Temperature scaling.
+- Izmailov, P., Nicholson, P., Lotfi, S., and Wilson, A. G. (2021). [Dangers of Bayesian model averaging under covariate shift](https://arxiv.org/abs/2106.11905). *NeurIPS*.
+- Izmailov, P., Vikram, S., Hoffman, M. D., and Wilson, A. G. (2021). [What are Bayesian neural network posteriors really like?](https://arxiv.org/abs/2104.14421) *ICML*. The same question on larger networks.
+- Lakshminarayanan, B., Pritzel, A., and Blundell, C. (2017). [Simple and scalable predictive uncertainty estimation using deep ensembles](https://arxiv.org/abs/1612.01474). *NeurIPS*. The vote.
+- LeCun, Y., Bottou, L., Bengio, Y., and Haffner, P. (1998). [Gradient-based learning applied to document recognition](https://doi.org/10.1109/5.726791). *Proceedings of the IEEE* 86(11), 2278–2324. The MNIST digits.
+- Xiao, H., Rasul, K., and Vollgraf, R. (2017). [Fashion-MNIST: a novel image dataset for benchmarking machine learning algorithms](https://arxiv.org/abs/1708.07747). MIT licence.
+- [Code and tests for this post](https://github.com/project-delphi/ml-blog/tree/main/posts/going-bayesian-on-images).
