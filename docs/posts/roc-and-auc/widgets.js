@@ -108,8 +108,11 @@ WK.mount("widget-threshold", function (root, WK) {
     layer.appendChild(text((L.x0 + L.x1) / 2, L.y1 + 36, "score"));
     layer.appendChild(WK.h("line", { x1: xs(tc), x2: xs(tc), y1: L.y0 - 6, y2: L.y1, stroke: "ink", "stroke-width": 2 }));
     layer.appendChild(text(xs(tc), L.y0 - 10, "threshold", { fill: "ink" }));
-    layer.appendChild(text(L.x0 + 4, L.y0 + 14, "negatives", { fill: "c2", "text-anchor": "start", "font-weight": 600 }));
-    layer.appendChild(text(L.x1 - 4, L.y0 + 14, "positives", { fill: "c1", "text-anchor": "end", "font-weight": 600 }));
+    // each name sits on its own curve's side, which swaps when the separation is negative
+    var left = { x: L.x0 + 4, anchor: "start" }, right = { x: L.x1 - 4, anchor: "end" };
+    var negAt = d < 0 ? right : left, posAt = d < 0 ? left : right;
+    layer.appendChild(text(negAt.x, L.y0 + 14, "negatives", { fill: "c2", "text-anchor": negAt.anchor, "font-weight": 600 }));
+    layer.appendChild(text(posAt.x, L.y0 + 14, "positives", { fill: "c1", "text-anchor": posAt.anchor, "font-weight": 600 }));
     layer.appendChild(text(L.x1 - 4, L.y0 + 30, "shaded: flagged", { "text-anchor": "end" }));
 
     // ---- right: the ROC curve, the chance diagonal, and the current point

@@ -587,9 +587,9 @@ William Wolberg and Olvi Mangasarian (1993) wanted to make the reading of fine-n
 aspirates, a few cells drawn from a breast lump through a thin needle, less dependent on one
 pathologist's judgement. They digitised an image of every sample and measured ten properties
 of the cell nuclei, such as radius, texture (the spread of grey levels) and concavity (how
-deep the dents in the outline are), each as a mean, a standard error and a "worst" value (the largest over the cell nuclei in
-the image): 30
-numbers per sample, plus its diagnosis.[^wdbc]
+deep the dents in the outline are), each as a mean, a standard error and a "worst" value (the
+mean of the three largest over the cell nuclei in the image): 30 numbers per sample, plus its
+diagnosis.[^wdbc]
 
 [^wdbc]: The data are on the UCI Machine Learning Repository under a CC BY 4.0 licence
     (<https://doi.org/10.24432/C5DW2B>) and ship with scikit-learn as `load_breast_cancer`.
@@ -656,22 +656,23 @@ def wtxt(k):
 #| label: fig-wdbc
 #| fig-cap: "ROC curves of three logistic regressions on the WDBC test sets. Thin lines: 200 random 70/30 splits; thick line: the median true positive rate at each false positive rate. Legend: median test-set AUC, with the 5th and 95th percentiles over the 200 splits."
 #| fig-alt: "One square ROC panel with a dashed diagonal. A brown bundle of thin curves for mean texture only bows modestly above the diagonal; a green bundle for mean radius only rises much higher; a blue bundle for all 30 features hugs the top-left corner. Each bundle has a thick median curve and a text label, and each bundle is widest, up and down, near the left edge where its curves climb steeply."
-fig, ax = plt.subplots(figsize=(5.2, 5.0))
+fig, ax = plt.subplots(figsize=(5.9, 6.0))
 roc_axes(ax)
+ax.set_ylim(-0.01, 1.075)  # room above the best curve for its label
 for k in MODELS:
-    for tr in tpr_runs[k]:
-        ax.plot(grid, tr, color=MCOL[k], lw=0.5, alpha=0.06)
+    for tr in tpr_runs[k]:  # np.r_ puts back the start, (0, 0), before the first climb
+        ax.plot(np.r_[0, grid], np.r_[0, tr], color=MCOL[k], lw=0.5, alpha=0.06)
     ax.plot(
-        grid,
-        np.median(tpr_runs[k], axis=0),
+        np.r_[0, grid],
+        np.r_[0, np.median(tpr_runs[k], axis=0)],
         color=MCOL[k],
         lw=2.2,
         label=f"{k}: AUC {wd[k]['med']:.3f} ({wd[k]['lo']:.3f}–{wd[k]['hi']:.3f})",
     )
 # direct labels beside each bundle, on a light card so the faint curves do not hide them
 for txt, (x, y) in {
-    "all 30 features": (0.03, 0.915),
-    "mean radius\nonly": (0.045, 0.64),
+    "all 30 features": (0.03, 1.038),
+    "mean radius\nonly": (0.045, 0.69),
     "mean texture\nonly": (0.33, 0.58),
 }.items():
     ax.text(x, y, txt, fontsize=8, color=INK, va="center", zorder=6,
@@ -1241,7 +1242,7 @@ wp = {
 
 ```{python}
 #| label: fig-cross
-#| fig-cap: "Left: two bell-curve models with the same AUC. Model B's positive scores are twice as spread out as its negatives'. The band marks false positive rates up to 0.1, where B is better. Right: the raw WDBC measurements mean radius and mean concavity on all 569 samples, shown for false positive rates up to 0.3. Their AUCs agree to three decimals; the radius curve is higher at the strictest thresholds, a gap too small for 569 samples to confirm (see the section on error bars). In both panels green marks the curve that wins at strict thresholds and pink the one that wins at lenient ones."
+#| fig-cap: "Left: two bell-curve models with the same AUC. Model B's positive scores are twice as spread out as its negatives'. The band marks false positive rates up to 0.1, where B is better. Right: the raw WDBC measurements mean radius and mean concavity on all 569 samples, shown for false positive rates up to 0.3. Their AUCs agree to three decimals; the radius curve is higher at the strictest thresholds, a gap the section on error bars puts to the test. In both panels green marks the curve that wins at strict thresholds and pink the one that wins at lenient ones."
 #| fig-alt: "Two panels. In the left panel a pink curve, model A, and a green curve, model B, start at the origin; B rises faster near the left edge, the two cross at a false positive rate of about 0.26, and A is higher after that; a grey band covers false positive rates from 0 to 0.1. The right panel shows false positive rates from 0 to 0.3 and the full range of true positive rates, with a green staircase for mean radius reaching about 0.58 at a false positive rate of 0.01 while the pink staircase for mean concavity is still near 0.16; the two cross before 0.1, and the pink one runs slightly higher afterwards."
 fig, (a0, a1) = plt.subplots(1, 2, figsize=(9.6, 4.6))
 roc_axes(a0, "Bell-curve models with equal AUC")
@@ -1290,8 +1291,8 @@ concavity `{python} f"{wp['mean concavity']['t01']:.1%}"`. Allowing 20%, the ord
 Their partial AUCs over FPR from 0 to 0.1 are `{python} f"{wp['mean radius']['p10']:.4f}"` and
 `{python} f"{wp['mean concavity']['p10']:.4f}"`. Unlike the bell-curve pair, though, this is a
 sample, and a small one at the strict end: at 1% we are counting at most three benign
-samples. @sec-uncertainty shows that 569 samples are too few to confirm the gap, so read the
-panel as the pattern to look for, not as proof that radius is better there.
+samples. @sec-uncertainty puts an error bar on the gap, and the verdict turns on how far the
+strict range reaches.
 
 So decide the range of false positive rates, or the cost ratio, before comparing curves, and
 compare them there. David Hand (2009) makes the case against comparing classifiers by total
@@ -1345,14 +1346,16 @@ se_hm = np.sqrt((auc_r * (1 - auc_r) + (Pb - 1) * (Q1 - auc_r**2) + (Nb - 1) * (
 # 2,000 resamples, positives and negatives drawn separately so the class counts stay fixed
 rng = np.random.default_rng(20261202)
 pos_i, neg_i = np.flatnonzero(yb == 1), np.flatnonzero(yb == 0)
-boot_r, boot_diff, boot_pdiff = [], [], []
+boot_r, boot_diff = [], []
+boot_pdiff = {0.05: [], 0.1: []}  # partial AUC, over FPR from 0 to each limit
 for _ in range(2000):
     idx = np.r_[rng.choice(pos_i, pos_i.size), rng.choice(neg_i, neg_i.size)]
     yy = yb[idx]
     ar, ac = roc_auc_score(yy, r_all[idx]), roc_auc_score(yy, c_all[idx])
     boot_r.append(ar)
     boot_diff.append(ar - ac)
-    boot_pdiff.append(partial_auc(yy, r_all[idx], 0.1) - partial_auc(yy, c_all[idx], 0.1))
+    for m in boot_pdiff:
+        boot_pdiff[m].append(partial_auc(yy, r_all[idx], m) - partial_auc(yy, c_all[idx], m))
 b_lo, b_hi = np.percentile(boot_r, [2.5, 97.5])
 
 
@@ -1376,17 +1379,30 @@ se_unpaired = float(np.sqrt(cov_rc[0, 0] + cov_rc[1, 1]))
 corr_rc = float(cov_rc[0, 1] / np.sqrt(cov_rc[0, 0] * cov_rc[1, 1]))
 p_d = 2 * stats.norm.sf(abs(d_auc / se_d))
 bd_lo, bd_hi = np.percentile(boot_diff, [2.5, 97.5])
-p_obs = wp["mean radius"]["p10"] - wp["mean concavity"]["p10"]
-bp_lo, bp_hi = np.percentile(boot_pdiff, [2.5, 97.5])
+p_obs = {m: partial_auc(yb, r_all, m) - partial_auc(yb, c_all, m) for m in boot_pdiff}
+p_ci = {m: np.percentile(v, [2.5, 97.5]) for m, v in boot_pdiff.items()}
+assert p_ci[0.05][0] > 0 > p_ci[0.1][0]  # the narrow range leaves out 0, the wide one does not
+at = np.linspace(0, 0.1, 10001)
+(fpr_r, tpr_r, _), (fpr_c, tpr_c, _) = roc_curve(yb, r_all), roc_curve(yb, c_all)
+meet = at[np.argmax(np.interp(at, fpr_c, tpr_c) >= np.interp(at, fpr_r, tpr_r))]  # concavity catches up
+
+
+def gap(x):
+    return f"{x:.4f}".replace("-", "−")
 ```
 
 Comparing two models on the same patients needs a **paired** test, because their errors
 partly move together: a sample full of hard cases pulls both AUCs down at once (the box below
-shows how the test accounts for that). For radius against concavity, the gap at strict
-thresholds is within noise at $n$ = 569. Its partial-AUC difference over FPR from 0 to 0.1 is
-`{python} f"{p_obs:.4f}"` in radius's favour, but the paired bootstrap 95% interval runs from
-`{python} f"{bp_lo:.4f}"` to `{python} f"{bp_hi:.4f}"`, which includes 0. A difference seen in a
-sample needs its error bar before anyone acts on it.
+shows how the test accounts for that). For radius against concavity at strict thresholds, the
+verdict depends on the range. Over FPR from 0 to 0.05, radius leads by
+`{python} gap(p_obs[0.05])` in partial AUC, and the paired bootstrap 95% interval,
+`{python} gap(p_ci[0.05][0])` to `{python} gap(p_ci[0.05][1])`, leaves out 0. Over 0 to 0.1 it
+leads by `{python} gap(p_obs[0.1])`, and the interval, `{python} gap(p_ci[0.1][0])` to
+`{python} gap(p_ci[0.1][1])`, includes 0. Concavity catches up near FPR
+`{python} f"{meet:.2f}"`, so the wider range adds noise and no more lead.
+
+Trying ranges until one leaves out 0 can crown a winner in pure noise. Choose the range first,
+from the false alarms you can afford, and then put the error bar on it.
 
 ::: {.callout-note collapse="true"}
 ## How DeLong's interval and the paired test are computed
