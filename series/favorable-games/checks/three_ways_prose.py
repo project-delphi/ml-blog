@@ -360,7 +360,7 @@ lows = [
 ]
 say("normal approximation at most 13% low", max(lows) * 100, 13, 0.5)
 say("normal approximation at least 9% low", min(lows) * 100, 9, 0.5)
-appears("It ran between 9% and 13% low at all three lengths")
+appears("low at all three lengths")
 say(
     "plan: (1.645 sigma / mu)^2 rounds up to 264",
     math.ceil((1.645 * sigma / mu) ** 2),
@@ -379,7 +379,155 @@ say(
 appears(
     "first drops to 5% at 254 tosses, but it climbs back above 5% at some lengths up to 280"
 )
-appears("two kinds of bet need $(n/2 + 1)^2$ pairs")
+appears("It computes $(n/2 + 1)^2$ pairs")
+
+# accuracy: the hand-typed numbers and claims
+holds(
+    "the exact count's rounding is far below the quoted digits",
+    abs(binom.cdf(275, n, p) - behind) < 1e-12,
+)
+say("n eta = 0.05 for the two bets in turn", 500 * 1e-4, 0.05, 1e-12)
+appears("where $n\\eta = 0.05$")
+appears("a grid of spacing $\\eta$, here 0.0001")
+sd_count = math.sqrt(100_000 * behind * (1 - behind))
+within = binom.cdf(
+    math.floor(100_000 * behind + 2 * sd_count), 100_000, behind
+) - binom.cdf(math.ceil(100_000 * behind - 2 * sd_count) - 1, 100_000, behind)
+say("about 95% of simulations within two standard errors", within, 0.95, 0.01)
+appears("about 95% of simulations land within two standard errors")
+holds("DKW at 95% confidence is the log 40 of the code", abs(2 / 40 - 0.05) < 1e-12)
+
+
+def grid_end(spacing, rounding):
+    dist, lowest = np.array([1.0]), 0
+    for k in range(500):
+        p_, h_, t_ = kinds[k % 2]
+        up, down = int(rounding(h_ / spacing)), int(rounding(t_ / spacing))
+        new = np.zeros(len(dist) + up - down)
+        new[: len(dist)] += (1 - p_) * dist
+        new[up - down :] += p_ * dist
+        dist, lowest = new, lowest + down
+    return dist[lowest + np.arange(len(dist)) < 0].sum(), len(dist)
+
+
+coarse = [grid_end(1e-3, r) for r in (np.ceil, np.floor)]
+fine = [grid_end(5e-4, r) for r in (np.ceil, np.floor)]
+say(
+    "halving eta doubles the grid's points",
+    fine[0][1] / coarse[0][1],
+    2,
+    0.01,
+)
+
+
+def pair_bracket(eta):
+    """The two-bet bracket's width, from every pair's rounded log fortune: instant at any eta."""
+    c_, ends = np.arange(251), []
+    for way in (np.floor, np.ceil):
+        s = [int(way(x / eta)) for x in (*kinds[0][1:], *kinds[1][1:])]
+        total = (c_ * s[0] + (250 - c_) * s[1])[:, None] + (
+            c_ * s[2] + (250 - c_) * s[3]
+        )[None, :]
+        ends.append(chance_pair[total < 0].sum())
+    return ends[0] - ends[1]
+
+
+def many_bets_bracket(eta, seed):
+    """The bracket's width for 500 bets, no two alike, counted on the grid."""
+    r_ = np.random.default_rng(seed)
+    p_ = r_.uniform(0.35, 0.65, 500)
+    o_ = (1 + r_.uniform(0.05, 0.25, 500)) / p_
+    f_ = (p_ * o_ - 1) / (o_ - 1)
+    ends = []
+    for way in (np.floor, np.ceil):
+        dist, lowest = np.array([1.0]), 0
+        for a, h_, t_ in zip(
+            p_, np.log(1 + (o_ - 1) * f_), np.log(1 - f_), strict=True
+        ):
+            up, down = int(way(h_ / eta)), int(way(t_ / eta))
+            new = np.zeros(len(dist) + up - down)
+            new[: len(dist)] += (1 - a) * dist
+            new[up - down :] += a * dist
+            dist, lowest = new, lowest + down
+        ends.append(dist[lowest + np.arange(len(dist)) < 0].sum())
+    return ends[0] - ends[1]
+
+
+for seed in (1, 2, 3):
+    say(
+        f"many different bets (set {seed}): halving eta halves the bracket",
+        many_bets_bracket(8e-4, seed) / many_bets_bracket(1.6e-3, seed),
+        0.5,
+        0.005,
+    )
+band = chance_pair[np.abs(log_pair) < 0.05].sum()
+holds(
+    f"the bracket's width {bracket[1] - bracket[0]:.4f} is within its bound {band:.4f}",
+    bracket[1] - bracket[0] <= band,
+)
+small = 0.013
+holds(
+    "a chance ten times smaller takes about ten times the gamblers",
+    abs(((1 - small / 10) / (small / 10)) / ((1 - small) / small) - 10) < 0.2,
+)
+appears("Four times the gamblers halve it")
+appears("With many different bets, halving $\\eta$ halves the bracket.")
+halvings = [
+    pair_bracket(e / 2) / pair_bracket(e) for e in np.geomspace(2e-5, 1e-3, 200)
+]
+holds(
+    f"two kinds of bet: halving eta leaves {min(halvings):.2f} to {max(halvings):.2f} of the bracket, so it is uneven",
+    min(halvings) < 0.3 and max(halvings) > 0.8,
+)
+appears("the bracket narrows in uneven steps")
+miss_1000 = abs(norm.cdf(-math.sqrt(1000) * mu / sigma) - behind_after(1000))
+runs_ = np.arange(100_001)
+say(
+    "the simulation is the closer in 55% of runs at 1,000 tosses",
+    binom.pmf(runs_, 100_000, behind_after(1000))[
+        np.abs(runs_ / 100_000 - behind_after(1000)) < miss_1000
+    ].sum(),
+    0.55,
+    0.005,
+)
+appears("a single simulation is still the closer of the two in")
+say("terms with two kinds of bet after 500 tosses", 500 / 2 + 1, 251, 0)
+say("terms with four kinds, in millions", (500 / 4 + 1) ** 3 / 1e6, 2, 0.05)
+say("terms with five kinds, in millions", (500 / 5 + 1) ** 4 / 1e6, 100, 5)
+appears(
+    "251 terms with two kinds of bet, about 2 million with four and about 100 million with five"
+)
+
+
+def jumps_share(length):
+    """The share of the normal approximation's miss that a half-step correction removes."""
+    edge = -length * ln(1 - f) / step  # ending behind means fewer heads than this
+    sd = math.sqrt(length * p * q)
+    plain = norm.cdf((edge - length * p) / sd)
+    half_step = norm.cdf((math.ceil(edge) - 0.5 - length * p) / sd)
+    return (half_step - plain) / (behind_after(length) - plain)
+
+
+holds(
+    f"at 100 tosses almost all of the miss is the jumps ({jumps_share(100):.2f})",
+    abs(jumps_share(100) - 1) < 0.1,
+)
+say("at 1,000 tosses the jumps explain about a third", jumps_share(1000), 1 / 3, 0.05)
+appears("the jumps explain only about a third")
+appears("about one gambler in")
+holds(
+    "the simulation's standard error is below the normal approximation's error at 100 and 500 tosses, not at 1,000",
+    all(
+        math.sqrt(behind_after(m_) * (1 - behind_after(m_)) / 100_000)
+        < abs(norm.cdf(-math.sqrt(m_) * mu / sigma) - behind_after(m_))
+        for m_ in (100, 500)
+    )
+    and math.sqrt(behind_after(1000) * (1 - behind_after(1000)) / 100_000)
+    > abs(norm.cdf(-math.sqrt(1000) * mu / sigma) - behind_after(1000)),
+)
+appears(
+    "the standard error of 100,000 gamblers is larger than the normal approximation's error"
+)
 holds(
     "the bound passes the chance itself between 100 and 500 tosses",
     0.4748 * rho / 10 < behind_after(100)
