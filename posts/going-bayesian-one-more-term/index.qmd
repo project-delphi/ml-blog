@@ -4,7 +4,6 @@ subtitle: "An offset for each concrete mix, in brms and in Stan"
 description: "Tests of one concrete mix miss in the same direction. One more term, an offset per mix, cut the cost of promising strengths by 30%. A ridge with the same term did as well, but only the posterior noticed when it met a mix it had never seen."
 author: "Ravi Kalia"
 date: "2026-12-25"
-order: 3
 series-dir: ../../series/going-bayesian
 categories: [Bayesian, Statistics, Machine Learning]
 image: "./cover.png"
@@ -25,7 +24,7 @@ execute:
 
 {{< series-nav top >}}
 
-This post adds one term to {{< series-link 1 >}}'s concrete model, an offset for each mix, and measures what it buys.
+This post adds one term to {{< series-link 3 >}}'s concrete model, an offset for each mix, and measures what it buys.
 
 ```{python}
 #| label: setup
@@ -81,10 +80,10 @@ def listing(path, name, label=None):
 cells = pd.read_csv("cache/cells.csv")
 seconds = pd.read_csv("cache/timing.csv").set_index("model").seconds
 bands, tests = pd.read_csv("cache/bands.csv"), pd.read_csv("cache/tests.csv")
-new = cells[cells.task == "new"].groupby("model").mean(numeric_only=True)  # Part 1's splits
+new = cells[cells.task == "new"].groupby("model").mean(numeric_only=True)  # Part 3's splits
 ```
 
-{{< series-link 1 >}}'s Bayesian ridge was too sure of itself on concrete: its 90% ranges caught only `{python} f"{100 * new.cover['brms, pooled']:.0f}"`% of the held-out tests. It took every test as separate evidence. But a mix that is stronger than its recipe suggests at 7 days will probably be stronger at 28 too.
+{{< series-link 3 >}}'s Bayesian ridge was too sure of itself on concrete: its 90% ranges caught only `{python} f"{100 * new.cover['brms, pooled']:.0f}"`% of the held-out tests. It took every test as separate evidence. But a mix that is stronger than its recipe suggests at 7 days will probably be stronger at 28 too.
 
 ## The missing term
 
@@ -131,7 +130,7 @@ plt.show()
 In `{python} one_side` of these `{python} len(often)` mixes, every miss is on the same side of zero. Unrelated misses would manage about `{python} f"{by_luck:.0f}"`. So give each mix an offset:
 
 $$
-\text{strength}_i \;=\; \underbrace{f(\text{recipe}_i, \text{age}_i)}_{\text{Part 1's model}} \;+\; \underbrace{u_{m}}_{\text{offset of its mix } m} \;+\; \text{noise}_i
+\text{strength}_i \;=\; \underbrace{f(\text{recipe}_i, \text{age}_i)}_{\text{Part 3's model}} \;+\; \underbrace{u_{m}}_{\text{offset of its mix } m} \;+\; \text{noise}_i
 $$
 
 - **The offsets** $u_m$ have a Gaussian prior around 0 with spread $\tau$: how much mixes differ once the recipe is known.
@@ -139,7 +138,7 @@ $$
 
 ## A penalty that sets itself
 
-By {{< series-link 1 >}}'s rule, a Gaussian prior is an L2 penalty, here of strength $\sigma^2 / \tau^2$ on the offsets. Nobody has to tune it: $\sigma$ and $\tau$ are learned with everything else.
+By {{< series-link 3 >}}'s rule, a Gaussian prior is an L2 penalty, here of strength $\sigma^2 / \tau^2$ on the offsets. Nobody has to tune it: $\sigma$ and $\tau$ are learned with everything else.
 
 ```{python}
 #| label: strengths
@@ -170,14 +169,14 @@ listing("mixes.R", "lmer", "R: lme4")
 listing("mixes.py", "stan", "Python: PyStan")
 ```
 
-- **brms** needs one more term. `(1 | mix)` reads "an intercept for each mix". The prior is {{< series-link 2 >}}'s, with the penalty `lambda` that ridge tuned.
+- **brms** needs one more term. `(1 | mix)` reads "an intercept for each mix". The prior is {{< series-link 4 >}}'s, with the penalty `lambda` that ridge tuned.
 - **PyStan** needs `u` and `tau`, a prior for `u`, and `u[mix]` in the last line. Its error and cost stay within `{python} f"{np.ceil(10 * language) / 10:.1f}"`% of brms's.
 - **lme4** shares the notation, but puts no penalty on the recipe's coefficients. It finds one best answer, with no posterior to draw ranges from.
 
 ## Protocol
 
 1. **Splits.** Hold out a random fifth of the tests, for five folds, repeated five times. Most belong to **known** mixes, with other tests in training. About a quarter belong to **new** mixes, with none.
-2. **Rival.** Ridge with an extra column per mix. The columns get their own penalty, and cross-validation tunes both. Its ranges are conformal (CV+), as in {{< series-link 1 >}}.
+2. **Rival.** Ridge with an extra column per mix. The columns get their own penalty, and cross-validation tunes both. Its ranges are conformal (CV+), as in {{< series-link 3 >}}.
 3. **Decision.** Promise a strength. An MPa promised but missing costs 10, and an MPa left unclaimed costs 1.
 
 ## Results
@@ -246,7 +245,7 @@ assert (cells.divergent.dropna() == 0).all()
 - **The term pays on known mixes.** Against ridge, error falls `{python} f"{-term['score'][0]:.0f}"`% and decision cost `{python} f"{-term['cost10'][0]:.0f}"`% (95% interval `{python} span(-term['cost10'][[0, 2, 1]])`%). The lab promises `{python} f"{bolder:.1f}"` MPa more per test and breaks no more promises: `{python} f"{100 * known.breach['brms, mix']:.0f}"`%, against `{python} f"{100 * known.breach['ridge']:.0f}"`%.
 - **Bayes is not the reason.** The rival ties on both, and lme4 ties on error.
 - **The posterior notices a new mix.** Its range widens from `{python} f"{known.width['brms, mix']:.0f}"` to `{python} f"{unseen.width['brms, mix']:.0f}"` MPa, and catches `{python} f"{100 * unseen.cover['brms, mix']:.0f}"`%. The rival gives every mix one width. It catches `{python} f"{100 * known.cover['ridge, mix columns']:.0f}"`% on known mixes and `{python} f"{100 * unseen.cover['ridge, mix columns']:.0f}"`% on new ones. A second set of bounds, measured on whole mixes left out, lifts that to `{python} f"{100 * unseen.cover['ridge, bounds from new mixes']:.0f}"`%.
-- **On new mixes only the range improves.** Error and cost tie with plain ridge. On {{< series-link 1 >}}'s splits, where every mix is new, the term lifts the Bayesian ridge's coverage from `{python} f"{100 * new.cover['brms, pooled']:.0f}"`% to `{python} f"{100 * new.cover['brms, mix']:.0f}"`%, level with conformal's `{python} f"{100 * new.cover['ridge']:.0f}"`%.
+- **On new mixes only the range improves.** Error and cost tie with plain ridge. On {{< series-link 3 >}}'s splits, where every mix is new, the term lifts the Bayesian ridge's coverage from `{python} f"{100 * new.cover['brms, pooled']:.0f}"`% to `{python} f"{100 * new.cover['brms, mix']:.0f}"`%, level with conformal's `{python} f"{100 * new.cover['ridge']:.0f}"`%.
 
 ```{python}
 #| label: fig-mixes
@@ -317,7 +316,7 @@ A model is fitted once and its savings return with every promise, so the term is
 - **One dataset.** Patients in hospitals or sales in shops have the same shape, but the gain depends on how $\tau$ compares with $\sigma$.
 - **The offset only shifts a curve.** `(1 + age | mix)` would also let mixes harden at their own pace.
 - **Known means tested at other ages**, earlier or later, and for 2% of held-out tests at the same age too. Forecasting from early tests alone is a harder question, not asked here.
-- **Sampling.** R-hat ({{< series-link 2 >}}) reaches at most `{python} f"{cells.rhat.max():.2f}"` in these fits, where 1.00 is ideal.
+- **Sampling.** R-hat ({{< series-link 4 >}}) reaches at most `{python} f"{cells.rhat.max():.2f}"` in these fits, where 1.00 is ideal.
 - **Assumed costs.** At 3-to-1 and 30-to-1 the term still saves `{python} f"{-term['cost3'][0]:.0f}"`% and `{python} f"{-term['cost30'][0]:.0f}"`%.
 
 ```{python}
@@ -345,4 +344,4 @@ Misses. Cluster. Name. Clusters. Offsets. Learn. Penalties. Themselves. Ranges. 
 - Bürkner, P.-C. (2017). [brms: An R package for Bayesian multilevel models using Stan](https://doi.org/10.18637/jss.v080.i01). *Journal of Statistical Software* 80(1).
 - Carpenter, B., et al. (2017). [Stan: A probabilistic programming language](https://doi.org/10.18637/jss.v076.i01). *Journal of Statistical Software* 76(1). Run from Python with [PyStan](https://pystan.readthedocs.io/en/latest/).
 - Yeh, I.-C. (1998). [Modeling of strength of high-performance concrete using artificial neural networks](https://doi.org/10.1016/S0008-8846(98)00165-3). *Cement and Concrete Research* 28(12), 1797–1808. [Data, UCI](https://doi.org/10.24432/C5PK67), CC BY 4.0.
-- Data, preprocessing and scoring: {{< series-link 1 >}}. [Code and tests for this post](https://github.com/project-delphi/ml-blog/tree/main/posts/going-bayesian-one-more-term).
+- Data, preprocessing and scoring: {{< series-link 3 >}}. [Code and tests for this post](https://github.com/project-delphi/ml-blog/tree/main/posts/going-bayesian-one-more-term).

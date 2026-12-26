@@ -126,7 +126,7 @@ Start in a [worktree](#worktrees).
    kernel name to `kernels-stub` in the `Makefile` (`ENVIRONMENTS.md`).
 5. If it reads a data file at render time, un-ignore that path in `.gitignore`
    (`.claude/rules/posts.md`).
-6. Add any new category to `scripts/categories.txt` in the same commit.
+6. Add any new category to its group in `scripts/categories.txt`, in the same commit.
 7. **Finish with `make render`.** A single-document render writes only
    `docs/posts/<slug>/`, so the post is live at its own URL but missing from the home
    page and search, and `make check-posts` fails.
