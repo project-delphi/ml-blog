@@ -1,0 +1,337 @@
+---
+title: "One Extra Column Repairs Random Effects"
+subtitle: "Random effects goes wrong when one slope has to do two jobs. Give the school averages a slope of their own, and 500 repeated surveys show what that buys and what it costs."
+description: "Part 4 of a series that goes from linear structural causal models to mixed-effects models in NumPy. Mundlak's column of group averages turns a biased random-effects slope into the fixed-effects slope. A 500-run simulation then compares the bias and the spread of four estimators, and two real surveys show how to read the new number."
+author: "Ravi Kalia"
+date: "2026-12-25"
+order: 4
+series-dir: ../../series/linear-scm-mixed-effects
+categories: [Causality, Statistics]
+image: "./cover.png"
+tags: [mixed-effects, mundlak, correlated-random-effects, monte-carlo, bias-variance, numpy]
+jupyter: linear-scm-blog
+resources:
+  - requirements.txt
+  - widgets.js
+format:
+  html:
+    toc: true
+    code-fold: false
+    css: ../../series/linear-scm-mixed-effects/tables.css
+---
+
+![One Extra Column Repairs Random Effects](./cover.png)
+
+{{< series-nav top >}}
+
+**Which method finds the effect of an hour of homework whether or not a hidden cause moves the hours too?** Random effects does not. But it can be repaired with one extra column, and once we see why it breaks, the repair is obvious.
+
+{{< series-link 3 >}} ended with the failure. In a simulated world where an hour of study is worth 2 points, random effects reported 2.83 and gave no warning. That was world B, where every school has a hidden number that raises or lowers its students' scores *and* their study hours. In world A, where the hidden number leaves the hours alone, random effects was fine. With real data, nobody tells us which world we are in. A method that works in both would save us from having to know.
+
+```{python}
+#| code-fold: true
+#| code-summary: "Show the code from Parts 1 to 3: two worlds, two real surveys, and three estimators"
+import numpy as np
+from IPython.display import Markdown
+
+beta1, tau, sigma = 2, 4, 8     # points per hour, spread of schools, of students
+
+def ols(y, *columns):
+    """Least squares. Returns the intercept, then one slope for each column."""
+    A = np.column_stack([np.ones(len(y)), *columns])  # the ones give the intercept
+    return np.linalg.lstsq(A, y, rcond=None)[0]       # the b with A @ b closest to y
+
+def table(header, *rows):
+    """Column names and rows of cells, as a Markdown table."""
+    line = lambda cells: "| " + " | ".join(str(c) for c in cells) + " |"
+    rule = "|:--" + "|--:" * (len(header) - 1) + "|"
+    return Markdown("\n".join([line(header), rule, *map(line, rows)]))
+
+def school_mean(v, school):
+    """The average of v in each student's school, one copy per student."""
+    total, count = np.bincount(school, v), np.bincount(school)  # one per school
+    return (total / count)[school]                              # one per student
+
+def simulate_schools(alpha, rng, n_schools=100, n_students=5):
+    school = np.repeat(np.arange(n_schools), n_students)    # 0 0 0 0 0 1 1 1 1 1 ...
+    u0     = rng.normal(0, tau, n_schools)                  # hidden, one per school
+    policy = rng.normal(0, 1, n_schools)                    # also one per school
+    X = 6 + alpha*u0[school] + policy[school] + rng.normal(0, 1, len(school))
+    Y = 40 + beta1*X + u0[school] + rng.normal(0, sigma, len(school))
+    return Y, X, school
+
+def part_demean(v, theta, school):
+    """Take the share theta of its school's average off every student."""
+    return v - theta * school_mean(v, school)    # 0 takes nothing off, 1 takes it all
+
+def fit_at(theta, y, columns, school):
+    """Least squares after part_demean has gone over every column."""
+    ones = np.ones(len(y))                # for the intercept (all 0s when theta is 1)
+    A = np.column_stack([part_demean(c, theta, school) for c in (ones, *columns)])
+    return np.linalg.lstsq(A, part_demean(y, theta, school), rcond=None)[0]
+
+def spreads(y, x, school):
+    """Estimates of two variances: sigma^2 for students and tau^2 for schools."""
+    n = np.bincount(school)                             # students in each school
+    J, N = len(n), len(y)
+
+    # sigma^2: the scatter of students around the line inside schools
+    y_in, x_in = y - school_mean(y, school), x - school_mean(x, school)
+    left_over = y_in - ols(y_in, x_in)[1] * x_in
+    sigma2 = left_over @ left_over / (N - J - 1)
+
+    # tau^2: the scatter of averages around the line between schools, minus the luck
+    y_bar, x_bar = np.bincount(school, y) / n, np.bincount(school, x) / n
+    intercept, slope = ols(y_bar, x_bar)
+    left_over = y_bar - (intercept + slope*x_bar)
+    tau2 = left_over @ left_over / (J - 2) - sigma2 * np.mean(1/n)
+    return sigma2, max(tau2, 0)                         # a variance is never negative
+
+def dial(y, x, school):
+    """The setting theta for each student, from the size of their school."""
+    sigma2, tau2 = spreads(y, x, school)
+    n = np.bincount(school)
+    return (1 - np.sqrt(sigma2 / (sigma2 + n*tau2)))[school]
+
+def pooled_ols(y, x, school):
+    return ols(y, x)[1]                                 # take nothing off
+
+def random_effects(y, x, school):
+    """Feasible GLS: estimate the spreads, set the dial, then use least squares."""
+    return fit_at(dial(y, x, school), y, [x], school)[1]
+
+def fixed_effects(y, x, school):
+    y_in, x_in = y - school_mean(y, school), x - school_mean(x, school)
+    return ols(y_in, x_in)[1]                           # take the whole average off
+
+# the hidden number leaves the hours alone in world A, and raises them in world B
+A = simulate_schools(alpha=0,    rng=np.random.default_rng(42))
+B = simulate_schools(alpha=0.25, rng=np.random.default_rng(42))
+
+folder = "../../series/linear-scm-mixed-effects/data/"
+nels = np.genfromtxt(folder + "nels88_schools.csv", delimiter=",", names=True)
+hsb  = np.genfromtxt(folder + "hsb82.csv", delimiter=",", names=True)
+```
+
+## One slope is doing two jobs
+
+A mixed-effects model with one slope $\beta_1$ uses that number for two different comparisons:
+
+- **Inside schools.** Two schoolmates study an hour apart. How far apart are their scores?
+- **Between schools.** Two schools' average hours are an hour apart. How far apart are their average scores?
+
+In world A, both answers are 2, so one number can serve for both. In world B, they differ. Schoolmates answer about 2, while the schools answer about 3.5, because the schools with more hours are also the better schools. One slope cannot be 2 and 3.5 at once.
+
+Try to find a good value for it. The widget shows both comparisons for world B, and a bar for how badly the slope misses in each. Between 2 and 3.5, whatever helps one side hurts the other. Press **Smallest miss** to see the compromise that random effects settles for. Then switch to **Two slopes**, press **Smallest miss** again, and both bars go to zero.
+
+::: {#widget-two-jobs}
+:::
+
+## Let the school averages have a slope of their own
+
+So we give the second job to a second number. In 1978, Yair Mundlak proposed adding one column to the random-effects model: the school's average of $X$.
+
+$$
+Y_{ij} = \beta_0 + \beta_1 X_{ij} + \pi\, \overline X_j + u_{0j} + \varepsilon_{ij}
+$$
+
+Read it for the two comparisons. Schoolmates have the same $\overline X_j$, so an hour between them is worth $\beta_1$. Between two schools whose averages are an hour apart, both terms move, so that hour is worth $\beta_1 + \pi$. The letter $\pi$ is just a name here, not 3.14. It measures how much steeper the climb is between schools than inside them.
+
+In code, that is one more column in the call:
+
+```{python}
+def mundlak(y, x, school):
+    """Random effects, plus a column that holds the school's average of x."""
+    x_bar = school_mean(x, school)
+    _, b1, pi = fit_at(dial(y, x, school), y, [x, x_bar], school)
+    return b1, pi
+
+for name, d in {"World A": A, "World B": B}.items():
+    (b1, pi), fe = mundlak(*d), fixed_effects(*d)
+    print(f"{name}: beta1 = {b1:.4f}, pi = {pi:.2f}    (fixed effects: {fe:.4f})")
+```
+
+In world B, $\beta_1$ comes out at `{python} f"{mundlak(*B)[0]:.2f}"`, and $\pi$ takes the extra `{python} f"{mundlak(*B)[1]:.2f}"` points that belong to the hidden numbers. In world A, there is next to nothing for $\pi$ to take.
+
+The repaired slope is not merely close to fixed effects. It is the same number. Once the averages have their own slope, only the distances from the average are left for $\beta_1$ to explain, and those distances are what fixed effects uses.
+
+Why does a column of averages do the work of a cause that nobody measured? Because the hidden number leaves a trace in it. In world B, a school with a high $u_{0j}$ gives everybody more hours, so its average is high as well. The average is not the hidden number, but it holds the whole footprint that $u_{0j}$ leaves on study hours. What remains of a student's hours after we allow for it, $X_{ij} - \overline X_j$, has nothing to do with the school. The idea has a longer name too, **correlated random effects**: a random effect that is allowed to go together with $X$.
+
+## Four estimators, two worlds
+
+We now have all four estimators of this series. **Pooled OLS** ignores the schools. **Random effects** takes a part of each school's average off, and **fixed effects** takes all of it off. **Mundlak** is random effects with the extra column. Here they are on one survey from each world.
+
+```{python}
+#| label: tbl-four-estimators
+#| tbl-cap: "Four estimators, all trying to find the true effect in the first row."
+ESTIMATORS = {
+    "Pooled OLS":     pooled_ols,
+    "Random effects": random_effects,
+    "Fixed effects":  fixed_effects,
+    "Mundlak":        lambda *d: mundlak(*d)[0],
+}
+table(["Points per hour", "World A, no arrow", "World B, an arrow"],
+      [r"**True effect $\beta_1$**", "**2**", "**2**"],
+      *([name, f"{f(*A):.2f}", f"{f(*B):.2f}"] for name, f in ESTIMATORS.items()))
+```
+
+In world B, only the last two rows of @tbl-four-estimators are close. If this were all, we would use fixed effects or Mundlak every time and stop here. But the four-way tie in world A is the luck of this one survey. An estimator is a machine that turns a survey into a number, and to judge a machine we should feed it many surveys.
+
+## Five hundred surveys show the price
+
+So we survey each world 500 times, with new schools, new students and new luck each time, and collect what the four estimators say.
+
+```{python}
+def repeat_survey(alpha, repeats=500):
+    rng = np.random.default_rng(42)            # both worlds get the same luck
+    answers = []
+    for _ in range(repeats):
+        survey = simulate_schools(alpha, rng)  # 100 new schools with 5 students each
+        answers.append([f(*survey) for f in ESTIMATORS.values()])
+    return np.array(answers)                   # one row per survey
+
+many = {"World A, no arrow": repeat_survey(alpha=0),
+        "World B, an arrow": repeat_survey(alpha=0.25)}
+```
+
+```{python}
+#| label: fig-monte-carlo
+#| fig-cap: "What four estimators answer in 500 surveys of each world. The dashed line is the true effect, 2 points an hour. The black tick is the average answer."
+#| fig-alt: "Two panels of histograms, one per world. In world A, pooled OLS, random effects, fixed effects and Mundlak are all centred on 2, and random effects is the narrowest. In world B, pooled OLS and random effects are centred above 3, while fixed effects and Mundlak stay on 2."
+#| fig-width: 10
+#| fig-height: 4.6
+#| code-fold: true
+#| code-summary: "Show the plotting code"
+import matplotlib.pyplot as plt
+
+COLOURS = ["#9A5B00", "#4A3AA7", "#009E73", "#009E73"]
+bins = np.linspace(0.5, 4.5, 61)
+fig, axes = plt.subplots(1, 2, figsize=(10, 4.6), sharex=True, sharey=True)
+for ax, (world, answers) in zip(axes, many.items()):
+    for row, (name, colour) in enumerate(zip(ESTIMATORS, COLOURS)):
+        base, column = 3 - row, answers[:, row]
+        height = np.histogram(column, bins)[0] / 100
+        look = {"lw": 1.4} if name == "Mundlak" else {"fill": True, "alpha": 0.75}
+        ax.stairs(base + height, bins, baseline=base, color=colour, **look)
+        ax.plot([column.mean()]*2, [base - 0.03, base + 0.16], color="black", lw=2.6)
+    ax.axvline(beta1, color="black", lw=1.2, ls=(0, (4, 3)), zorder=0)
+    ax.set_title(world, loc="left")
+    ax.set_xlabel("estimated points per hour")
+    ax.set_yticks([3, 2, 1, 0], ESTIMATORS)
+    ax.tick_params(axis="y", length=0)
+    ax.spines[["top", "right", "left"]].set_visible(False)
+fig.tight_layout()
+plt.show()
+```
+
+Two things can be wrong with a machine like this. Its answers can be centred on the wrong value, which is **bias**. Or they can differ a lot from survey to survey, which is **spread**. @tbl-monte-carlo measures both, and its last column puts them together: the **typical miss** is the square root of the average squared error, and its square is the bias squared plus the spread squared. Close to 0 is good in all three.
+
+```{python}
+#| label: tbl-monte-carlo
+#| tbl-cap: "The same 500 surveys in numbers, in points per hour. The true effect is 2. The smallest typical miss in each world is in bold."
+def judge(answers):
+    """One row for each estimator: average answer, bias, spread, typical miss."""
+    bias, spread = answers.mean(axis=0) - beta1, answers.std(axis=0)
+    miss = np.round(np.sqrt(bias**2 + spread**2), 2)
+    for name, b, s, m in zip(ESTIMATORS, bias, spread, miss):
+        bold = "**" if m == miss.min() else ""
+        yield [name, f"{beta1 + b:.2f}", f"{b:+.2f}", f"{s:.2f}",
+               f"{bold}{m:.2f}{bold}"]
+
+rows = []
+for world, answers in many.items():
+    rows += [[f"**{world}**", "", "", "", ""], *judge(answers)]   # a title row first
+table(["Estimator", "Average answer", "Bias", "Spread", "Typical miss"], *rows)
+```
+
+```{python}
+#| include: false
+sd_a = many["World A, no arrow"].std(axis=0)
+as_steady = 100 * (sd_a[2] / sd_a[1])**2                 # schools, for equal spread
+re_b = many["World B, an arrow"][:, 1]
+assert (re_b > beta1).all()                              # "every one of the 500"
+assert (re_b <= random_effects(*B)).mean() < 0.2         # "one of the luckier ones"
+```
+
+In **world A**, all four are centred on the truth, and now the spread breaks the tie. The random-effects answers are packed about a fifth more tightly than those of fixed effects and Mundlak (`{python} f"{sd_a[1]:.2f}"` against `{python} f"{sd_a[2]:.2f}"`). That is the price of ignoring the comparisons between schools. To be as steady as random effects is with 100 schools, fixed effects would need about `{python} f"{round(as_steady, -1):.0f}"`.
+
+In **world B**, the picture turns over. Pooled OLS and random effects are the tightest of all, around the wrong number. Every one of the 500 random-effects answers is above 2. (The 2.83 of our one survey was one of the luckier ones.) Fixed effects and Mundlak are as wide as before and still in the right place.
+
+So the choice is a trade: a steady hand with a bent ruler, or a shaky hand with a straight one. Which one misses by less depends on how strong the arrow is, and on how many schools there are. Set both yourself:
+
+::: {#widget-many-surveys}
+:::
+
+Start where the figure left off, at $\alpha = 0.25$ with 100 schools, and raise the number of schools to 300. All the clouds get narrower, but the pooled and random-effects clouds narrow around the wrong value. **More schools make a biased method surer, not righter.** (More *students* in each school are another matter. They push the dial towards 1, and random effects turns into fixed effects.)
+
+Then go to 10 schools and $\alpha = 0.05$. Random effects is still biased there, but by so little that it has the smallest typical miss of all. With few groups and a weak arrow, the bent ruler wins.
+
+## The real data get a say on $\pi$
+
+The extra column gives us something else, and that is a question we can put to real data. If $\pi$ is 0, the averages climb no faster than schoolmates do, and there is no sign of an arrow. So how far is $\pi$ from 0? For that we need its standard error, which measures how much luck alone would move it. Luck seldom moves a number by more than two standard errors. (In another form, this check is the well-known **Hausman test**.)
+
+```{python}
+def with_errors(y, x, school):
+    """Mundlak's two slopes, and the standard error of each."""
+    theta = dial(y, x, school)
+    columns = (np.ones(len(y)), x, school_mean(x, school))
+    A = np.column_stack([part_demean(c, theta, school) for c in columns])
+    b = part_demean(y, theta, school)
+    slopes = np.linalg.lstsq(A, b, rcond=None)[0]
+    s2 = np.sum((b - A @ slopes)**2) / (len(y) - 3)         # variance of what is left
+    errors = np.sqrt(np.diag(s2 * np.linalg.inv(A.T @ A)))  # least squares' formula
+    return slopes[1:], errors[1:]
+```
+
+We ask two surveys. The first is the one from Parts 1 to 3: 519 eighth-graders in 23 schools, from NELS:88. The second is larger and a classic of the field: 7,185 students in 160 American high schools, from the 1982 round of High School and Beyond (HSB). Raudenbush and Bryk made it the running example of their textbook. It has no homework in it. It has a maths score, from about −3 to 25, and the family's **socioeconomic status** (SES), a single number made from the parents' schooling, jobs and income, from about −4 to 3. So the question changes to how maths scores climb with SES.
+
+```{python}
+#| label: tbl-real-pi
+#| tbl-cap: "Is the slope between schools steeper than luck can explain? Slopes are in points of score for one more hour (NELS:88) or one more step of SES (HSB). The number after a ± is a standard error."
+nels_fit = with_errors(nels["score"], nels["hours"], nels["school"].astype(int))
+hsb_fit  = with_errors(hsb["score"], hsb["family_ses"], hsb["school"].astype(int))
+
+def compare(label, show):
+    """One row: show() turns a survey's slopes b and standard errors e into a cell."""
+    return [label, *(show(b, e) for b, e in (nels_fit, hsb_fit))]
+
+table(["Survey", "NELS:88, 23 schools", "HSB, 160 schools"],
+      ["What $X$ is", "hours of homework", "SES of the family"],
+      compare(r"Slope inside schools, $\beta_1$",
+              lambda b, e: f"{b[0]:.2f} ± {e[0]:.2f}"),
+      compare(r"Slope between schools, $\beta_1 + \pi$",
+              lambda b, e: f"{b.sum():.2f}"),
+      compare(r"The difference, $\pi$", lambda b, e: f"{b[1]:.2f} ± {e[1]:.2f}"),
+      compare(r"$\pi$ counted in standard errors", lambda b, e: f"{b[1] / e[1]:.1f}"),
+      compare(r"**Could luck make a $\pi$ this large?**",
+              lambda b, e: "**yes**" if abs(b[1]) < 2 * e[1] else "**no**"))
+```
+
+The last row of @tbl-real-pi gives the two verdicts. The 23 schools cannot settle it. A $\pi$ of `{python} f"{nels_fit[0][1]:.1f}"` looks large, but it is less than two standard errors from 0, so luck could have made it. (The slope between schools is `{python} f"{sum(nels_fit[0]):.1f}"` here, and it was 6.2 in Part 2. There, every student had a vote, and 67 of them sat in one school. Here, large and small schools count almost alike.)
+
+The 160 schools leave no doubt. Inside a school, a student one step up in SES scores about 2.2 points higher. Between two schools whose average SES is one step apart, the gap is `{python} f"{sum(hsb_fit[0]):.1f}"` points. One slope for both would have told neither story.
+
+## Caveat: $\pi$ says that the slopes differ, not why
+
+A hidden parent is one explanation for a large $\pi$. There is another. Perhaps the classmates themselves matter, so that a school full of well-off families helps every student in it. That would be an arrow from the average $\overline X_j$ straight to the score, and nothing hidden at all. Both stories fill the same column, and the data cannot tell them apart. To anyone who wants to step in, they differ: only in the second story would raising the average of a whole school earn its students the extra $\pi$.
+
+Either way, the school no longer biases $\beta_1$, the slope for a student's own hours. There is one more assumption to look at, and it has been with us since Part 1: that an hour is worth the same to everyone. {{< series-link 5 >}} lets it go.
+
+{{< series-nav bottom >}}
+
+One. Slope. Two. Jobs. Add. Averages. Bias. Leaves. Spread. Stays.
+
+## References
+
+- Yair Mundlak (1978). [On the Pooling of Time Series and Cross Section Data](https://www.jstor.org/stable/1913646). *Econometrica* 46(1), 69–85.
+- Jerry Hausman (1978). [Specification Tests in Econometrics](https://www.jstor.org/stable/1913827). *Econometrica* 46(6), 1251–1271.
+- Andrew Bell and Kelvyn Jones (2015). [Explaining Fixed Effects: Random Effects Modeling of Time-Series Cross-Sectional and Panel Data](https://eprints.whiterose.ac.uk/id/eprint/89757). *Political Science Research and Methods* 3(1), 133–153. The case for the extra column as the default.
+- Stephen Raudenbush and Anthony Bryk (2002). *Hierarchical Linear Models: Applications and Data Analysis Methods*, second edition. Sage. The High School and Beyond data, here [as shipped with R's `nlme`](https://vincentarelbundock.github.io/Rdatasets/doc/nlme/MathAchieve.html).
+- Ita Kreft and Jan de Leeuw (1998). *Introducing Multilevel Modeling*. Sage. The [data files at UCLA](https://stats.oarc.ucla.edu/other/examples/imm/) (`imm23`).
+
+```{=html}
+<script src="../../series/linear-scm-mixed-effects/widgets/model.js"></script>
+<script src="../../series/linear-scm-mixed-effects/widgets/data.js"></script>
+<script src="../../series/linear-scm-mixed-effects/widgets/draw.js"></script>
+<script src="widgets.js"></script>
+```
