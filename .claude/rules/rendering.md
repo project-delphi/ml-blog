@@ -84,7 +84,8 @@ that must call Quarto directly, `"$(make -s which-quarto)"` names the pinned bin
   `categories: true` builds the facet sidebar from every post's `categories:` (hence the
   closed vocabulary in `scripts/categories.txt`), and `feed: true` writes
   `docs/index.xml`. Quarto prints the facets in one alphabetical list, and
-  `theme/category-groups.js` moves them into the groups of that file.
+  `theme/category-groups.js` moves them into the groups of that file and makes the first
+  name of a group find the whole group.
 - **The listing globs only post entry files**, `/posts/*/index.qmd` and
   `/posts/*/index.ipynb`, plus the landing page of a series that takes one row
   (`posts.md`, "A series on the home page"). Listing the whole `posts` folder would put a deck, or any other

@@ -62,8 +62,9 @@ hash-only realign republishes the old prose under a valid-looking record.
 The home page's facets are built from those category strings, so the list is a closed
 vocabulary: add a name to the file in the same commit that first uses it. The file also
 sets the groups and the order of the tags at the side: a blank line starts a group, whose
-first name is its general one (`theme/category-groups.js`). Give a post the narrowest tag
-that fits, and the general one with it.
+first name is its general one. That name finds every post of its group by itself
+(`theme/category-groups.js`), so give a post the narrowest tag that fits: `LLM` needs no
+`AI` beside it.
 `make check-posts ARGS=--no-categories` skips that one check mid-edit, but `make render`
 does not take the flag, so the name has to be in the file before the render.
 
