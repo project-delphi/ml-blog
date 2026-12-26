@@ -13,10 +13,12 @@
 var LD = (function () {
   var h = WK.h, el = WK.el, uid = 0;
 
-  /** Axes, a clipped layer for marks and an unclipped one for labels and handles. */
+  /** Axes, a clipped layer for marks and an unclipped one for labels and handles. Pass
+   *  `live` when it holds handles: a screen reader takes an image as one thing, and would
+   *  never reach them. */
   function plot(o) {
     var p = Object.assign({ l: 46, r: 14, t: 12, b: 42 }, o.pad || {});
-    var svg = WK.svg(o.w, o.h, { "aria-label": o.label });
+    var svg = WK.svg(o.w, o.h, { "aria-label": o.label, role: o.live ? "group" : "img" });
     var sx = WK.lin(o.x, [p.l, o.w - p.r]), sy = WK.lin(o.y, [o.h - p.b, p.t]);
     var clip = "ld-clip-" + (++uid);
     var box = { x0: p.l, x1: o.w - p.r, y0: p.t, y1: o.h - p.b };

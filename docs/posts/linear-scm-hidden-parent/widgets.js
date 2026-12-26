@@ -57,7 +57,8 @@ WK.mount("widget-hidden-parent", function (root) {
   var worlds = WK.toggle({ label: "Which schools", value: "A", options: [
     { value: "A", label: "World A" }, { value: "B", label: "World B" }, { value: "flip", label: "Flipped" }, { value: "real", label: "Real students" }],
     onchange: function (w) { choose(w); } });
-  var arrow = WK.slider({ label: "\u03b1, hours that one point of u\u2080 adds", min: -0.2, max: 0.4, step: 0.05, value: 0,
+  // up to World B's 0.25: past it the hours spread faster than the bias grows, and the slopes turn back
+  var arrow = WK.slider({ label: "\u03b1, hours that one point of u\u2080 adds", min: -0.2, max: 0.25, step: 0.05, value: 0,
     fmt: function (v) { return state.world === "real" ? "unknown" : LD.num(v); },
     oninput: function (v) { state.alpha = v; worlds.set("own", true); draw(); } });
   f.controls.appendChild(worlds.root); f.controls.appendChild(arrow.root);
@@ -85,7 +86,7 @@ WK.mount("widget-hidden-parent", function (root) {
     var real = state.world === "real", d = students(), count = Math.max.apply(null, d.school) + 1;
     p = LD.plot(real ?
       { w: 520, h: 370, x: [-0.4, 10.4], y: [27, 78], xTicks: [0, 2, 4, 6, 8, 10], yTicks: [30, 40, 50, 60, 70], xLabel: "hours of maths homework a week", yLabel: "maths score", label: "Real students: homework against score" } :
-      { w: 520, h: 370, x: HOURS, y: SCORES, xTicks: [2, 4, 6, 8, 10], yTicks: [30, 40, 50, 60, 70, 80], xLabel: "study hours", yLabel: "score", label: "Twelve simulated schools: study hours against score" });
+      { w: 520, h: 370, x: HOURS, y: SCORES, xTicks: [2, 4, 6, 8, 10], yTicks: [30, 40, 50, 60, 70, 80], xLabel: "study hours", yLabel: "score", label: "Twelve simulated schools: study hours against score", live: true });
     WK.clear(stage); stage.appendChild(p.svg);
     var shake = LS.rng(3);
     dots = d.x.map(function () {

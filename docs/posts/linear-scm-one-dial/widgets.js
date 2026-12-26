@@ -17,7 +17,7 @@ WK.mount("widget-one-dial", function (root) {
   });
 
   var f = WK.frame({ title: "Turn the dial from pooled OLS to fixed effects",
-    note: "The same students as in the tables. Each student moves toward the common centre by the share \u03b8 of the distance between their school\u2019s average and that centre. That changes the slope exactly as taking the share \u03b8 off does." });
+    note: "The same students as in the tables. Each student moves toward the common centre by the share \u03b8 of the distance between their school\u2019s average and that centre. That changes the slope as taking the share \u03b8 off does: exactly with one \u03b8 for every school, and very nearly when random effects gives each real school its own." });
   root.appendChild(f.root);
   var pick = WK.toggle({ label: "Which students", value: state.set, options: [
     { value: "A", label: "World A" }, { value: "B", label: "World B" }, { value: "nels", label: "Real students" }],
@@ -84,13 +84,14 @@ WK.mount("widget-one-dial", function (root) {
   function draw() {
     var c = cases[state.set], theta = state.own ? c.e.theta : state.theta;
     var share = function (j) { return state.own ? theta[j] : theta; };
+    // the point that stays put: with a share per school, the centre that the fit itself uses
+    var r = LS.slopeAt(c.g, theta), mx = state.own ? r.mx : c.mx, my = state.own ? r.my : c.my;
     c.d.hours.forEach(function (x, i) {
       var j = c.d.school[i], s = c.g[j];
-      dots[i].setAttribute("cx", p.sx(x - share(j) * (s.xm - c.mx))); dots[i].setAttribute("cy", p.sy(c.d.score[i] - share(j) * (s.ym - c.my)));
+      dots[i].setAttribute("cx", p.sx(x - share(j) * (s.xm - mx))); dots[i].setAttribute("cy", p.sy(c.d.score[i] - share(j) * (s.ym - my)));
     });
-    c.g.forEach(function (s, j) { LD.at(diamonds[j], p.sx(s.xm - share(j) * (s.xm - c.mx)), p.sy(s.ym - share(j) * (s.ym - c.my))); });
-    var r = LS.slopeAt(c.g, theta);
-    LD.through(p, fit, r.slope, c.mx, c.my, p.sx.domain[0] + 0.4, p.sx.domain[1] - 0.4);
+    c.g.forEach(function (s, j) { LD.at(diamonds[j], p.sx(s.xm - share(j) * (s.xm - mx)), p.sy(s.ym - share(j) * (s.ym - my))); });
+    LD.through(p, fit, r.slope, mx, my, p.sx.domain[0] + 0.4, p.sx.domain[1] - 0.4);
     knob.setAttribute("cx", q.sx(state.theta)); knob.setAttribute("cy", q.sy(r.slope));
     LD.place(reading, q.sx(state.theta), q.box.y1, q.sx(state.theta), q.sy(r.slope) + 7);
     knob.style.display = reading.style.display = range() ? "none" : "";   // the bar marks a range

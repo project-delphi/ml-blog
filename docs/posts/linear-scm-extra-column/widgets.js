@@ -99,7 +99,8 @@ WK.mount("widget-many-surveys", function (root) {
     note: "The programs of the text, with luck of their own, so the last digits differ from the tables. Fixed effects and Mundlak give the same slope and share a row. Answers beyond the ends of the axis are stacked in the last bar. Schools differ by 4 points and students by 8, as before." });
   root.appendChild(f.root);
   var change = function (k) { return function (v) { state[k] = v; run(); }; };
-  var alpha = WK.slider({ label: "\u03b1, the arrow from the hidden number to the hours", min: 0, max: 0.5, step: 0.05, value: state.alpha, fmt: function (v) { return v.toFixed(2); }, oninput: change("alpha") });
+  // up to 0.35: past it the hours spread faster than the bias of pooled OLS grows
+  var alpha = WK.slider({ label: "\u03b1, the arrow from the hidden number to the hours", min: 0, max: 0.35, step: 0.05, value: state.alpha, fmt: function (v) { return v.toFixed(2); }, oninput: change("alpha") });
   var schools = WK.toggle({ label: "Schools in a survey", value: 100, options: [10, 30, 100, 300].map(function (v) { return { value: v, label: String(v) }; }), onchange: change("schools") });
   var students = WK.toggle({ label: "Students per school", value: 5, options: [2, 5, 20].map(function (v) { return { value: v, label: String(v) }; }), onchange: change("students") });
   [alpha.root, schools.root, students.root].forEach(function (e) { f.controls.appendChild(e); });

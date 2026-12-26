@@ -71,6 +71,7 @@ def main() -> None:
         expected[name] = {
             "pooled": three["pooled_ols"](*d),
             "re": three["random_effects"](*d),
+            "re_intercept": three["fit_at"](theta, d[0], [d[1]], d[2])[0],
             "within": three["fixed_effects"](*d),
             "mundlak": b,
             "pi": pi,

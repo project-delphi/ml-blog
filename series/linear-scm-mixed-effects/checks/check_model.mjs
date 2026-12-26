@@ -3,9 +3,10 @@
 // expected.json is written from the posts' own Python by make_widget_data.py.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
-const here = new URL("..", import.meta.url).pathname;
+const here = fileURLToPath(new URL("..", import.meta.url));
 const LS = createRequire(import.meta.url)(here + "widgets/model.js");
 const box = vm.createContext({});
 vm.runInContext(readFileSync(here + "widgets/data.js", "utf8") + "; this.d = LS_DATA;", box);
@@ -29,6 +30,8 @@ for (const [k, g] of Object.entries(groups)) {
   near(`${k} tau`, Math.sqrt(e.tau2), Math.sqrt(w.tau2), 0.003);
   near(`${k} lowest dial`, Math.min(...e.theta), w.theta[0], 0.001);
   near(`${k} highest dial`, Math.max(...e.theta), w.theta[1], 0.001);
+  const re = LS.slopeAt(g, e.theta);
+  near(`${k} random-effects intercept`, re.my - re.slope * re.mx, w.re_intercept, 0.01);
   near(`${k} slope at one half`, LS.slopeAt(g, 0.5).slope, w.half, 0.003);
 }
 const own = LS.ownSlopes(groups.nels), v = want.varying;

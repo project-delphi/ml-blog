@@ -99,7 +99,8 @@ var LS = (function () {
 
   /** The slope after taking the share `theta` of its school's average off every student.
    *  `theta` is one number, or one per school. The answer is a blend of two slopes:
-   *  (1 - share) * within + share * between, and `share` is what this returns. */
+   *  (1 - share) * within + share * between, and `share` is what this returns. The fitted
+   *  line goes through (mx, my), the averages as this fit weights the schools. */
   function slopeAt(g, theta) {
     var sxx = 0, sxy = 0, w = 0, mx = 0, my = 0, bxx = 0, bxy = 0;
     function weight(s, j) {
@@ -117,7 +118,7 @@ var LS = (function () {
     });
     return {
       slope: (sxy + bxy) / (sxx + bxx), within: sxy / sxx, between: bxx > 0 ? bxy / bxx : NaN,
-      share: bxx / (sxx + bxx), inside: sxx, outside: bxx
+      share: bxx / (sxx + bxx), inside: sxx, outside: bxx, mx: mx, my: my
     };
   }
 
