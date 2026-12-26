@@ -7,11 +7,12 @@ Run it alone, after the benchmark, since it times things:
 The walk takes its slope from batches and never rejects a move, so it samples a slightly
 wrong posterior. Hamiltonian Monte Carlo uses every image and rejects moves that break the
 energy balance, which makes it exact but slow. `cache/exact.csv` compares their forecasts on
-1,000 training images, and `cache/timing.csv` holds seconds at full size.
+1,000 training images, `cache/longer.csv` tries longer walks on 60,000, and
+`cache/timing.csv` holds seconds at full size. Delete a table to compute it again.
 """
 
-import json
 import time
+from functools import partial
 
 import collect
 import fetch_data
@@ -22,7 +23,7 @@ import run_benchmark as rb
 import torch
 import torch.nn.functional as F
 
-SETTLE, MOVES = 60, 240  # proposals per chain
+SETTLE, MOVES = 60, 180  # proposals per chain
 LENGTH = 150  # steps per proposal
 
 
@@ -52,6 +53,9 @@ def exact(net, w, x, y, lam, seed, step=None):
         chance = torch.exp((start - new - (v**2).sum(1) / 2).clamp(max=0)).nan_to_num(0)
         yes = torch.rand_like(chance) < chance
         w, now = torch.where(yes[:, None], q, w), torch.where(yes, new, now)
+        if im.DEVICE == "mps":  # finish the queue, or it fills the memory
+            torch.mps.synchronize()
+            torch.mps.empty_cache()
         if move < SETTLE:
             size = size * torch.exp(0.1 * (chance[:, None] - 0.8))
         else:
@@ -61,26 +65,82 @@ def exact(net, w, x, y, lam, seed, step=None):
     return visits, float(torch.stack(took).mean())
 
 
-def compare(data, name, n=1_000, draw=0, nets=5):
-    net, raw = im.NETWORKS[name], fetch_data.load(data)
-    with np.load(rb.RUNS / f"{data}-{name}-{n}-{draw}.npz") as run:
-        lam = json.loads(str(run["note"]))["pick"]["bayes"]
-        walks = run["test/walks"].astype(float)
-    rows = np.random.default_rng(draw).permutation(60_000)[:n]
-    x, y = (
-        im.to_pixels(raw["train_x"][rows]),
-        torch.tensor(raw["train_y"][rows]).to(im.DEVICE),
-    )
-    w = rb.trained(net, x, y, lam, nets, 77, rb.BATCH[n])
-    visits, accepted = exact(net, w, x, y, lam, 77)
-    chains = rb.by_walk(net, visits, im.to_pixels(raw["test_x"])).double().cpu().numpy()
-    out = []
-    for how, logs in (("walk", walks), ("exact", chains)):
-        loss = collect.per_image(collect.average(logs)[None], raw["test_y"])
-        out.append({"data": data, "net": name, "lam": lam, "how": how, "accepted": accepted}
-                   | {k: v.mean() for k, v in loss.items()})  # fmt: skip
-        print(out[-1], flush=True)
-    return out
+def score(data, logs):
+    """What a set of walks costs on the test images, and how many strangers it reads."""
+    y = fetch_data.load(data)["test_y"]
+    loss = collect.per_image(collect.average(logs["test"])[None], y)
+    loss["fooled"] = np.exp(collect.average(logs["other"]).max(-1)) >= collect.SURE
+    return {k: v.mean() for k, v in loss.items()}
+
+
+def saved(run):
+    with np.load(run.file("bayes")) as f:
+        return {place: f[place].astype(float) for place in ("test", "other")}
+
+
+def forecasts(run, visits):
+    pictures = {"test": run.data, "other": rb.OTHER[run.data]}
+    return {
+        place: rb.by_walk(run.net, visits, im.to_pixels(fetch_data.load(d)["test_x"]))
+        .cpu()
+        .double()
+        .numpy()
+        for place, d in pictures.items()
+    }
+
+
+def compare(data, net, n=1_000, nets=5):
+    """The noisy walk against the exact sampler, on the first draw of n images."""
+    run = rb.Run(data, net, n, 0)
+    lam, (x, y) = run.pick["bayes"], run.images()
+    w = rb.trained(run.net, x, y, lam, nets, 77, run.batch)
+    visits, accepted = exact(run.net, w, x, y, lam, 77)
+    where = {"data": data, "net": net, "lam": lam}
+    return [
+        {**where, "how": "walk", "accepted": np.nan, **score(data, saved(run))},
+        {
+            **where,
+            "how": "exact",
+            "accepted": accepted,
+            **score(data, forecasts(run, visits)),
+        },
+    ]
+
+
+def stretch(data, longer=6, n=60_000):
+    """The first full-size run again, with walks `longer` times as long.
+
+    With many images the steps are small, so a walk needs far more of them to forget where it
+    started. This shows how much the forecasts still move.
+    """
+    run = rb.Run(data, "conv", n, 0)
+    lam, (x, y) = run.pick["bayes"], run.images()
+    seed = run.seed + 5
+    w = rb.trained(run.net, x, y, lam, run.nets, seed, run.batch)
+    visits, _ = rb.sampled(run.net, w, x, y, lam, seed, run.batch, longer=longer)
+    return [
+        {"data": data, "lam": lam, "longer": 1, **score(data, saved(run))},
+        {
+            "data": data,
+            "lam": lam,
+            "longer": longer,
+            **score(data, forecasts(run, visits)),
+        },
+    ]
+
+
+def table(name, work):
+    """Fill a table piece by piece, so that a stopped run loses only one piece."""
+    path, rows = collect.CACHE / name, []
+    if path.exists():
+        rows = pd.read_csv(path).to_dict("records")
+    for call in work:
+        fresh = call.keywords
+        if any(all(row[k] == v for k, v in fresh.items()) for row in rows):
+            continue
+        rows += call()
+        print(rows[-2:], flush=True)
+        pd.DataFrame(rows).to_csv(path, index=False, float_format="%.6g")
 
 
 def seconds(data="clothes", name="conv", lam=16):
@@ -111,12 +171,10 @@ def seconds(data="clothes", name="conv", lam=16):
 
 
 if __name__ == "__main__":
-    took = seconds()
-    print({k: round(v, 2) for k, v in took.items()}, flush=True)
-    pd.Series(took, name="seconds").rename_axis("what").to_csv(
-        collect.CACHE / "timing.csv"
-    )
-    rows = [r for d in rb.OTHER for net in rb.NETS for r in compare(d, net)]
-    pd.DataFrame(rows).to_csv(
-        collect.CACHE / "exact.csv", index=False, float_format="%.6g"
-    )
+    if not (collect.CACHE / "timing.csv").exists():
+        pd.Series(seconds(), name="seconds").rename_axis("what").to_csv(
+            collect.CACHE / "timing.csv"
+        )
+    both = [(net, data) for net in rb.NETS for data in rb.OTHER]
+    table("longer.csv", [partial(stretch, data=data) for data in rb.OTHER])
+    table("exact.csv", [partial(compare, data=data, net=net) for net, data in both])

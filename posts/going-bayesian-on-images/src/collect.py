@@ -9,12 +9,11 @@ examples.csv  the pictures the post shows, with a digit reader's forecasts of th
 """
 
 import itertools
-import json
 
 import fetch_data
 import numpy as np
 import pandas as pd
-from run_benchmark import DRAG, DRAWS, NETS, OTHER, RUNS
+from run_benchmark import DRAG, DRAWS, NETS, OTHER, RULES, Run, jobs
 from scipy.special import log_softmax, logsumexp
 from scipy.stats import t as student
 
@@ -34,24 +33,25 @@ def average(logs):
     return logsumexp(logs, 0) - np.log(len(logs))
 
 
-def rules_of(run, note, place, sharpen):
+def rules_of(run, place):
     """Every rule's log chances, as (networks, images, 10): most rules make one forecast."""
-    one = run[f"{place}/one"].astype(float)
-    vote = run[f"{place}/vote"].astype(float)
-    walks = run[f"{place}/walks"].astype(float)
-    pick, tuning = note["pick"], note["tuning"]
-    warm = tuning[str(pick["one"])]["heat of one"]
-    warm_vote = tuning[str(pick["vote"])]["heat of vote"]
-    return {
-        "one": one,
-        "one, scaled": log_softmax(one / warm, -1),
-        "vote": vote[None],
-        "vote, scaled": log_softmax(vote / warm_vote, -1)[None],
+    logs = {}
+    for rule in RULES:
+        with np.load(run.file(rule)) as saved:
+            logs[rule] = saved[place].astype(float)
+            if rule == "bayes":
+                visit = saved[f"{place}/visit"].astype(float)[None]
+    walks = logs["bayes"]
+    plain = {
+        "one": logs["one"],
+        "vote": logs["vote"][None],
         "bayes": average(walks)[None],
-        "bayes, scaled": log_softmax(average(walks) / sharpen, -1)[None],
-        "one walk": walks,
-        "one visit": run[f"{place}/draw"].astype(float)[None],
     }
+    warm = {
+        f"{k}, scaled": log_softmax(v / run.temperature(k), -1)
+        for k, v in plain.items()
+    }
+    return plain | warm | {"one walk": walks, "one visit": visit}
 
 
 def per_image(logs, y, mistake=MISTAKE):
@@ -86,89 +86,69 @@ def interval(gap, level=0.95):
 
 def examples():
     """Pictures picked by hand, as pixels, the first network's forecast and Bayes's."""
-    rows = []
-    with np.load(RUNS / "digits-conv-60000-0.npz") as run:
-        for name, data, place, i in PICTURES:
-            raw = fetch_data.load(data)
-            for rule, logs in (
-                ("one", run[f"{place}/one"][0, i].astype(float)),
-                ("bayes", average(run[f"{place}/walks"][:, i].astype(float))),
-            ):
-                chances = np.exp(log_softmax(logs))
-                rows.append(
-                    {
-                        "name": name,
-                        "data": data,
-                        "image": i,
-                        "label": raw["test_y"][i],
-                        "rule": rule,
-                    }
-                    | {f"p{k}": p for k, p in enumerate(chances)}
-                    | {"pixels": raw["test_x"][i].tobytes().hex()}
-                )
+    rows, run = [], Run("digits", "conv", 60_000, 0)
+    logs = {place: rules_of(run, place) for place in ("test", "other")}
+    for name, data, place, i in PICTURES:
+        raw = fetch_data.load(data)
+        about = {"name": name, "data": data, "image": i, "label": raw["test_y"][i]}
+        for rule in ("one", "bayes"):
+            chances = np.exp(log_softmax(logs[place][rule][0, i]))
+            rows.append(
+                {**about, "rule": rule}
+                | {f"p{k}": p for k, p in enumerate(chances)}
+                | {"pixels": raw["test_x"][i].tobytes().hex()}
+            )
     return pd.DataFrame(rows)
 
 
 def main():
+    missing = [
+        run.key
+        for run in (Run(*job) for job in jobs())
+        if not all(map(run.done, RULES))
+    ]
+    if missing:
+        raise SystemExit(f"run src/run_benchmark.py first: no forecasts for {missing}")
     scores, gaps, tuning = [], [], []
-    warmth = json.loads((RUNS / "sharpen.json").read_text())
     for data, net, n in itertools.product(OTHER, NETS, DRAWS):
         y, losses = fetch_data.load(data)["test_y"], {}
         where = {"data": data, "net": net, "n": n}
         for draw in range(DRAWS[n]):
-            path = RUNS / f"{data}-{net}-{n}-{draw}.npz"
-            if not path.exists():
-                continue
-            with np.load(path) as run:
-                note = json.loads(str(run["note"]))
-                known, other = (
-                    rules_of(run, note, p, warmth[path.stem]) for p in ("test", "other")
-                )
-            for lam, row in note["tuning"].items():
-                tuning.append({**where, "draw": draw, "lam": int(lam), **row})
-            for rule, logs in known.items():
+            run = Run(data, net, n, draw)
+            for lam, row in run.note["tuning"].items():
+                tuning.append({**where, "draw": draw, "lam": float(lam), **row})
+            with np.load(run.file("bayes")) as saved:
+                heat = float(saved["heat"]) * (1 - DRAG / 2)
+            other = rules_of(run, "other")
+            for rule, logs in rules_of(run, "test").items():
                 loss = per_image(logs, y)
                 loss |= {f"cost{k}": per_image(logs, y, k)["cost"] for k in (3, 30)}
                 loss["fooled"] = (np.exp(other[rule].max(-1)) >= SURE).mean(0)
                 losses.setdefault(rule, []).append(loss)
-                scores.append(
-                    {
-                        **where,
-                        "draw": draw,
-                        "rule": rule,
-                        "sharpen": warmth[path.stem],
-                        "heat": note["heat"] * (1 - DRAG / 2),
+                about = {**where, "draw": draw, "rule": rule, "heat": heat}
+                side = rule.split(",")[0]
+                if side in RULES:
+                    about |= {
+                        "lam": run.pick[side],
+                        "temperature": run.temperature(side),
                     }
-                    | {k: v.mean() for k, v in loss.items()}
+                scores.append(about | {k: v.mean() for k, v in loss.items()})
+        for rule, rival, score in itertools.product(
+            ("bayes", "bayes, scaled"), losses, losses["one"][0]
+        ):
+            if rule != rival:
+                pairs = zip(losses[rule], losses[rival], strict=True)
+                mean, lo, hi = interval(
+                    np.array([b[score] - r[score] for b, r in pairs])
                 )
-        pairs = itertools.product(
-            ("bayes", "bayes, scaled"), losses, losses.get("one", [{}])[0]
-        )
-        for rule, rival, score in pairs:
-            if rule == rival:
-                continue
-            gap = np.array(
-                [b[score] - r[score] for b, r in zip(losses[rule], losses[rival])]
-            )
-            if len(gap) > 1:
-                mean, lo, hi = interval(gap)
-                gaps.append(
-                    {
-                        **where,
-                        "rule": rule,
-                        "rival": rival,
-                        "score": score,
-                        "gap": mean,
-                        "lo": lo,
-                        "hi": hi,
-                    }
-                )
+                about = {**where, "rule": rule, "rival": rival, "score": score}
+                gaps.append({**about, "gap": mean, "lo": lo, "hi": hi})
     CACHE.mkdir(exist_ok=True)
-    for name, rows in (("scores", scores), ("gaps", gaps), ("tuning", tuning)):
+    tables = {"scores": scores, "gaps": gaps, "tuning": tuning, "examples": examples()}
+    for name, rows in tables.items():
         pd.DataFrame(rows).to_csv(
             CACHE / f"{name}.csv", index=False, float_format="%.6g"
         )
-    examples().to_csv(CACHE / "examples.csv", index=False, float_format="%.6g")
 
 
 if __name__ == "__main__":

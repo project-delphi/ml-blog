@@ -588,7 +588,7 @@ caffeinate -i ../../.venv-going-bayesian/bin/python src/run_benchmark.py
 caffeinate -i ../../.venv-going-bayesian/bin/python src/run_stan.py
 ```
 
-Part 5 needs PyTorch and a GPU instead. The benchmark took about four hours on an M1 Pro
+Part 5 needs PyTorch and a GPU instead. The benchmark took about three hours on an M1 Pro
 and resumes where it stopped:
 
 ```bash
@@ -598,7 +598,6 @@ uv pip install --python .venv-going-bayesian-images/bin/python \
 cd posts/going-bayesian-on-images
 ../../.venv-going-bayesian-images/bin/python src/fetch_data.py                # 42 MB
 caffeinate -i ../../.venv-going-bayesian-images/bin/python src/run_benchmark.py
-caffeinate -i ../../.venv-going-bayesian-images/bin/python src/run_sharpen.py
 caffeinate -i ../../.venv-going-bayesian-images/bin/python src/run_checks.py  # timings: run it alone
 ../../.venv-going-bayesian-images/bin/python src/collect.py
 ```

@@ -1,0 +1,1316 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.6.40">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+<meta name="author" content="Ravi Kalia">
+<meta name="dcterms.date" content="2026-12-25">
+<meta name="description" content="With 60,000 training images, averaging many plausible networks cuts mistakes on Fashion-MNIST from 10.3% to 9.3%. On MNIST there is little left to win. The big gain is on pictures of the wrong kind: Bayes mislabels far fewer of them without asking.">
+
+<title>Going Bayesian on Images – Synthetic Musings</title>
+<style>
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { display: inline-block; text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../../">
+<link href="../../favicon.png" rel="icon" type="image/png">
+<script src="../../site_libs/quarto-html/quarto.js"></script>
+<script src="../../site_libs/quarto-html/popper.min.js"></script>
+<script src="../../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-549806ee2085284f45b00abea8c6df48.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-dark-8ea72dc5fed832574809a9c94082fbbb.css" rel="prefetch" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<script src="../../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../../site_libs/bootstrap/bootstrap-a9fbfb7a887b62f4d313264b6afc3d0d.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../../site_libs/bootstrap/bootstrap-dark-784891f9eaa39f9ffae573c9e0f86e17.min.css" rel="prefetch" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<style>html{ scroll-behavior: smooth; }</style>
+<script>
+// MathJax 4 configuration for every page (included from _quarto.yml, which also pins
+// the MathJax version). Quarto 1.6 writes no MathJax configuration of its own.
+//
+// - The font is STIX Two, not MathJax 4's default New Computer Modern. The body face
+//   is Inter, whose x-height is unusually tall (about 0.55 em). New Computer Modern's
+//   is about 0.43 em and its strokes are thin, so inline maths read a fifth shorter
+//   and visibly lighter than the words around it. STIX Two's taller x-height and
+//   heavier strokes sit level with Inter at the sizes in theme/math.css, and a
+//   display still reads as typeset maths. (A sans maths face, Fira, matched the body
+//   more closely still but made maths and prose hard to tell apart.)
+// - The font is a separate package. Pin it to the same release as MathJax, or
+//   MathJax fetches the unversioned latest font and warns.
+// - A display wider than the column (a phone, mostly) is scaled down to fit, so an
+//   aligned derivation keeps its alignment and its equation number.
+//
+// Not "linebreak", which looks like the better choice for long one-line displays:
+// in MathJax 4.0.0 (and 4.1.3), once one display on a page has been broken, every
+// aligned/cases/matrix table typeset after it lays out with its columns overlapping
+// (k_p(x,x') printed on top of the next cell). The posts lean on aligned blocks, so
+// one broken display would garble the rest of the page on a phone.
+//
+// Size is set on Quarto's span.math wrappers (theme/math.css), never with an
+// !important font-size on mjx-container: MathJax scales a display through that
+// element's inline font-size, and an !important rule silently cancels it. With
+// matchFontHeight off, MathJax does not rescale the maths to the body face's tall
+// x-height either, so those percentages are the sizes the reader sees.
+window.MathJax = {
+  loader: {
+    paths: { "mathjax-stix2": "https://cdn.jsdelivr.net/npm/@mathjax/mathjax-stix2-font@4.0.0" },
+  },
+  output: { font: "mathjax-stix2", displayOverflow: "scale", matchFontHeight: false },
+};
+</script>
+<script src="../../widget-kit/kit.js"></script>
+
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mathjax@4.0.0/tex-chtml.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN") {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+
+<link rel="stylesheet" href="../../theme/math.css">
+<meta property="og:title" content="Going Bayesian on Images – Synthetic Musings">
+<meta property="og:description" content="With 60,000 training images, averaging many plausible networks cuts mistakes on Fashion-MNIST from 10.3% to 9.3%. On MNIST there is little left to win. The big gain is on pictures of the wrong kind: Bayes mislabels far fewer of them without asking.">
+<meta property="og:image" content="https://project-delphi.github.io/ml-blog/posts/going-bayesian-on-images/cover.png">
+<meta property="og:site_name" content="Synthetic Musings">
+<meta property="og:image:height" content="630">
+<meta property="og:image:width" content="1200">
+<meta name="twitter:title" content="Going Bayesian on Images – Synthetic Musings">
+<meta name="twitter:description" content="With 60,000 training images, averaging many plausible networks cuts mistakes on Fashion-MNIST from 10.3% to 9.3%. On MNIST there is little left to win. The big gain is on pictures of the wrong kind: Bayes mislabels far fewer of them without asking.">
+<meta name="twitter:image" content="https://project-delphi.github.io/ml-blog/posts/going-bayesian-on-images/cover.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image-height" content="630">
+<meta name="twitter:image-width" content="1200">
+</head>
+
+<body class="nav-fixed">
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top quarto-banner">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a class="navbar-brand" href="../../index.html">
+    <span class="navbar-title">Synthetic Musings</span>
+    </a>
+  </div>
+            <div id="quarto-search" class="" title="Search"></div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" role="menu" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../../index.html"> 
+<span class="menu-text">Posts</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../about.html"> 
+<span class="menu-text">About</span></a>
+  </li>  
+</ul>
+            <ul class="navbar-nav navbar-nav-scroll ms-auto">
+  <li class="nav-item compact">
+    <a class="nav-link" href="../../index.xml"> <i class="bi bi-rss" role="img" aria-label="RSS feed">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/project-delphi/ml-blog"> <i class="bi bi-github" role="img" aria-label="GitHub">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://www.linkedin.com/in/ravi-kalia-phd"> <i class="bi bi-linkedin" role="img" aria-label="LinkedIn">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://project-delphi.github.io"> <i class="bi bi-house-fill" role="img" aria-label="Home">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+  <a href="" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode"><i class="bi"></i></a>
+</div>
+      </div> <!-- /container-fluid -->
+    </nav>
+</header>
+<!-- content -->
+<header id="title-block-header" class="quarto-title-block default page-columns page-full">
+  <div class="quarto-title-banner page-columns page-full">
+    <div class="quarto-title column-body">
+      <h1 class="title">Going Bayesian on Images</h1>
+            <p class="subtitle lead">Handwritten digits and photos of clothes: one trained network against an average of many</p>
+                  <div>
+        <div class="description">
+          With 60,000 training images, averaging many plausible networks cuts mistakes on Fashion-MNIST from 10.3% to 9.3%. On MNIST there is little left to win. The big gain is on pictures of the wrong kind: Bayes mislabels far fewer of them without asking.
+        </div>
+      </div>
+                          <div class="quarto-categories">
+                <div class="quarto-category">Bayesian</div>
+                <div class="quarto-category">Statistics</div>
+                <div class="quarto-category">Machine Learning</div>
+                <div class="quarto-category">Deep Learning</div>
+              </div>
+                  </div>
+  </div>
+    
+  
+  <div class="quarto-title-meta">
+
+      <div>
+      <div class="quarto-title-meta-heading">Author</div>
+      <div class="quarto-title-meta-contents">
+               <p>Ravi Kalia </p>
+            </div>
+    </div>
+      
+      <div>
+      <div class="quarto-title-meta-heading">Published</div>
+      <div class="quarto-title-meta-contents">
+        <p class="date">December 25, 2026</p>
+      </div>
+    </div>
+    
+      
+    </div>
+    
+  
+  </header><div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#one-network-or-many" id="toc-one-network-or-many" class="nav-link active" data-scroll-target="#one-network-or-many"><span class="header-section-number">1</span> One network or many</a></li>
+  <li><a href="#from-chances-to-decisions" id="toc-from-chances-to-decisions" class="nav-link" data-scroll-target="#from-chances-to-decisions"><span class="header-section-number">2</span> From chances to decisions</a></li>
+  <li><a href="#data" id="toc-data" class="nav-link" data-scroll-target="#data"><span class="header-section-number">3</span> Data</a></li>
+  <li><a href="#protocol" id="toc-protocol" class="nav-link" data-scroll-target="#protocol"><span class="header-section-number">4</span> Protocol</a></li>
+  <li><a href="#results" id="toc-results" class="nav-link" data-scroll-target="#results"><span class="header-section-number">5</span> Results</a></li>
+  <li><a href="#when-it-pays" id="toc-when-it-pays" class="nav-link" data-scroll-target="#when-it-pays"><span class="header-section-number">6</span> When it pays</a></li>
+  <li><a href="#constraints" id="toc-constraints" class="nav-link" data-scroll-target="#constraints"><span class="header-section-number">7</span> Constraints</a></li>
+  <li><a href="#references" id="toc-references" class="nav-link" data-scroll-target="#references"><span class="header-section-number">8</span> References</a></li>
+  </ul>
+<div class="toc-actions"><ul><li><a href="https://github.com/project-delphi/ml-blog/edit/main/posts/going-bayesian-on-images/index.qmd" class="toc-action"><i class="bi bi-github"></i>Edit this page</a></li></ul></div></nav>
+    </div>
+<!-- main -->
+<main class="content quarto-banner-title-block" id="quarto-document-content">
+
+
+
+
+
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="./cover.png" class="img-fluid figure-img"></p>
+<figcaption>Going Bayesian on Images</figcaption>
+</figure>
+</div>
+<div class="series-nav series-nav-top">
+<p><em>Part 5 of 5 in <a href="../../series/going-bayesian/">Going Bayesian</a></em></p>
+</div>
+<p>A trained network gives an answer for any picture, even one unlike its training images. We measure when averaging many plausible networks makes that answer safer to act on, and what it costs.</p>
+<div id="setup" class="cell" data-execution_count="1">
+<details class="code-fold">
+<summary>Code</summary>
+<div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> re</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> textwrap</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> pathlib <span class="im">import</span> Path</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> matplotlib.pyplot <span class="im">as</span> plt</span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> pandas <span class="im">as</span> pd</span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> IPython.display <span class="im">import</span> Markdown</span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> matplotlib.lines <span class="im">import</span> Line2D</span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>plt.rcParams.update(</span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    {</span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>        <span class="st">"figure.dpi"</span>: <span class="dv">140</span>,</span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>        <span class="st">"savefig.dpi"</span>: <span class="dv">140</span>,</span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>        <span class="st">"figure.facecolor"</span>: <span class="st">"white"</span>,</span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>        <span class="st">"axes.facecolor"</span>: <span class="st">"white"</span>,</span>
+<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a>        <span class="st">"font.size"</span>: <span class="dv">9</span>,</span>
+<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a>        <span class="st">"axes.titlesize"</span>: <span class="dv">9</span>,</span>
+<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a>        <span class="st">"axes.spines.top"</span>: <span class="va">False</span>,</span>
+<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a>        <span class="st">"axes.spines.right"</span>: <span class="va">False</span>,</span>
+<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a>        <span class="st">"xtick.color"</span>: <span class="st">"#5F6672"</span>,</span>
+<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a>        <span class="st">"ytick.color"</span>: <span class="st">"#5F6672"</span>,</span>
+<span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a>    }</span>
+<span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb1-25"><a href="#cb1-25" aria-hidden="true" tabindex="-1"></a>INK, MUTED, RULE <span class="op">=</span> <span class="st">"#1F2430"</span>, <span class="st">"#5F6672"</span>, <span class="st">"#D8DBE2"</span></span>
+<span id="cb1-26"><a href="#cb1-26" aria-hidden="true" tabindex="-1"></a>PENALISED, BAYES <span class="op">=</span> <span class="st">"#C8641B"</span>, <span class="st">"#0072B2"</span>  <span class="co"># the two sides, in every figure of the series</span></span>
+<span id="cb1-27"><a href="#cb1-27" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-28"><a href="#cb1-28" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-29"><a href="#cb1-29" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> listing(path, name, label):</span>
+<span id="cb1-30"><a href="#cb1-30" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""The lines a script ran between `# [name]` and the next mark, as a code block."""</span></span>
+<span id="cb1-31"><a href="#cb1-31" aria-hidden="true" tabindex="-1"></a>    lines, keep <span class="op">=</span> [], <span class="va">False</span></span>
+<span id="cb1-32"><a href="#cb1-32" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> line <span class="kw">in</span> Path(<span class="st">"src"</span>, path).read_text().splitlines():</span>
+<span id="cb1-33"><a href="#cb1-33" aria-hidden="true" tabindex="-1"></a>        mark <span class="op">=</span> re.fullmatch(<span class="vs">r"\s*# \[(\w+)\]"</span>, line)</span>
+<span id="cb1-34"><a href="#cb1-34" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> mark:</span>
+<span id="cb1-35"><a href="#cb1-35" aria-hidden="true" tabindex="-1"></a>            keep <span class="op">=</span> mark[<span class="dv">1</span>] <span class="op">==</span> name</span>
+<span id="cb1-36"><a href="#cb1-36" aria-hidden="true" tabindex="-1"></a>        <span class="cf">elif</span> keep:</span>
+<span id="cb1-37"><a href="#cb1-37" aria-hidden="true" tabindex="-1"></a>            lines.append(line)</span>
+<span id="cb1-38"><a href="#cb1-38" aria-hidden="true" tabindex="-1"></a>    code <span class="op">=</span> textwrap.dedent(<span class="st">"</span><span class="ch">\n</span><span class="st">"</span>.join(lines)).strip(<span class="st">"</span><span class="ch">\n</span><span class="st">"</span>)</span>
+<span id="cb1-39"><a href="#cb1-39" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Markdown(<span class="ss">f'```</span><span class="ch">{{</span><span class="ss">.python filename="</span><span class="sc">{</span>label<span class="sc">}</span><span class="ss">"</span><span class="ch">}}\n</span><span class="sc">{</span>code<span class="sc">}</span><span class="ch">\n</span><span class="ss">```'</span>)</span>
+<span id="cb1-40"><a href="#cb1-40" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-41"><a href="#cb1-41" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-42"><a href="#cb1-42" aria-hidden="true" tabindex="-1"></a><span class="co"># Written by src/collect.py and src/run_checks.py.</span></span>
+<span id="cb1-43"><a href="#cb1-43" aria-hidden="true" tabindex="-1"></a>scores, gaps <span class="op">=</span> pd.read_csv(<span class="st">"cache/scores.csv"</span>), pd.read_csv(<span class="st">"cache/gaps.csv"</span>)</span>
+<span id="cb1-44"><a href="#cb1-44" aria-hidden="true" tabindex="-1"></a>examples <span class="op">=</span> pd.read_csv(<span class="st">"cache/examples.csv"</span>)</span>
+<span id="cb1-45"><a href="#cb1-45" aria-hidden="true" tabindex="-1"></a>exact, longer <span class="op">=</span> pd.read_csv(<span class="st">"cache/exact.csv"</span>), pd.read_csv(<span class="st">"cache/longer.csv"</span>)</span>
+<span id="cb1-46"><a href="#cb1-46" aria-hidden="true" tabindex="-1"></a>timing <span class="op">=</span> pd.read_csv(<span class="st">"cache/timing.csv"</span>, index_col<span class="op">=</span><span class="st">"what"</span>).seconds</span>
+<span id="cb1-47"><a href="#cb1-47" aria-hidden="true" tabindex="-1"></a>FULL <span class="op">=</span> scores.n.<span class="bu">max</span>()</span>
+<span id="cb1-48"><a href="#cb1-48" aria-hidden="true" tabindex="-1"></a>mean <span class="op">=</span> scores.groupby([<span class="st">"net"</span>, <span class="st">"data"</span>, <span class="st">"n"</span>, <span class="st">"rule"</span>]).mean(numeric_only<span class="op">=</span><span class="va">True</span>)</span>
+<span id="cb1-49"><a href="#cb1-49" aria-hidden="true" tabindex="-1"></a>full <span class="op">=</span> mean.loc[<span class="st">"conv"</span>].xs(FULL, level<span class="op">=</span><span class="st">"n"</span>)</span>
+<span id="cb1-50"><a href="#cb1-50" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-51"><a href="#cb1-51" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-52"><a href="#cb1-52" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> gap(data, rival, score<span class="op">=</span><span class="st">"cost"</span>, rule<span class="op">=</span><span class="st">"bayes, scaled"</span>, n<span class="op">=</span>FULL, net<span class="op">=</span><span class="st">"conv"</span>):</span>
+<span id="cb1-53"><a href="#cb1-53" aria-hidden="true" tabindex="-1"></a>    rows <span class="op">=</span> gaps[(gaps.net <span class="op">==</span> net) <span class="op">&amp;</span> (gaps.data <span class="op">==</span> data) <span class="op">&amp;</span> (gaps.n <span class="op">==</span> n) <span class="op">&amp;</span> (gaps.score <span class="op">==</span> score)]</span>
+<span id="cb1-54"><a href="#cb1-54" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> rows[(rows.rival <span class="op">==</span> rival) <span class="op">&amp;</span> (rows.rule <span class="op">==</span> rule)].iloc[<span class="dv">0</span>]</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</details>
+</div>
+<div id="cell-fig-three" class="cell" data-execution_count="2">
+<details class="code-fold">
+<summary>Code</summary>
+<div class="sourceCode cell-code" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> sure(p):</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""A percentage, with a decimal where rounding would claim certainty."""</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="ss">f"</span><span class="sc">{</span><span class="dv">100</span> <span class="op">*</span> p<span class="sc">:.</span>{<span class="bu">int</span>(<span class="fl">0.99</span> <span class="op">&lt;=</span> p <span class="op">&lt;</span> <span class="fl">0.9995</span>)}f<span class="sc">}</span><span class="ss">%"</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>names <span class="op">=</span> <span class="bu">list</span>(examples.name.unique())</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>fig, axes <span class="op">=</span> plt.subplots(<span class="dv">3</span>, <span class="dv">3</span>, figsize<span class="op">=</span>(<span class="dv">8</span>, <span class="fl">3.6</span>), height_ratios<span class="op">=</span>(<span class="fl">1.5</span>, <span class="dv">1</span>, <span class="dv">1</span>), sharex<span class="op">=</span><span class="st">"row"</span>, sharey<span class="op">=</span><span class="st">"row"</span>)</span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> j, name <span class="kw">in</span> <span class="bu">enumerate</span>(names):</span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>    rows <span class="op">=</span> examples[examples.name <span class="op">==</span> name].set_index(<span class="st">"rule"</span>)</span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>    pixels <span class="op">=</span> np.frombuffer(<span class="bu">bytes</span>.fromhex(rows.pixels.iloc[<span class="dv">0</span>]), np.uint8).reshape(<span class="dv">28</span>, <span class="dv">28</span>)</span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>    axes[<span class="dv">0</span>, j].imshow(pixels, cmap<span class="op">=</span><span class="st">"gray_r"</span>)</span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>    axes[<span class="dv">0</span>, j].axis(<span class="st">"off"</span>)</span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a>    axes[<span class="dv">0</span>, j].set_title(name.capitalize(), color<span class="op">=</span>INK, fontweight<span class="op">=</span><span class="st">"bold"</span>)</span>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> i, (rule, colour, label) <span class="kw">in</span> <span class="bu">enumerate</span>(((<span class="st">"one"</span>, PENALISED, <span class="st">"one network"</span>), (<span class="st">"bayes"</span>, BAYES, <span class="st">"Bayes"</span>)), <span class="dv">1</span>):</span>
+<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a>        ax, p <span class="op">=</span> axes[i, j], rows.loc[rule, [<span class="ss">f"p</span><span class="sc">{</span>k<span class="sc">}</span><span class="ss">"</span> <span class="cf">for</span> k <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">10</span>)]].to_numpy(<span class="bu">float</span>)</span>
+<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>        ax.bar(<span class="bu">range</span>(<span class="dv">10</span>), <span class="dv">100</span> <span class="op">*</span> p, color<span class="op">=</span>colour, width<span class="op">=</span><span class="fl">0.75</span>)</span>
+<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>        ax.annotate(</span>
+<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a>            <span class="ss">f"</span><span class="sc">{</span>p<span class="sc">.</span>argmax()<span class="sc">}</span><span class="ss">: </span><span class="sc">{</span>sure(p.<span class="bu">max</span>())<span class="sc">}</span><span class="ss">"</span>, (<span class="fl">0.5</span>, <span class="fl">0.84</span>), xycoords<span class="op">=</span><span class="st">"axes fraction"</span>, ha<span class="op">=</span><span class="st">"center"</span>, color<span class="op">=</span>INK</span>
+<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a>        )</span>
+<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a>        ax.set_ylim(<span class="dv">0</span>, <span class="dv">150</span>)</span>
+<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>        ax.set_yticks([])</span>
+<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a>        ax.set_xticks(<span class="bu">range</span>(<span class="dv">10</span>))</span>
+<span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a>        ax.tick_params(length<span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb2-24"><a href="#cb2-24" aria-hidden="true" tabindex="-1"></a>        ax.spines[<span class="st">"left"</span>].set_visible(<span class="va">False</span>)</span>
+<span id="cb2-25"><a href="#cb2-25" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> j <span class="op">==</span> <span class="dv">0</span>:</span>
+<span id="cb2-26"><a href="#cb2-26" aria-hidden="true" tabindex="-1"></a>            ax.set_ylabel(label, color<span class="op">=</span>colour, fontweight<span class="op">=</span><span class="st">"bold"</span>, rotation<span class="op">=</span><span class="dv">0</span>, ha<span class="op">=</span><span class="st">"right"</span>, va<span class="op">=</span><span class="st">"center"</span>)</span>
+<span id="cb2-27"><a href="#cb2-27" aria-hidden="true" tabindex="-1"></a>fig.tight_layout(h_pad<span class="op">=</span><span class="fl">0.4</span>)</span>
+<span id="cb2-28"><a href="#cb2-28" aria-hidden="true" tabindex="-1"></a>plt.show()</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</details>
+<div class="cell-output cell-output-display">
+<div id="fig-three" class="quarto-float quarto-figure quarto-figure-center anchored" alt="Three columns: a clear 7, a 2 that looks like a 7, and an ankle boot. One network says 7 at 100%, 7 at 99.1% and 3 at 99.8%. Bayes says 7 at 100%, 7 at 56% with some chance of 2 and 8, and 3 at 46% with 44% on 1.">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-three-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="index_files/figure-html/fig-three-output-1.png" class="img-fluid figure-img" alt="Three columns: a clear 7, a 2 that looks like a 7, and an ankle boot. One network says 7 at 100%, 7 at 99.1% and 3 at 99.8%. Bayes says 7 at 100%, 7 at 56% with some chance of 2 and 8, and 3 at 46% with 44% on 1.">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-three-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;1: Three pictures, picked by hand, shown to digit readers trained on 60,000 digits. Bars are the chances they give each digit, before any temperature.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<p>The odd digit is a 2, and the last picture is a boot. One network is sure of both wrong answers. Bayes makes the same guesses, but says that they are weak.</p>
+<section id="one-network-or-many" class="level2" data-number="1">
+<h2 data-number="1" class="anchored" data-anchor-id="one-network-or-many"><span class="header-section-number">1</span> One network or many</h2>
+<p>Training searches for the weights <span class="math inline">\(w\)</span> with the lowest loss: the misfit to every image <span class="math inline">\(i\)</span>, plus weight decay of strength <span class="math inline">\(\lambda\)</span>.</p>
+<p><span class="math display">\[
+\text{loss}(w) \;=\; -\sum_i \log p(\text{label}_i \mid \text{image}_i, w) \;+\; \frac{\lambda}{2} \sum_j w_j^2
+\]</span></p>
+<p>As in <a href="../does-going-bayesian-pay/">Part 1</a>, weight decay is a Gaussian prior, and <span class="math inline">\(e^{-\text{loss}(w)}\)</span> is proportional to the posterior: how plausible network <span class="math inline">\(w\)</span> is, given the images. So training looks for one peak. Bayes averages over the plausible networks, and one extra line of code finds them. Here <code>slope</code> is the gradient of the loss, <code>v</code> the speed, <code>rate</code> the step size and <code>drag</code> the friction:</p>
+<div id="2d2af834" class="cell" data-execution_count="3">
+<div class="cell-output cell-output-display cell-output-markdown" data-execution_count="3">
+<div class="code-with-filename">
+<div class="code-with-filename-file">
+<pre><strong>one step, for training and for Bayes</strong></pre>
+</div>
+<div class="sourceCode" id="cb3" data-filename="one step, for training and for Bayes"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>v <span class="op">=</span> (<span class="dv">1</span> <span class="op">-</span> drag) <span class="op">*</span> v <span class="op">-</span> rate <span class="op">*</span> slope(net, w, data, lam)</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> noise:</span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    v <span class="op">=</span> v <span class="op">+</span> math.sqrt(<span class="dv">2</span> <span class="op">*</span> drag <span class="op">*</span> rate) <span class="op">*</span> torch.randn_like(w)</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>w <span class="op">=</span> w <span class="op">+</span> v</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</div>
+</div>
+</div>
+<ul>
+<li><strong>Without noise</strong>, the weights roll downhill and stop. This is ordinary training.</li>
+<li><strong>With noise</strong>, they never settle. They walk from network to network and, given enough steps, visit each in proportion to its plausibility. This is <a href="https://arxiv.org/abs/1402.4102">SGHMC</a>.</li>
+</ul>
+<p>Bayes averages the chances that the visited networks give. They agree on what the training images taught them. No digit taught them about boots, so there the guesses scatter and the average is unsure.</p>
+</section>
+<section id="from-chances-to-decisions" class="level2" data-number="2">
+<h2 data-number="2" class="anchored" data-anchor-id="from-chances-to-decisions"><span class="header-section-number">2</span> From chances to decisions</h2>
+<p>Suppose a wrong label costs 10 and asking a person costs 1. <em>Reading</em> an image means labelling it without asking. If the top chance is <span class="math inline">\(p\)</span>, reading costs <span class="math inline">\(10(1 - p)\)</span> on average. So read when <span class="math inline">\(p\)</span> is at least 90%, and ask otherwise.</p>
+</section>
+<section id="data" class="level2" data-number="3">
+<h2 data-number="3" class="anchored" data-anchor-id="data"><span class="header-section-number">3</span> Data</h2>
+<p>Both sets hold 60,000 training and 10,000 test images: 28 by 28 grey pixels, ten classes. We assumed the decisions and their costs.</p>
+<ul>
+<li><strong>Digits.</strong> <a href="https://doi.org/10.1109/5.726791">MNIST</a> holds digits written by US census staff and high-school students, collected to test machines that read forms.</li>
+<li><strong>Clothes.</strong> <a href="https://arxiv.org/abs/1708.07747">Fashion-MNIST</a> holds product photos from Zalando, an online shop, released as a harder replacement. Shirts, coats and pullovers look alike at this size.</li>
+</ul>
+<p>Each set also plays the <strong>stranger</strong> for the other: digit readers see clothes, and clothes readers see digits. Reading a stranger is always a mistake.</p>
+</section>
+<section id="protocol" class="level2" data-number="4">
+<h2 data-number="4" class="anchored" data-anchor-id="protocol"><span class="header-section-number">4</span> Protocol</h2>
+<ol type="1">
+<li><strong>One network.</strong> Two convolutions and a linear layer, 20,490 weights.</li>
+<li><strong>Vote of ten.</strong> Ten such networks from different random starts, with their chances averaged: a <a href="https://arxiv.org/abs/1612.01474">deep ensemble</a>.</li>
+<li><strong>Bayes.</strong> A noisy walk from each of the ten. We save 40 networks along each walk and average all 400.</li>
+<li><strong>Temperature.</strong> One number that divides a rule’s scores before they become chances: above 1 softens them, below 1 sharpens them. It is the <a href="https://arxiv.org/abs/1706.04599">standard cure</a> for overconfidence.</li>
+<li><strong>Tuning.</strong> Each rule picks its <span class="math inline">\(\lambda\)</span> and temperature on a held-out fifth of its training images, then trains on all.</li>
+<li><strong>Repeats.</strong> Five draws of training images at the two smaller sizes, three at the larger. At 60,000 every draw holds all the images, so only the random starts and the held-out fifth change. The 95% intervals allow for the luck of the draw and of the test images. <em>Too close to call</em> means that the interval includes zero.</li>
+</ol>
+</section>
+<section id="results" class="level2" data-number="5">
+<h2 data-number="5" class="anchored" data-anchor-id="results"><span class="header-section-number">5</span> Results</h2>
+<div class="cell" data-execution_count="4">
+<details class="code-fold">
+<summary>Code</summary>
+<div class="sourceCode cell-code" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>RULES <span class="op">=</span> {</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>    <span class="st">"One network"</span>: <span class="st">"one"</span>,</span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"One network, temperature"</span>: <span class="st">"one, scaled"</span>,</span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>    <span class="st">"Vote of ten"</span>: <span class="st">"vote"</span>,</span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>    <span class="st">"Vote of ten, temperature"</span>: <span class="st">"vote, scaled"</span>,</span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>    <span class="st">"Bayes"</span>: <span class="st">"bayes"</span>,</span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    <span class="st">"Bayes, temperature"</span>: <span class="st">"bayes, scaled"</span>,</span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>SHOWN <span class="op">=</span> [(<span class="st">"digits"</span>, <span class="st">"Digits"</span>), (<span class="st">"clothes"</span>, <span class="st">"Clothes"</span>)]</span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>COLUMNS <span class="op">=</span> [(<span class="st">"error"</span>, <span class="st">"wrong"</span>, <span class="st">"</span><span class="sc">{:.2f}</span><span class="st">%"</span>), (<span class="st">"cost"</span>, <span class="st">"cost"</span>, <span class="st">"</span><span class="sc">{:.1f}</span><span class="st">"</span>), (<span class="st">"fooled"</span>, <span class="st">"strangers read"</span>, <span class="st">"</span><span class="sc">{:.0f}</span><span class="st">%"</span>)]</span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>table <span class="op">=</span> {<span class="st">"Rule"</span>: <span class="bu">list</span>(RULES)}</span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> data, title <span class="kw">in</span> SHOWN:</span>
+<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> score, head, form <span class="kw">in</span> COLUMNS:</span>
+<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a>        cells <span class="op">=</span> [form.<span class="bu">format</span>(<span class="dv">100</span> <span class="op">*</span> full.loc[(data, rule), score]) <span class="cf">for</span> rule <span class="kw">in</span> RULES.values()]</span>
+<span id="cb4-15"><a href="#cb4-15" aria-hidden="true" tabindex="-1"></a>        best <span class="op">=</span> <span class="bu">min</span>(cells, key<span class="op">=</span><span class="kw">lambda</span> c: <span class="bu">float</span>(c.strip(<span class="st">"%"</span>)))</span>
+<span id="cb4-16"><a href="#cb4-16" aria-hidden="true" tabindex="-1"></a>        table[<span class="ss">f"</span><span class="sc">{</span>title<span class="sc">}</span><span class="ss">: </span><span class="sc">{</span>head<span class="sc">}</span><span class="ss">"</span>] <span class="op">=</span> [<span class="ss">f"**</span><span class="sc">{</span>c<span class="sc">}</span><span class="ss">**"</span> <span class="cf">if</span> c <span class="op">==</span> best <span class="cf">else</span> c <span class="cf">for</span> c <span class="kw">in</span> cells]</span>
+<span id="cb4-17"><a href="#cb4-17" aria-hidden="true" tabindex="-1"></a>Markdown(pd.DataFrame(table).to_markdown(index<span class="op">=</span><span class="va">False</span>, disable_numparse<span class="op">=</span><span class="va">True</span>))</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</details>
+<div id="tbl-results" class="cell quarto-float quarto-figure quarto-figure-center anchored" data-execution_count="4">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-results-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;1: Trained on 60,000 images. Cost is per 100 test images, where asking about them all costs 100. The best in each column is bold.
+</figcaption>
+<div aria-describedby="tbl-results-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<div class="cell-output cell-output-display cell-output-markdown" data-execution_count="4">
+<table class="do-not-create-environment cell caption-top table table-sm table-striped small">
+<colgroup>
+<col style="width: 17%">
+<col style="width: 11%">
+<col style="width: 10%">
+<col style="width: 17%">
+<col style="width: 12%">
+<col style="width: 11%">
+<col style="width: 18%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Rule</th>
+<th style="text-align: left;">Digits: wrong</th>
+<th style="text-align: left;">Digits: cost</th>
+<th style="text-align: left;">Digits: strangers read</th>
+<th style="text-align: left;">Clothes: wrong</th>
+<th style="text-align: left;">Clothes: cost</th>
+<th style="text-align: left;">Clothes: strangers read</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">One network</td>
+<td style="text-align: left;">1.42%</td>
+<td style="text-align: left;">6.9</td>
+<td style="text-align: left;">33%</td>
+<td style="text-align: left;">10.33%</td>
+<td style="text-align: left;">42.2</td>
+<td style="text-align: left;">57%</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">One network, temperature</td>
+<td style="text-align: left;">1.42%</td>
+<td style="text-align: left;">6.9</td>
+<td style="text-align: left;">32%</td>
+<td style="text-align: left;">10.33%</td>
+<td style="text-align: left;">41.6</td>
+<td style="text-align: left;">50%</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Vote of ten</td>
+<td style="text-align: left;">1.36%</td>
+<td style="text-align: left;">6.1</td>
+<td style="text-align: left;">27%</td>
+<td style="text-align: left;">9.56%</td>
+<td style="text-align: left;">38.5</td>
+<td style="text-align: left;">43%</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Vote of ten, temperature</td>
+<td style="text-align: left;">1.36%</td>
+<td style="text-align: left;">6.0</td>
+<td style="text-align: left;">23%</td>
+<td style="text-align: left;">9.56%</td>
+<td style="text-align: left;">38.7</td>
+<td style="text-align: left;">40%</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Bayes</td>
+<td style="text-align: left;"><strong>1.31%</strong></td>
+<td style="text-align: left;">6.6</td>
+<td style="text-align: left;"><strong>8%</strong></td>
+<td style="text-align: left;"><strong>9.31%</strong></td>
+<td style="text-align: left;">37.5</td>
+<td style="text-align: left;"><strong>21%</strong></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Bayes, temperature</td>
+<td style="text-align: left;"><strong>1.31%</strong></td>
+<td style="text-align: left;"><strong>5.7</strong></td>
+<td style="text-align: left;">15%</td>
+<td style="text-align: left;"><strong>9.31%</strong></td>
+<td style="text-align: left;"><strong>37.1</strong></td>
+<td style="text-align: left;">25%</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</figure>
+</div>
+</div>
+<div id="cell-fig-sizes" class="cell" data-execution_count="5">
+<details class="code-fold">
+<summary>Code</summary>
+<div class="sourceCode cell-code" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>sizes <span class="op">=</span> <span class="bu">sorted</span>(scores.n.unique())</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>fig, axes <span class="op">=</span> plt.subplots(<span class="dv">2</span>, <span class="dv">2</span>, figsize<span class="op">=</span>(<span class="dv">8</span>, <span class="fl">4.6</span>), sharex<span class="op">=</span><span class="va">True</span>, sharey<span class="op">=</span><span class="st">"row"</span>)</span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>STYLES <span class="op">=</span> {</span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>    <span class="st">"one, scaled"</span>: <span class="bu">dict</span>(color<span class="op">=</span>PENALISED, marker<span class="op">=</span><span class="st">"o"</span>, mfc<span class="op">=</span>PENALISED, mec<span class="op">=</span><span class="st">"white"</span>, lw<span class="op">=</span><span class="dv">2</span>, ms<span class="op">=</span><span class="dv">7</span>),</span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>    <span class="st">"vote, scaled"</span>: <span class="bu">dict</span>(color<span class="op">=</span>PENALISED, marker<span class="op">=</span><span class="st">"s"</span>, mfc<span class="op">=</span><span class="st">"white"</span>, mec<span class="op">=</span>PENALISED, lw<span class="op">=</span><span class="fl">1.3</span>, ms<span class="op">=</span><span class="fl">5.5</span>, ls<span class="op">=</span>(<span class="dv">0</span>, (<span class="dv">4</span>, <span class="dv">2</span>))),</span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>    <span class="st">"bayes"</span>: <span class="bu">dict</span>(color<span class="op">=</span>BAYES, marker<span class="op">=</span><span class="st">"o"</span>, mfc<span class="op">=</span><span class="st">"white"</span>, mec<span class="op">=</span>BAYES, lw<span class="op">=</span><span class="fl">1.3</span>, ms<span class="op">=</span><span class="fl">5.5</span>, ls<span class="op">=</span>(<span class="dv">0</span>, (<span class="dv">1</span>, <span class="fl">1.5</span>))),</span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a>    <span class="st">"bayes, scaled"</span>: <span class="bu">dict</span>(color<span class="op">=</span>BAYES, marker<span class="op">=</span><span class="st">"o"</span>, mfc<span class="op">=</span>BAYES, mec<span class="op">=</span><span class="st">"white"</span>, lw<span class="op">=</span><span class="dv">2</span>, ms<span class="op">=</span><span class="dv">7</span>),</span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> j, (data, title) <span class="kw">in</span> <span class="bu">enumerate</span>(SHOWN):</span>
+<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>    m <span class="op">=</span> mean.loc[(<span class="st">"conv"</span>, data)]</span>
+<span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a>    base <span class="op">=</span> np.array([m.loc[(n, <span class="st">"one, scaled"</span>), <span class="st">"cost"</span>] <span class="cf">for</span> n <span class="kw">in</span> sizes])</span>
+<span id="cb5-12"><a href="#cb5-12" aria-hidden="true" tabindex="-1"></a>    band <span class="op">=</span> [gap(data, <span class="st">"one, scaled"</span>, n<span class="op">=</span>n) <span class="cf">for</span> n <span class="kw">in</span> sizes]</span>
+<span id="cb5-13"><a href="#cb5-13" aria-hidden="true" tabindex="-1"></a>    lo, hi <span class="op">=</span> (<span class="dv">100</span> <span class="op">*</span> np.array([b[k] <span class="cf">for</span> b <span class="kw">in</span> band]) <span class="op">/</span> base <span class="cf">for</span> k <span class="kw">in</span> (<span class="st">"lo"</span>, <span class="st">"hi"</span>))</span>
+<span id="cb5-14"><a href="#cb5-14" aria-hidden="true" tabindex="-1"></a>    axes[<span class="dv">0</span>, j].fill_between(sizes, lo, hi, color<span class="op">=</span>BAYES, alpha<span class="op">=</span><span class="fl">0.15</span>, lw<span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb5-15"><a href="#cb5-15" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> rule, style <span class="kw">in</span> STYLES.items():</span>
+<span id="cb5-16"><a href="#cb5-16" aria-hidden="true" tabindex="-1"></a>        cost <span class="op">=</span> np.array([m.loc[(n, rule), <span class="st">"cost"</span>] <span class="cf">for</span> n <span class="kw">in</span> sizes])</span>
+<span id="cb5-17"><a href="#cb5-17" aria-hidden="true" tabindex="-1"></a>        axes[<span class="dv">0</span>, j].plot(sizes, <span class="dv">100</span> <span class="op">*</span> (cost <span class="op">/</span> base <span class="op">-</span> <span class="dv">1</span>), <span class="op">**</span>style)</span>
+<span id="cb5-18"><a href="#cb5-18" aria-hidden="true" tabindex="-1"></a>        axes[<span class="dv">1</span>, j].plot(sizes, [<span class="dv">100</span> <span class="op">*</span> m.loc[(n, rule), <span class="st">"fooled"</span>] <span class="cf">for</span> n <span class="kw">in</span> sizes], <span class="op">**</span>style)</span>
+<span id="cb5-19"><a href="#cb5-19" aria-hidden="true" tabindex="-1"></a>    axes[<span class="dv">0</span>, j].set_title(<span class="ss">f"</span><span class="sc">{</span>title<span class="sc">.</span>replace(<span class="st">'Digits'</span>, <span class="st">'Digit'</span>)<span class="sc">}</span><span class="ss"> readers"</span>, color<span class="op">=</span>INK, fontweight<span class="op">=</span><span class="st">"bold"</span>)</span>
+<span id="cb5-20"><a href="#cb5-20" aria-hidden="true" tabindex="-1"></a>    axes[<span class="dv">1</span>, j].set_xlabel(<span class="st">"training images"</span>, color<span class="op">=</span>INK)</span>
+<span id="cb5-21"><a href="#cb5-21" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">0</span>, <span class="dv">0</span>].set_ylabel(<span class="st">"change in cost, %"</span>, color<span class="op">=</span>INK)</span>
+<span id="cb5-22"><a href="#cb5-22" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">1</span>, <span class="dv">0</span>].set_ylabel(<span class="st">"strangers read, %"</span>, color<span class="op">=</span>INK)</span>
+<span id="cb5-23"><a href="#cb5-23" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">0</span>, <span class="dv">0</span>].set_xscale(<span class="st">"log"</span>)</span>
+<span id="cb5-24"><a href="#cb5-24" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">0</span>, <span class="dv">0</span>].set_xticks(sizes, [<span class="ss">f"</span><span class="sc">{</span>n<span class="sc">:,}</span><span class="ss">"</span> <span class="cf">for</span> n <span class="kw">in</span> sizes])</span>
+<span id="cb5-25"><a href="#cb5-25" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> ax <span class="kw">in</span> axes.flat:</span>
+<span id="cb5-26"><a href="#cb5-26" aria-hidden="true" tabindex="-1"></a>    ax.minorticks_off()</span>
+<span id="cb5-27"><a href="#cb5-27" aria-hidden="true" tabindex="-1"></a>    ax.grid(axis<span class="op">=</span><span class="st">"y"</span>, color<span class="op">=</span>RULE, lw<span class="op">=</span><span class="fl">0.6</span>)</span>
+<span id="cb5-28"><a href="#cb5-28" aria-hidden="true" tabindex="-1"></a>    ax.set_axisbelow(<span class="va">True</span>)</span>
+<span id="cb5-29"><a href="#cb5-29" aria-hidden="true" tabindex="-1"></a>    ax.tick_params(length<span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb5-30"><a href="#cb5-30" aria-hidden="true" tabindex="-1"></a>fig.tight_layout(rect<span class="op">=</span>(<span class="dv">0</span>, <span class="dv">0</span>, <span class="dv">1</span>, <span class="fl">0.94</span>))</span>
+<span id="cb5-31"><a href="#cb5-31" aria-hidden="true" tabindex="-1"></a>handles <span class="op">=</span> [</span>
+<span id="cb5-32"><a href="#cb5-32" aria-hidden="true" tabindex="-1"></a>    Line2D([], [], label<span class="op">=</span>label, <span class="op">**</span>STYLES[rule])</span>
+<span id="cb5-33"><a href="#cb5-33" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> rule, label <span class="kw">in</span> (</span>
+<span id="cb5-34"><a href="#cb5-34" aria-hidden="true" tabindex="-1"></a>        (<span class="st">"one, scaled"</span>, <span class="st">"one network"</span>),</span>
+<span id="cb5-35"><a href="#cb5-35" aria-hidden="true" tabindex="-1"></a>        (<span class="st">"vote, scaled"</span>, <span class="st">"vote of ten"</span>),</span>
+<span id="cb5-36"><a href="#cb5-36" aria-hidden="true" tabindex="-1"></a>        (<span class="st">"bayes, scaled"</span>, <span class="st">"Bayes, with 95</span><span class="sc">% i</span><span class="st">nterval"</span>),</span>
+<span id="cb5-37"><a href="#cb5-37" aria-hidden="true" tabindex="-1"></a>        (<span class="st">"bayes"</span>, <span class="st">"Bayes, no temperature"</span>),</span>
+<span id="cb5-38"><a href="#cb5-38" aria-hidden="true" tabindex="-1"></a>    )</span>
+<span id="cb5-39"><a href="#cb5-39" aria-hidden="true" tabindex="-1"></a>]</span>
+<span id="cb5-40"><a href="#cb5-40" aria-hidden="true" tabindex="-1"></a>fig.legend(handles<span class="op">=</span>handles, loc<span class="op">=</span><span class="st">"upper center"</span>, ncol<span class="op">=</span><span class="dv">4</span>, frameon<span class="op">=</span><span class="va">False</span>, labelcolor<span class="op">=</span>INK)</span>
+<span id="cb5-41"><a href="#cb5-41" aria-hidden="true" tabindex="-1"></a>plt.show()</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</details>
+<div class="cell-output cell-output-display">
+<div id="fig-sizes" class="quarto-float quarto-figure quarto-figure-center anchored" alt="Four panels against the number of training images. With its temperature, Bayes costs 5% to 17% less than one network at every size on both sets, though on clothes at 100 images the interval includes zero. Without it, Bayes costs about 15% more on digits at 1,000 and 10,000 images. The vote stays within 3% of one network up to 1,000 images. Below, both blue lines stay far under the orange ones: at 60,000 images Bayes reads 15% and 25% of strangers and one network 32% and 50%.">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-sizes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="index_files/figure-html/fig-sizes-output-1.png" class="img-fluid figure-img" alt="Four panels against the number of training images. With its temperature, Bayes costs 5% to 17% less than one network at every size on both sets, though on clothes at 100 images the interval includes zero. Without it, Bayes costs about 15% more on digits at 1,000 and 10,000 images. The vote stays within 3% of one network up to 1,000 images. Below, both blue lines stay far under the orange ones: at 60,000 images Bayes reads 15% and 25% of strangers and one network 32% and 50%.">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-sizes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;2: Every rule with its temperature, and Bayes also without. Top: change in cost against one network, on familiar images. Bottom: strangers read without asking.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<p>Rules have their temperature unless we say otherwise.</p>
+<ul>
+<li><strong>Strangers: Bayes is hardest to fool.</strong> Its digit readers read 15% of the clothes, against 32% for one network and 23% for the vote. Its clothes readers read 25% of the digits, against 50% and 40%. The ten networks in the vote differ only in where they started and the order of their images. The noise also moves the weights that the training images do not pin down.</li>
+<li><strong>Clothes: fewer mistakes.</strong> Bayes labels 9.3% wrong, one network 10.3%. Cost per 100 images falls by 4.5 (95% interval 3.2 to 5.7). Against the vote at its better setting, without a temperature, Bayes still saves 1.4 (95% interval 0.1 to 2.7).</li>
+<li><strong>Digits: little left to win.</strong> With all 60,000, one network is wrong on 1.4%. Bayes saves 1.1 (95% interval 0.7 to 1.6), and is too close to call against the vote.</li>
+<li><strong>Few images: a clear gain.</strong> With 1,000, Bayes costs 13% less than one network on digits and 8% less on clothes, each at its better setting. The vote saves at most 1%. With 100, no such saving is clear.</li>
+<li><strong>On digits, Bayes needs its temperature.</strong> Without it, readers trained on 10,000 images ask about 12% of digits, against 7% for one network, and cost 16% more. Single visited networks are worse than trained ones, and they water down the good answers. The temperature sharpens these again, but lets in more strangers: at full size 15% instead of 8%.</li>
+</ul>
+</section>
+<section id="when-it-pays" class="level2" data-number="6">
+<h2 data-number="6" class="anchored" data-anchor-id="when-it-pays"><span class="header-section-number">6</span> When it pays</h2>
+<div id="tbl-time" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-time-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;2: On the GPU of an Apple M1 Pro, for one <span class="math inline">\(\lambda\)</span>
+</figcaption>
+<div aria-describedby="tbl-time-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th style="text-align: left;">Rule</th>
+<th style="text-align: right;">Training on 60,000</th>
+<th style="text-align: right;">Forecasts for 10,000</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">One network</td>
+<td style="text-align: right;">15 seconds</td>
+<td style="text-align: right;">0.01 seconds</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Vote of ten</td>
+<td style="text-align: right;">1.6 minutes</td>
+<td style="text-align: right;">0.1 seconds</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Bayes</td>
+<td style="text-align: right;">5.9 minutes</td>
+<td style="text-align: right;">4 seconds</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<ul>
+<li><strong>Strangers may turn up: yes.</strong> This is the largest gain, and a temperature alone does not deliver it.</li>
+<li><strong>Classes overlap, or images are few: yes</strong>, if the extra minutes are cheap. With all 60,000 clothes, a vote of ten gets about two thirds of the saving for a quarter of the training time.</li>
+<li><strong>Clean classes, plenty of images and no strangers: no.</strong> One network with a temperature is nearly as good.</li>
+<li><strong>No hidden layers: not for cost.</strong> In softmax regression Bayes never clearly beat training, as with <a href="../does-going-bayesian-pay/">Part 1</a>’s linear models.</li>
+</ul>
+</section>
+<section id="constraints" class="level2" data-number="7">
+<h2 data-number="7" class="anchored" data-anchor-id="constraints"><span class="header-section-number">7</span> Constraints</h2>
+<ul>
+<li><strong>One small network.</strong> Larger ones make fewer mistakes.</li>
+<li><strong>Two kinds of stranger.</strong> We did not test detectors built to spot them. On blurred or noisy versions of familiar images, Bayes <a href="https://arxiv.org/abs/2106.11905">can do worse</a> than one network.</li>
+<li><strong>The walk is approximate.</strong> On 1,000 images, an exact sampler’s cost differed by at most 1.5 points and its strangers read by 0.7. With 60,000, our walks are too short to visit every plausible network. One run per set with walks 6 times as long, before any temperature, moved cost by less than a point and read 3 to 4 points fewer strangers.</li>
+</ul>
+<div class="series-nav series-nav-bottom">
+<p><a href="../going-bayesian-on-big-data/">Previous: Part 4: Going Bayesian on Big Data</a><br>
+All parts: <a href="../../series/going-bayesian/">Going Bayesian</a></p>
+</div>
+<p>Train. Then. Wander. Average. Plausible. Networks. Strangers. Deserve. Doubt.</p>
+</section>
+<section id="references" class="level2" data-number="8">
+<h2 data-number="8" class="anchored" data-anchor-id="references"><span class="header-section-number">8</span> References</h2>
+<ul>
+<li>Chen, T., Fox, E. B., and Guestrin, C. (2014). <a href="https://arxiv.org/abs/1402.4102">Stochastic gradient Hamiltonian Monte Carlo</a>. <em>ICML</em>. The noisy walk.</li>
+<li>Guo, C., Pleiss, G., Sun, Y., and Weinberger, K. Q. (2017). <a href="https://arxiv.org/abs/1706.04599">On calibration of modern neural networks</a>. <em>ICML</em>. Temperature scaling.</li>
+<li>Izmailov, P., Nicholson, P., Lotfi, S., and Wilson, A. G. (2021). <a href="https://arxiv.org/abs/2106.11905">Dangers of Bayesian model averaging under covariate shift</a>. <em>NeurIPS</em>.</li>
+<li>Izmailov, P., Vikram, S., Hoffman, M. D., and Wilson, A. G. (2021). <a href="https://arxiv.org/abs/2104.14421">What are Bayesian neural network posteriors really like?</a> <em>ICML</em>. The same question on larger networks.</li>
+<li>Lakshminarayanan, B., Pritzel, A., and Blundell, C. (2017). <a href="https://arxiv.org/abs/1612.01474">Simple and scalable predictive uncertainty estimation using deep ensembles</a>. <em>NeurIPS</em>. The vote.</li>
+<li>LeCun, Y., Bottou, L., Bengio, Y., and Haffner, P. (1998). <a href="https://doi.org/10.1109/5.726791">Gradient-based learning applied to document recognition</a>. <em>Proceedings of the IEEE</em> 86(11), 2278–2324. The MNIST digits.</li>
+<li>Xiao, H., Rasul, K., and Vollgraf, R. (2017). <a href="https://arxiv.org/abs/1708.07747">Fashion-MNIST: a novel image dataset for benchmarking machine learning algorithms</a>. MIT licence.</li>
+<li><a href="https://github.com/project-delphi/ml-blog/tree/main/posts/going-bayesian-on-images">Code and tests for this post</a>.</li>
+</ul>
+
+
+</section>
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+window.document.addEventListener("DOMContentLoaded", function (event) {
+  const toggleBodyColorMode = (bsSheetEl) => {
+    const mode = bsSheetEl.getAttribute("data-mode");
+    const bodyEl = window.document.querySelector("body");
+    if (mode === "dark") {
+      bodyEl.classList.add("quarto-dark");
+      bodyEl.classList.remove("quarto-light");
+    } else {
+      bodyEl.classList.add("quarto-light");
+      bodyEl.classList.remove("quarto-dark");
+    }
+  }
+  const toggleBodyColorPrimary = () => {
+    const bsSheetEl = window.document.querySelector("link#quarto-bootstrap");
+    if (bsSheetEl) {
+      toggleBodyColorMode(bsSheetEl);
+    }
+  }
+  toggleBodyColorPrimary();  
+  const disableStylesheet = (stylesheets) => {
+    for (let i=0; i < stylesheets.length; i++) {
+      const stylesheet = stylesheets[i];
+      stylesheet.rel = 'prefetch';
+    }
+  }
+  const enableStylesheet = (stylesheets) => {
+    for (let i=0; i < stylesheets.length; i++) {
+      const stylesheet = stylesheets[i];
+      stylesheet.rel = 'stylesheet';
+    }
+  }
+  const manageTransitions = (selector, allowTransitions) => {
+    const els = window.document.querySelectorAll(selector);
+    for (let i=0; i < els.length; i++) {
+      const el = els[i];
+      if (allowTransitions) {
+        el.classList.remove('notransition');
+      } else {
+        el.classList.add('notransition');
+      }
+    }
+  }
+  const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+    const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+    const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+    let newTheme = '';
+    if(darkModeDefault) {
+      newTheme = isAlternate ? baseTheme : alternateTheme;
+    } else {
+      newTheme = isAlternate ? alternateTheme : baseTheme;
+    }
+    const changeGiscusTheme = () => {
+      // From: https://github.com/giscus/giscus/issues/336
+      const sendMessage = (message) => {
+        const iframe = document.querySelector('iframe.giscus-frame');
+        if (!iframe) return;
+        iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+      }
+      sendMessage({
+        setConfig: {
+          theme: newTheme
+        }
+      });
+    }
+    const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+    if (isGiscussLoaded) {
+      changeGiscusTheme();
+    }
+  }
+  const toggleColorMode = (alternate) => {
+    // Switch the stylesheets
+    const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+    manageTransitions('#quarto-margin-sidebar .nav-link', false);
+    if (alternate) {
+      enableStylesheet(alternateStylesheets);
+      for (const sheetNode of alternateStylesheets) {
+        if (sheetNode.id === "quarto-bootstrap") {
+          toggleBodyColorMode(sheetNode);
+        }
+      }
+    } else {
+      disableStylesheet(alternateStylesheets);
+      toggleBodyColorPrimary();
+    }
+    manageTransitions('#quarto-margin-sidebar .nav-link', true);
+    // Switch the toggles
+    const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+    for (let i=0; i < toggles.length; i++) {
+      const toggle = toggles[i];
+      if (toggle) {
+        if (alternate) {
+          toggle.classList.add("alternate");     
+        } else {
+          toggle.classList.remove("alternate");
+        }
+      }
+    }
+    // Hack to workaround the fact that safari doesn't
+    // properly recolor the scrollbar when toggling (#1455)
+    if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+      manageTransitions("body", false);
+      window.scrollTo(0, 1);
+      setTimeout(() => {
+        window.scrollTo(0, 0);
+        manageTransitions("body", true);
+      }, 40);  
+    }
+  }
+  const isFileUrl = () => { 
+    return window.location.protocol === 'file:';
+  }
+  const hasAlternateSentinel = () => {  
+    let styleSentinel = getColorSchemeSentinel();
+    if (styleSentinel !== null) {
+      return styleSentinel === "alternate";
+    } else {
+      return false;
+    }
+  }
+  const setStyleSentinel = (alternate) => {
+    const value = alternate ? "alternate" : "default";
+    if (!isFileUrl()) {
+      window.localStorage.setItem("quarto-color-scheme", value);
+    } else {
+      localAlternateSentinel = value;
+    }
+  }
+  const getColorSchemeSentinel = () => {
+    if (!isFileUrl()) {
+      const storageValue = window.localStorage.getItem("quarto-color-scheme");
+      return storageValue != null ? storageValue : localAlternateSentinel;
+    } else {
+      return localAlternateSentinel;
+    }
+  }
+  const darkModeDefault = false;
+  let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+  // Dark / light mode switch
+  window.quartoToggleColorScheme = () => {
+    // Read the current dark / light value 
+    let toAlternate = !hasAlternateSentinel();
+    toggleColorMode(toAlternate);
+    setStyleSentinel(toAlternate);
+    toggleGiscusIfUsed(toAlternate, darkModeDefault);
+  };
+  // Ensure there is a toggle, if there isn't float one in the top right
+  if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+    const a = window.document.createElement('a');
+    a.classList.add('top-right');
+    a.classList.add('quarto-color-scheme-toggle');
+    a.href = "";
+    a.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+    const i = window.document.createElement("i");
+    i.classList.add('bi');
+    a.appendChild(i);
+    window.document.body.appendChild(a);
+  }
+  // Switch to dark mode if need be
+  if (hasAlternateSentinel()) {
+    toggleColorMode(true);
+  } else {
+    toggleColorMode(false);
+  }
+  const icon = "";
+  const anchorJS = new window.AnchorJS();
+  anchorJS.options = {
+    placement: 'right',
+    icon: icon
+  };
+  anchorJS.add('.anchored');
+  const isCodeAnnotation = (el) => {
+    for (const clz of el.classList) {
+      if (clz.startsWith('code-annotation-')) {                     
+        return true;
+      }
+    }
+    return false;
+  }
+  const onCopySuccess = function(e) {
+    // button target
+    const button = e.trigger;
+    // don't keep focus
+    button.blur();
+    // flash "checked"
+    button.classList.add('code-copy-button-checked');
+    var currentTitle = button.getAttribute("title");
+    button.setAttribute("title", "Copied!");
+    let tooltip;
+    if (window.bootstrap) {
+      button.setAttribute("data-bs-toggle", "tooltip");
+      button.setAttribute("data-bs-placement", "left");
+      button.setAttribute("data-bs-title", "Copied!");
+      tooltip = new bootstrap.Tooltip(button, 
+        { trigger: "manual", 
+          customClass: "code-copy-button-tooltip",
+          offset: [0, -8]});
+      tooltip.show();    
+    }
+    setTimeout(function() {
+      if (tooltip) {
+        tooltip.hide();
+        button.removeAttribute("data-bs-title");
+        button.removeAttribute("data-bs-toggle");
+        button.removeAttribute("data-bs-placement");
+      }
+      button.setAttribute("title", currentTitle);
+      button.classList.remove('code-copy-button-checked');
+    }, 1000);
+    // clear code selection
+    e.clearSelection();
+  }
+  const getTextToCopy = function(trigger) {
+      const codeEl = trigger.previousElementSibling.cloneNode(true);
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+  }
+  const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+    text: getTextToCopy
+  });
+  clipboard.on('success', onCopySuccess);
+  if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+    const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+      text: getTextToCopy,
+      container: window.document.getElementById('quarto-embedded-source-code-modal')
+    });
+    clipboardModal.on('success', onCopySuccess);
+  }
+    var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+    var mailtoRegex = new RegExp(/^mailto:/);
+      var filterRegex = new RegExp("https:\/\/project-delphi\.github\.io\/ml-blog\/");
+    var isInternal = (href) => {
+        return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+    }
+    // Inspect non-navigation links and adorn them if external
+ 	var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+    for (var i=0; i<links.length; i++) {
+      const link = links[i];
+      if (!isInternal(link.href)) {
+        // undo the damage that might have been done by quarto-nav.js in the case of
+        // links that we want to consider external
+        if (link.dataset.originalHref !== undefined) {
+          link.href = link.dataset.originalHref;
+        }
+          // target, if specified
+          link.setAttribute("target", "_blank");
+          if (link.getAttribute("rel") === null) {
+            link.setAttribute("rel", "noopener");
+          }
+      }
+    }
+  function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+    const config = {
+      allowHTML: true,
+      maxWidth: 500,
+      delay: 100,
+      arrow: false,
+      appendTo: function(el) {
+          return el.parentElement;
+      },
+      interactive: true,
+      interactiveBorder: 10,
+      theme: 'quarto',
+      placement: 'bottom-start',
+    };
+    if (contentFn) {
+      config.content = contentFn;
+    }
+    if (onTriggerFn) {
+      config.onTrigger = onTriggerFn;
+    }
+    if (onUntriggerFn) {
+      config.onUntrigger = onUntriggerFn;
+    }
+    window.tippy(el, config); 
+  }
+  const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+  for (var i=0; i<noterefs.length; i++) {
+    const ref = noterefs[i];
+    tippyHover(ref, function() {
+      // use id or data attribute instead here
+      let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+      try { href = new URL(href).hash; } catch {}
+      const id = href.replace(/^#\/?/, "");
+      const note = window.document.getElementById(id);
+      if (note) {
+        return note.innerHTML;
+      } else {
+        return "";
+      }
+    });
+  }
+  const xrefs = window.document.querySelectorAll('a.quarto-xref');
+  const processXRef = (id, note) => {
+    // Strip column container classes
+    const stripColumnClz = (el) => {
+      el.classList.remove("page-full", "page-columns");
+      if (el.children) {
+        for (const child of el.children) {
+          stripColumnClz(child);
+        }
+      }
+    }
+    stripColumnClz(note)
+    if (id === null || id.startsWith('sec-')) {
+      // Special case sections, only their first couple elements
+      const container = document.createElement("div");
+      if (note.children && note.children.length > 2) {
+        container.appendChild(note.children[0].cloneNode(true));
+        for (let i = 1; i < note.children.length; i++) {
+          const child = note.children[i];
+          if (child.tagName === "P" && child.innerText === "") {
+            continue;
+          } else {
+            container.appendChild(child.cloneNode(true));
+            break;
+          }
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(container);
+        }
+        return container.innerHTML
+      } else {
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        return note.innerHTML;
+      }
+    } else {
+      // Remove any anchor links if they are present
+      const anchorLink = note.querySelector('a.anchorjs-link');
+      if (anchorLink) {
+        anchorLink.remove();
+      }
+      if (window.Quarto?.typesetMath) {
+        window.Quarto.typesetMath(note);
+      }
+      if (note.classList.contains("callout")) {
+        return note.outerHTML;
+      } else {
+        return note.innerHTML;
+      }
+    }
+  }
+  for (var i=0; i<xrefs.length; i++) {
+    const xref = xrefs[i];
+    tippyHover(xref, undefined, function(instance) {
+      instance.disable();
+      let url = xref.getAttribute('href');
+      let hash = undefined; 
+      if (url.startsWith('#')) {
+        hash = url;
+      } else {
+        try { hash = new URL(url).hash; } catch {}
+      }
+      if (hash) {
+        const id = hash.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note !== null) {
+          try {
+            const html = processXRef(id, note.cloneNode(true));
+            instance.setContent(html);
+          } finally {
+            instance.enable();
+            instance.show();
+          }
+        } else {
+          // See if we can fetch this
+          fetch(url.split('#')[0])
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.getElementById(id);
+            if (note !== null) {
+              const html = processXRef(id, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      } else {
+        // See if we can fetch a full url (with no hash to target)
+        // This is a special case and we should probably do some content thinning / targeting
+        fetch(url)
+        .then(res => res.text())
+        .then(html => {
+          const parser = new DOMParser();
+          const htmlDoc = parser.parseFromString(html, "text/html");
+          const note = htmlDoc.querySelector('main.content');
+          if (note !== null) {
+            // This should only happen for chapter cross references
+            // (since there is no id in the URL)
+            // remove the first header
+            if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+              note.children[0].remove();
+            }
+            const html = processXRef(null, note);
+            instance.setContent(html);
+          } 
+        }).finally(() => {
+          instance.enable();
+          instance.show();
+        });
+      }
+    }, function(instance) {
+    });
+  }
+      let selectedAnnoteEl;
+      const selectorForAnnotation = ( cell, annotation) => {
+        let cellAttr = 'data-code-cell="' + cell + '"';
+        let lineAttr = 'data-code-annotation="' +  annotation + '"';
+        const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+        return selector;
+      }
+      const selectCodeLines = (annoteEl) => {
+        const doc = window.document;
+        const targetCell = annoteEl.getAttribute("data-target-cell");
+        const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+        const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+        const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+        const lineIds = lines.map((line) => {
+          return targetCell + "-" + line;
+        })
+        let top = null;
+        let height = null;
+        let parent = null;
+        if (lineIds.length > 0) {
+            //compute the position of the single el (top and bottom and make a div)
+            const el = window.document.getElementById(lineIds[0]);
+            top = el.offsetTop;
+            height = el.offsetHeight;
+            parent = el.parentElement.parentElement;
+          if (lineIds.length > 1) {
+            const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+            const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+            height = bottom - top;
+          }
+          if (top !== null && height !== null && parent !== null) {
+            // cook up a div (if necessary) and position it 
+            let div = window.document.getElementById("code-annotation-line-highlight");
+            if (div === null) {
+              div = window.document.createElement("div");
+              div.setAttribute("id", "code-annotation-line-highlight");
+              div.style.position = 'absolute';
+              parent.appendChild(div);
+            }
+            div.style.top = top - 2 + "px";
+            div.style.height = height + 4 + "px";
+            div.style.left = 0;
+            let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+            if (gutterDiv === null) {
+              gutterDiv = window.document.createElement("div");
+              gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+              gutterDiv.style.position = 'absolute';
+              const codeCell = window.document.getElementById(targetCell);
+              const gutter = codeCell.querySelector('.code-annotation-gutter');
+              gutter.appendChild(gutterDiv);
+            }
+            gutterDiv.style.top = top - 2 + "px";
+            gutterDiv.style.height = height + 4 + "px";
+          }
+          selectedAnnoteEl = annoteEl;
+        }
+      };
+      const unselectCodeLines = () => {
+        const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+        elementsIds.forEach((elId) => {
+          const div = window.document.getElementById(elId);
+          if (div) {
+            div.remove();
+          }
+        });
+        selectedAnnoteEl = undefined;
+      };
+        // Handle positioning of the toggle
+    window.addEventListener(
+      "resize",
+      throttle(() => {
+        elRect = undefined;
+        if (selectedAnnoteEl) {
+          selectCodeLines(selectedAnnoteEl);
+        }
+      }, 10)
+    );
+    function throttle(fn, ms) {
+    let throttle = false;
+    let timer;
+      return (...args) => {
+        if(!throttle) { // first call gets through
+            fn.apply(this, args);
+            throttle = true;
+        } else { // all the others get throttled
+            if(timer) clearTimeout(timer); // cancel #2
+            timer = setTimeout(() => {
+              fn.apply(this, args);
+              timer = throttle = false;
+            }, ms);
+        }
+      };
+    }
+      // Attach click handler to the DT
+      const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+      for (const annoteDlNode of annoteDls) {
+        annoteDlNode.addEventListener('click', (event) => {
+          const clickedEl = event.target;
+          if (clickedEl !== selectedAnnoteEl) {
+            unselectCodeLines();
+            const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+            if (activeEl) {
+              activeEl.classList.remove('code-annotation-active');
+            }
+            selectCodeLines(clickedEl);
+            clickedEl.classList.add('code-annotation-active');
+          } else {
+            // Unselect the line
+            unselectCodeLines();
+            clickedEl.classList.remove('code-annotation-active');
+          }
+        });
+      }
+  const findCites = (el) => {
+    const parentEl = el.parentElement;
+    if (parentEl) {
+      const cites = parentEl.dataset.cites;
+      if (cites) {
+        return {
+          el,
+          cites: cites.split(' ')
+        };
+      } else {
+        return findCites(el.parentElement)
+      }
+    } else {
+      return undefined;
+    }
+  };
+  var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+  for (var i=0; i<bibliorefs.length; i++) {
+    const ref = bibliorefs[i];
+    const citeInfo = findCites(ref);
+    if (citeInfo) {
+      tippyHover(citeInfo.el, function() {
+        var popup = window.document.createElement('div');
+        citeInfo.cites.forEach(function(cite) {
+          var citeDiv = window.document.createElement('div');
+          citeDiv.classList.add('hanging-indent');
+          citeDiv.classList.add('csl-entry');
+          var biblioDiv = window.document.getElementById('ref-' + cite);
+          if (biblioDiv) {
+            citeDiv.innerHTML = biblioDiv.innerHTML;
+          }
+          popup.appendChild(citeDiv);
+        });
+        return popup.innerHTML;
+      });
+    }
+  }
+});
+</script>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+<p>Synthetic Musings, by Ravi Kalia</p>
+</div>   
+    <div class="nav-footer-center">
+      &nbsp;
+    <div class="toc-actions d-sm-block d-md-none"><ul><li><a href="https://github.com/project-delphi/ml-blog/edit/main/posts/going-bayesian-on-images/index.qmd" class="toc-action"><i class="bi bi-github"></i>Edit this page</a></li></ul></div></div>
+    <div class="nav-footer-right">
+<p>Built with <a href="https://quarto.org/">Quarto</a></p>
+</div>
+  </div>
+</footer>
+
+
+
+
+<script src="../../site_libs/quarto-html/zenscroll-min.js"></script>
+</body></html>

@@ -178,6 +178,22 @@ written = pytest.mark.skipif(
 )
 
 
+def test_a_changed_penalty_asks_for_a_new_temperature_and_forecast(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(rb, "RUNS", tmp_path)
+    run = rb.Run("digits", "linear", 100, 0)
+    run.note["tuning"] = {
+        "1": dict.fromkeys(rb.RULES, 0.5),
+        "4": dict.fromkeys(rb.RULES, 0.6),
+    }
+    run.note["temperature"] = {"one at 1": 1.2}
+    np.savez(run.file("one"), lam=1.0)
+    assert run.temperature("one") == 1.2 and run.done("one")
+    run.note["tuning"]["16"] = dict.fromkeys(rb.RULES, 0.4)
+    assert run.temperature("one") is None and not run.done("one")
+
+
 @written
 def test_every_run_is_in_the_cache():
     scores = pd.read_csv(collect.CACHE / "scores.csv")
