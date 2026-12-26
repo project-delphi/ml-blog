@@ -598,6 +598,7 @@ uv pip install --python .venv-going-bayesian-images/bin/python \
 cd posts/going-bayesian-on-images
 ../../.venv-going-bayesian-images/bin/python src/fetch_data.py                # 42 MB
 caffeinate -i ../../.venv-going-bayesian-images/bin/python src/run_benchmark.py
+rm -f cache/{timing,longer,exact}.csv   # run_checks.py keeps any table it finds
 caffeinate -i ../../.venv-going-bayesian-images/bin/python src/run_checks.py  # timings: run it alone
 ../../.venv-going-bayesian-images/bin/python src/collect.py
 ```

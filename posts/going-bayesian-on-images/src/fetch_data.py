@@ -48,7 +48,10 @@ def fetch(data, part):
             blob = reply.read()
         if hashlib.md5(blob).hexdigest() != MD5[data, part]:
             raise ValueError(f"{path.name} does not match its published hash")
-        path.write_bytes(blob)
+        # A stopped download must not leave a broken file under the final name.
+        part_file = path.with_suffix(".part")
+        part_file.write_bytes(blob)
+        part_file.replace(path)
     return path
 
 
