@@ -71,7 +71,7 @@ def listing(path, name, label):
 
 # Written by src/collect.py and src/run_checks.py.
 scores, gaps = pd.read_csv("cache/scores.csv"), pd.read_csv("cache/gaps.csv")
-examples = pd.read_csv("cache/examples.csv")
+examples, tuning = pd.read_csv("cache/examples.csv"), pd.read_csv("cache/tuning.csv")
 exact, longer = pd.read_csv("cache/exact.csv"), pd.read_csv("cache/longer.csv")
 timing = pd.read_csv("cache/timing.csv", index_col="what").seconds
 FULL = scores.n.max()
@@ -163,8 +163,8 @@ Each set also plays the **stranger** for the other: digit readers see clothes, a
 
 ## Protocol
 
-1. **One network.** Two convolutions and a linear layer, 20,490 weights.
-2. **Vote of ten.** Ten such networks from different random starts, with their chances averaged: a [deep ensemble](https://arxiv.org/abs/1612.01474).
+1. **One network.** Two convolutions and a linear layer, 20,490 weights. Its scores are averages over ten such networks, which share a temperature.
+2. **Vote of ten.** The same ten, from different random starts, with their chances averaged: a [deep ensemble](https://arxiv.org/abs/1612.01474).
 3. **Bayes.** A noisy walk from each of the ten. We save 40 networks along each walk and average all 400.
 4. **Temperature.** One number that divides a rule's scores before they become chances: above 1 softens them, below 1 sharpens them. It is the [standard cure](https://arxiv.org/abs/1706.04599) for overconfidence.
 5. **Tuning.** Each rule picks its $\lambda$ and temperature on a held-out fifth of its training images, then trains on all. To save time, three networks and shorter walks choose the $\lambda$.
@@ -290,7 +290,7 @@ def near(data, how):
 ONE, VOTE, WARM = "one, scaled", "vote, scaled", "bayes, scaled"
 timid = value("digits", "bayes", n=10_000) / value("digits", ONE, n=10_000) - 1
 
-# Every claim in the prose that a re-run could break.
+# The claims in the prose that a re-run could break.
 for data in ("digits", "clothes"):
     for n in (1_000, 10_000, FULL):
         for rival in ("one", ONE):  # cheaper than one network at every size from 1,000
@@ -323,6 +323,21 @@ assert best("digits", "one", 100) == "one" and gap("digits", ONE, n=100).hi < 0 
 saved = 1 - value("digits", "vote, scaled") / value("digits", ONE), 1 - value("digits", WARM) / value("digits", ONE)
 assert 0.6 < saved[0] / saved[1] < 0.85
 assert far.cost.abs().max() < 1 and far.fooled.max() < -2
+top = examples.set_index(["name", "rule"])[[f"p{k}" for k in range(10)]].T
+assert (top.idxmax() == pd.Series({(n, r): d for n, d in zip(names, ("p7", "p7", "p3")) for r in ("one", "bayes")})).all()
+assert (top.max()[["an odd digit", "not a digit"]].xs("one", level="rule") > 0.99).all()
+assert (top.max()[["an odd digit", "not a digit"]].xs("bayes", level="rule") < 0.6).all()
+assert [round(value(d, r, "error"), 1) for d, r in (("clothes", "one"), ("clothes", "bayes"), ("digits", "one"))] == [10.3, 9.3, 1.4]
+assert all(value(d, "one visit", "error", n) > value(d, "one", "error", n) for d in ("digits", "clothes") for n in (10_000, FULL))
+picked = scores[(scores.n == FULL) & scores.rule.isin(["one", "vote", "bayes"]) & (scores.lam == tuning.lam.min())]
+assert picked.groupby(["net", "data", "rule"]).size().to_dict() == {
+    **{("linear", d, r): 3 for d in ("digits", "clothes") for r in ("one", "vote", "bayes")},
+    ("conv", "clothes", "bayes"): 3,
+    ("conv", "clothes", "vote"): 1,
+}
+held = tuning[tuning.n == FULL].groupby(["net", "data", "lam"])[["one", "vote", "bayes"]].mean()
+for net, data, rule in picked.groupby(["net", "data", "rule"]).size().index:
+    assert held.loc[(net, data, 4), rule] / held.loc[(net, data, 0.25), rule] < 1.01
 softmax = gaps[(gaps.net == "linear") & (gaps.score == "cost")]
 for rule, rival in (("bayes", "one"), (WARM, ONE)):
     assert (softmax[(softmax.rule == rule) & (softmax.rival == rival)].hi > 0).all()
@@ -362,14 +377,14 @@ Markdown(pd.DataFrame(rows, columns=head[:-1]).to_markdown(index=False, disable_
 - **Strangers may turn up: yes.** This is the largest gain, and a temperature alone does not deliver it.
 - **Classes overlap: yes**, if the extra minutes are cheap. With all 60,000 clothes, a vote of ten gets about two thirds of the saving for a quarter of the training time.
 - **Clean classes and no strangers: rarely.** With 60,000 digits Bayes saves about one point per 100 images, and the vote gets most of that.
-- **No hidden layers: not for cost.** In softmax regression Bayes never clearly beat one trained model, as with {{< series-link 1 >}}'s linear models.
+- **No hidden layers: not for cost.** In softmax regression, with four networks instead of ten, Bayes never clearly beat one trained model, as with {{< series-link 1 >}}'s linear models.
 
 ## Constraints
 
 - **One small network.** Larger ones make fewer mistakes.
 - **Two kinds of stranger.** On blurred or noisy versions of familiar images, Bayes [can do worse](https://arxiv.org/abs/2106.11905) than one network.
 - **The walk is approximate.** On 1,000 images, an exact sampler read `{python} f"{near('digits', 'exact'):.1f}"`% and `{python} f"{near('clothes', 'exact'):.1f}"`% of strangers, against `{python} f"{near('digits', 'walk'):.1f}"`% and `{python} f"{near('clothes', 'walk'):.1f}"`% for as many of our walks and `{python} f"{near('digits', 'one'):.0f}"`% and `{python} f"{near('clothes', 'one'):.0f}"`% for one network. With 60,000, our walks are too short to visit every plausible network. Walks `{python} f"{longer.longer.max()}"` times as long, tried once per set, read `{python} f"{-far.fooled.max():.0f}"` to `{python} f"{-far.fooled.min():.0f}"` points fewer strangers. Costs moved by at most `{python} f"{np.ceil(10 * max(off.cost, far.cost.abs().max())) / 10:.1f}"` points in either check. Neither used a temperature.
-- **One $\lambda$ sits at the edge.** With 60,000 clothes, Bayes always picked the smallest on offer, 0.25. Its held-out score barely changed up to 4.
+- **Some $\lambda$ sit at the edge.** With 60,000 images, every softmax regression, Bayes on clothes and one vote on clothes picked the smallest on offer, 0.25. So did a few runs on 100 images. At 60,000, held-out scores rose by less than 1% from there up to 4.
 
 ```{python}
 #| label: cover

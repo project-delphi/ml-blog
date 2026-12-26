@@ -161,6 +161,11 @@ def seconds(data="clothes", name="conv", lam=16):
     net, raw = im.NETWORKS[name], fetch_data.load(data)
     x, y = im.to_pixels(raw["train_x"]), torch.tensor(raw["train_y"]).to(im.DEVICE)
     out, w = {}, None
+    small = (
+        x[:1_000],
+        y[:1_000],
+    )  # the first call also starts the GPU up, so don't time it
+    rb.trained(net, *small, lam, 1, 5, rb.BATCH[1_000]).sum().item()
     for rule, nets in (("one", 1), ("vote", rb.NETS[name])):
         began = time.time()
         w = rb.trained(net, x, y, lam, nets, 5, rb.BATCH[60_000])
