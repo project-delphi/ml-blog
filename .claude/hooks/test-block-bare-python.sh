@@ -11,7 +11,7 @@ fails=0
 # verdict <command> -> prints BLOCKED or allowed
 verdict() {
   local out
-  out=$(printf '{"tool_input":{"command":%s}}' "$(jq -Rn --arg c "$1" '$c')" | "$hook")
+  out=$(printf '%s' "$1" | jq -Rs '{tool_input: {command: .}}' | "$hook")
   [ -n "$out" ] && echo BLOCKED || echo allowed
 }
 
