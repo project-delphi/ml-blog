@@ -663,7 +663,7 @@ cd posts/mixture-of-experts
 py=../../.venv-ensembles/bin/python
 $py src/check_moe.py                           # scikit-learn's own tests, and the maths
 $py src/fetch_data.py                          # four of the six data sets
-caffeinate -i $py src/run_benchmark.py         # two hours or so; resumes if stopped
+caffeinate -i $py src/run_benchmark.py         # three hours or so; resumes if stopped
 ```
 
 - **Quarto hashes `index.qmd` alone**, so a change to `cache/`, `src/` or `figures/`

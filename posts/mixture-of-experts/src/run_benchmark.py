@@ -4,18 +4,18 @@
     ../../.venv-ensembles/bin/python src/fetch_data.py
     caffeinate -i ../../.venv-ensembles/bin/python src/run_benchmark.py
 
-Every score is on rows that the model never saw, in five folds. The two big data sets go
+Every score is on rows that the model never saw, in five folds. The three big data sets go
 through them once, and the others three times, with new folds each time. Three more folds
-inside each training part choose the number of experts, 1, 2, 4 or 8. It takes two hours or
-so on eight cores.
+inside each training part choose one setting: how many experts or groups, or for how many
+rounds the trees learn. It takes three hours or so on eight cores.
 Finished jobs stay in data/parts/ (ignored by git), so a stopped run picks up where it
 left off. The results go to cache/:
 
 - scores.csv: one row per data set, model and test fold.
 - found.npz: which expert has the weight where, in five runs on bikes and five on houses.
 - starts.csv: whether one start, and five, found the rules in 200 made-up data sets.
-- timing.csv: the seconds that each model takes on one fold of bikes, running alone. The
-  seconds in scores.csv come from a full machine, and are several times as long.
+- timing.csv: the seconds that one training takes on all the bikes, with nothing else
+  running.
 """
 
 import os
@@ -58,10 +58,11 @@ from sklearn.preprocessing import (  # noqa: E402
 
 POST = Path(__file__).resolve().parents[1]
 PARTS = POST / "data" / "parts"
-NAMES = ("crash", "bikes", "houses", "forest", "digits", "tumours")
 FOLDS = 5
-BIG = ("bikes", "houses")  # these go through the folds once, the others three times
-SEEDS = range(5)  # runs that look for groups in all the bikes, and in all the houses
+# How often each data set goes through the folds. The slowest come first.
+PASSES = {"bikes": 1, "digits": 3, "forest": 1, "houses": 1, "tumours": 3, "crash": 3}
+PICTURED = ("bikes", "houses")  # the figure shows the groups found in all their rows
+SEEDS = range(5)  # in this many runs
 
 
 def load(name):
@@ -145,21 +146,22 @@ class GroupedClassifier(FixedGroups, MixtureOfExpertsClassifier):
 
 
 def contenders(number, inner):
-    """Every model by name. The inner folds choose the number of groups or experts."""
+    """Every model by name. The inner folds choose one setting for each of the last three."""
     alone = Ridge(LIGHT) if number else LogisticRegression(max_iter=1000)
     quarters = (KFold if number else StratifiedKFold)(4, shuffle=True, random_state=0)
     Grouped = GroupedRegressor if number else GroupedClassifier
     Mixture = MixtureOfExpertsRegressor if number else MixtureOfExpertsClassifier
     Trees = HistGradientBoostingRegressor if number else HistGradientBoostingClassifier
     sizes = {"n_experts": [1, 2, 4, 8]}
+    # Small steps: at the default 0.1 the trees come apart on the forest's rarest labels.
+    trees = Trees(learning_rate=0.03, early_stopping=False, random_state=0)
+    rounds = {"max_iter": [100, 300, 1000]}
     return {
         "one model": alone,
         "same mix": Shuffled(alone, quarters),
         "groups": GridSearchCV(Grouped(n_init=1, max_iter=1), sizes, cv=inner),
         "mixture": GridSearchCV(Mixture(random_state=0), sizes, cv=inner),
-        # Many small steps. In 100 larger ones, the default, the trees come apart on the
-        # forest's rarest labels, and these settings do as well or better on the big sets.
-        "boosted trees": Trees(learning_rate=0.03, max_iter=1000, random_state=0),
+        "boosted trees": GridSearchCV(trees, rounds, cv=inner),
     }
 
 
@@ -182,11 +184,11 @@ def job(name, repeat, fold):
         inner = folds(3, shuffle=True, random_state=0)
     rows = []
     for label, model in contenders(number, inner).items():
-        start = time.time()
         model.fit(A, y[train])
-        seconds = round(time.time() - start, 2)
         chosen = [*getattr(model, "best_params_", {}).values()] or [None]
-        row = {"model": label, "seconds": seconds, "chosen": chosen[0]}
+        row = {"model": label, "chosen": chosen[0]}
+        if label == "mixture":
+            row["rounds"] = model.best_estimator_.n_iter_
         rows.append(row | scores(model, B, y[test], number))
     if name == "bikes":
         # Split by hand: one line for working days, and one for days off.
@@ -212,12 +214,18 @@ def scores(model, X, y, number):
     return {"error": wrong, "other": log_loss(y, model.predict_proba(X))}
 
 
+def save(path, write):
+    """Only a whole file gets the final name, in case the run stops halfway."""
+    unfinished = path.with_name(f"unfinished_{path.name}")
+    write(unfinished)
+    unfinished.replace(path)
+
+
 def piece(name, repeat, fold):
     path = PARTS / f"{name}_{repeat}_{fold}.csv"
     if not path.exists():
-        unfinished = path.with_suffix(".unfinished")
-        job(name, repeat, fold).to_csv(unfinished, index=False)
-        unfinished.replace(path)  # only a whole file gets the final name
+        table = job(name, repeat, fold)
+        save(path, lambda file: table.to_csv(file, index=False))
     return path
 
 
@@ -228,14 +236,15 @@ def found(name, seed):
         X, y, scale, _ = load(name)
         A = scale.fit_transform(X)
         model = MixtureOfExpertsRegressor(n_experts=4, random_state=seed).fit(A, y)
-        np.savez(path, score=model.scores_[-1], weights=model.gate_weights(A))
+        run = {"score": model.scores_[-1], "weights": model.gate_weights(A)}
+        save(path, lambda file: np.savez(file, **run))
     return path
 
 
 def for_the_figure():
     """What the figure draws from those runs, with the best run first."""
     runs = {}
-    for name in BIG:
+    for name in PICTURED:
         loaded = [np.load(found(name, seed)) for seed in SEEDS]
         loaded.sort(key=lambda run: -run["score"])
         runs[name] = [run["weights"] for run in loaded]
@@ -281,28 +290,42 @@ def starts():
             for s in range(200)
             for n in (1, 5)
         ]
-        pd.DataFrame(rows).to_csv(path, index=False)
+        save(path, lambda file: pd.DataFrame(rows).to_csv(file, index=False))
     return path
 
 
 def timing():
-    """One fold of bikes with nothing else running, for times that mean something."""
+    """One training each on all the bikes, with the settings that the search likes there."""
     path = PARTS / "timing.csv"
     if not path.exists():
-        job("bikes", 0, 0)[["model", "seconds"]].dropna().to_csv(path, index=False)
+        X, y, scale, _ = load("bikes")
+        A, rows = scale.fit_transform(X), []
+        steps = {"learning_rate": 0.03, "max_iter": 1000, "early_stopping": False}
+        for label, model in {
+            "mixture": MixtureOfExpertsRegressor(n_experts=8, random_state=0),
+            "boosted trees": HistGradientBoostingRegressor(**steps, random_state=0),
+        }.items():
+            start = time.time()
+            model.fit(A, y)
+            rows.append({"model": label, "seconds": round(time.time() - start, 2)})
+        save(path, lambda file: pd.DataFrame(rows).to_csv(file, index=False))
     return path
 
 
 def main():
     PARTS.mkdir(parents=True, exist_ok=True)
     (POST / "cache").mkdir(exist_ok=True)
-    # The slow data sets first, so that they do not hold up the end.
-    order = [*BIG, *(name for name in NAMES if name not in BIG)]
-    passes = {name: 1 if name in BIG else 3 for name in NAMES}
-    todo = [(n, r, f) for n in order for r in range(passes[n]) for f in range(FOLDS)]
+    turns = range(max(PASSES.values()))
+    todo = [
+        (name, turn, fold)
+        for turn in turns
+        for name, passes in PASSES.items()
+        for fold in range(FOLDS)
+        if turn < passes
+    ]
     with ProcessPoolExecutor(8) as pool:
         waiting = {
-            pool.submit(found, n, s): ("found", n, s) for n in BIG for s in SEEDS
+            pool.submit(found, n, s): ("found", n, s) for n in PICTURED for s in SEEDS
         }
         waiting |= {pool.submit(piece, *task): task for task in todo}
         waiting[pool.submit(starts)] = ("starts",)

@@ -6,7 +6,7 @@
 
 `expert` and `gate` take any scikit-learn model whose fit accepts sample_weight; a gate
 or a classifying expert also needs predict_proba. Scale the inputs first, as you would
-for a logistic regression.
+for a logistic regression. All this needs scikit-learn 1.10 or newer.
 """
 
 import warnings
@@ -23,13 +23,17 @@ from sklearn.utils.multiclass import check_classification_targets
 from sklearn.utils.validation import check_is_fitted, validate_data
 
 TINY = 1e-12  # keeps logs finite, and leaves something to learn for an unused expert
-# The definition has no penalties. On small data scikit-learn's default ones would flatten
-# steep lines and blur the handover from one expert to the next, so these are light.
+# scikit-learn's usual penalties suit the classifier. On small data they would flatten the
+# regressor's steep lines and blur its handovers, so those get a light one.
 LIGHT = 0.01
 
 
 class MixtureOfExperts(BaseEstimator):
-    """What the classifier and the regressor share: the gate and the training loop."""
+    """What the classifier and the regressor share: the gate and the training loop.
+
+    Training starts over n_init times. Each run takes max_iter rounds at most, and stops
+    sooner if less than tol of the credit changes hands in a round.
+    """
 
     def __init__(
         self,
@@ -37,8 +41,8 @@ class MixtureOfExperts(BaseEstimator):
         gate=None,
         n_experts=2,
         n_init=5,
-        max_iter=500,
-        tol=1e-4,
+        max_iter=1000,
+        tol=3e-4,
         random_state=None,
     ):
         self.expert = expert
@@ -49,24 +53,25 @@ class MixtureOfExperts(BaseEstimator):
         self.tol = tol
         self.random_state = random_state
 
-    def _train(self, X, y, default_expert):
+    def _train(self, X, y, expert, gate):
         """Train from n_init different starts, and keep the run with the best score."""
+        expert = expert if self.expert is None else self.expert
+        gate = gate if self.gate is None else self.gate
         rng, best = check_random_state(self.random_state), None
         for _ in range(self.n_init if self.n_experts > 1 else 1):
-            self._train_once(X, y, default_expert, rng)
+            self._train_once(X, y, expert, gate, rng)
             if best is None or self.scores_[-1] > best["scores_"][-1]:
                 best = vars(self).copy()
         vars(self).update(best)
         self.n_iter_ = len(self.scores_)
         if not self.converged_:
-            warnings.warn("Still improving at max_iter; raise it.", ConvergenceWarning)
+            message = "Credit was still changing hands after max_iter rounds."
+            warnings.warn(message, ConvergenceWarning)
         return self
 
-    def _train_once(self, X, y, default_expert, rng):
+    def _train_once(self, X, y, expert, gate, rng):
         K = self.n_experts
-        expert = default_expert if self.expert is None else self.expert
         self.experts_ = [clone(expert) for _ in range(K)]
-        gate = linear_classifier(LIGHT) if self.gate is None else self.gate
         self.gate_ = clone(gate)
 
         # 1. Start with a guess: each expert has the credit for one group of similar rows.
@@ -83,11 +88,11 @@ class MixtureOfExperts(BaseEstimator):
             # 4. Share the credit out again: the gate's weight for an expert, times the
             #    chance that this expert gave to the right answer. (As sums of logs.)
             log_share = np.log(self._weights(X) + TINY) + self._log_chance(X, y, credit)
-            credit = softmax(log_share, axis=1) + TINY
+            before, credit = credit, softmax(log_share, axis=1) + TINY
             self.scores_.append(logsumexp(log_share, axis=1).mean())
-            # 5. Repeat, until a round gains next to nothing.
-            gain = np.diff(self.scores_[-2:])
-            self.converged_ = len(gain) > 0 and gain[0] < self.tol
+            # 5. Repeat, until hardly any credit changes hands.
+            moved = np.abs(credit - before).sum(axis=1).mean() / 2
+            self.converged_ = moved < self.tol
 
     def _first_groups(self, X, rng):
         """Pick a row at random for each expert; every row joins the nearest pick."""
@@ -109,13 +114,13 @@ class MixtureOfExperts(BaseEstimator):
 
 
 class MixtureOfExpertsClassifier(ClassifierMixin, MixtureOfExperts):
-    """The experts are classifiers: logistic regressions, unless you say otherwise."""
+    """The experts pick a label: logistic regressions, unless you say otherwise."""
 
     def fit(self, X, y):
         X, y = validate_data(self, X, y, ensure_min_samples=self.n_experts)
         check_classification_targets(y)
         self.classes_, y = np.unique(y, return_inverse=True)
-        return self._train(X, y, linear_classifier())
+        return self._train(X, y, linear_classifier(), linear_classifier())
 
     def _log_chance(self, X, y, credit):
         rows = np.arange(len(y))
@@ -141,7 +146,7 @@ class MixtureOfExpertsRegressor(RegressorMixin, MixtureOfExperts):
         X, y = validate_data(
             self, X, y, y_numeric=True, ensure_min_samples=self.n_experts
         )
-        return self._train(X, y, Ridge(LIGHT))
+        return self._train(X, y, Ridge(LIGHT), linear_classifier(LIGHT))
 
     def _log_chance(self, X, y, credit):
         # An expert's noise is how far off it usually is, on the rows it gets credit for.

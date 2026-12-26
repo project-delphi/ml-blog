@@ -10,7 +10,9 @@ import torch
 from moe import MixtureOfExpertsClassifier, MixtureOfExpertsRegressor
 from run_benchmark import misses_the_rules, two_rules
 from sklearn.base import is_regressor
+from sklearn.datasets import load_breast_cancer
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.exceptions import ConvergenceWarning
 from sklearn.linear_model import LogisticRegression, Ridge
 from sklearn.model_selection import GridSearchCV
 from sklearn.pipeline import make_pipeline
@@ -35,7 +37,7 @@ def finds_the_truth():
     """On rows made by two known experts and a known gate, it gets all three back."""
     X, y = two_rules(0, 4000)
     # An exact gate: with a rough one, the score may dip a little as training ends.
-    gate = LogisticRegression(alpha=1e-6, solver="newton-cholesky", tol=1e-10)
+    gate = LogisticRegression(alpha=1e-4, solver="newton-cholesky", tol=1e-10)
     model = MixtureOfExpertsRegressor(Ridge(1e-6), gate, tol=1e-9, random_state=0)
     model.fit(X, y)
     a, b = np.argsort([e.coef_[1] for e in model.experts_])
@@ -61,6 +63,23 @@ def escapes_bad_starts():
     assert missed[5] <= 2 < missed[1]
 
 
+def stops_when_done():
+    """On labels, training can crawl. Where it stops, more patience gains little."""
+    X, y = load_breast_cancer(return_X_y=True)
+    X = StandardScaler().fit_transform(X)
+    alone = MixtureOfExpertsClassifier(n_experts=1).fit(X, y).scores_[-1]
+    rounds, shares = [], []
+    for seed in range(8):
+        start = {"n_init": 1, "random_state": seed}
+        usual = MixtureOfExpertsClassifier(**start).fit(X, y)
+        patient = MixtureOfExpertsClassifier(**start, tol=3e-5, max_iter=5000).fit(X, y)
+        rounds.append((usual.n_iter_, patient.n_iter_))
+        shares.append((usual.scores_[-1] - alone) / (patient.scores_[-1] - alone))
+    print("rounds until it stops, as it comes and with more patience:", rounds)
+    print("part of the patient run's gain:", np.round(shares, 2))
+    assert min(shares) > 0.8
+
+
 def stops_at_a_peak():
     """Written out by hand in PyTorch, the likelihood has slope 0 where training stops."""
     X, y = two_rules(1)
@@ -69,7 +88,7 @@ def stops_at_a_peak():
         LogisticRegression(alpha=1e-9, max_iter=5000, tol=1e-10),
         n_experts=3,
         max_iter=3000,
-        tol=1e-13,
+        tol=1e-8,
         random_state=0,
     ).fit(X, y)
     label = (y > np.median(y)).astype(int)
@@ -77,7 +96,7 @@ def stops_at_a_peak():
         LogisticRegression(alpha=1.0, max_iter=5000, tol=1e-10),
         LogisticRegression(alpha=1.0, max_iter=5000, tol=1e-10),
         max_iter=3000,
-        tol=1e-13,
+        tol=1e-8,
         random_state=0,
     ).fit(X, label)
     T, Y, L = torch.tensor(X), torch.tensor(y), torch.tensor(label)
@@ -170,9 +189,12 @@ def fits_in():
     print("grid search picks", search.best_params_)
     one = MixtureOfExpertsRegressor(n_experts=1).fit(X, y)
     assert np.allclose(one.predict(X), Ridge(0.01).fit(X, y).predict(X))
+    # Forests never stop trading credit, so cap their rounds.
     forest = RandomForestClassifier(20, max_depth=3, random_state=0)
-    model = MixtureOfExpertsClassifier(expert=forest, gate=forest, random_state=0)
-    assert model.fit(X, y > 0).score(X, y > 0) > 0.9
+    model = MixtureOfExpertsClassifier(forest, forest, max_iter=20, random_state=0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", ConvergenceWarning)
+        assert model.fit(X, y > 0).score(X, y > 0) > 0.9
 
 
 if __name__ == "__main__":
@@ -180,6 +202,7 @@ if __name__ == "__main__":
         scikit_learn_checks,
         finds_the_truth,
         escapes_bad_starts,
+        stops_when_done,
         stops_at_a_peak,
         takes_other_models,
         fits_in,
