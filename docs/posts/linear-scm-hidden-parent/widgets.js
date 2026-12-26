@@ -103,6 +103,15 @@ WK.mount("widget-hidden-parent", function (root) {
     for (j = 0; j < count; j++) diamonds.push(handle(j, !real));
   }
 
+  /** Gives school j the hidden number u, as far as the chart lets its diamond go. */
+  function set(j, u) { state.u[j] = u; state.u[j] = hidden(j); worlds.set("own", true); draw(); }
+
+  /** The school whose diamond is nearest to a point of the chart. */
+  function nearest(x, y) {
+    var far = diamonds.map(function (d) { return Math.hypot(d.x - x, d.y - y); });
+    return far.indexOf(Math.min.apply(null, far));
+  }
+
   /** A school's diamond. With `live`, a drag up or down sets the school's hidden number. */
   function handle(j, live) {
     var g = h("g"), grip = null;
@@ -115,14 +124,17 @@ WK.mount("widget-hidden-parent", function (root) {
     mark.style.pointerEvents = "none";
     p.over.appendChild(g);
     if (live) {
-      var set = function (u) { state.u[j] = u; state.u[j] = hidden(j); worlds.set("own", true); draw(); };
-      // the average score of a school is 40 + 2 (6 + alpha u + policy) + u
-      WK.drag(grip, p.svg, { move: function (x, y) {
-        set((p.sy.invert(y) - 40 - BETA * (6 + policy[j])) / (1 + BETA * state.alpha));
-      } });
+      var held = j;      // where schools stand close, this grip also covers a neighbour's diamond
+      WK.drag(grip, p.svg, {
+        start: function (x, y) { held = nearest(x, y); },
+        // the average score of a school is 40 + 2 (6 + alpha u + policy) + u
+        move: function (x, y) {
+          set(held, (p.sy.invert(y) - 40 - BETA * (6 + policy[held])) / (1 + BETA * state.alpha));
+        }
+      });
       grip.addEventListener("keydown", function (ev) {
         var step = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[ev.key];
-        if (step) { ev.preventDefault(); set(hidden(j) + step); }
+        if (step) { ev.preventDefault(); set(j, hidden(j) + step); }
       });
       grip.style.cursor = "ns-resize";
     }
@@ -148,8 +160,10 @@ WK.mount("widget-hidden-parent", function (root) {
     d.x.forEach(function (x, k) { var j = d.school[k]; lo[j] = lo[j] === undefined ? x : Math.min(lo[j], x); hi[j] = hi[j] === undefined ? x : Math.max(hi[j], x); });
     g.forEach(function (s, j) {
       LD.through(p, dashes[j], e.within, s.xm, s.ym, lo[j], hi[j]);
-      LD.at(diamonds[j].g, p.sx(s.xm), p.sy(s.ym));
-      if (diamonds[j].grip) diamonds[j].grip.setAttribute("aria-valuenow", hidden(j).toFixed(1));
+      var mark = diamonds[j];
+      mark.x = p.sx(s.xm); mark.y = p.sy(s.ym);
+      LD.at(mark.g, mark.x, mark.y);
+      if (mark.grip) mark.grip.setAttribute("aria-valuenow", hidden(j).toFixed(1));
     });
     var mx = LS.mean(d.x), my = LS.mean(d.y), xs = g.map(function (s) { return s.xm; });
     var left = Math.min.apply(null, lo), right = Math.max.apply(null, hi);
