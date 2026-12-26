@@ -8,7 +8,7 @@
 
 <meta name="author" content="Ravi Kalia">
 <meta name="dcterms.date" content="2026-12-25">
-<meta name="description" content="With 60,000 training images, averaging many plausible networks cuts mistakes on Fashion-MNIST from 10.3% to 9.3%. On MNIST there is little left to win. The big gain is on pictures of the wrong kind: Bayes mislabels far fewer of them without asking.">
+<meta name="description" content="Does a Bayesian average of networks beat ordinary training? With 60,000 images, it cuts mistakes on Fashion-MNIST from 10.3% to 9.3%. On MNIST there is little left to win. The big gain is on pictures of the wrong kind: Bayes mislabels far fewer of them without asking.">
 
 <title>Going Bayesian on Images – Synthetic Musings</title>
 <style>
@@ -174,13 +174,13 @@ window.Quarto = {
 
 <link rel="stylesheet" href="../../theme/math.css">
 <meta property="og:title" content="Going Bayesian on Images – Synthetic Musings">
-<meta property="og:description" content="With 60,000 training images, averaging many plausible networks cuts mistakes on Fashion-MNIST from 10.3% to 9.3%. On MNIST there is little left to win. The big gain is on pictures of the wrong kind: Bayes mislabels far fewer of them without asking.">
+<meta property="og:description" content="Does a Bayesian average of networks beat ordinary training? With 60,000 images, it cuts mistakes on Fashion-MNIST from 10.3% to 9.3%. On MNIST there is little left to win. The big gain is on pictures of the wrong kind: Bayes mislabels far fewer of them without asking.">
 <meta property="og:image" content="https://project-delphi.github.io/ml-blog/posts/going-bayesian-on-images/cover.png">
 <meta property="og:site_name" content="Synthetic Musings">
 <meta property="og:image:height" content="630">
 <meta property="og:image:width" content="1200">
 <meta name="twitter:title" content="Going Bayesian on Images – Synthetic Musings">
-<meta name="twitter:description" content="With 60,000 training images, averaging many plausible networks cuts mistakes on Fashion-MNIST from 10.3% to 9.3%. On MNIST there is little left to win. The big gain is on pictures of the wrong kind: Bayes mislabels far fewer of them without asking.">
+<meta name="twitter:description" content="Does a Bayesian average of networks beat ordinary training? With 60,000 images, it cuts mistakes on Fashion-MNIST from 10.3% to 9.3%. On MNIST there is little left to win. The big gain is on pictures of the wrong kind: Bayes mislabels far fewer of them without asking.">
 <meta name="twitter:image" content="https://project-delphi.github.io/ml-blog/posts/going-bayesian-on-images/cover.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image-height" content="630">
@@ -250,7 +250,7 @@ window.Quarto = {
             <p class="subtitle lead">Handwritten digits and photos of clothes: one trained network against an average of many</p>
                   <div>
         <div class="description">
-          With 60,000 training images, averaging many plausible networks cuts mistakes on Fashion-MNIST from 10.3% to 9.3%. On MNIST there is little left to win. The big gain is on pictures of the wrong kind: Bayes mislabels far fewer of them without asking.
+          Does a Bayesian average of networks beat ordinary training? With 60,000 images, it cuts mistakes on Fashion-MNIST from 10.3% to 9.3%. On MNIST there is little left to win. The big gain is on pictures of the wrong kind: Bayes mislabels far fewer of them without asking.
         </div>
       </div>
                           <div class="quarto-categories">
@@ -318,97 +318,44 @@ window.Quarto = {
 <div class="series-nav series-nav-top">
 <p><em>Part 5 of 5 in <a href="../../series/going-bayesian/">Going Bayesian</a></em></p>
 </div>
-<p>A trained network gives an answer for any picture, even one unlike its training images. We measure when averaging many plausible networks makes that answer safer to act on, and what it costs.</p>
-<div id="setup" class="cell" data-execution_count="1">
-<details class="code-fold">
-<summary>Code</summary>
-<div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> re</span>
-<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> textwrap</span>
-<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> pathlib <span class="im">import</span> Path</span>
-<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> matplotlib.pyplot <span class="im">as</span> plt</span>
-<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
-<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> pandas <span class="im">as</span> pd</span>
-<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> IPython.display <span class="im">import</span> Markdown</span>
-<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> matplotlib.lines <span class="im">import</span> Line2D</span>
-<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>plt.rcParams.update(</span>
-<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    {</span>
-<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>        <span class="st">"figure.dpi"</span>: <span class="dv">140</span>,</span>
-<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>        <span class="st">"savefig.dpi"</span>: <span class="dv">140</span>,</span>
-<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>        <span class="st">"figure.facecolor"</span>: <span class="st">"white"</span>,</span>
-<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>        <span class="st">"axes.facecolor"</span>: <span class="st">"white"</span>,</span>
-<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a>        <span class="st">"font.size"</span>: <span class="dv">9</span>,</span>
-<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a>        <span class="st">"axes.titlesize"</span>: <span class="dv">9</span>,</span>
-<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a>        <span class="st">"axes.spines.top"</span>: <span class="va">False</span>,</span>
-<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a>        <span class="st">"axes.spines.right"</span>: <span class="va">False</span>,</span>
-<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a>        <span class="st">"xtick.color"</span>: <span class="st">"#5F6672"</span>,</span>
-<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a>        <span class="st">"ytick.color"</span>: <span class="st">"#5F6672"</span>,</span>
-<span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a>    }</span>
-<span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb1-25"><a href="#cb1-25" aria-hidden="true" tabindex="-1"></a>INK, MUTED, RULE <span class="op">=</span> <span class="st">"#1F2430"</span>, <span class="st">"#5F6672"</span>, <span class="st">"#D8DBE2"</span></span>
-<span id="cb1-26"><a href="#cb1-26" aria-hidden="true" tabindex="-1"></a>PENALISED, BAYES <span class="op">=</span> <span class="st">"#C8641B"</span>, <span class="st">"#0072B2"</span>  <span class="co"># the two sides, in every figure of the series</span></span>
-<span id="cb1-27"><a href="#cb1-27" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-28"><a href="#cb1-28" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-29"><a href="#cb1-29" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> listing(path, name, label):</span>
-<span id="cb1-30"><a href="#cb1-30" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""The lines a script ran between `# [name]` and the next mark, as a code block."""</span></span>
-<span id="cb1-31"><a href="#cb1-31" aria-hidden="true" tabindex="-1"></a>    lines, keep <span class="op">=</span> [], <span class="va">False</span></span>
-<span id="cb1-32"><a href="#cb1-32" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> line <span class="kw">in</span> Path(<span class="st">"src"</span>, path).read_text().splitlines():</span>
-<span id="cb1-33"><a href="#cb1-33" aria-hidden="true" tabindex="-1"></a>        mark <span class="op">=</span> re.fullmatch(<span class="vs">r"\s*# \[(\w+)\]"</span>, line)</span>
-<span id="cb1-34"><a href="#cb1-34" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> mark:</span>
-<span id="cb1-35"><a href="#cb1-35" aria-hidden="true" tabindex="-1"></a>            keep <span class="op">=</span> mark[<span class="dv">1</span>] <span class="op">==</span> name</span>
-<span id="cb1-36"><a href="#cb1-36" aria-hidden="true" tabindex="-1"></a>        <span class="cf">elif</span> keep:</span>
-<span id="cb1-37"><a href="#cb1-37" aria-hidden="true" tabindex="-1"></a>            lines.append(line)</span>
-<span id="cb1-38"><a href="#cb1-38" aria-hidden="true" tabindex="-1"></a>    code <span class="op">=</span> textwrap.dedent(<span class="st">"</span><span class="ch">\n</span><span class="st">"</span>.join(lines)).strip(<span class="st">"</span><span class="ch">\n</span><span class="st">"</span>)</span>
-<span id="cb1-39"><a href="#cb1-39" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Markdown(<span class="ss">f'```</span><span class="ch">{{</span><span class="ss">.python filename="</span><span class="sc">{</span>label<span class="sc">}</span><span class="ss">"</span><span class="ch">}}\n</span><span class="sc">{</span>code<span class="sc">}</span><span class="ch">\n</span><span class="ss">```'</span>)</span>
-<span id="cb1-40"><a href="#cb1-40" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-41"><a href="#cb1-41" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-42"><a href="#cb1-42" aria-hidden="true" tabindex="-1"></a><span class="co"># Written by src/collect.py and src/run_checks.py.</span></span>
-<span id="cb1-43"><a href="#cb1-43" aria-hidden="true" tabindex="-1"></a>scores, gaps <span class="op">=</span> pd.read_csv(<span class="st">"cache/scores.csv"</span>), pd.read_csv(<span class="st">"cache/gaps.csv"</span>)</span>
-<span id="cb1-44"><a href="#cb1-44" aria-hidden="true" tabindex="-1"></a>examples <span class="op">=</span> pd.read_csv(<span class="st">"cache/examples.csv"</span>)</span>
-<span id="cb1-45"><a href="#cb1-45" aria-hidden="true" tabindex="-1"></a>exact, longer <span class="op">=</span> pd.read_csv(<span class="st">"cache/exact.csv"</span>), pd.read_csv(<span class="st">"cache/longer.csv"</span>)</span>
-<span id="cb1-46"><a href="#cb1-46" aria-hidden="true" tabindex="-1"></a>timing <span class="op">=</span> pd.read_csv(<span class="st">"cache/timing.csv"</span>, index_col<span class="op">=</span><span class="st">"what"</span>).seconds</span>
-<span id="cb1-47"><a href="#cb1-47" aria-hidden="true" tabindex="-1"></a>FULL <span class="op">=</span> scores.n.<span class="bu">max</span>()</span>
-<span id="cb1-48"><a href="#cb1-48" aria-hidden="true" tabindex="-1"></a>mean <span class="op">=</span> scores.groupby([<span class="st">"net"</span>, <span class="st">"data"</span>, <span class="st">"n"</span>, <span class="st">"rule"</span>]).mean(numeric_only<span class="op">=</span><span class="va">True</span>)</span>
-<span id="cb1-49"><a href="#cb1-49" aria-hidden="true" tabindex="-1"></a>full <span class="op">=</span> mean.loc[<span class="st">"conv"</span>].xs(FULL, level<span class="op">=</span><span class="st">"n"</span>)</span>
-<span id="cb1-50"><a href="#cb1-50" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-51"><a href="#cb1-51" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-52"><a href="#cb1-52" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> gap(data, rival, score<span class="op">=</span><span class="st">"cost"</span>, rule<span class="op">=</span><span class="st">"bayes, scaled"</span>, n<span class="op">=</span>FULL, net<span class="op">=</span><span class="st">"conv"</span>):</span>
-<span id="cb1-53"><a href="#cb1-53" aria-hidden="true" tabindex="-1"></a>    rows <span class="op">=</span> gaps[(gaps.net <span class="op">==</span> net) <span class="op">&amp;</span> (gaps.data <span class="op">==</span> data) <span class="op">&amp;</span> (gaps.n <span class="op">==</span> n) <span class="op">&amp;</span> (gaps.score <span class="op">==</span> score)]</span>
-<span id="cb1-54"><a href="#cb1-54" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> rows[(rows.rival <span class="op">==</span> rival) <span class="op">&amp;</span> (rows.rule <span class="op">==</span> rule)].iloc[<span class="dv">0</span>]</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
-</details>
-</div>
+<p>Is it worth averaging many plausible networks, the Bayesian way, over the standard way of training one network, or ten? We test this on handwritten digits (MNIST) and photos of clothes (Fashion-MNIST), with three questions:</p>
+<ol type="1">
+<li><strong>Mistakes.</strong> How many test images get the wrong label?</li>
+<li><strong>Cost.</strong> What do the decisions cost, when a network may ask a person instead of guessing?</li>
+<li><strong>Strangers.</strong> How often does a picture of the wrong kind get a label, such as a boot shown to a digit reader?</li>
+</ol>
+<p>Bayes helps most with strangers. It also cuts mistakes and cost on clothes, but changes little on digits once there are plenty of them. Training takes 24 times as long as for one network.</p>
 <div id="cell-fig-three" class="cell" data-execution_count="2">
 <details class="code-fold">
 <summary>Code</summary>
-<div class="sourceCode cell-code" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> sure(p):</span>
-<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""A percentage, with a decimal where rounding would claim certainty."""</span></span>
-<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="ss">f"</span><span class="sc">{</span><span class="dv">100</span> <span class="op">*</span> p<span class="sc">:.</span>{<span class="bu">int</span>(<span class="fl">0.99</span> <span class="op">&lt;=</span> p <span class="op">&lt;</span> <span class="fl">0.9995</span>)}f<span class="sc">}</span><span class="ss">%"</span></span>
-<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>names <span class="op">=</span> <span class="bu">list</span>(examples.name.unique())</span>
-<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>fig, axes <span class="op">=</span> plt.subplots(<span class="dv">3</span>, <span class="dv">3</span>, figsize<span class="op">=</span>(<span class="dv">8</span>, <span class="fl">3.6</span>), height_ratios<span class="op">=</span>(<span class="fl">1.5</span>, <span class="dv">1</span>, <span class="dv">1</span>), sharex<span class="op">=</span><span class="st">"row"</span>, sharey<span class="op">=</span><span class="st">"row"</span>)</span>
-<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> j, name <span class="kw">in</span> <span class="bu">enumerate</span>(names):</span>
-<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>    rows <span class="op">=</span> examples[examples.name <span class="op">==</span> name].set_index(<span class="st">"rule"</span>)</span>
-<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>    pixels <span class="op">=</span> np.frombuffer(<span class="bu">bytes</span>.fromhex(rows.pixels.iloc[<span class="dv">0</span>]), np.uint8).reshape(<span class="dv">28</span>, <span class="dv">28</span>)</span>
-<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>    axes[<span class="dv">0</span>, j].imshow(pixels, cmap<span class="op">=</span><span class="st">"gray_r"</span>)</span>
-<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>    axes[<span class="dv">0</span>, j].axis(<span class="st">"off"</span>)</span>
-<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a>    axes[<span class="dv">0</span>, j].set_title(name.capitalize(), color<span class="op">=</span>INK, fontweight<span class="op">=</span><span class="st">"bold"</span>)</span>
-<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> i, (rule, colour, label) <span class="kw">in</span> <span class="bu">enumerate</span>(((<span class="st">"one"</span>, PENALISED, <span class="st">"one network"</span>), (<span class="st">"bayes"</span>, BAYES, <span class="st">"Bayes"</span>)), <span class="dv">1</span>):</span>
-<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a>        ax, p <span class="op">=</span> axes[i, j], rows.loc[rule, [<span class="ss">f"p</span><span class="sc">{</span>k<span class="sc">}</span><span class="ss">"</span> <span class="cf">for</span> k <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">10</span>)]].to_numpy(<span class="bu">float</span>)</span>
-<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>        ax.bar(<span class="bu">range</span>(<span class="dv">10</span>), <span class="dv">100</span> <span class="op">*</span> p, color<span class="op">=</span>colour, width<span class="op">=</span><span class="fl">0.75</span>)</span>
-<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>        ax.annotate(</span>
-<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a>            <span class="ss">f"</span><span class="sc">{</span>p<span class="sc">.</span>argmax()<span class="sc">}</span><span class="ss">: </span><span class="sc">{</span>sure(p.<span class="bu">max</span>())<span class="sc">}</span><span class="ss">"</span>, (<span class="fl">0.5</span>, <span class="fl">0.84</span>), xycoords<span class="op">=</span><span class="st">"axes fraction"</span>, ha<span class="op">=</span><span class="st">"center"</span>, color<span class="op">=</span>INK</span>
-<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a>        )</span>
-<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a>        ax.set_ylim(<span class="dv">0</span>, <span class="dv">150</span>)</span>
-<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>        ax.set_yticks([])</span>
-<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a>        ax.set_xticks(<span class="bu">range</span>(<span class="dv">10</span>))</span>
-<span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a>        ax.tick_params(length<span class="op">=</span><span class="dv">0</span>)</span>
-<span id="cb2-24"><a href="#cb2-24" aria-hidden="true" tabindex="-1"></a>        ax.spines[<span class="st">"left"</span>].set_visible(<span class="va">False</span>)</span>
-<span id="cb2-25"><a href="#cb2-25" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> j <span class="op">==</span> <span class="dv">0</span>:</span>
-<span id="cb2-26"><a href="#cb2-26" aria-hidden="true" tabindex="-1"></a>            ax.set_ylabel(label, color<span class="op">=</span>colour, fontweight<span class="op">=</span><span class="st">"bold"</span>, rotation<span class="op">=</span><span class="dv">0</span>, ha<span class="op">=</span><span class="st">"right"</span>, va<span class="op">=</span><span class="st">"center"</span>)</span>
-<span id="cb2-27"><a href="#cb2-27" aria-hidden="true" tabindex="-1"></a>fig.tight_layout(h_pad<span class="op">=</span><span class="fl">0.4</span>)</span>
-<span id="cb2-28"><a href="#cb2-28" aria-hidden="true" tabindex="-1"></a>plt.show()</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> sure(p):</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""A percentage, with a decimal where rounding would claim certainty."""</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="ss">f"</span><span class="sc">{</span><span class="dv">100</span> <span class="op">*</span> p<span class="sc">:.</span>{<span class="bu">int</span>(<span class="fl">0.99</span> <span class="op">&lt;=</span> p <span class="op">&lt;</span> <span class="fl">0.9995</span>)}f<span class="sc">}</span><span class="ss">%"</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>names <span class="op">=</span> <span class="bu">list</span>(examples.name.unique())</span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>fig, axes <span class="op">=</span> plt.subplots(<span class="dv">3</span>, <span class="dv">3</span>, figsize<span class="op">=</span>(<span class="dv">8</span>, <span class="fl">3.6</span>), height_ratios<span class="op">=</span>(<span class="fl">1.5</span>, <span class="dv">1</span>, <span class="dv">1</span>), sharex<span class="op">=</span><span class="st">"row"</span>, sharey<span class="op">=</span><span class="st">"row"</span>)</span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> j, name <span class="kw">in</span> <span class="bu">enumerate</span>(names):</span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    rows <span class="op">=</span> examples[examples.name <span class="op">==</span> name].set_index(<span class="st">"rule"</span>)</span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>    pixels <span class="op">=</span> np.frombuffer(<span class="bu">bytes</span>.fromhex(rows.pixels.iloc[<span class="dv">0</span>]), np.uint8).reshape(<span class="dv">28</span>, <span class="dv">28</span>)</span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    axes[<span class="dv">0</span>, j].imshow(pixels, cmap<span class="op">=</span><span class="st">"gray_r"</span>)</span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    axes[<span class="dv">0</span>, j].axis(<span class="st">"off"</span>)</span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>    axes[<span class="dv">0</span>, j].set_title(name.capitalize(), color<span class="op">=</span>INK, fontweight<span class="op">=</span><span class="st">"bold"</span>)</span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> i, (rule, colour, label) <span class="kw">in</span> <span class="bu">enumerate</span>(((<span class="st">"one"</span>, PENALISED, <span class="st">"one network"</span>), (<span class="st">"bayes"</span>, BAYES, <span class="st">"Bayes"</span>)), <span class="dv">1</span>):</span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>        ax, p <span class="op">=</span> axes[i, j], rows.loc[rule, [<span class="ss">f"p</span><span class="sc">{</span>k<span class="sc">}</span><span class="ss">"</span> <span class="cf">for</span> k <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">10</span>)]].to_numpy(<span class="bu">float</span>)</span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>        ax.bar(<span class="bu">range</span>(<span class="dv">10</span>), <span class="dv">100</span> <span class="op">*</span> p, color<span class="op">=</span>colour, width<span class="op">=</span><span class="fl">0.75</span>)</span>
+<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a>        ax.annotate(</span>
+<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a>            <span class="ss">f"</span><span class="sc">{</span>p<span class="sc">.</span>argmax()<span class="sc">}</span><span class="ss">: </span><span class="sc">{</span>sure(p.<span class="bu">max</span>())<span class="sc">}</span><span class="ss">"</span>, (<span class="fl">0.5</span>, <span class="fl">0.84</span>), xycoords<span class="op">=</span><span class="st">"axes fraction"</span>, ha<span class="op">=</span><span class="st">"center"</span>, color<span class="op">=</span>INK</span>
+<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a>        )</span>
+<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a>        ax.set_ylim(<span class="dv">0</span>, <span class="dv">150</span>)</span>
+<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a>        ax.set_yticks([])</span>
+<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a>        ax.set_xticks(<span class="bu">range</span>(<span class="dv">10</span>))</span>
+<span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a>        ax.tick_params(length<span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a>        ax.spines[<span class="st">"left"</span>].set_visible(<span class="va">False</span>)</span>
+<span id="cb1-25"><a href="#cb1-25" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> j <span class="op">==</span> <span class="dv">0</span>:</span>
+<span id="cb1-26"><a href="#cb1-26" aria-hidden="true" tabindex="-1"></a>            ax.set_ylabel(label, color<span class="op">=</span>colour, fontweight<span class="op">=</span><span class="st">"bold"</span>, rotation<span class="op">=</span><span class="dv">0</span>, ha<span class="op">=</span><span class="st">"right"</span>, va<span class="op">=</span><span class="st">"center"</span>)</span>
+<span id="cb1-27"><a href="#cb1-27" aria-hidden="true" tabindex="-1"></a>fig.tight_layout(h_pad<span class="op">=</span><span class="fl">0.4</span>)</span>
+<span id="cb1-28"><a href="#cb1-28" aria-hidden="true" tabindex="-1"></a>plt.show()</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
 </details>
 <div class="cell-output cell-output-display">
 <div id="fig-three" class="quarto-float quarto-figure quarto-figure-center anchored" alt="Three columns: a clear 7, a 2 that looks like a 7, and an ankle boot. One network says 7 at 100%, 7 at 99.1% and 3 at 99.8%. Bayes says 7 at 100%, 7 at 56% with some chance of 2 and 8, and 3 at 46% with 44% on 1.">
@@ -431,16 +378,16 @@ Figure&nbsp;1: Three pictures, picked by hand, shown to digit readers trained on
 \text{loss}(w) \;=\; -\sum_i \log p(\text{label}_i \mid \text{image}_i, w) \;+\; \frac{\lambda}{2} \sum_j w_j^2
 \]</span></p>
 <p>As in <a href="../does-going-bayesian-pay/">Part 1</a>, weight decay is a Gaussian prior, and <span class="math inline">\(e^{-\text{loss}(w)}\)</span> is proportional to the posterior: how plausible network <span class="math inline">\(w\)</span> is, given the images. So training looks for one peak. Bayes averages over the plausible networks, and one extra line of code finds them. Here <code>slope</code> is the gradient of the loss, <code>v</code> the speed, <code>rate</code> the step size and <code>drag</code> the friction:</p>
-<div id="2d2af834" class="cell" data-execution_count="3">
+<div id="9b1c48d9" class="cell" data-execution_count="3">
 <div class="cell-output cell-output-display cell-output-markdown" data-execution_count="3">
 <div class="code-with-filename">
 <div class="code-with-filename-file">
 <pre><strong>one step, for training and for Bayes</strong></pre>
 </div>
-<div class="sourceCode" id="cb3" data-filename="one step, for training and for Bayes"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>v <span class="op">=</span> (<span class="dv">1</span> <span class="op">-</span> drag) <span class="op">*</span> v <span class="op">-</span> rate <span class="op">*</span> slope(net, w, data, lam)</span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> noise:</span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    v <span class="op">=</span> v <span class="op">+</span> math.sqrt(<span class="dv">2</span> <span class="op">*</span> drag <span class="op">*</span> rate) <span class="op">*</span> torch.randn_like(w)</span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>w <span class="op">=</span> w <span class="op">+</span> v</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<div class="sourceCode" id="cb2" data-filename="one step, for training and for Bayes"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>v <span class="op">=</span> (<span class="dv">1</span> <span class="op">-</span> drag) <span class="op">*</span> v <span class="op">-</span> rate <span class="op">*</span> slope(net, w, data, lam)</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> noise:</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    v <span class="op">=</span> v <span class="op">+</span> math.sqrt(<span class="dv">2</span> <span class="op">*</span> drag <span class="op">*</span> rate) <span class="op">*</span> torch.randn_like(w)</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>w <span class="op">=</span> w <span class="op">+</span> v</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
 </div>
 </div>
 </div>
@@ -476,109 +423,109 @@ Figure&nbsp;1: Three pictures, picked by hand, shown to digit readers trained on
 </section>
 <section id="results" class="level2" data-number="5">
 <h2 data-number="5" class="anchored" data-anchor-id="results"><span class="header-section-number">5</span> Results</h2>
+<p>The first table answers the three questions for networks trained on all 60,000 images. Every rule has its temperature, unless we say otherwise.</p>
 <div class="cell" data-execution_count="4">
 <details class="code-fold">
 <summary>Code</summary>
-<div class="sourceCode cell-code" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>RULES <span class="op">=</span> {</span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>    <span class="st">"One network"</span>: <span class="st">"one"</span>,</span>
-<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"One network, temperature"</span>: <span class="st">"one, scaled"</span>,</span>
-<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>    <span class="st">"Vote of ten"</span>: <span class="st">"vote"</span>,</span>
-<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>    <span class="st">"Vote of ten, temperature"</span>: <span class="st">"vote, scaled"</span>,</span>
-<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>    <span class="st">"Bayes"</span>: <span class="st">"bayes"</span>,</span>
-<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    <span class="st">"Bayes, temperature"</span>: <span class="st">"bayes, scaled"</span>,</span>
-<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>}</span>
-<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>SHOWN <span class="op">=</span> [(<span class="st">"digits"</span>, <span class="st">"Digits"</span>), (<span class="st">"clothes"</span>, <span class="st">"Clothes"</span>)]</span>
-<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>COLUMNS <span class="op">=</span> [(<span class="st">"error"</span>, <span class="st">"wrong"</span>, <span class="st">"</span><span class="sc">{:.2f}</span><span class="st">%"</span>), (<span class="st">"cost"</span>, <span class="st">"cost"</span>, <span class="st">"</span><span class="sc">{:.1f}</span><span class="st">"</span>), (<span class="st">"fooled"</span>, <span class="st">"strangers read"</span>, <span class="st">"</span><span class="sc">{:.0f}</span><span class="st">%"</span>)]</span>
-<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>table <span class="op">=</span> {<span class="st">"Rule"</span>: <span class="bu">list</span>(RULES)}</span>
-<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> data, title <span class="kw">in</span> SHOWN:</span>
-<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> score, head, form <span class="kw">in</span> COLUMNS:</span>
-<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a>        cells <span class="op">=</span> [form.<span class="bu">format</span>(<span class="dv">100</span> <span class="op">*</span> full.loc[(data, rule), score]) <span class="cf">for</span> rule <span class="kw">in</span> RULES.values()]</span>
-<span id="cb4-15"><a href="#cb4-15" aria-hidden="true" tabindex="-1"></a>        best <span class="op">=</span> <span class="bu">min</span>(cells, key<span class="op">=</span><span class="kw">lambda</span> c: <span class="bu">float</span>(c.strip(<span class="st">"%"</span>)))</span>
-<span id="cb4-16"><a href="#cb4-16" aria-hidden="true" tabindex="-1"></a>        table[<span class="ss">f"</span><span class="sc">{</span>title<span class="sc">}</span><span class="ss">: </span><span class="sc">{</span>head<span class="sc">}</span><span class="ss">"</span>] <span class="op">=</span> [<span class="ss">f"**</span><span class="sc">{</span>c<span class="sc">}</span><span class="ss">**"</span> <span class="cf">if</span> c <span class="op">==</span> best <span class="cf">else</span> c <span class="cf">for</span> c <span class="kw">in</span> cells]</span>
-<span id="cb4-17"><a href="#cb4-17" aria-hidden="true" tabindex="-1"></a>Markdown(pd.DataFrame(table).to_markdown(index<span class="op">=</span><span class="va">False</span>, disable_numparse<span class="op">=</span><span class="va">True</span>))</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<div class="sourceCode cell-code" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>RULES <span class="op">=</span> {<span class="st">"One network"</span>: <span class="st">"one"</span>, <span class="st">"Vote of ten"</span>: <span class="st">"vote"</span>, <span class="st">"Bayes"</span>: <span class="st">"bayes"</span>}</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>SHOWN <span class="op">=</span> [(<span class="st">"digits"</span>, <span class="st">"Digits"</span>, <span class="st">"clothes"</span>), (<span class="st">"clothes"</span>, <span class="st">"Clothes"</span>, <span class="st">"digits"</span>)]</span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>MEASURES <span class="op">=</span> [</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"error"</span>, <span class="st">"Mistakes"</span>, <span class="st">"</span><span class="sc">{:.2f}</span><span class="st">%"</span>),</span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"cost"</span>, <span class="st">"Cost"</span>, <span class="st">"</span><span class="sc">{:.1f}</span><span class="st">"</span>),</span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"fooled"</span>, <span class="st">"Strangers read (</span><span class="sc">{}</span><span class="st">)"</span>, <span class="st">"</span><span class="sc">{:.0f}</span><span class="st">%"</span>),</span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>]</span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> beaten(data, score):</span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""The rules that Bayes beats by more than the luck of the draw."""</span></span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>    names <span class="op">=</span> [k <span class="cf">for</span> k, rule <span class="kw">in</span> RULES.items() <span class="cf">if</span> rule <span class="op">!=</span> <span class="st">"bayes"</span> <span class="kw">and</span> gap(data, <span class="ss">f"</span><span class="sc">{</span>rule<span class="sc">}</span><span class="ss">, scaled"</span>, score).hi <span class="op">&lt;</span> <span class="dv">0</span>]</span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="st">"both"</span> <span class="cf">if</span> <span class="bu">len</span>(names) <span class="op">==</span> <span class="dv">2</span> <span class="cf">else</span> names[<span class="dv">0</span>].lower() <span class="cf">if</span> names <span class="cf">else</span> <span class="st">"neither"</span></span>
+<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a>rows <span class="op">=</span> []</span>
+<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> data, title, stranger <span class="kw">in</span> SHOWN:</span>
+<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> score, measure, form <span class="kw">in</span> MEASURES:</span>
+<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a>        cells <span class="op">=</span> [form.<span class="bu">format</span>(<span class="dv">100</span> <span class="op">*</span> full.loc[(data, <span class="ss">f"</span><span class="sc">{</span>rule<span class="sc">}</span><span class="ss">, scaled"</span>), score]) <span class="cf">for</span> rule <span class="kw">in</span> RULES.values()]</span>
+<span id="cb3-20"><a href="#cb3-20" aria-hidden="true" tabindex="-1"></a>        lead <span class="op">=</span> <span class="bu">min</span>(cells, key<span class="op">=</span><span class="kw">lambda</span> c: <span class="bu">float</span>(c.strip(<span class="st">"%"</span>)))</span>
+<span id="cb3-21"><a href="#cb3-21" aria-hidden="true" tabindex="-1"></a>        cells <span class="op">=</span> [<span class="ss">f"**</span><span class="sc">{</span>c<span class="sc">}</span><span class="ss">**"</span> <span class="cf">if</span> c <span class="op">==</span> lead <span class="cf">else</span> c <span class="cf">for</span> c <span class="kw">in</span> cells]</span>
+<span id="cb3-22"><a href="#cb3-22" aria-hidden="true" tabindex="-1"></a>        rows.append([title, measure.<span class="bu">format</span>(stranger), <span class="op">*</span>cells, beaten(data, score)])</span>
+<span id="cb3-23"><a href="#cb3-23" aria-hidden="true" tabindex="-1"></a>head <span class="op">=</span> [<span class="st">"Trained on"</span>, <span class="st">"Measure"</span>, <span class="op">*</span>RULES, <span class="st">"Bayes clearly beats"</span>]</span>
+<span id="cb3-24"><a href="#cb3-24" aria-hidden="true" tabindex="-1"></a>Markdown(pd.DataFrame(rows, columns<span class="op">=</span>head).to_markdown(index<span class="op">=</span><span class="va">False</span>, disable_numparse<span class="op">=</span><span class="va">True</span>))</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
 </details>
 <div id="tbl-results" class="cell quarto-float quarto-figure quarto-figure-center anchored" data-execution_count="4">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-results-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;1: Trained on 60,000 images. Cost is per 100 test images, where asking about them all costs 100. The best in each column is bold.
+Table&nbsp;1: All 60,000 training images. Lower is better in every row, and the best is bold. Cost is per 100 test images: asking about them all costs 100. Bayes clearly beats a rule when the 95% interval of the difference excludes zero.
 </figcaption>
 <div aria-describedby="tbl-results-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <div class="cell-output cell-output-display cell-output-markdown" data-execution_count="4">
 <table class="do-not-create-environment cell caption-top table table-sm table-striped small">
 <colgroup>
-<col style="width: 17%">
-<col style="width: 11%">
+<col style="width: 13%">
+<col style="width: 25%">
+<col style="width: 14%">
+<col style="width: 14%">
 <col style="width: 10%">
-<col style="width: 17%">
-<col style="width: 12%">
-<col style="width: 11%">
-<col style="width: 18%">
+<col style="width: 22%">
 </colgroup>
 <thead>
 <tr class="header">
-<th style="text-align: left;">Rule</th>
-<th style="text-align: left;">Digits: wrong</th>
-<th style="text-align: left;">Digits: cost</th>
-<th style="text-align: left;">Digits: strangers read</th>
-<th style="text-align: left;">Clothes: wrong</th>
-<th style="text-align: left;">Clothes: cost</th>
-<th style="text-align: left;">Clothes: strangers read</th>
+<th style="text-align: left;">Trained on</th>
+<th style="text-align: left;">Measure</th>
+<th style="text-align: left;">One network</th>
+<th style="text-align: left;">Vote of ten</th>
+<th style="text-align: left;">Bayes</th>
+<th style="text-align: left;">Bayes clearly beats</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td style="text-align: left;">One network</td>
+<td style="text-align: left;">Digits</td>
+<td style="text-align: left;">Mistakes</td>
 <td style="text-align: left;">1.42%</td>
-<td style="text-align: left;">6.9</td>
-<td style="text-align: left;">33%</td>
-<td style="text-align: left;">10.33%</td>
-<td style="text-align: left;">42.2</td>
-<td style="text-align: left;">57%</td>
+<td style="text-align: left;">1.36%</td>
+<td style="text-align: left;"><strong>1.31%</strong></td>
+<td style="text-align: left;">neither</td>
 </tr>
 <tr class="even">
-<td style="text-align: left;">One network, temperature</td>
-<td style="text-align: left;">1.42%</td>
+<td style="text-align: left;">Digits</td>
+<td style="text-align: left;">Cost</td>
 <td style="text-align: left;">6.9</td>
-<td style="text-align: left;">32%</td>
-<td style="text-align: left;">10.33%</td>
-<td style="text-align: left;">41.6</td>
-<td style="text-align: left;">50%</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">Vote of ten</td>
-<td style="text-align: left;">1.36%</td>
-<td style="text-align: left;">6.1</td>
-<td style="text-align: left;">27%</td>
-<td style="text-align: left;">9.56%</td>
-<td style="text-align: left;">38.5</td>
-<td style="text-align: left;">43%</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">Vote of ten, temperature</td>
-<td style="text-align: left;">1.36%</td>
 <td style="text-align: left;">6.0</td>
-<td style="text-align: left;">23%</td>
-<td style="text-align: left;">9.56%</td>
-<td style="text-align: left;">38.7</td>
-<td style="text-align: left;">40%</td>
+<td style="text-align: left;"><strong>5.7</strong></td>
+<td style="text-align: left;">one network</td>
 </tr>
 <tr class="odd">
-<td style="text-align: left;">Bayes</td>
-<td style="text-align: left;"><strong>1.31%</strong></td>
-<td style="text-align: left;">6.6</td>
-<td style="text-align: left;"><strong>8%</strong></td>
-<td style="text-align: left;"><strong>9.31%</strong></td>
-<td style="text-align: left;">37.5</td>
-<td style="text-align: left;"><strong>21%</strong></td>
+<td style="text-align: left;">Digits</td>
+<td style="text-align: left;">Strangers read (clothes)</td>
+<td style="text-align: left;">32%</td>
+<td style="text-align: left;">23%</td>
+<td style="text-align: left;"><strong>15%</strong></td>
+<td style="text-align: left;">both</td>
 </tr>
 <tr class="even">
-<td style="text-align: left;">Bayes, temperature</td>
-<td style="text-align: left;"><strong>1.31%</strong></td>
-<td style="text-align: left;"><strong>5.7</strong></td>
-<td style="text-align: left;">15%</td>
+<td style="text-align: left;">Clothes</td>
+<td style="text-align: left;">Mistakes</td>
+<td style="text-align: left;">10.33%</td>
+<td style="text-align: left;">9.56%</td>
 <td style="text-align: left;"><strong>9.31%</strong></td>
+<td style="text-align: left;">one network</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Clothes</td>
+<td style="text-align: left;">Cost</td>
+<td style="text-align: left;">41.6</td>
+<td style="text-align: left;">38.7</td>
 <td style="text-align: left;"><strong>37.1</strong></td>
-<td style="text-align: left;">25%</td>
+<td style="text-align: left;">both</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Clothes</td>
+<td style="text-align: left;">Strangers read (digits)</td>
+<td style="text-align: left;">50%</td>
+<td style="text-align: left;">40%</td>
+<td style="text-align: left;"><strong>25%</strong></td>
+<td style="text-align: left;">both</td>
 </tr>
 </tbody>
 </table>
@@ -590,47 +537,47 @@ Table&nbsp;1: Trained on 60,000 images. Cost is per 100 test images, where askin
 <div id="cell-fig-sizes" class="cell" data-execution_count="5">
 <details class="code-fold">
 <summary>Code</summary>
-<div class="sourceCode cell-code" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>sizes <span class="op">=</span> <span class="bu">sorted</span>(scores.n.unique())</span>
-<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>fig, axes <span class="op">=</span> plt.subplots(<span class="dv">2</span>, <span class="dv">2</span>, figsize<span class="op">=</span>(<span class="dv">8</span>, <span class="fl">4.6</span>), sharex<span class="op">=</span><span class="va">True</span>, sharey<span class="op">=</span><span class="st">"row"</span>)</span>
-<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>STYLES <span class="op">=</span> {</span>
-<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>    <span class="st">"one, scaled"</span>: <span class="bu">dict</span>(color<span class="op">=</span>PENALISED, marker<span class="op">=</span><span class="st">"o"</span>, mfc<span class="op">=</span>PENALISED, mec<span class="op">=</span><span class="st">"white"</span>, lw<span class="op">=</span><span class="dv">2</span>, ms<span class="op">=</span><span class="dv">7</span>),</span>
-<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>    <span class="st">"vote, scaled"</span>: <span class="bu">dict</span>(color<span class="op">=</span>PENALISED, marker<span class="op">=</span><span class="st">"s"</span>, mfc<span class="op">=</span><span class="st">"white"</span>, mec<span class="op">=</span>PENALISED, lw<span class="op">=</span><span class="fl">1.3</span>, ms<span class="op">=</span><span class="fl">5.5</span>, ls<span class="op">=</span>(<span class="dv">0</span>, (<span class="dv">4</span>, <span class="dv">2</span>))),</span>
-<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>    <span class="st">"bayes"</span>: <span class="bu">dict</span>(color<span class="op">=</span>BAYES, marker<span class="op">=</span><span class="st">"o"</span>, mfc<span class="op">=</span><span class="st">"white"</span>, mec<span class="op">=</span>BAYES, lw<span class="op">=</span><span class="fl">1.3</span>, ms<span class="op">=</span><span class="fl">5.5</span>, ls<span class="op">=</span>(<span class="dv">0</span>, (<span class="dv">1</span>, <span class="fl">1.5</span>))),</span>
-<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a>    <span class="st">"bayes, scaled"</span>: <span class="bu">dict</span>(color<span class="op">=</span>BAYES, marker<span class="op">=</span><span class="st">"o"</span>, mfc<span class="op">=</span>BAYES, mec<span class="op">=</span><span class="st">"white"</span>, lw<span class="op">=</span><span class="dv">2</span>, ms<span class="op">=</span><span class="dv">7</span>),</span>
-<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a>}</span>
-<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> j, (data, title) <span class="kw">in</span> <span class="bu">enumerate</span>(SHOWN):</span>
-<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>    m <span class="op">=</span> mean.loc[(<span class="st">"conv"</span>, data)]</span>
-<span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a>    base <span class="op">=</span> np.array([m.loc[(n, <span class="st">"one, scaled"</span>), <span class="st">"cost"</span>] <span class="cf">for</span> n <span class="kw">in</span> sizes])</span>
-<span id="cb5-12"><a href="#cb5-12" aria-hidden="true" tabindex="-1"></a>    band <span class="op">=</span> [gap(data, <span class="st">"one, scaled"</span>, n<span class="op">=</span>n) <span class="cf">for</span> n <span class="kw">in</span> sizes]</span>
-<span id="cb5-13"><a href="#cb5-13" aria-hidden="true" tabindex="-1"></a>    lo, hi <span class="op">=</span> (<span class="dv">100</span> <span class="op">*</span> np.array([b[k] <span class="cf">for</span> b <span class="kw">in</span> band]) <span class="op">/</span> base <span class="cf">for</span> k <span class="kw">in</span> (<span class="st">"lo"</span>, <span class="st">"hi"</span>))</span>
-<span id="cb5-14"><a href="#cb5-14" aria-hidden="true" tabindex="-1"></a>    axes[<span class="dv">0</span>, j].fill_between(sizes, lo, hi, color<span class="op">=</span>BAYES, alpha<span class="op">=</span><span class="fl">0.15</span>, lw<span class="op">=</span><span class="dv">0</span>)</span>
-<span id="cb5-15"><a href="#cb5-15" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> rule, style <span class="kw">in</span> STYLES.items():</span>
-<span id="cb5-16"><a href="#cb5-16" aria-hidden="true" tabindex="-1"></a>        cost <span class="op">=</span> np.array([m.loc[(n, rule), <span class="st">"cost"</span>] <span class="cf">for</span> n <span class="kw">in</span> sizes])</span>
-<span id="cb5-17"><a href="#cb5-17" aria-hidden="true" tabindex="-1"></a>        axes[<span class="dv">0</span>, j].plot(sizes, <span class="dv">100</span> <span class="op">*</span> (cost <span class="op">/</span> base <span class="op">-</span> <span class="dv">1</span>), <span class="op">**</span>style)</span>
-<span id="cb5-18"><a href="#cb5-18" aria-hidden="true" tabindex="-1"></a>        axes[<span class="dv">1</span>, j].plot(sizes, [<span class="dv">100</span> <span class="op">*</span> m.loc[(n, rule), <span class="st">"fooled"</span>] <span class="cf">for</span> n <span class="kw">in</span> sizes], <span class="op">**</span>style)</span>
-<span id="cb5-19"><a href="#cb5-19" aria-hidden="true" tabindex="-1"></a>    axes[<span class="dv">0</span>, j].set_title(<span class="ss">f"</span><span class="sc">{</span>title<span class="sc">.</span>replace(<span class="st">'Digits'</span>, <span class="st">'Digit'</span>)<span class="sc">}</span><span class="ss"> readers"</span>, color<span class="op">=</span>INK, fontweight<span class="op">=</span><span class="st">"bold"</span>)</span>
-<span id="cb5-20"><a href="#cb5-20" aria-hidden="true" tabindex="-1"></a>    axes[<span class="dv">1</span>, j].set_xlabel(<span class="st">"training images"</span>, color<span class="op">=</span>INK)</span>
-<span id="cb5-21"><a href="#cb5-21" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">0</span>, <span class="dv">0</span>].set_ylabel(<span class="st">"change in cost, %"</span>, color<span class="op">=</span>INK)</span>
-<span id="cb5-22"><a href="#cb5-22" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">1</span>, <span class="dv">0</span>].set_ylabel(<span class="st">"strangers read, %"</span>, color<span class="op">=</span>INK)</span>
-<span id="cb5-23"><a href="#cb5-23" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">0</span>, <span class="dv">0</span>].set_xscale(<span class="st">"log"</span>)</span>
-<span id="cb5-24"><a href="#cb5-24" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">0</span>, <span class="dv">0</span>].set_xticks(sizes, [<span class="ss">f"</span><span class="sc">{</span>n<span class="sc">:,}</span><span class="ss">"</span> <span class="cf">for</span> n <span class="kw">in</span> sizes])</span>
-<span id="cb5-25"><a href="#cb5-25" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> ax <span class="kw">in</span> axes.flat:</span>
-<span id="cb5-26"><a href="#cb5-26" aria-hidden="true" tabindex="-1"></a>    ax.minorticks_off()</span>
-<span id="cb5-27"><a href="#cb5-27" aria-hidden="true" tabindex="-1"></a>    ax.grid(axis<span class="op">=</span><span class="st">"y"</span>, color<span class="op">=</span>RULE, lw<span class="op">=</span><span class="fl">0.6</span>)</span>
-<span id="cb5-28"><a href="#cb5-28" aria-hidden="true" tabindex="-1"></a>    ax.set_axisbelow(<span class="va">True</span>)</span>
-<span id="cb5-29"><a href="#cb5-29" aria-hidden="true" tabindex="-1"></a>    ax.tick_params(length<span class="op">=</span><span class="dv">0</span>)</span>
-<span id="cb5-30"><a href="#cb5-30" aria-hidden="true" tabindex="-1"></a>fig.tight_layout(rect<span class="op">=</span>(<span class="dv">0</span>, <span class="dv">0</span>, <span class="dv">1</span>, <span class="fl">0.94</span>))</span>
-<span id="cb5-31"><a href="#cb5-31" aria-hidden="true" tabindex="-1"></a>handles <span class="op">=</span> [</span>
-<span id="cb5-32"><a href="#cb5-32" aria-hidden="true" tabindex="-1"></a>    Line2D([], [], label<span class="op">=</span>label, <span class="op">**</span>STYLES[rule])</span>
-<span id="cb5-33"><a href="#cb5-33" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> rule, label <span class="kw">in</span> (</span>
-<span id="cb5-34"><a href="#cb5-34" aria-hidden="true" tabindex="-1"></a>        (<span class="st">"one, scaled"</span>, <span class="st">"one network"</span>),</span>
-<span id="cb5-35"><a href="#cb5-35" aria-hidden="true" tabindex="-1"></a>        (<span class="st">"vote, scaled"</span>, <span class="st">"vote of ten"</span>),</span>
-<span id="cb5-36"><a href="#cb5-36" aria-hidden="true" tabindex="-1"></a>        (<span class="st">"bayes, scaled"</span>, <span class="st">"Bayes, with 95</span><span class="sc">% i</span><span class="st">nterval"</span>),</span>
-<span id="cb5-37"><a href="#cb5-37" aria-hidden="true" tabindex="-1"></a>        (<span class="st">"bayes"</span>, <span class="st">"Bayes, no temperature"</span>),</span>
-<span id="cb5-38"><a href="#cb5-38" aria-hidden="true" tabindex="-1"></a>    )</span>
-<span id="cb5-39"><a href="#cb5-39" aria-hidden="true" tabindex="-1"></a>]</span>
-<span id="cb5-40"><a href="#cb5-40" aria-hidden="true" tabindex="-1"></a>fig.legend(handles<span class="op">=</span>handles, loc<span class="op">=</span><span class="st">"upper center"</span>, ncol<span class="op">=</span><span class="dv">4</span>, frameon<span class="op">=</span><span class="va">False</span>, labelcolor<span class="op">=</span>INK)</span>
-<span id="cb5-41"><a href="#cb5-41" aria-hidden="true" tabindex="-1"></a>plt.show()</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<div class="sourceCode cell-code" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>sizes <span class="op">=</span> <span class="bu">sorted</span>(scores.n.unique())</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>fig, axes <span class="op">=</span> plt.subplots(<span class="dv">2</span>, <span class="dv">2</span>, figsize<span class="op">=</span>(<span class="dv">8</span>, <span class="fl">4.6</span>), sharex<span class="op">=</span><span class="va">True</span>, sharey<span class="op">=</span><span class="st">"row"</span>)</span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>STYLES <span class="op">=</span> {</span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>    <span class="st">"one, scaled"</span>: <span class="bu">dict</span>(color<span class="op">=</span>PENALISED, marker<span class="op">=</span><span class="st">"o"</span>, mfc<span class="op">=</span>PENALISED, mec<span class="op">=</span><span class="st">"white"</span>, lw<span class="op">=</span><span class="dv">2</span>, ms<span class="op">=</span><span class="dv">7</span>),</span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>    <span class="st">"vote, scaled"</span>: <span class="bu">dict</span>(color<span class="op">=</span>PENALISED, marker<span class="op">=</span><span class="st">"s"</span>, mfc<span class="op">=</span><span class="st">"white"</span>, mec<span class="op">=</span>PENALISED, lw<span class="op">=</span><span class="fl">1.3</span>, ms<span class="op">=</span><span class="fl">5.5</span>, ls<span class="op">=</span>(<span class="dv">0</span>, (<span class="dv">4</span>, <span class="dv">2</span>))),</span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>    <span class="st">"bayes"</span>: <span class="bu">dict</span>(color<span class="op">=</span>BAYES, marker<span class="op">=</span><span class="st">"o"</span>, mfc<span class="op">=</span><span class="st">"white"</span>, mec<span class="op">=</span>BAYES, lw<span class="op">=</span><span class="fl">1.3</span>, ms<span class="op">=</span><span class="fl">5.5</span>, ls<span class="op">=</span>(<span class="dv">0</span>, (<span class="dv">1</span>, <span class="fl">1.5</span>))),</span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    <span class="st">"bayes, scaled"</span>: <span class="bu">dict</span>(color<span class="op">=</span>BAYES, marker<span class="op">=</span><span class="st">"o"</span>, mfc<span class="op">=</span>BAYES, mec<span class="op">=</span><span class="st">"white"</span>, lw<span class="op">=</span><span class="dv">2</span>, ms<span class="op">=</span><span class="dv">7</span>),</span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> j, (data, title, _) <span class="kw">in</span> <span class="bu">enumerate</span>(SHOWN):</span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>    m <span class="op">=</span> mean.loc[(<span class="st">"conv"</span>, data)]</span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>    base <span class="op">=</span> np.array([m.loc[(n, <span class="st">"one, scaled"</span>), <span class="st">"cost"</span>] <span class="cf">for</span> n <span class="kw">in</span> sizes])</span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>    band <span class="op">=</span> [gap(data, <span class="st">"one, scaled"</span>, n<span class="op">=</span>n) <span class="cf">for</span> n <span class="kw">in</span> sizes]</span>
+<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a>    lo, hi <span class="op">=</span> (<span class="dv">100</span> <span class="op">*</span> np.array([b[k] <span class="cf">for</span> b <span class="kw">in</span> band]) <span class="op">/</span> base <span class="cf">for</span> k <span class="kw">in</span> (<span class="st">"lo"</span>, <span class="st">"hi"</span>))</span>
+<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a>    axes[<span class="dv">0</span>, j].fill_between(sizes, lo, hi, color<span class="op">=</span>BAYES, alpha<span class="op">=</span><span class="fl">0.15</span>, lw<span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb4-15"><a href="#cb4-15" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> rule, style <span class="kw">in</span> STYLES.items():</span>
+<span id="cb4-16"><a href="#cb4-16" aria-hidden="true" tabindex="-1"></a>        cost <span class="op">=</span> np.array([m.loc[(n, rule), <span class="st">"cost"</span>] <span class="cf">for</span> n <span class="kw">in</span> sizes])</span>
+<span id="cb4-17"><a href="#cb4-17" aria-hidden="true" tabindex="-1"></a>        axes[<span class="dv">0</span>, j].plot(sizes, <span class="dv">100</span> <span class="op">*</span> (cost <span class="op">/</span> base <span class="op">-</span> <span class="dv">1</span>), <span class="op">**</span>style)</span>
+<span id="cb4-18"><a href="#cb4-18" aria-hidden="true" tabindex="-1"></a>        axes[<span class="dv">1</span>, j].plot(sizes, [<span class="dv">100</span> <span class="op">*</span> m.loc[(n, rule), <span class="st">"fooled"</span>] <span class="cf">for</span> n <span class="kw">in</span> sizes], <span class="op">**</span>style)</span>
+<span id="cb4-19"><a href="#cb4-19" aria-hidden="true" tabindex="-1"></a>    axes[<span class="dv">0</span>, j].set_title(<span class="ss">f"</span><span class="sc">{</span>title<span class="sc">.</span>replace(<span class="st">'Digits'</span>, <span class="st">'Digit'</span>)<span class="sc">}</span><span class="ss"> readers"</span>, color<span class="op">=</span>INK, fontweight<span class="op">=</span><span class="st">"bold"</span>)</span>
+<span id="cb4-20"><a href="#cb4-20" aria-hidden="true" tabindex="-1"></a>    axes[<span class="dv">1</span>, j].set_xlabel(<span class="st">"training images"</span>, color<span class="op">=</span>INK)</span>
+<span id="cb4-21"><a href="#cb4-21" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">0</span>, <span class="dv">0</span>].set_ylabel(<span class="st">"change in cost, %"</span>, color<span class="op">=</span>INK)</span>
+<span id="cb4-22"><a href="#cb4-22" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">1</span>, <span class="dv">0</span>].set_ylabel(<span class="st">"strangers read, %"</span>, color<span class="op">=</span>INK)</span>
+<span id="cb4-23"><a href="#cb4-23" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">0</span>, <span class="dv">0</span>].set_xscale(<span class="st">"log"</span>)</span>
+<span id="cb4-24"><a href="#cb4-24" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">0</span>, <span class="dv">0</span>].set_xticks(sizes, [<span class="ss">f"</span><span class="sc">{</span>n<span class="sc">:,}</span><span class="ss">"</span> <span class="cf">for</span> n <span class="kw">in</span> sizes])</span>
+<span id="cb4-25"><a href="#cb4-25" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> ax <span class="kw">in</span> axes.flat:</span>
+<span id="cb4-26"><a href="#cb4-26" aria-hidden="true" tabindex="-1"></a>    ax.minorticks_off()</span>
+<span id="cb4-27"><a href="#cb4-27" aria-hidden="true" tabindex="-1"></a>    ax.grid(axis<span class="op">=</span><span class="st">"y"</span>, color<span class="op">=</span>RULE, lw<span class="op">=</span><span class="fl">0.6</span>)</span>
+<span id="cb4-28"><a href="#cb4-28" aria-hidden="true" tabindex="-1"></a>    ax.set_axisbelow(<span class="va">True</span>)</span>
+<span id="cb4-29"><a href="#cb4-29" aria-hidden="true" tabindex="-1"></a>    ax.tick_params(length<span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb4-30"><a href="#cb4-30" aria-hidden="true" tabindex="-1"></a>fig.tight_layout(rect<span class="op">=</span>(<span class="dv">0</span>, <span class="dv">0</span>, <span class="dv">1</span>, <span class="fl">0.94</span>))</span>
+<span id="cb4-31"><a href="#cb4-31" aria-hidden="true" tabindex="-1"></a>handles <span class="op">=</span> [</span>
+<span id="cb4-32"><a href="#cb4-32" aria-hidden="true" tabindex="-1"></a>    Line2D([], [], label<span class="op">=</span>label, <span class="op">**</span>STYLES[rule])</span>
+<span id="cb4-33"><a href="#cb4-33" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> rule, label <span class="kw">in</span> (</span>
+<span id="cb4-34"><a href="#cb4-34" aria-hidden="true" tabindex="-1"></a>        (<span class="st">"one, scaled"</span>, <span class="st">"one network"</span>),</span>
+<span id="cb4-35"><a href="#cb4-35" aria-hidden="true" tabindex="-1"></a>        (<span class="st">"vote, scaled"</span>, <span class="st">"vote of ten"</span>),</span>
+<span id="cb4-36"><a href="#cb4-36" aria-hidden="true" tabindex="-1"></a>        (<span class="st">"bayes, scaled"</span>, <span class="st">"Bayes, with 95</span><span class="sc">% i</span><span class="st">nterval"</span>),</span>
+<span id="cb4-37"><a href="#cb4-37" aria-hidden="true" tabindex="-1"></a>        (<span class="st">"bayes"</span>, <span class="st">"Bayes, no temperature"</span>),</span>
+<span id="cb4-38"><a href="#cb4-38" aria-hidden="true" tabindex="-1"></a>    )</span>
+<span id="cb4-39"><a href="#cb4-39" aria-hidden="true" tabindex="-1"></a>]</span>
+<span id="cb4-40"><a href="#cb4-40" aria-hidden="true" tabindex="-1"></a>fig.legend(handles<span class="op">=</span>handles, loc<span class="op">=</span><span class="st">"upper center"</span>, ncol<span class="op">=</span><span class="dv">4</span>, frameon<span class="op">=</span><span class="va">False</span>, labelcolor<span class="op">=</span>INK)</span>
+<span id="cb4-41"><a href="#cb4-41" aria-hidden="true" tabindex="-1"></a>plt.show()</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
 </details>
 <div class="cell-output cell-output-display">
 <div id="fig-sizes" class="quarto-float quarto-figure quarto-figure-center anchored" alt="Four panels against the number of training images. With its temperature, Bayes costs 5% to 17% less than one network at every size on both sets, though on clothes at 100 images the interval includes zero. Without it, Bayes costs about 15% more on digits at 1,000 and 10,000 images. The vote stays within 3% of one network up to 1,000 images. Below, both blue lines stay far under the orange ones: at 60,000 images Bayes reads 15% and 25% of strangers and one network 32% and 50%.">
@@ -639,52 +586,135 @@ Table&nbsp;1: Trained on 60,000 images. Cost is per 100 test images, where askin
 <img src="index_files/figure-html/fig-sizes-output-1.png" class="img-fluid figure-img" alt="Four panels against the number of training images. With its temperature, Bayes costs 5% to 17% less than one network at every size on both sets, though on clothes at 100 images the interval includes zero. Without it, Bayes costs about 15% more on digits at 1,000 and 10,000 images. The vote stays within 3% of one network up to 1,000 images. Below, both blue lines stay far under the orange ones: at 60,000 images Bayes reads 15% and 25% of strangers and one network 32% and 50%.">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-sizes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;2: Every rule with its temperature, and Bayes also without. Top: change in cost against one network, on familiar images. Bottom: strangers read without asking.
+Figure&nbsp;2: Every rule with its temperature, and Bayes also without. Top: change in cost against one network, on familiar images. Bottom: strangers read without asking. Lower is better in both.
 </figcaption>
 </figure>
 </div>
 </div>
 </div>
-<p>Rules have their temperature unless we say otherwise.</p>
 <ul>
-<li><strong>Strangers: Bayes is hardest to fool.</strong> Its digit readers read 15% of the clothes, against 32% for one network and 23% for the vote. Its clothes readers read 25% of the digits, against 50% and 40%. The ten networks in the vote differ only in where they started and the order of their images. The noise also moves the weights that the training images do not pin down.</li>
+<li><strong>Strangers: Bayes is hardest to fool.</strong> It reads about half as many as one network does. The ten networks in the vote differ only in where they started and the order of their images. The noise also moves the weights that the training images do not pin down.</li>
 <li><strong>Clothes: fewer mistakes.</strong> Bayes labels 9.3% wrong, one network 10.3%. Cost per 100 images falls by 4.5 (95% interval 3.2 to 5.7). Against the vote at its better setting, without a temperature, Bayes still saves 1.4 (95% interval 0.1 to 2.7).</li>
-<li><strong>Digits: little left to win.</strong> With all 60,000, one network is wrong on 1.4%. Bayes saves 1.1 (95% interval 0.7 to 1.6), and is too close to call against the vote.</li>
+<li><strong>Digits: little left to win.</strong> Bayes saves 1.1 (95% interval 0.7 to 1.6), and is too close to call against the vote.</li>
 <li><strong>Few images: a clear gain.</strong> With 1,000, Bayes costs 13% less than one network on digits and 8% less on clothes, each at its better setting. The vote saves at most 1%. With 100, no such saving is clear.</li>
-<li><strong>On digits, Bayes needs its temperature.</strong> Without it, readers trained on 10,000 images ask about 12% of digits, against 7% for one network, and cost 16% more. Single visited networks are worse than trained ones, and they water down the good answers. The temperature sharpens these again, but lets in more strangers: at full size 15% instead of 8%.</li>
+<li><strong>On digits, Bayes needs its temperature.</strong> Without it, readers trained on 10,000 images ask about 12% of digits, against 7% for one network, and cost 16% more. Single visited networks are worse than trained ones, and they water down the good answers. The temperature sharpens these again, but lets in more strangers:</li>
 </ul>
+<div class="cell" data-execution_count="7">
+<details class="code-fold">
+<summary>Code</summary>
+<div class="sourceCode cell-code" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>rows <span class="op">=</span> [</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>    [title, measure.<span class="bu">format</span>(stranger)]</span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">+</span> [</span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>        <span class="st">" → "</span>.join(form.<span class="bu">format</span>(<span class="dv">100</span> <span class="op">*</span> full.loc[(data, r), score]) <span class="cf">for</span> r <span class="kw">in</span> (rule, <span class="ss">f"</span><span class="sc">{</span>rule<span class="sc">}</span><span class="ss">, scaled"</span>))</span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>        <span class="cf">for</span> rule <span class="kw">in</span> RULES.values()</span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>    ]</span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> data, title, stranger <span class="kw">in</span> SHOWN</span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> score, measure, form <span class="kw">in</span> MEASURES[<span class="dv">1</span>:]</span>
+<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a>]</span>
+<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>Markdown(pd.DataFrame(rows, columns<span class="op">=</span>head[:<span class="op">-</span><span class="dv">1</span>]).to_markdown(index<span class="op">=</span><span class="va">False</span>, disable_numparse<span class="op">=</span><span class="va">True</span>))</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</details>
+<div id="tbl-temperature" class="cell quarto-float quarto-figure quarto-figure-center anchored" data-execution_count="7">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-temperature-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;2: What a temperature changes with 60,000 training images: without it → with it. Mistakes stay the same.
+</figcaption>
+<div aria-describedby="tbl-temperature-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<div class="cell-output cell-output-display cell-output-markdown" data-execution_count="7">
+<table class="do-not-create-environment cell caption-top table table-sm table-striped small">
+<colgroup>
+<col style="width: 16%">
+<col style="width: 31%">
+<col style="width: 18%">
+<col style="width: 18%">
+<col style="width: 15%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Trained on</th>
+<th style="text-align: left;">Measure</th>
+<th style="text-align: left;">One network</th>
+<th style="text-align: left;">Vote of ten</th>
+<th style="text-align: left;">Bayes</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">Digits</td>
+<td style="text-align: left;">Cost</td>
+<td style="text-align: left;">6.9 → 6.9</td>
+<td style="text-align: left;">6.1 → 6.0</td>
+<td style="text-align: left;">6.6 → 5.7</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Digits</td>
+<td style="text-align: left;">Strangers read (clothes)</td>
+<td style="text-align: left;">33% → 32%</td>
+<td style="text-align: left;">27% → 23%</td>
+<td style="text-align: left;">8% → 15%</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Clothes</td>
+<td style="text-align: left;">Cost</td>
+<td style="text-align: left;">42.2 → 41.6</td>
+<td style="text-align: left;">38.5 → 38.7</td>
+<td style="text-align: left;">37.5 → 37.1</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Clothes</td>
+<td style="text-align: left;">Strangers read (digits)</td>
+<td style="text-align: left;">57% → 50%</td>
+<td style="text-align: left;">43% → 40%</td>
+<td style="text-align: left;">21% → 25%</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</figure>
+</div>
+</div>
 </section>
 <section id="when-it-pays" class="level2" data-number="6">
 <h2 data-number="6" class="anchored" data-anchor-id="when-it-pays"><span class="header-section-number">6</span> When it pays</h2>
 <div id="tbl-time" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-time-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;2: On the GPU of an Apple M1 Pro, for one <span class="math inline">\(\lambda\)</span>
+Table&nbsp;3: Seconds on the GPU of an Apple M1 Pro, for one <span class="math inline">\(\lambda\)</span>
 </figcaption>
 <div aria-describedby="tbl-time-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
 <thead>
 <tr class="header">
 <th style="text-align: left;">Rule</th>
-<th style="text-align: right;">Training on 60,000</th>
-<th style="text-align: right;">Forecasts for 10,000</th>
+<th style="text-align: right;">Time to train on 60,000 images</th>
+<th style="text-align: right;">Against one network</th>
+<th style="text-align: right;">Time to label 10,000 images</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
 <td style="text-align: left;">One network</td>
-<td style="text-align: right;">15 seconds</td>
-<td style="text-align: right;">0.01 seconds</td>
+<td style="text-align: right;">15 s</td>
+<td style="text-align: right;">1×</td>
+<td style="text-align: right;">0.01 s</td>
 </tr>
 <tr class="even">
 <td style="text-align: left;">Vote of ten</td>
-<td style="text-align: right;">1.6 minutes</td>
-<td style="text-align: right;">0.1 seconds</td>
+<td style="text-align: right;">97 s</td>
+<td style="text-align: right;">6×</td>
+<td style="text-align: right;">0.1 s</td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;">Bayes</td>
-<td style="text-align: right;">5.9 minutes</td>
-<td style="text-align: right;">4 seconds</td>
+<td style="text-align: right;">356 s</td>
+<td style="text-align: right;">24×</td>
+<td style="text-align: right;">4 s</td>
 </tr>
 </tbody>
 </table>

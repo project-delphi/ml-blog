@@ -1,7 +1,7 @@
 ---
 title: "Going Bayesian on Images"
 subtitle: "Handwritten digits and photos of clothes: one trained network against an average of many"
-description: "With 60,000 training images, averaging many plausible networks cuts mistakes on Fashion-MNIST from 10.3% to 9.3%. On MNIST there is little left to win. The big gain is on pictures of the wrong kind: Bayes mislabels far fewer of them without asking."
+description: "Does a Bayesian average of networks beat ordinary training? With 60,000 images, it cuts mistakes on Fashion-MNIST from 10.3% to 9.3%. On MNIST there is little left to win. The big gain is on pictures of the wrong kind: Bayes mislabels far fewer of them without asking."
 author: "Ravi Kalia"
 date: "2026-12-25"
 order: 5
@@ -25,10 +25,9 @@ execute:
 
 {{< series-nav top >}}
 
-A trained network gives an answer for any picture, even one unlike its training images. We measure when averaging many plausible networks makes that answer safer to act on, and what it costs.
-
 ```{python}
 #| label: setup
+#| include: false
 import re
 import textwrap
 from pathlib import Path
@@ -84,6 +83,14 @@ def gap(data, rival, score="cost", rule="bayes, scaled", n=FULL, net="conv"):
     rows = gaps[(gaps.net == net) & (gaps.data == data) & (gaps.n == n) & (gaps.score == score)]
     return rows[(rows.rival == rival) & (rows.rule == rule)].iloc[0]
 ```
+
+Is it worth averaging many plausible networks, the Bayesian way, over the standard way of training one network, or ten? We test this on handwritten digits (MNIST) and photos of clothes (Fashion-MNIST), with three questions:
+
+1. **Mistakes.** How many test images get the wrong label?
+2. **Cost.** What do the decisions cost, when a network may ask a person instead of guessing?
+3. **Strangers.** How often does a picture of the wrong kind get a label, such as a boot shown to a digit reader?
+
+Bayes helps most with strangers. It also cuts mistakes and cost on clothes, but changes little on digits once there are plenty of them. Training takes `{python} f"{timing['bayes'] / timing['one']:.0f}"` times as long as for one network.
 
 ```{python}
 #| label: fig-three
@@ -165,31 +172,40 @@ Each set also plays the **stranger** for the other: digit readers see clothes, a
 
 ## Results
 
+The first table answers the three questions for networks trained on all 60,000 images. Every rule has its temperature, unless we say otherwise.
+
 ```{python}
 #| label: tbl-results
-#| tbl-cap: "Trained on 60,000 images. Cost is per 100 test images, where asking about them all costs 100. The best in each column is bold."
-RULES = {
-    "One network": "one",
-    "One network, temperature": "one, scaled",
-    "Vote of ten": "vote",
-    "Vote of ten, temperature": "vote, scaled",
-    "Bayes": "bayes",
-    "Bayes, temperature": "bayes, scaled",
-}
-SHOWN = [("digits", "Digits"), ("clothes", "Clothes")]
-COLUMNS = [("error", "wrong", "{:.2f}%"), ("cost", "cost", "{:.1f}"), ("fooled", "strangers read", "{:.0f}%")]
-table = {"Rule": list(RULES)}
-for data, title in SHOWN:
-    for score, head, form in COLUMNS:
-        cells = [form.format(100 * full.loc[(data, rule), score]) for rule in RULES.values()]
-        best = min(cells, key=lambda c: float(c.strip("%")))
-        table[f"{title}: {head}"] = [f"**{c}**" if c == best else c for c in cells]
-Markdown(pd.DataFrame(table).to_markdown(index=False, disable_numparse=True))
+#| tbl-cap: "All 60,000 training images. Lower is better in every row, and the best is bold. Cost is per 100 test images: asking about them all costs 100. Bayes clearly beats a rule when the 95% interval of the difference excludes zero."
+RULES = {"One network": "one", "Vote of ten": "vote", "Bayes": "bayes"}
+SHOWN = [("digits", "Digits", "clothes"), ("clothes", "Clothes", "digits")]
+MEASURES = [
+    ("error", "Mistakes", "{:.2f}%"),
+    ("cost", "Cost", "{:.1f}"),
+    ("fooled", "Strangers read ({})", "{:.0f}%"),
+]
+
+
+def beaten(data, score):
+    """The rules that Bayes beats by more than the luck of the draw."""
+    names = [k for k, rule in RULES.items() if rule != "bayes" and gap(data, f"{rule}, scaled", score).hi < 0]
+    return "both" if len(names) == 2 else names[0].lower() if names else "neither"
+
+
+rows = []
+for data, title, stranger in SHOWN:
+    for score, measure, form in MEASURES:
+        cells = [form.format(100 * full.loc[(data, f"{rule}, scaled"), score]) for rule in RULES.values()]
+        lead = min(cells, key=lambda c: float(c.strip("%")))
+        cells = [f"**{c}**" if c == lead else c for c in cells]
+        rows.append([title, measure.format(stranger), *cells, beaten(data, score)])
+head = ["Trained on", "Measure", *RULES, "Bayes clearly beats"]
+Markdown(pd.DataFrame(rows, columns=head).to_markdown(index=False, disable_numparse=True))
 ```
 
 ```{python}
 #| label: fig-sizes
-#| fig-cap: "Every rule with its temperature, and Bayes also without. Top: change in cost against one network, on familiar images. Bottom: strangers read without asking."
+#| fig-cap: "Every rule with its temperature, and Bayes also without. Top: change in cost against one network, on familiar images. Bottom: strangers read without asking. Lower is better in both."
 #| fig-alt: "Four panels against the number of training images. With its temperature, Bayes costs 5% to 17% less than one network at every size on both sets, though on clothes at 100 images the interval includes zero. Without it, Bayes costs about 15% more on digits at 1,000 and 10,000 images. The vote stays within 3% of one network up to 1,000 images. Below, both blue lines stay far under the orange ones: at 60,000 images Bayes reads 15% and 25% of strangers and one network 32% and 50%."
 sizes = sorted(scores.n.unique())
 fig, axes = plt.subplots(2, 2, figsize=(8, 4.6), sharex=True, sharey="row")
@@ -199,7 +215,7 @@ STYLES = {
     "bayes": dict(color=BAYES, marker="o", mfc="white", mec=BAYES, lw=1.3, ms=5.5, ls=(0, (1, 1.5))),
     "bayes, scaled": dict(color=BAYES, marker="o", mfc=BAYES, mec="white", lw=2, ms=7),
 }
-for j, (data, title) in enumerate(SHOWN):
+for j, (data, title, _) in enumerate(SHOWN):
     m = mean.loc[("conv", data)]
     base = np.array([m.loc[(n, "one, scaled"), "cost"] for n in sizes])
     band = [gap(data, "one, scaled", n=n) for n in sizes]
@@ -271,8 +287,9 @@ for data in ("digits", "clothes"):
             assert gap(data, rival, n=n).hi < 0
         for rival in (ONE, VOTE):
             assert gap(data, rival, "fooled", n=n).hi < 0
-    for rule in RULES.values():
-        assert value(data, WARM, "fooled") <= value(data, rule, "fooled") or rule == "bayes"
+    assert 0.4 < value(data, WARM, "fooled") / value(data, ONE, "fooled") < 0.55
+    for rule in RULES.values():  # a temperature never changes the top class
+        assert value(data, rule, "error") == value(data, f"{rule}, scaled", "error")
     assert all(best(data, "bayes", n) == WARM for n in (1_000, 10_000, FULL))
     assert gap(data, best(data, "one", 100), n=100).hi > 0
     assert gap(data, best(data, "vote", 100), n=100).hi > 0
@@ -295,23 +312,36 @@ for rule, rival in (("bayes", "one"), (WARM, ONE)):
     assert (softmax[(softmax.rule == rule) & (softmax.rival == rival)].hi > 0).all()
 ```
 
-Rules have their temperature unless we say otherwise.
-
-- **Strangers: Bayes is hardest to fool.** Its digit readers read `{python} f"{value('digits', WARM, 'fooled'):.0f}"`% of the clothes, against `{python} f"{value('digits', ONE, 'fooled'):.0f}"`% for one network and `{python} f"{value('digits', VOTE, 'fooled'):.0f}"`% for the vote. Its clothes readers read `{python} f"{value('clothes', WARM, 'fooled'):.0f}"`% of the digits, against `{python} f"{value('clothes', ONE, 'fooled'):.0f}"`% and `{python} f"{value('clothes', VOTE, 'fooled'):.0f}"`%. The ten networks in the vote differ only in where they started and the order of their images. The noise also moves the weights that the training images do not pin down.
+- **Strangers: Bayes is hardest to fool.** It reads about half as many as one network does. The ten networks in the vote differ only in where they started and the order of their images. The noise also moves the weights that the training images do not pin down.
 - **Clothes: fewer mistakes.** Bayes labels `{python} f"{value('clothes', WARM, 'error'):.1f}"`% wrong, one network `{python} f"{value('clothes', ONE, 'error'):.1f}"`%. Cost per 100 images falls by `{python} ahead('clothes', ONE)`. Against the vote at its better setting, without a temperature, Bayes still saves `{python} ahead('clothes', 'vote')`.
-- **Digits: little left to win.** With all 60,000, one network is wrong on `{python} f"{value('digits', ONE, 'error'):.1f}"`%. Bayes saves `{python} ahead('digits', ONE)`, and is too close to call against the vote.
+- **Digits: little left to win.** Bayes saves `{python} ahead('digits', ONE)`, and is too close to call against the vote.
 - **Few images: a clear gain.** With 1,000, Bayes costs `{python} less('digits', 'bayes', 1_000)`% less than one network on digits and `{python} less('clothes', 'bayes', 1_000)`% less on clothes, each at its better setting. The vote saves at most 1%. With 100, no such saving is clear.
-- **On digits, Bayes needs its temperature.** Without it, readers trained on 10,000 images ask about `{python} f"{value('digits', 'bayes', 'asked', 10_000):.0f}"`% of digits, against `{python} f"{value('digits', ONE, 'asked', 10_000):.0f}"`% for one network, and cost `{python} f"{100 * timid:.0f}"`% more. Single visited networks are worse than trained ones, and they water down the good answers. The temperature sharpens these again, but lets in more strangers: at full size `{python} f"{value('digits', WARM, 'fooled'):.0f}"`% instead of `{python} f"{value('digits', 'bayes', 'fooled'):.0f}"`%.
+- **On digits, Bayes needs its temperature.** Without it, readers trained on 10,000 images ask about `{python} f"{value('digits', 'bayes', 'asked', 10_000):.0f}"`% of digits, against `{python} f"{value('digits', ONE, 'asked', 10_000):.0f}"`% for one network, and cost `{python} f"{100 * timid:.0f}"`% more. Single visited networks are worse than trained ones, and they water down the good answers. The temperature sharpens these again, but lets in more strangers:
+
+```{python}
+#| label: tbl-temperature
+#| tbl-cap: "What a temperature changes with 60,000 training images: without it → with it. Mistakes stay the same."
+rows = [
+    [title, measure.format(stranger)]
+    + [
+        " → ".join(form.format(100 * full.loc[(data, r), score]) for r in (rule, f"{rule}, scaled"))
+        for rule in RULES.values()
+    ]
+    for data, title, stranger in SHOWN
+    for score, measure, form in MEASURES[1:]
+]
+Markdown(pd.DataFrame(rows, columns=head[:-1]).to_markdown(index=False, disable_numparse=True))
+```
 
 ## When it pays
 
-| Rule | Training on 60,000 | Forecasts for 10,000 |
-|:--|--:|--:|
-| One network | `{python} f"{timing['one']:.0f}"` seconds | `{python} f"{timing['one, 10,000 forecasts']:.2f}"` seconds |
-| Vote of ten | `{python} f"{timing['vote'] / 60:.1f}"` minutes | `{python} f"{timing['vote, 10,000 forecasts']:.1f}"` seconds |
-| Bayes | `{python} f"{timing['bayes'] / 60:.1f}"` minutes | `{python} f"{timing['bayes, 10,000 forecasts']:.0f}"` seconds |
+| Rule | Time to train on 60,000 images | Against one network | Time to label 10,000 images |
+|:--|--:|--:|--:|
+| One network | `{python} f"{timing['one']:.0f}"` s | 1× | `{python} f"{timing['one, 10,000 forecasts']:.2f}"` s |
+| Vote of ten | `{python} f"{timing['vote']:.0f}"` s | `{python} f"{timing['vote'] / timing['one']:.0f}"`× | `{python} f"{timing['vote, 10,000 forecasts']:.1f}"` s |
+| Bayes | `{python} f"{timing['bayes']:.0f}"` s | `{python} f"{timing['bayes'] / timing['one']:.0f}"`× | `{python} f"{timing['bayes, 10,000 forecasts']:.0f}"` s |
 
-: On the GPU of an Apple M1 Pro, for one $\lambda$ {#tbl-time}
+: Seconds on the GPU of an Apple M1 Pro, for one $\lambda$ {#tbl-time}
 
 - **Strangers may turn up: yes.** This is the largest gain, and a temperature alone does not deliver it.
 - **Classes overlap, or images are few: yes**, if the extra minutes are cheap. With all 60,000 clothes, a vote of ten gets about two thirds of the saving for a quarter of the training time.
