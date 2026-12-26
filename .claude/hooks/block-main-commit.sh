@@ -71,6 +71,6 @@ jq -n --arg b "$branch" '{
   hookSpecificOutput: {
     hookEventName: "PreToolUse",
     permissionDecision: "deny",
-    permissionDecisionReason: ("Refusing to commit directly to \($b) — this repo requires feature branch -> PR -> review -> merge (see AGENTS.md). Create a branch first (`git switch -c <slug>`), then commit there. The /ship-pr skill does the whole loop.")
+    permissionDecisionReason: ("Refusing to commit directly to \($b) — this repo requires feature branch -> PR -> review -> merge (see AGENTS.md). Create a branch first (`git switch -c <slug>`), then commit there. The /land skill does the whole loop.")
   }
 }'

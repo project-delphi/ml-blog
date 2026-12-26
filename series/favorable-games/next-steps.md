@@ -40,14 +40,10 @@ This comes before Part 7. Rewrite Parts 1 to 6 and the landing page in reading o
     shared `widget-kit/stage.js` change, the `.gitignore` carve-outs, the two categories and
     the cover entries.
   - The commits after it hold the other parts and the clarity pass, one part at a time.
-  - **Left uncommitted on purpose:**
-    - The three-ways post's edits after its merge (section 2, "Edited after the merge"):
-      its `index.qmd`, `_freeze/` and `docs/posts/` output, `checks/steps-three-ways.json`
-      and `checks/three_ways_prose.py`. Ship them to main from a worktree (section 2),
-      not on this branch.
-    - That thread's notes in this file.
-    - The root `docs/index.html`, `index.xml`, `search.json` and `sitemap.xml`, which
-      single-post renders rewrite. The project render at ship time regenerates them.
+  - **Nothing is left uncommitted.** The three-ways post's revision went to main on
+    2026-12-18 (PR #349). Its two check files, `checks/steps-three-ways.json` and
+    `checks/three_ways_prose.py`, and that thread's notes in this file followed on
+    2026-12-26.
 - **Environments:**
   - `.venv-favorable-games`, with the kernel `favorable-games-blog`, renders every part and
     the three-ways post.
@@ -79,7 +75,35 @@ shipped as it stood: Register B, with the Kullback–Leibler sentence and the su
 - **`md_table`'s docstring was corrected** in both copies. The code was already right:
   `floatfmt` needs number parsing on.
 
-**State:**
+**Revised and merged to main on 2026-12-18 (PR #349, merge commit `6400957b`).** Ravi asked
+for the big-O of each method, which method to use when accuracy, speed or memory comes first,
+and "Is there a clear winner for accuracy too, I can't tell."
+- **What changed:** the old section 9 is now three sections: 9 Accuracy, 10 Time and memory,
+  11 In practice. `tbl-accuracy`, `tbl-cost` and `tbl-priorities` replace `tbl-practice`. The
+  grid's spacing is called eta.
+- **Findings behind the text.** Two review rounds corrected earlier versions of these, so
+  recompute before rewording:
+  - The exact count is the most accurate wherever it applies. The other three have no fixed
+    order.
+  - Compare a simulation by its standard error, not by "closer". At 1,000 tosses the standard
+    error of 100,000 gamblers is the larger error (12% against 9.1%), yet one simulation is
+    the closer in 55% of runs.
+  - Halving eta halves the bracket with many different bets. With two kinds of bet it can
+    leave anything from none to nearly all of it.
+  - In equal time, the grid's bound and a simulation's two standard errors are about level at
+    the post's settings.
+  - With the distribution function summing over the last count, four kinds of bet at 500
+    tosses take 2 million terms (0.01 s) and five take 104 million (0.33 s).
+  - The jumps explain almost all of the normal approximation's miss at 100 tosses, 73% at 500
+    and 37% at 1,000.
+- **Checks:** `three_ways_prose.py` passes 160/160. Headless Chrome: 289 formulas, no errors.
+- **`tbl-cost` is timed at render, so re-render on a quiet machine.** Beside another job the
+  grid took 4.7 s instead of about 2 s. Compare with the published values (grid 2.2 s,
+  simulation 0.26 s) before keeping a re-render.
+- **Quarto evaluates inline `{python}` expressions in document order,** between the cells. One
+  that uses a name before the cell that defines it fails the render.
+
+**State (at the merge):**
 - Nine numbered sections:
   1. Setup: a general bet, with p_k, o_k and f_k per toss.
   2. The best stake: the Kelly fraction (p o − 1)/(o − 1), and the best growth rate as a
@@ -116,7 +140,15 @@ post:
    - The comments in `pyproject.toml`, `environment.yml` and `install.R` describe modules
      and R packages that main does not have yet.
    - `paths.py` works only under an editable install, which `ENVIRONMENTS.md` now says.
-3. **Optional, ask first:**
+3. **The five nits from PR #349's last review:**
+   - Section 11 quotes numbers for the 60% coin without naming it: 459, 7,589 and 134,816
+     gamblers; 264, 254 and 280 tosses; and the bound as a share of the chance.
+   - The last column of `tbl-accuracy` should say that it compares the standard error.
+   - "0.00040 in @tbl-cost" is not in that table. It is half the bracket from section 8.
+   - The "roughly proportional to eta" in `tbl-cost` holds for many different bets, but the
+     row is measured on two.
+   - The equal-time comparison times the one-bet simulation, not the two bets in turn.
+4. **Optional, ask first:**
    - an R tab for section 8's code;
    - a sentence on saddlepoint approximations for small chances. It is not in the post,
      and adding it would bring in a fourth method.
