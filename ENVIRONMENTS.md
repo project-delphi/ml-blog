@@ -575,10 +575,11 @@ pages.
 
 ## The Going Bayesian posts render light and compute heavy
 
-The five parts (`does-going-bayesian-pay`, `going-bayesian-r-and-python`,
+Parts 3 to 7 (`does-going-bayesian-pay`, `going-bayesian-r-and-python`,
 `going-bayesian-one-more-term`, `going-bayesian-on-big-data`, `going-bayesian-on-images`)
 pin the kernel **`bayes-pays-blog`** over `.venv-bayes-pays`. A render only reads each post's committed
-`cache/`, so that venv has no Stan and no R in it.
+`cache/`, so that venv has no Stan and no R in it. Parts 1 and 2 (`bayesian-shrinkage`,
+`bayesian-model-averaging`) have an ordinary venv each, from their own `requirements.txt`.
 
 ```bash
 uv venv .venv-bayes-pays --python 3.12
@@ -587,7 +588,7 @@ uv pip install --python .venv-bayes-pays/bin/python \
 .venv-bayes-pays/bin/python -m ipykernel install --user --name bayes-pays-blog
 ```
 
-Rebuilding the caches of Parts 2 to 4 takes two more environments, about 3 GB together:
+Rebuilding the caches of Parts 4 to 6 takes two more environments, about 3 GB together:
 
 ```bash
 uv venv .venv-going-bayesian --python 3.12
@@ -598,15 +599,15 @@ CONDA_SUBDIR=osx-arm64 ~/miniconda3/bin/conda env create -y \
 cd posts/going-bayesian-r-and-python       # then the same in going-bayesian-one-more-term
 caffeinate -i ../../.venv-going-bayesian/bin/python src/example.py
 caffeinate -i ../../.venv-going-bayesian/bin/python src/run_benchmark.py --workers 6
-caffeinate -i ../../.venv-going-bayesian/bin/python src/run_tools.py   # Part 3: run_timing.py
-../../.venv-going-bayesian/bin/python src/my_glmnet.py                 # Part 2 only
+caffeinate -i ../../.venv-going-bayesian/bin/python src/run_tools.py   # Part 5: run_timing.py
+../../.venv-going-bayesian/bin/python src/my_glmnet.py                 # Part 4 only
 cd ../going-bayesian-on-big-data
 ../../.venv-going-bayesian/bin/python src/fetch_data.py                # 1 GB, into data/
 caffeinate -i ../../.venv-going-bayesian/bin/python src/run_benchmark.py
 caffeinate -i ../../.venv-going-bayesian/bin/python src/run_stan.py
 ```
 
-Part 5 needs PyTorch and a GPU instead. The benchmark took about three hours on an M1 Pro
+Part 7 needs PyTorch and a GPU instead. The benchmark took about three hours on an M1 Pro
 and resumes where it stopped:
 
 ```bash
@@ -621,7 +622,7 @@ caffeinate -i ../../.venv-going-bayesian-images/bin/python src/run_checks.py  # 
 ../../.venv-going-bayesian-images/bin/python src/collect.py
 ```
 
-Five things are not obvious about Parts 2 to 4:
+Five things are not obvious about Parts 4 to 6:
 
 - **PyStan may stop at `'sstream' file not found` on a Mac.** Command Line Tools can hold a
   partial copy of the C++ headers that hides the SDK's. The scripts point
