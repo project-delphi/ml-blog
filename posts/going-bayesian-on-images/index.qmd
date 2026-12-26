@@ -90,7 +90,7 @@ Is it worth averaging many plausible networks, the Bayesian way, over the standa
 2. **Cost.** What do the decisions cost, when a network may ask a person instead of guessing?
 3. **Strangers.** How often does a picture of the wrong kind get a label, such as a boot shown to a digit reader?
 
-Bayes helps most with strangers. It also cuts mistakes and cost on clothes. On digits there is little left to save: one network is already `{python} f"{100 - 100 * full.loc[('digits', 'one'), 'error']:.1f}"`% right. Training takes `{python} f"{timing['bayes'] / timing['one']:.0f}"` times as long as for one network.
+Bayes helps most with strangers. On clothes it also makes fewer mistakes than one network, and costs less than either rival. On digits there is little left to save: one network is already `{python} f"{100 - 100 * full.loc[('digits', 'one'), 'error']:.1f}"`% right. Training takes `{python} f"{timing['bayes'] / timing['one']:.0f}"` times as long as for one network.
 
 ```{python}
 #| label: fig-three
@@ -144,7 +144,7 @@ listing("images.py", "step", "one step, for training and for Bayes")
 ```
 
 - **Without noise**, the weights roll downhill and stop. This is ordinary training.
-- **With noise**, they never settle. They walk from network to network and, given enough steps, visit each in proportion to its plausibility. This is [SGHMC](https://arxiv.org/abs/1402.4102).
+- **With noise**, they never settle. They walk from network to network and, given enough steps, visit each in proportion to its plausibility. The walk also takes smaller steps than training, with half the friction, and never slows down. This is [SGHMC](https://arxiv.org/abs/1402.4102).
 
 Bayes averages the chances that the visited networks give. They agree on what the training images taught them. No digit taught them about boots, so there the guesses scatter and the average is unsure.
 
@@ -156,7 +156,7 @@ Suppose a wrong label costs 10 and asking a person costs 1. *Reading* an image m
 
 Both sets hold 60,000 training and 10,000 test images: 28 by 28 grey pixels, ten classes. We assumed the decisions and their costs.
 
-- **Digits.** [MNIST](https://doi.org/10.1109/5.726791) holds digits written by US census staff and high-school students, collected to test machines that read forms.
+- **Digits.** [MNIST](https://doi.org/10.1109/5.726791) holds digits written by US census staff and high-school students.
 - **Clothes.** [Fashion-MNIST](https://arxiv.org/abs/1708.07747) holds product photos from Zalando, an online shop, released as a harder replacement. Shirts, coats and pullovers look alike at this size.
 
 Each set also plays the **stranger** for the other: digit readers see clothes, and clothes readers see digits. Reading a stranger is always a mistake.
@@ -168,11 +168,11 @@ Each set also plays the **stranger** for the other: digit readers see clothes, a
 3. **Bayes.** A noisy walk from each of the ten. We save 40 networks along each walk and average all 400.
 4. **Temperature.** One number that divides a rule's scores before they become chances: above 1 softens them, below 1 sharpens them. It is the [standard cure](https://arxiv.org/abs/1706.04599) for overconfidence.
 5. **Tuning.** Each rule picks its $\lambda$ and temperature on a held-out fifth of its training images, then trains on all. To save time, three networks and shorter walks choose the $\lambda$.
-6. **Repeats.** Five draws of training images at the two smaller sizes, three at the larger. At 60,000 every draw holds all the images, so only the random starts and the held-out fifth change. The 95% intervals allow for the luck of these draws and of the test images, so at 60,000 they leave out the luck of the training set. *Too close to call* means that the interval includes zero.
+6. **Repeats.** We train on 100, 1,000, 10,000 and 60,000 images: five draws of them at the first two sizes, three at the others. At 60,000 every draw holds all the images, so only the random starts and the held-out fifth change. The 95% intervals allow for the luck of these draws and of the test images, so at 60,000 they leave out the luck of the training set. *Too close to call* means that the interval includes zero.
 
 ## Results
 
-The first table answers the three questions for networks trained on all 60,000 images. Every rule has its temperature, unless we say otherwise.
+The first table answers the three questions. Every rule has its temperature, unless we say otherwise.
 
 ```{python}
 #| label: tbl-results
@@ -312,6 +312,7 @@ assert best("clothes", "vote") == "vote" and gap("clothes", "vote").hi < 0 and g
 assert all(gap("digits", rival).lo < 0 < gap("digits", rival).hi for rival in ("vote", VOTE))
 assert 0.2 < timing["vote"] / timing["bayes"] < 0.32
 assert gap("digits", ONE, rule="bayes", n=10_000).lo > 0  # without a temperature, Bayes costs more
+assert value("digits", "bayes", n=1_000) > value("digits", ONE, n=1_000) and value("digits", "bayes") < value("digits", ONE)
 sharp = scores[(scores.net == "conv") & (scores.rule == "bayes") & (scores.data == "digits")]
 assert sharp[sharp.n >= 1_000].temperature.max() < 1
 part = (value("clothes", ONE) - value("clothes", "vote")) / (value("clothes", ONE) - value("clothes", WARM))
@@ -344,10 +345,10 @@ for rule, rival in (("bayes", "one"), (WARM, ONE)):
 ```
 
 - **Strangers: Bayes is hardest to fool.** It reads about half as many as one network does. The ten networks in the vote differ only in where they started and the order of their images. The noise also moves the weights that the training images do not pin down.
-- **Clothes: fewer mistakes, lower cost.** Cost per 100 images falls by `{python} ahead('clothes', ONE)`. Against the vote at its better setting, without a temperature, Bayes still saves `{python} ahead('clothes', 'vote')`.
+- **Clothes: lower cost.** Bayes makes fewer mistakes than one network, but against the vote that is too close to call. Against one network, cost per 100 images falls by `{python} ahead('clothes', ONE)`. Against the vote at its better setting, without a temperature, Bayes still saves `{python} ahead('clothes', 'vote')`.
 - **Digits: few points left to win.** Bayes saves `{python} ahead('digits', ONE)`. That is `{python} f"{100 * saved[1]:.0f}"`%, but of a small bill. Against the vote it is too close to call.
 - **With 1,000 images, Bayes gains and the vote does not.** Bayes costs `{python} less('digits', 'bayes', 1_000)`% less than one network on digits and `{python} less('clothes', 'bayes', 1_000)`% less on clothes, each at its better setting. The vote saves at most 1%. With 100, no such saving is clear: the one in the figure, on digits, comes from a temperature that hurts one network.
-- **On digits, Bayes needs its temperature.** Without it, readers trained on 10,000 images ask about `{python} f"{value('digits', 'bayes', 'asked', 10_000):.0f}"`% of digits, against `{python} f"{value('digits', ONE, 'asked', 10_000):.0f}"`% for one network, and cost `{python} f"{100 * timid:.0f}"`% more. Single visited networks are worse than trained ones, and they water down the good answers. The temperature sharpens these again, but lets in more strangers:
+- **On 1,000 or 10,000 digits, Bayes needs its temperature.** Without it, readers trained on 10,000 ask about `{python} f"{value('digits', 'bayes', 'asked', 10_000):.0f}"`% of digits, against `{python} f"{value('digits', ONE, 'asked', 10_000):.0f}"`% for one network, and cost `{python} f"{100 * timid:.0f}"`% more. Single visited networks are worse than trained ones, and they water down the good answers. The temperature sharpens these again. At 60,000 it is optional: it lowers the cost further, but lets in more strangers.
 
 ```{python}
 #| label: tbl-temperature
