@@ -45,7 +45,7 @@ kernels-stub: install
 	          neutrophil-axis-blog gapdh-net-blog pca-blog ppca-blog \
 	          efferocytosis-blog efferocytosis-guide-blog cp-tucker-blog calibration-blog \
 	          collinearity-blog two-cultures-blog umap-blog umap-tsne-blog \
-	          when-umap-limits-blog pope-blog cluster-interpretation-blog deep-clustering-blog \
+	          when-umap-limits-blog pope-blog cluster-interpretation-blog roc-auc-blog deep-clustering-blog \
 	          replearn-blog contrasting-clusters-blog stock-pairs-blog categorical-blog \
 	          binary-classifiers-blog variable-encoding-blog favorable-games-blog \
 	          ripleys-k-blog tabular-fm-blog jepa-series-blog bayesian-shrinkage-blog world-models-series-blog \
