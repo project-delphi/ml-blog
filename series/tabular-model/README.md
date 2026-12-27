@@ -6,7 +6,7 @@
 | `more-posts.yml` | The post that belongs to the series and is not one of its parts, `tabular-foundation-models` |
 | `index.qmd` | The landing page, which has the series' row on the home page: the questions, the glossary, the reading list, and Quarto listings of `parts.yml` and `more-posts.yml` drawn by `../parts.ejs` |
 | `hub.js` | The route selector of the landing page (50, 60 or 75 hours) |
-| `reads.css` | The series' own rules for widgets and tables; each post links it under `format: html: css:` |
+| `reads.css` | The series' own rules for widgets and tables; each of the twelve parts links it under `format: html: css:` |
 | `python/scm_lab.py` | The machine with a gauge and a lamp, the exact answer and the one-weight reader (Parts 3 to 5, 7 and 12). Needs nothing but Python |
 | `python/tiny_lab.py` | Trains the miniature of Part 7 on invented tables and compares it with exact chances |
 | `python/market_lab.py` | The dated rows, the small market reader and the simple models of Part 11 |
@@ -23,8 +23,12 @@
 Navigation comes from `_extensions/series-nav/`: each post sets
 `series-dir: ../../series/tabular-model`.
 
-The posts run no code when they are rendered. Their Python is shown with its output beside it,
+The twelve parts run no code when they are rendered. Their Python is shown with its output beside it,
 and `checks/fences.py` runs it and compares.
+
+The tour in `more-posts.yml` is different. It runs its code in a kernel of its own (`ENVIRONMENTS.md`),
+has a `post.css` of its own, and no script in `checks/` covers it. After an edit to its prose, run
+`make freeze-realign SLUG=tabular-foundation-models` before the render.
 
 ## What to run after a change
 
