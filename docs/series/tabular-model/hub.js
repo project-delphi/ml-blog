@@ -6,7 +6,7 @@
 
 var HUB = (function () {
   var parts = [
-    ["call-fell", "The Market Rose. Why Did the Call Fall?", 4, "Pick a call that is traded today, and split its price on three evenings in a row."],
+    ["call-fell", "What Should We Ask the Model?", 4, "Pick a call that is traded today, and split its price on three evenings in a row."],
     ["two-dates", "Every Row Has Two Dates", 4, "Add a leak of your own to a small table, and write the test that catches it."],
     ["six-examples", "What Six Examples Can Teach", 4, "Start from another belief and find out how many examples it takes until nobody can tell."],
     ["learn-the-calculation", "Two Knobs Learn Bayes' Rule", 4, "Derive the slope of the Brier score, and train with it."],
@@ -17,7 +17,7 @@ var HUB = (function () {
     ["cell-column-row", "A Cell Asks Its Column, Then Its Row", 4, "Add the way back from rows to cells to the skeleton, and run a second round."],
     ["through-causilo", "Follow 27.56 Through Causilo 1.5", 4, "Draw the network from memory, with every shape, and compare with Figure 4 of the report."],
     ["which-to-trust", "Which Model Would You Trust?", 5, ""],
-    ["return-to-the-call", "A Good Forecast Is Not a Good Trade", 5, ""]
+    ["return-to-the-call", "What a Model’s Forecast Leaves Out", 5, ""]
   ];
   var projects = [
     ["Two released models on a table of your own", "You report the loss, the settings, the time and the memory of both, on the same rows.", 5],

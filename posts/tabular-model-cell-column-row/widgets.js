@@ -22,6 +22,7 @@ WK.mount("widget-reach", function (root) {
       column: "Every cell reads down its own column, from the labelled rows only.",
       row: "Four summaries read each row, and then report back to its cells.",
       again: "Round 2: the same again, but now every cell already knows its row and its column. Rounds 3 to 7 go the same way.",
+      last: "Round 8, the last one, starts by reading down the columns once more.",
       squeeze: "At the end of round 8 the summaries do not report back. They become the one list of their row, and the cells are gone.",
       meet: "The rows read the six labelled rows, 24 times over. From tonight's row comes the forecast." } };
   var NAMES = { start: "the start", column: "reading down the columns", row: "reading along the rows", squeeze: "squeezing the rows", meet: "rows reading rows" };
@@ -65,7 +66,7 @@ WK.mount("widget-reach", function (root) {
     });
     var known = at && s.kind !== "squeeze" && s.kind !== "meet" && steps.slice(1, at).some(function (x) { return x.kind === s.kind; });
     tiles[0].set(String(n)); tiles[1].set(at + " of " + (steps.length - 1)); tiles[2].set(gone ? "7, one per row" : (plan === "keep" ? 35 : 28) + ", one per cell");
-    say.set((at ? "Step " + at + ", " + NAMES[s.kind] + ". " : "") + (known ? WORDS[plan].again : WORDS[plan][s.kind]));
+    say.set((at ? "Step " + at + ", " + NAMES[s.kind] + ". " : "") + (known ? (WORDS[plan].last && steps[at + 1].kind === "squeeze" ? WORDS[plan].last : WORDS[plan].again) : WORDS[plan][s.kind]));
     back.disabled = at === 0; next.disabled = at === steps.length - 1;
     if (!seen && n === 34 && pick[0] === 6 && pick[1] === 0 && plan === "report") { seen = true; judge(); }
   }

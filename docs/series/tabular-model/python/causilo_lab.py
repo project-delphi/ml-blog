@@ -265,6 +265,9 @@ def forecasts() -> None:
 
     `*_64` reads the 64 labelled days before each date, as the small reader does.
     `*_all` reads the 1,238 rows that the logistic regressions were fitted on, once.
+
+    Every finished column goes to a partial file in ../data/, and a run that was stopped goes
+    on from it. ../cache/released.csv is written at the end and never read.
     """
     from tabicl import TabICLClassifier
 
@@ -280,10 +283,11 @@ def forecasts() -> None:
         "causilo": lambda: classifier(device=device),
         "tabicl": lambda: TabICLClassifier(device=device, random_state=0),
     }
-    path = CACHE / "released.csv"
+    partial = DATA / "released-partial.csv"
     out = pd.DataFrame(index=rows.index[dates])
-    if path.exists():
-        out = pd.read_csv(path, index_col=0, parse_dates=True)
+    if partial.exists():
+        out = pd.read_csv(partial, index_col=0, parse_dates=True)
+        print("going on from", partial.name, "which has", list(out.columns), flush=True)
     for name, make in makers.items():
         model = make()
         if f"{name}_all" not in out:
@@ -297,7 +301,8 @@ def forecasts() -> None:
                 if k % 200 == 0:
                     print(name, k, round(time.time() - start), "s", flush=True)
             out[f"{name}_64"] = p
-        out.to_csv(path, index_label="date", float_format="%.6f")
+        out.to_csv(partial, index_label="date", float_format="%.6f")
+    partial.replace(CACHE / "released.csv")
     print(out.describe().round(3).to_string())
 
 

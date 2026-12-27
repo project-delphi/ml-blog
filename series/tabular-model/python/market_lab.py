@@ -211,6 +211,7 @@ def main() -> None:
     """Fit on 2017-2021, forecast 2022-2025, and write the dated results."""
     torch.set_num_threads(1)
     CACHE.mkdir(exist_ok=True)
+    DATA.mkdir(exist_ok=True)  # not in the repository, and the reader is saved there
     rows = make_rows(read_prices())
     x, z, years = episodes(rows)
     later = years >= 2022

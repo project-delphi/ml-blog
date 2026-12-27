@@ -54,7 +54,9 @@ The labs take their versions from `python/requirements.txt` (Python 3.12). In th
    the download comes up short from January 2027.
 2. `tiny_lab.py`, about four minutes with all its tests.
 3. `causilo_lab.py trace`, `forecasts` and `shuffled`. The first use downloads the released weights
-   from Hugging Face. `forecasts` takes the longest.
+   from Hugging Face. `forecasts` takes the longest. It keeps finished columns in
+   `data/released-partial.csv` and goes on from there when it was stopped, so delete that file after
+   changing a feature or a version.
 4. `write_widget_data.py` also needs `data/spy.csv` and `data/call.csv`: daily closes of SPY and of
    the call SPY251219C00600000, downloaded by hand from ChartExchange.
 

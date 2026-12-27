@@ -80,7 +80,7 @@ WK.mount("widget-clock", function (root) {
   frame.note.textContent = "The three numbers at the bottom count rows and columns: 6 × 4 is six rows with four features each. " +
     "The table shows two of the four. Closes: S&P 500 and VIX, from FRED.";
 
-  function answers() { return days.slice(0, state.now).map(function (_, i) { return answer(i); }); }
+  function answers() { return days.slice(0, state.now + (state.leak ? 1 : 0)).map(function (_, i) { return answer(i); }); }
   function blank() { return el("span", { class: "rm-blank", text: "?" }); }
 
   function go(to) {
@@ -89,11 +89,11 @@ WK.mount("widget-clock", function (root) {
     if (forward) {
       var size = Math.abs(days[was].next).toFixed(3) + "%";
       draw("The close of " + long(days[i].date) + " is in. It finishes the row of " + long(days[was].date) + ": the index moved " + size +
-        ", so the answer is " + answer(was) + ". The row of " + long(days[i].date) + " starts with a blank.");
+        ", so the answer is " + answer(was) + ". The row of " + long(days[i].date) + (state.leak ? " should start with a blank, but the box is still ticked, so the close of " + long(days[i].known) + " is already in it." : " starts with a blank."));
       if (ask.get()) ask.say(ask.get() === "wed" && was === WED ? "You said Wednesday's, and that is the row that got its answer. Thursday's row has only just begun."
-        : ask.get() === "thu" && was === WED ? "You said Thursday's. But Thursday's row asks about Friday, so its answer is still blank. Thursday's close finished Wednesday's row."
+        : ask.get() === "thu" && was === WED ? "You said Thursday's. But Thursday's row asks about Friday, so its answer is not known yet. Thursday's close finished Wednesday's row."
         : "");
-    } else draw("One evening back. The answer of " + long(days[i].date) + " is unknown again.");
+    } else draw("One evening back. The answer of " + long(days[i].date) + " is unknown again" + (state.leak ? ", but the box is still ticked and shows it anyway." : "."));
   }
 
   function draw(message) {
