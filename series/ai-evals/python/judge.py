@@ -1,6 +1,6 @@
 """A second model reads each reply and gives a verdict.
 
-    python judge.py <judge prompt> <traces.jsonl> <out.jsonl> [small|large]
+    $PY judge.py <judge prompt> <traces.jsonl> <out.jsonl> [small|large]
 
 A judge prompt is a text file in prompts/ with {message} and {reply} in it. The judge answers
 in JSON, and its reason comes before its verdict.

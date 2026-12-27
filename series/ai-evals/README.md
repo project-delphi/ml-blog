@@ -82,14 +82,15 @@ Run one model at a time.
 
 ```bash
 cd series/ai-evals/python
-python customers.py grid ../cache/messages.jsonl                    # and faults, ebikes
-python customers.py naive ../cache/naive.json                       # writes naive.jsonl as well
-python assistant.py ../cache/naive.jsonl first ../cache/naive-first.jsonl 0
-python assistant.py ../cache/messages.jsonl first ../cache/first-0.jsonl 0    # prompt, output, seed
-python assistant.py ../cache/faults.jsonl fourth ../cache/faults-fourth.jsonl 0
-python judge_set.py
-python judge.py judge-ride-5 ../cache/judge-set.jsonl ../cache/judge/judge-ride-5-small.jsonl small
-python triage.py ../cache/faults.jsonl ../cache/picks-faults.jsonl
+PY=...   # the python of a venv with python/requirements.txt, never the bare command
+$PY customers.py grid ../cache/messages.jsonl                    # and faults, ebikes
+$PY customers.py naive ../cache/naive.json                       # writes naive.jsonl as well
+$PY assistant.py ../cache/naive.jsonl first ../cache/naive-first.jsonl 0
+$PY assistant.py ../cache/messages.jsonl first ../cache/first-0.jsonl 0    # prompt, output, seed
+$PY assistant.py ../cache/faults.jsonl fourth ../cache/faults-fourth.jsonl 0
+$PY judge_set.py
+$PY judge.py judge-ride-5 ../cache/judge-set.jsonl ../cache/judge/judge-ride-5-small.jsonl small
+$PY triage.py ../cache/faults.jsonl ../cache/picks-faults.jsonl
 ```
 
 A new run gives new replies, so all labels have to be made again as well.

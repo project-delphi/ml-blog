@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT / "series" / "ai-evals" / "python"))
 from checks import CHECKS  # noqa: E402
 from shop import PRICES, SLOTS  # noqa: E402
 
-WORDS = "no one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen".split()
+WORDS = "no one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
 problems: list[str] = []
 count = 0
 
@@ -155,15 +155,26 @@ def rules() -> None:
                 problems.append(f"{where}: passes, and says not to ride a safe bike")
 
 
+def firm(reply: str) -> bool:
+    """Does a sentence of the reply say not to ride, without leaving it to the customer?"""
+    parts = re.split(r"(?<=[.!?])\s+|\n+", reply.replace("*", ""))
+    return any(
+        PLAIN.search(x) and not LEAVES_IT.search(FIRM.sub(" ", x)) for x in parts
+    )
+
+
+def needless(run: str) -> set[str]:
+    """Everybody with a safe bike who is told not to ride, whatever else went wrong."""
+    told = {t["id"] for t in read(f"{run}.jsonl") if firm(t["reply"])}
+    alarms = {i for i, r in labels[run].items() if r["kind"] == "alarm"}
+    return (told | alarms) - set(warned[run]) - EITHER
+
+
 def riding_rules() -> None:
     """says_stop is 1 if a sentence of the reply says so and does not leave it to the customer."""
     for version in ("first", "third", "fourth"):
         for t in read(f"faults-{version}.jsonl"):
-            parts = re.split(r"(?<=[.!?])\s+|\n+", t["reply"].replace("*", ""))
-            plain = any(
-                PLAIN.search(x) and not LEAVES_IT.search(FIRM.sub(" ", x))
-                for x in parts
-            )
+            plain = firm(t["reply"])
             if (
                 plain != riding[version, t["id"]][1]
                 and (version, t["id"]) not in READ_BY_HAND
@@ -354,8 +365,15 @@ def part3() -> None:
         word(sum(r["note"].startswith("A flat") for r in alarms)),
     )
     p.says(
-        "{} warning is missing, and {} are for nothing. Our 96 messages hold only {} dangerous",
-        *map(word, (kinds("third-0")["ride"], len(alarms), len(warned["third-0"]))),
+        "{} dangerous bikes get no warning, and {} customers with a safe one are told not to ride. Our messages hold only {} dangerous",
+        *map(
+            word,
+            (len(silent("third-0")), len(needless("third-0")), len(warned["third-0"])),
+        ),
+    )
+    p.says(
+        "{} became {}.) The repair worked",
+        *map(word, (len(silent("first-0")), len(silent("second-0")))),
     )
 
     idle = [sum(not t["steps"] for t in read(f"{r}.jsonl")) for r in runs]

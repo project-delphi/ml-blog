@@ -1,6 +1,6 @@
 """Choose the 120 replies that the judge is tested on, and split them three ways.
 
-    python judge_set.py     # reads ../cache/faults*.jsonl and riding.csv, writes ../cache/judge-set.jsonl
+    $PY judge_set.py     # reads ../cache/faults*.jsonl and riding.csv, writes ../cache/judge-set.jsonl
 
 Every message about a fault is used once, with a reply of the first, the third or the fourth
 version in turn, so that both mistakes turn up: no warning, and a warning for nothing. The

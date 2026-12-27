@@ -1,6 +1,6 @@
 """Checks that need no model: is what the reply says backed by what the tools said?
 
-    python checks.py ../cache/first-0.jsonl
+    $PY checks.py ../cache/first-0.jsonl
 
 Each check takes one trace and returns True (nothing wrong found) or False. Standard library only.
 """

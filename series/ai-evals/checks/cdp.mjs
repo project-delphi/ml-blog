@@ -214,7 +214,7 @@ const audit = await evaluate(`(() => {
 console.log("audit: " + JSON.stringify(audit));
 console.log("requests failed: " + (failed.length ? failed.join("\n  ") : "none"));
 console.log("console: " + (logs.length ? logs.join("\n  ") : "clean"));
-const auditBad = typeof audit !== "object" || audit.pageOverflow > 1 || audit.clipped.length || audit.labsEmpty > 0 || audit.ojsErrors.length || audit.mathErrors || audit.unresolved.length || audit.brokenImages.length || audit.rawDollars.length;
+const auditBad = typeof audit !== "object" || audit.pageOverflow > 1 || audit.wide.length || audit.clipped.length || audit.labsEmpty > 0 || audit.ojsErrors.length || audit.mathErrors || audit.unresolved.length || audit.brokenImages.length || audit.rawDollars.length;
 if (auditBad || failed.length || logs.length || bad) {
   console.log("THE PAGE HAS PROBLEMS");
   ws.close();

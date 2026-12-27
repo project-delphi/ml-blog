@@ -1,6 +1,6 @@
 """The shape of Part 9: the model picks a line from the shop's list, and the program says what follows.
 
-    python triage.py <messages.jsonl> <out.jsonl> [first]
+    $PY triage.py <messages.jsonl> <out.jsonl> [first]
 
 The model no longer writes the advice about riding. It answers with one number, which the shop
 can check at a glance and the customer can correct. What to do about it is looked up below.

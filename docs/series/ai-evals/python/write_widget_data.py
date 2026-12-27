@@ -1,6 +1,6 @@
 """Turn the cached runs into the small files that the widgets read.
 
-    python write_widget_data.py      # reads ../cache, writes ../widgets/data-*.js
+    $PY write_widget_data.py      # reads ../cache, writes ../widgets/data-*.js
 
 Standard library only, so it runs anywhere.
 """
@@ -38,7 +38,7 @@ def write(name: str, value: object) -> None:
 
 
 def small(trace: dict) -> dict:
-    """What a widget shows of a trace. The price list is always the same, so only its length goes in."""
+    """What a widget shows of a trace. The price list is always the same, so its content stays out."""
     steps = [
         {
             "tool": s["tool"],

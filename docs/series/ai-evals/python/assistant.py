@@ -1,6 +1,6 @@
 """The bike shop's assistant: a prompt, seven tools and a loop. Writes one trace per message.
 
-    python assistant.py <messages.jsonl> <prompt name> <out.jsonl> [seed]
+    $PY assistant.py <messages.jsonl> <prompt name> <out.jsonl> [seed]
 
 A trace is everything that happened between the customer's message and the reply: the message,
 each tool call with its arguments and its result, and the reply.
