@@ -1,5 +1,5 @@
-/* widgets.js -- the covered option price and the 115 days of "The Market Rose. Why Did the
- * Call Fall?". Four quoted closes and 115 undated changes (RM_DATA.call); the split of a
+/* widgets.js -- the covered option price and the 115 days of "What Should We Ask the
+ * Model?". Four quoted closes and 115 undated changes (RM_DATA.call); the split of a
  * price is RM.split, the drawing parts are RD.
  */
 "use strict";

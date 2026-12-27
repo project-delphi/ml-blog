@@ -47,6 +47,21 @@ const q1 = RM.row(0, 0, 0), q2 = RM.row(1, 1, 0), context = [RM.row(0, 0, 0), RM
 ok("same x, other answer", q1.x === q2.x && q1.y !== q2.y);
 ok("the reader sees no difference", JSON.stringify(RM.visible(context, q1)) === JSON.stringify(RM.visible(context, q2)));
 
+// ---- the four rules in Part 7's table are the recorded ones
+const part7 = readFileSync(here + "../../posts/tabular-model-train-then-freeze/index.qmd", "utf8");
+for (const r of D.reader.rules) ok(`Part 7, the rule of ${r.rule}%`, part7.includes(`| ${r.rule}% | ${r.events} | ${(100 * r.p).toFixed(1)}% |`));
+ok("four rules", D.reader.rules.length === 4);
+
+// ---- the sentence under the dots in Part 11
+{
+  const F = D.forecasts, gaps = F.known.map((k, i) => (k < "2024" ? null : RM.logLoss(F.p.causilo_all[i], +F.y[i]) - RM.logLoss(F.p.vix[i], +F.y[i]))).filter((g) => g !== null);
+  ok("502 dates, 46 of them over 0.2", gaps.length === 502 && gaps.filter((g) => Math.abs(g) > 0.2).length === 46);
+  const small = gaps.filter((g) => Math.abs(g) < 0.05).length / 502;
+  ok("nearly two in three under 0.05", small > 0.62 && small < 0.667);
+  near("the average gap", RM.mean(gaps), 0.0005, 5e-5);
+  near("without the VIX's best date", (RM.sum(gaps) - Math.max(...gaps)) / 501, -0.0006, 5e-5);
+}
+
 // ---- scores and votes
 const s = want.scores;
 near("AUROC with ties", RM.auroc(s.q, s.y), s.auroc);

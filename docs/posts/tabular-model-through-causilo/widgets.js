@@ -155,6 +155,7 @@ WK.mount("widget-quantiles", function (root) {
     while (i < q.levels.length - 2 && q.levels[i + 1] < tau) i++;
     var a = q.levels[i], z = q.levels[i + 1]; own = q.values[i] + (q.values[i + 1] - q.values[i]) * (tau - a) / (z - a);
     var f = mine === null ? own : mine, cost = RM.pinball(real, f, tau);
+    if (mine === null) RD.place(b, own, own.toFixed(2) + "%");
     WK.clear(left); WK.clear(right);
     var p = RD.plot({ w: 380, h: 270, x: [0, 1], y: [-0.5, 6], xTicks: [0, 0.25, 0.5, 0.75, 1], xFmt: function (v) { return 100 * v + "%"; }, yTicks: [0, 1, 2, 3, 4, 5], yFmt: function (v) { return v + "%"; }, xLabel: "level", yLabel: "size of the move", label: "Quantile curve" });
     left.appendChild(p.svg);

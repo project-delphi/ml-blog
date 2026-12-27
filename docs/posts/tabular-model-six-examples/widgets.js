@@ -15,7 +15,7 @@ WK.mount("widget-rates", function (root) {
   root.appendChild(frame.root);
   var ask = RD.guess({ ask: "One big move in 2 days, or three in 6. Which should make us surer that the rate is near 50%?",
     options: [{ value: 2, label: "1 in 2" }, { value: 6, label: "3 in 6" }, { value: 0, label: "Same share, same evidence" }],
-    onpick: function (v) { ask.say(v === 6 ? "Good. Allow every rate, and compare the width of the two beliefs."
+    onpick: function (v) { state.a = state.b = 1; a.set(1, true); b.set(1, true); draw(); ask.say(v === 6 ? "Good. Allow every rate, and compare the width of the two beliefs."
       : "Allow every rate, then switch between the last 2 days and the last 6. The peak stays put. Watch the width."); } });
   frame.body.appendChild(ask.root);
 

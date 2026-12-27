@@ -7,7 +7,7 @@
 // ---------------------------------------------------------------------------
 // 1. Follow one cell through three ways of reading a table.
 WK.mount("widget-reach", function (root) {
-  var el = WK.el, plan = "report", at = 0, pick = [6, 0], steps = RM.walk(plan), seen = false;
+  var el = WK.el, plan = "report", at = 0, pick = [6, 0], steps = RM.walk(plan), need = reach();
   var data = RM_DATA.days.days.slice(0, 7), COLS = ["VIX", "size of move, %", "20-day average, %", "return, %", "big next?"];
   var WORDS = {
     keep: { start: "35 lists, one per cell. The answers are a column of their own, and tonight's blank answer gets a list too.",
@@ -29,12 +29,12 @@ WK.mount("widget-reach", function (root) {
   var frame = WK.frame({ title: "Whose numbers has this cell heard?", badge: "worked out live" });
   root.appendChild(frame.root);
   var toggle = WK.toggle({ label: "The plan", value: plan, options: [{ value: "keep", label: "keep every cell" }, { value: "early", label: "squeeze early" }, { value: "report", label: "summaries report back" }],
-    onchange: function (v) { plan = v; steps = RM.walk(v); at = 0; if (v !== "keep" && pick[1] === 4) pick = [6, 0]; draw(); } });
+    onchange: function (v) { plan = v; steps = RM.walk(v); need = reach(); at = 0; ask.reset(); if (v !== "keep" && pick[1] === 4) pick = [6, 0]; draw(); } });
   toggle.root.classList.add("rm-wider"); frame.controls.appendChild(toggle.root);
-  var back = RD.button("Back", function () { at--; draw(); }), next = RD.button("Next step", function () { at++; draw(); }, true), again = RD.button("Start again", function () { at = 0; pick = [6, 0]; draw(); });
+  var back = RD.button("Back", function () { at--; draw(); }), next = RD.button("Next step", function () { at++; draw(); }, true), again = RD.button("Start again", function () { at = 0; pick = [6, 0]; ask.reset(); draw(); });
   frame.controls.appendChild(RD.buttons(back, next, again));
-  var ask = RD.guess({ ask: "After how many steps has tonight's VIX heard every number in the table?", options: [{ value: 1, label: "1" }, { value: 2, label: "2" }, { value: 8, label: "8" }],
-    onpick: function () { if (seen) judge(); else ask.say("Noted. Now step through the plan."); } });
+  var ask = RD.guess({ ask: "With this plan, after how many steps has tonight's VIX heard every number in the table?", options: [1, 2, 3, 8].map(function (n) { return { value: n, label: String(n) }; }),
+    onpick: function () { if (at >= need) judge(); else ask.say("Noted. Now step through the plan."); } });
   frame.body.appendChild(ask.root);
   var t = RD.table({ head: ["Day"].concat(COLS), rows: 7, label: "The table. Shaded numbers have reached the one you follow" });
   var cells = data.map(function (d, r) {
@@ -52,7 +52,12 @@ WK.mount("widget-reach", function (root) {
   var say = RD.say(); frame.body.appendChild(say.root);
   frame.note.textContent = "Press a cell to follow another one. Shaded means that the number can have had an influence, not that it had a large one.";
 
-  function judge() { if (ask.get()) ask.say((ask.get() === 2 ? "Right: 2. " : "It takes 2. ") + "One step along the column, one along the row."); }
+  // The first step after which tonight's VIX, or the list of its row, has heard all 34.
+  function reach() { for (var i = 0; ; i++) if (Object.keys(steps[i].cells ? steps[i].cells[6][0] : steps[i].rows[6]).length === 34) return i; }
+  function judge() {
+    if (ask.get()) ask.say((ask.get() === need ? "Right: " : "It takes ") + need + ". " + (plan === "report" ? "One step down the column, one along the row."
+      : plan === "keep" ? "One step along the row, one down the column." : "The answers join their rows only at the squeeze, and the rows read each other after that. By then the VIX is part of its row's one list."));
+  }
   function draw() {
     var s = steps[at], gone = !s.cells, heard = gone ? s.rows[pick[0]] : s.cells[pick[0]][pick[1]], n = Object.keys(heard).length;
     cells.forEach(function (line, r) {
@@ -68,7 +73,7 @@ WK.mount("widget-reach", function (root) {
     tiles[0].set(String(n)); tiles[1].set(at + " of " + (steps.length - 1)); tiles[2].set(gone ? "7, one per row" : (plan === "keep" ? 35 : 28) + ", one per cell");
     say.set((at ? "Step " + at + ", " + NAMES[s.kind] + ". " : "") + (known ? (WORDS[plan].last && steps[at + 1].kind === "squeeze" ? WORDS[plan].last : WORDS[plan].again) : WORDS[plan][s.kind]));
     back.disabled = at === 0; next.disabled = at === steps.length - 1;
-    if (!seen && n === 34 && pick[0] === 6 && pick[1] === 0 && plan === "report") { seen = true; judge(); }
+    if (at >= need) judge();
   }
   draw();
 });

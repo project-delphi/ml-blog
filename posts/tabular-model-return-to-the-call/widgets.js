@@ -1,5 +1,5 @@
-/* widgets.js -- the evening, the bill and the last day, for "A Good Forecast Is Not a Good
- * Trade". Closes come from RM_DATA.call and forecasts from RM_DATA.forecasts. The share
+/* widgets.js -- the evening, the bill and the last day, for "What a Model's Forecast
+ * Leaves Out". Closes come from RM_DATA.call and forecasts from RM_DATA.forecasts. The share
  * prices on the slider of the last widget are imagined, and it says so.
  */
 "use strict";

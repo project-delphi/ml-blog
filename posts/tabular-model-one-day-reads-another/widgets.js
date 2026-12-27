@@ -28,7 +28,7 @@ WK.mount("widget-vote", function (root) {
 
   var ask = RD.guess({ ask: "25 February is the nearest day, and a quiet day followed it. If only the nearest day counts, what is the forecast?",
     options: [{ value: "0", label: "0%" }, { value: "50", label: "50%" }, { value: "100", label: "100%" }],
-    onpick: function (_, label) { ask.say("You said " + label + ". Drag h down to 0.1 and see."); } });
+    onpick: function (_, label) { ask.say("You said " + label + ". Drag h down to 0.1 and see."); draw(); } });
   frame.body.appendChild(ask.root);
 
   var t = RD.table({ head: ["Evening", "VIX", "Distance", "Score", "Weight", "", "Answer", "Weight × answer"], rows: 8,
@@ -74,7 +74,7 @@ WK.mount("widget-vote", function (root) {
     say.set(spread < 1.12 && used.length > 1 ? "With h at " + state.h + " all days weigh nearly the same, so the forecast is close to a plain count."
       : r.weight[best] > 0.99 ? "With h at " + state.h + " only " + name + " is heard, and the forecast is its answer."
       : name + " has the largest weight, " + WK.fmt.pct(r.weight[best], 1) + ". Its answer is " + y(used[best]) + ", so it adds " + r.part[best].toFixed(4) + " to the forecast.");
-    if (ask.get() && state.h === 0.1) ask.say(r.total < 0.005 ? "You said " + ({ 0: "0%", 50: "50%", 100: "100%" })[ask.get()] + ". It is 0%: the nearest day has nearly all the weight, and its answer is 0." : "");
+    if (ask.get() && state.h === 0.1) ask.say("You said " + ({ 0: "0%", 50: "50%", 100: "100%" })[ask.get()] + (state.on[5] ? ". It is 0%: the nearest day has nearly all the weight, and its answer is 0." : ". Tick 25 February again and see."));
   }
   draw();
 });

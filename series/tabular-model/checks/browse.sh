@@ -24,17 +24,22 @@ WEB=${WEB:-8983}
 SITE="http://127.0.0.1:$WEB/ml-blog/"
 mkdir -p "$SHOTS"
 
-SERVER=
+# Whatever already answers on these ports is not ours: it may serve another checkout's docs/,
+# or be another check's browser.
+for p in "$WEB" "$PORT"; do
+  if curl -s -o /dev/null "http://127.0.0.1:$p/"; then
+    echo "THE PAGE HAS PROBLEMS: port $p is taken. Set WEB= (the site) or PORT= (Chrome) to a free one."
+    exit 2
+  fi
+done
+"$REPO/.venv/bin/python" "$HERE/serve_prefix.py" "$REPO/docs" "$WEB" >/dev/null 2>&1 &
+SERVER=$!
+for _ in $(seq 50); do
+  curl -sf -o /dev/null "$SITE" && break
+  sleep 0.1
+done
 if ! curl -sf -o /dev/null "$SITE"; then
-  "$REPO/.venv/bin/python" "$HERE/serve_prefix.py" "$REPO/docs" "$WEB" >/dev/null 2>&1 &
-  SERVER=$!
-  for _ in $(seq 50); do
-    curl -sf -o /dev/null "$SITE" && break
-    sleep 0.1
-  done
-fi
-if ! curl -sf -o /dev/null "$SITE"; then
-  echo "THE PAGE HAS PROBLEMS: nothing serves $SITE (is port $WEB taken by another server?)"
+  echo "THE PAGE HAS PROBLEMS: nothing serves $SITE"
   kill $SERVER 2>/dev/null
   exit 2
 fi

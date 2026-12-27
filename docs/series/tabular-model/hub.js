@@ -17,7 +17,7 @@ var HUB = (function () {
     ["cell-column-row", "A Cell Asks Its Column, Then Its Row", 4, "Add the way back from rows to cells to the skeleton, and run a second round."],
     ["through-causilo", "Follow 27.56 Through Causilo 1.5", 4, "Draw the network from memory, with every shape, and compare with Figure 4 of the report."],
     ["which-to-trust", "Which Model Would You Trust?", 5, ""],
-    ["return-to-the-call", "What a Model’s Forecast Leaves Out", 5, ""]
+    ["return-to-the-call", "What a Model's Forecast Leaves Out", 5, ""]
   ];
   var projects = [
     ["Two released models on a table of your own", "You report the loss, the settings, the time and the memory of both, on the same rows.", 5],

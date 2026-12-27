@@ -47,9 +47,17 @@ WK.mount("widget-frozen", function (root) {
   T.labellings.forEach(function (l) { all[l.y] = l; });
   var frame = WK.frame({ title: "Frozen: change the table, not the network", badge: "recorded forecasts" });
   root.appendChild(frame.root);
-  var ask = RD.guess({ ask: "Turn the answer of row 1 from 1 to 0. What happens to the forecast for question 1, now at 95%?",
+  var ask = RD.guess({ ask: "Question 1 gets 95% at the start. Turn the answer of row 1 from 1 to 0. What happens to that forecast?",
     options: [{ value: "same", label: "Nothing, it is frozen" }, { value: "bit", label: "It drops a little" }, { value: "lot", label: "It turns over" }],
-    onpick: function () { ask.say("Now press the 1 in the first row."); } });
+    onpick: function () {
+      if (only()) { judge(); return; }
+      ask.say((y.join("") === start.join("") ? "Now" : "The answers are back as they were. Now") + " press the 1 in the first row.");
+      y = start.slice(); draw();
+    } });
+  function only() { return y.every(function (v, i) { return (v !== start[i]) === (i === 0); }); }   // row 1 turned over, nothing else
+  function judge() {
+    if (ask.get()) ask.say(ask.get() === "lot" ? "Right. Row 1 gives the recipe away, and the forecast follows it." : ask.get() === "same" ? "The weights are frozen, but the table is an input, and it changed." : "More than a little. Row 1 is one of the rows that give the recipe away.");
+  }
   frame.body.appendChild(ask.root);
   var t = RD.table({ head: ["", "Size", "Colour", "Answer", "The network says", "Exact chance"], rows: 8, label: "Six labelled rows and two questions" });
   var buttons = T.example.map(function (r, i) {
@@ -74,7 +82,7 @@ WK.mount("widget-frozen", function (root) {
     [0, 1].forEach(function (i) { t.set(6 + i, 4, WK.fmt.pct(r.model[i], 1)); t.set(6 + i, 5, possible ? WK.fmt.pct(r.exact[i], 1) : "no such table"); });
     say.set(changed === undefined ? "With these answers the network says " + WK.fmt.pct(r.model[0], 1) + " and " + WK.fmt.pct(r.model[1], 1) + "."
       : "One answer in the table changed, and not one weight. The network now says " + WK.fmt.pct(r.model[0], 1) + " and " + WK.fmt.pct(r.model[1], 1) + "." + (possible ? "" : " Neither recipe can make this table, so there is no exact chance. The network answers all the same."));
-    if (changed === 0 && y[0] === 0 && ask.get()) ask.say(ask.get() === "lot" ? "Right. Row 1 gives the recipe away, and the forecast follows it." : ask.get() === "same" ? "The weights are frozen, but the table is an input, and it changed." : "More than a little. Row 1 is one of the rows that give the recipe away.");
+    if (only()) judge();
   }
   draw();
 });

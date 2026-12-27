@@ -11,7 +11,7 @@ WK.mount("widget-score", function (root) {
   root.appendChild(frame.root);
   var ask = RD.guess({ ask: "On days like these, a big move comes 62.5% of the time. Which forecast has the lowest average loss?",
     options: [{ value: 0.5, label: "50%, to be safe" }, { value: 0.625, label: "62.5%" }, { value: 1, label: "100%, the likelier side" }],
-    onpick: function (v, label) { ask.say(v === 0.625 ? "Yes. Slide the forecast to either side and the average goes up."
+    onpick: function (v) { state.p = 0.625; p.set(62.5, true); draw(); ask.say(v === 0.625 ? "Yes. Slide the forecast to either side and the average goes up."
       : v === 0.5 ? "It is close: 50% costs 0.693 on average, and 62.5% costs 0.662. Slide the forecast to see the lowest point."
       : "On the 37.5% of days without a big move, 100% has a loss without limit. Slide the forecast to the right and watch."); } });
   frame.body.appendChild(ask.root);
