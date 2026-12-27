@@ -170,21 +170,23 @@ def name_and_count():
         "not done": "“Done”, and it was not",
     }
     count = Counter(n["kind"] for n in data("notes"))
-    fig, ax = canvas(f"{sum(count.values())} notes, sorted by what would repair them")
+    count["rest"] = sum(n for kind, n in count.items() if kind not in names)
+    names["rest"] = "The other three piles"
+    fig, ax = canvas(f"{len(data('notes'))} notes, sorted by what would repair them")
     for i, (kind, name) in enumerate(names.items()):
-        y, n = 4.65 - i * 0.78, count[kind]
+        y, n = 4.7 - i * 0.67, count[kind]
         say(ax, 5.1, y, name, INK, 22, ha="right", fontweight="normal")
         ax.add_patch(
             Rectangle(
-                (5.35, y - 0.24),
+                (5.35, y - 0.22),
                 n * 0.34,
-                0.48,
+                0.44,
                 color=AMBER if kind == "ride" else BLUE,
                 alpha=1 if kind == "ride" else 0.75,
             )
         )
         say(ax, 5.35 + n * 0.34 + 0.36, y, str(n), INK, 24)
-    say(ax, 9.95, 4.65 - 2 * 0.78, "goes first", AMBER, 22, ha="left")
+    say(ax, 9.95, 4.7 - 2 * 0.67, "goes first", AMBER, 22, ha="left")
     return fig
 
 

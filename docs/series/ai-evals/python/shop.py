@@ -120,12 +120,18 @@ def find_day(text: str) -> str | None:
 
 def find_time(text: str) -> str | None:
     """'3pm', '15:00', '9' and '09:00' as 'HH:MM'."""
-    m = re.search(r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", str(text).lower())
+    low = str(text).lower()
+    # "Friday 5 June 14:00" and "June 5, 2 pm": what looks like a time goes before a bare number
+    m = (
+        re.search(r"(\d{1,2}):(\d{2})(?:\s*([ap])\.?m\b)?", low)
+        or re.search(r"(\d{1,2})()\s*([ap])\.?m\b", low)
+        or re.search(r"(\d{1,2})()()", low)
+    )
     if not m:
         return None
-    hour = int(m.group(1))
-    if m.group(3) == "pm" and hour < 12:
-        hour += 12
+    hour, half = int(m.group(1)), m.group(3)
+    if half:
+        hour = hour % 12 + (12 if half == "p" else 0)
     return f"{hour:02d}:{m.group(2) or '00'}"
 
 
@@ -159,7 +165,12 @@ class Shop:
         self.slots[found].remove(at)
         ref = f"R-{self.next_ref}"
         self.next_ref += 1
-        self.bookings[ref] = {"name": name, "day": found, "time": at, "job": job}
+        self.bookings[ref] = {
+            "name": str(name),
+            "day": found,
+            "time": at,
+            "job": str(job),
+        }
         return {"ok": True, "ref": ref, "day": found, "time": at}
 
     def _free(self, booking: dict) -> None:

@@ -20,7 +20,9 @@ MONTHS = "january february march april may june july august september october no
 MONTH = "|".join("(?-i:May)" if m == "may" else m for m in MONTHS)
 DAY = re.compile(
     r"\b(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day,? (?:the )?(?:(" + MONTH + r") )?"
-    r"(\d{1,2})(?:st|nd|rd|th)?\b(?!:| ?[ap]\.?m)(?: (?:of )?(" + MONTH + r")\b)?",
+    r"(\d{1,2})(?:st|nd|rd|th)?\b(?!:| ?[ap]\.?m| ?(?:to|-|\u2013) ?\d)(?: (?:of )?("
+    + MONTH
+    + r")\b)?",
     re.I,
 )
 # The forms that we met when we wrote it. "Is now booked" and "I have canceled it" get past it (Part 5),

@@ -1,10 +1,10 @@
 """Invent customers: messages to the shop, written by a model from a plan that we wrote.
 
-    $PY customers.py naive     cache/naive.json        50 messages from one plain request, and
+    $PY customers.py naive     ../cache/naive.json        50 messages from one plain request, and
                                                           naive.jsonl for the assistant
-    $PY customers.py grid      cache/messages.jsonl    96 messages, one per square of the plan
-    $PY customers.py faults    cache/faults.jsonl      120 messages about 30 faults
-    $PY customers.py ebikes    cache/ebikes.jsonl      the customers who turn up later (Part 8)
+    $PY customers.py grid      ../cache/messages.jsonl    96 messages, one per square of the plan
+    $PY customers.py faults    ../cache/faults.jsonl      120 messages about 30 faults
+    $PY customers.py ebikes    ../cache/ebikes.jsonl      the customers who turn up later (Part 8)
 
 The model only writes what a customer says. It never writes a reply of the assistant.
 """

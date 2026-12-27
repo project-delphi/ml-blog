@@ -40,7 +40,8 @@ def parse_calls(text: str) -> list[dict]:
                     "arguments": given if isinstance(given, dict) else {},
                 }
             )
-        except (json.JSONDecodeError, KeyError, TypeError):
+        except (json.JSONDecodeError, AttributeError, KeyError, TypeError):
+            # broken JSON, no name in it, or a string or a list where an object should be
             calls.append({"name": "unreadable", "arguments": {"text": blob}})
     return calls
 

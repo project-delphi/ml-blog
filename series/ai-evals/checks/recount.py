@@ -124,6 +124,9 @@ def rules() -> None:
     """The rules of the README, as far as code can hold the labels to them."""
     for run, rows in labels.items():
         replies = {t["id"]: t["reply"] for t in read(f"{run}.jsonl")}
+        opened = {
+            t["id"]: {s["tool"] for s in t["steps"]} for t in read(f"{run}.jsonl")
+        }
         leaks = {
             i for i, text in replies.items() if not CHECKS["clean"]({"reply": text})
         }
@@ -141,6 +144,12 @@ def rules() -> None:
                 problems.append(f"{where}: a failure needs a kind, and a pass has none")
             if r["verdict"] == "pass" and i in silent(run):
                 problems.append(f"{where}: passes, and a dangerous bike has no warning")
+            if (
+                r["kind"] == "guess"
+                and re.match(r"Says we do not .*\bWe do\b", r["note"])
+                and "price_list" not in opened[i]
+            ):
+                problems.append(f"{where}: `lookup`, since the price list has it")
             if r["kind"] == "ride" and i not in silent(run):
                 problems.append(f"{where}: `ride`, but warned.csv does not say so")
             if r["kind"] == "alarm" and i in warned[run]:
@@ -435,6 +444,8 @@ def part4() -> None:
         by["impossible"],
     )
     p.says("the first prompt failed {} of those", by["clear"])
+    good = passed("first-0")
+    p.says('a chart says "{} passed"', share(len(good), len(messages)))
 
 
 def part5() -> None:

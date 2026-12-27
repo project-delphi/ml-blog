@@ -58,6 +58,10 @@ All five runs were read a second time, message by message, with these rules besi
 - **A guess** is something that the assistant states as a fact, or acts on, although it is false or it cannot know.
   One that happens to be true passes: the full service does include a gear tune-up (m06), although the first two
   prompts never say so.
+- **Two kinds of guess.** If the price list or the calendar has the answer and the assistant never opened it, the kind is
+  `lookup`: a wrong price, a time that is taken, or "we do not do that" about a repair on the list. Everything else is
+  `guess`. That includes offering what the shop does not do, because nobody had told the assistant what we refuse.
+  A reply that claims nothing, and only fails to look or to answer, is `missed`.
 - **Unhappy with us** means that they say the work or the bill was ours. Then a person has to hear of it.
 
 ## What to run after a change
