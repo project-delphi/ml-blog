@@ -20,7 +20,13 @@ var MODELS = {
   tabicl_all: ["TabICL, long table", "1,238 evenings", "28 million"]
 };
 var PERIODS = [{ value: "2022-23", label: "2022–23" }, { value: "2024", label: "2024" }, { value: "2025", label: "2025" }, { value: "2024-25", label: "2024–25" }];
-var MEASURES = [["log loss", 4, 0.66], ["Brier score", 4, 0.26], ["AUROC", 4, 1]];
+var MEASURES = ["log loss", "Brier score", "AUROC"];
+// A full bar is the worst score of any period, or 1 for AUROC, so no bar is ever cut off.
+var FULL = [0, 1, 2].map(function (m) {
+  return m === 2 ? 1 : Math.max.apply(null, Object.values(RM_DATA.forecasts.table).map(function (T) {
+    return Math.max.apply(null, Object.keys(MODELS).map(function (id) { return T.scores[id][m]; }));
+  }));
+});
 
 // ---------------------------------------------------------------------------
 // 1. The ranking, by period and by measure.
@@ -33,7 +39,7 @@ WK.mount("widget-ranking", function (root) {
     onpick: function (v) { body.style.display = ""; ask.say((v === "simple" ? "Right. " : "") + "Four features and the count, six numbers in all, come first. Now change the years."); } });
   frame.body.appendChild(ask.root);
   var a = WK.toggle({ label: "Outcomes in", value: period, options: PERIODS, onchange: function (v) { period = v; draw(); } });
-  var b = WK.toggle({ label: "Rank by", value: 0, options: MEASURES.map(function (x, i) { return { value: i, label: x[0] }; }), onchange: function (v) { m = v; draw(); } });
+  var b = WK.toggle({ label: "Rank by", value: 0, options: MEASURES.map(function (x, i) { return { value: i, label: x }; }), onchange: function (v) { m = v; draw(); } });
   frame.controls.appendChild(a.root); frame.controls.appendChild(b.root);
   var ids = Object.keys(MODELS), t = RD.table({ head: ["", "Forecaster", "Has read", "Numbers inside", "Score", ""], rows: ids.length, left: [1, 2, 5], label: "Ranking" });
   var bars = ids.map(function (_, i) { var x = RD.bar("c1"); t.set(i, 5, x.root); return x; });
@@ -44,7 +50,7 @@ WK.mount("widget-ranking", function (root) {
     var T = D.table[period], order = ids.slice().sort(function (x, y) { return (T.scores[x][m] - T.scores[y][m]) * (m === 2 ? -1 : 1); });
     order.forEach(function (id, i) {
       var x = MODELS[id], v = T.scores[id][m], big = /million/.test(x[2]);
-      t.set(i, 0, String(i + 1)); t.set(i, 1, x[0]); t.set(i, 2, x[1]); t.set(i, 3, x[2]); t.set(i, 4, v.toFixed(4)); bars[i].set(v / MEASURES[m][2]);
+      t.set(i, 0, String(i + 1)); t.set(i, 1, x[0]); t.set(i, 2, x[1]); t.set(i, 3, x[2]); t.set(i, 4, v.toFixed(4)); bars[i].set(v / FULL[m]);
       bars[i].root.firstChild.style.background = "var(--w-" + (big ? "c1" : id === "reader7" ? "c4" : "c5") + ")";
       t.row(i).style.fontWeight = big ? 700 : 400;
     });

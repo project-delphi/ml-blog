@@ -257,6 +257,14 @@ var RM = (function () {
     return { all: n * f * n * f, axes: f * n * n + n * f * f, summaries: 2 * n * m * f + 2 * n * k * (f + k), rows: n * n };
   }
 
+  /** Are the summaries dearer or cheaper than reading directly? `column` compares 2m with n for
+   *  one cell of a column, `all` the whole count with the rows added: 1 dearer, -1 cheaper, and
+   *  0 for the same (within one part in twenty for the whole). */
+  function weighUp(n, f, m, k) {
+    var c = costs(n, f, m, k), r = c.summaries / c.axes;
+    return { column: Math.sign(2 * m - n), all: r > 1.05 ? 1 : r < 0.95 ? -1 : 0 };
+  }
+
   /** A price of a call split into what it would pay now and what is left. */
   function split(spot, call, strike) {
     var now = Math.max(spot - strike, 0);
@@ -269,7 +277,7 @@ var RM = (function () {
     xor: xor, row: row, drawRow: drawRow, visible: visible, matches: matches, clue: clue, read: read,
     exact: exact, learn: learn, drawTable: drawTable, allTables: allTables,
     averageLoss: averageLoss, practise: practise, vectorRow: vectorRow, midrank: midrank,
-    walk: walk, costs: costs, split: split };
+    walk: walk, costs: costs, weighUp: weighUp, split: split };
 })();
 
 if (typeof module !== "undefined") module.exports = RM;

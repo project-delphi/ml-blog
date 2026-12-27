@@ -70,10 +70,20 @@ const heard = (plan) => RM.walk(plan).map((st) => Object.keys(st.rows ? st.rows[
 ok("keep: " + heard("keep"), heard("keep").endsWith("34"));
 ok("early: " + heard("early"), heard("early").endsWith("34"));
 ok("report: " + heard("report"), heard("report").endsWith("34"));
+const ends = (plan, r, c) => { const st = RM.walk(plan).at(-1); return Object.keys(st.rows ? st.rows[r] : st.cells[r][c]).length; };
+for (const plan of ["keep", "early", "report"]) for (let r = 0; r < 7; r++) for (let c = 0; c < 4; c++)
+  near(`${plan}, row ${r}, column ${c}`, ends(plan, r, c), r === 6 ? 34 : 30);
 ok("nobody hears tonight's answer", ["keep", "early", "report"].every((p) => RM.walk(p).every((st) =>
   (st.rows || st.cells.flat()).every((set) => !(34 in set)))));
 const c = RM.costs(64, 4, 256, 4);
 ok("costs", c.all === 65536 && c.axes === 17408 && c.summaries === 135168 && c.rows === 4096);
+
+let mixed = 0;
+for (let n = 3; n <= 14; n++) for (let f = 1; f <= 128; f++) for (let m = 2; m <= 9; m++) {
+  const N = 2 ** n, M = 2 ** m, w = RM.weighUp(N, f, M, 4), k = RM.costs(N, f, M, 4);
+  if (w.column !== Math.sign(2 * M - N) || (w.all && Math.sign(k.summaries - k.axes) !== w.all)) mixed++;
+}
+ok("the sentence under the costs agrees with its numbers", mixed === 0);
 
 // ---- the forecasts that the widgets draw, scored again
 const F = D.forecasts, y = [...F.y].map(Number);

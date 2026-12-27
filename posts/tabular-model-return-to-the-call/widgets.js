@@ -101,7 +101,7 @@ WK.mount("widget-expiry", function (root) {
   way.root.classList.add("rm-wider"); frame.controls.appendChild(way.root);
   var s = WK.slider({ label: "Imagine SPY at", min: 540, max: 800, step: 1, value: spy, fmt: function (v) { return "$" + (+v).toFixed(v % 1 ? 2 : 0); }, oninput: function (v) { spy = v; draw(); } });
   frame.controls.appendChild(s.root);
-  frame.controls.appendChild(RD.buttons(RD.button("The real last day: $680.59", function () { s.set(681, true); spy = 680.59; draw(); })));
+  frame.controls.appendChild(RD.buttons(RD.button("The real last day: $680.59", function () { spy = 680.59; RD.place(s, spy, "$680.59"); draw(); })));
   var holder = el("div"), tiles = [RD.tile({ label: "using the call pays" }), RD.tile({ label: "you paid" }), RD.tile({ token: "c1", label: "result per share" })];
   frame.body.appendChild(holder); frame.body.appendChild(el("div", { class: "widget-stats" }, tiles.map(function (t) { return t.root; })));
   var say = RD.say(); frame.body.appendChild(say.root);

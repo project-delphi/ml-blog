@@ -98,8 +98,10 @@ WK.mount("widget-cost", function (root) {
   function draw() {
     var N = Math.pow(2, n), M = Math.pow(2, m), c = RM.costs(N, f, M, 4), top = Math.log(1e13);
     KEYS.forEach(function (k, i) { t.set(i, 1, RD.count(c[k])); bars[i].set(Math.log(c[k]) / top); t.set(i, 3, k === "axes" ? "1" : times(c[k] / c.axes)); });
-    say.set(c.summaries > c.axes ? "The summaries make this table dearer to read: " + RD.count(2 * M) + " comparisons for each cell of a column, where reading the column directly takes " + RD.count(N) + "."
-      : "The summaries save work: " + RD.count(2 * M) + " comparisons for each cell of a column, where reading the column directly takes " + RD.count(N) + ".");
+    var w = RM.weighUp(N, f, M, 4), each = RD.count(2 * M) + " comparisons for each cell";
+    say.set("Down a column, " + (w.column > 0 ? "the summaries are dearer: " + each + ", where reading directly takes " + RD.count(N)
+      : w.column < 0 ? "the summaries save work: " + each + ", where reading directly takes " + RD.count(N) : "both ways cost the same: " + each)
+      + ". " + (w.all && w.column && w.all !== w.column ? "But with the rows added" : "With the rows added") + ", they compare " + (w.all > 0 ? "more pairs" : w.all < 0 ? "fewer pairs" : "about as many pairs") + " in all.");
   }
   draw();
 });

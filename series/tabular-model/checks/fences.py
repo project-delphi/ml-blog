@@ -40,7 +40,7 @@ def check(post: Path) -> list[str]:
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 exec(compile(code, post.name, "exec"), space)
-            printed = out.getvalue() or None
+            printed = out.getvalue()  # "" still has to match an output block
     if printed:
         problems.append(f"{post.name}: output never shown:\n{printed}")
     print(post.name, len(fences), "fences")

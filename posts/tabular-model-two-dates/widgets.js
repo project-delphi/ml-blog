@@ -21,7 +21,7 @@ WK.mount("widget-clock", function (root) {
   // ---- the guess
   var ask = RD.guess({ ask: "It is Wednesday evening. When Thursday's close arrives, which row gets its answer?",
     options: [{ value: "wed", label: "Wednesday's" }, { value: "thu", label: "Thursday's" }],
-    onpick: function (_, label) { ask.say("You said " + label + " Now press Next evening."); } });
+    onpick: function (_, label) { ask.say("You said " + label + ". Now press Next evening."); } });
   frame.body.appendChild(ask.root);
 
   // ---- controls

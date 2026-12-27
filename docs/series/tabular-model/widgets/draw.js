@@ -115,6 +115,13 @@ var RD = (function () {
     return s;
   }
 
+  /** Put a slider on a value between its steps: the handle goes to the nearest step, and the
+   *  number beside it says the value itself. */
+  function place(slider, v, words) {
+    slider.set(v, true);
+    slider.root.querySelector(".widget-control-value").textContent = words;
+  }
+
   function button(label, onclick, strong) {
     return el("button", { type: "button", class: "rm-button" + (strong ? " rm-strong" : ""), text: nice(label), onclick: onclick });
   }
@@ -228,6 +235,6 @@ var RD = (function () {
   function count(n) { return Math.round(n).toLocaleString("en-GB"); }
 
   return { nice: nice, plot: plot, text: text, label: label, seg: seg, arrow: arrow, curve: curve, tint: tint, key: key,
-    tile: tile, button: button, buttons: buttons, say: say, guess: guess, table: table, bar: bar,
+    tile: tile, place: place, button: button, buttons: buttons, say: say, guess: guess, table: table, bar: bar,
     tween: tween, columns: columns, signed: signed, num: num, dollars: dollars, count: count };
 })();

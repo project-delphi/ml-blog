@@ -19,7 +19,7 @@ WK.mount("widget-score", function (root) {
   var p = WK.slider({ label: "How often a big move really comes, p", min: 5, max: 95, step: 0.5, value: 62.5, fmt: function (v) { return v + "%"; }, oninput: function (v) { state.p = v / 100; draw(); } });
   var nudge = RD.button("Take one step", function () {
     var slope = state.q - state.p, z = RM.logit(state.q) - 2 * slope;
-    state.q = Math.max(0.01, Math.min(0.99, RM.sigmoid(z))); q.set(Math.round(200 * state.q) / 2, true); draw();
+    state.q = Math.max(0.01, Math.min(0.99, RM.sigmoid(z))); RD.place(q, 100 * state.q, WK.fmt.pct(state.q, 1)); draw();
     say.set("The slope was " + RD.num(slope, 3) + ", so the step went " + (Math.abs(slope) < 0.0005 ? "nowhere" : slope < 0 ? "up" : "down") + ". The forecast is now " + WK.fmt.pct(state.q, 1) + ".");
   });
   var reset = RD.button("Start again", function () { state = { q: 0.2, p: 0.625 }; q.set(20, true); p.set(62.5, true); ask.reset(); draw(); });
