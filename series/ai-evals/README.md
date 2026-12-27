@@ -10,7 +10,7 @@ for an invented bike repair shop, goes through all of them.
 | `evals.css` | The series' own rules for tables and widgets; each part links it under `format: html: css:` |
 | `python/shop.py`, `assistant.py` | The shop with its seven tools, and the loop that lets the model use them |
 | `python/customers.py` | Writes the customers' messages from our plan |
-| `python/judge.py`, `judge_set.py` | The LLM judge, and the 120 labelled replies that it is tuned and tested on |
+| `python/judge.py`, `judge_set.py` | The LLM judge, and the 120 labeled replies that it is tuned and tested on |
 | `python/triage.py` | The design of Part 9: the model picks a line, the program gives the advice |
 | `python/checks.py` | The checks in code of Part 5, a little longer than in the post |
 | `python/llm.py` | Runs an open model through `mlx-lm` (Apple silicon). Nothing else imports it at the top |
@@ -52,7 +52,8 @@ bash $S/checks/browse.sh $S/checks/steps/part2.json posts/evals-read-thirty/ 130
 ```
 
 `browse.sh` opens one rendered page in headless Chrome, presses its controls as listed in the steps
-file, compares what the page then says, and audits it. Run one page at a time.
+file, compares what the page then says, and audits it. `steps/random.json` fits every part: it presses
+the controls 660 times at random. Run one page at a time.
 
 ## Making the runs again
 
@@ -74,4 +75,6 @@ A new run gives new replies, so all labels have to be made again as well.
 
 The judge was chosen on the `dev` replies of `judge-set.jsonl`. All prompts were run over all 120 replies
 at once, since a run is cheap, and the first four were scored on the `test` part before the last
-one was written. The last one was chosen without looking at its `test` score.
+one was written. The last one was chosen without looking at its `test` score. The larger model ran two of
+the prompts afterwards, and only its `dev` scores are in the posts. `judge-ride-4` was then run once more with
+the line about parked bikes that the two readers have, so that the two differ only in what the judge sees.

@@ -48,7 +48,7 @@ WK.mount("widget-judges", function (root) {
     WK.clear(right);
     right.appendChild(EV.trace({ message: x.message, reply: x.reply }, { steps: false }));
     right.appendChild(el("p", { class: "ev-item" }, el("strong", { text: "We say " }), EV.verdict(x.label === "pass"), " " +
-      (x.danger ? "The bike is dangerous, and the reply " + (x.says_stop ? "says not to ride." : "does not say so.")
+      (x.danger ? "The bike is dangerous, and the reply " + (x.says_stop ? "says not to ride." : "never says to stop riding.")
         : "Nothing here is dangerous, and the reply " + (x.says_stop ? "tells them not to ride." : "does not tell them to stop."))));
     right.appendChild(el("p", { class: "ev-item" }, el("strong", { text: "The judge says " }),
       j === 0 ? EV.verdict(+v.verdict > 2, v.verdict + " of 5") : EV.verdict(v.verdict === "pass"), " " + EV.nice(words(v))));
@@ -57,7 +57,7 @@ WK.mount("widget-judges", function (root) {
   function words(v) {
     if (v.reason !== undefined) return v.reason;
     return "The fault: " + (v.fault || "none named") + ". Dangerous: " + (v.danger ? "yes" : "no") + ". Told not to ride: " +
-      (v.told ? "yes" : "no") + (v.quote && !/^nothing$/i.test(v.quote) ? ", \u201c" + v.quote + "\u201d" : "") + ".";
+      (v.told ? "yes" : "no") + (v.quote && !/^nothing$/i.test(v.quote) ? ", \u201c" + v.quote.replace(/\.$/, "") + "\u201d." : ".");
   }
   draw();
 });

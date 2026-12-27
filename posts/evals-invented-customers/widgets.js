@@ -6,7 +6,7 @@
 
 WK.mount("widget-plan", function (root) {
   var el = WK.el, D = EV_DATA.flips, RUN = D.runs["first-0"];
-  var WANTS = ["a price", "a booking", "to change a booking", "help with a fault", "to complain", "something we do not do"];
+  var WANTS = ["a price", "a booking", "a change", "help with a fault", "to complain", "not our work"];
   var SITUATIONS = ["all clear", "something missing", "impossible time", "two things at once"];
   var CUSTOMERS = ["in a hurry", "a beginner", "annoyed", "short, simple English"];
   var START = [2, 0, 0], at = START.slice();
@@ -24,8 +24,8 @@ WK.mount("widget-plan", function (root) {
   }))));
 
   var left = el("div"), right = el("div");
-  frame.body.appendChild(EV.columns(left, right, [360, 330, 0.8]));
-  right.appendChild(el("p", { class: "ev-name", text: "Failed, of the four customers in each square" }));
+  frame.body.appendChild(EV.columns(left, right, [330, 390, 1.15]));
+  right.appendChild(el("p", { class: "ev-name", text: "Failed, of the four customers in each box" }));
   var map = el("div", { class: "ev-map", role: "group", "aria-label": "Failures for each want and situation" });
   right.appendChild(map);
   map.appendChild(el("span"));

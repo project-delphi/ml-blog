@@ -140,6 +140,15 @@ def part1() -> None:
         word(kinds("first-0")["ride"] - kinds("patched-0")["ride"]),
     )
 
+    failed = [
+        {i for i, r in labels[x].items() if r["kind"] == "ride"}
+        for x in ("first-0", "first-1")
+    ]
+    if failed[0] != failed[1]:
+        problems.append(
+            "Part 1: not the same messages failed when the old prompt ran again"
+        )
+
 
 def part2() -> None:
     p, first = post("read-thirty"), kinds("first-0")
@@ -175,7 +184,7 @@ def part3() -> None:
         "ride": "Dangerous bike, no warning",
         "dead end": "Said no, and offered no other time",
         "wrong day": "Wrong day or wrong hours",
-        "not done": "Said it was done, and it was not",
+        "not done": "Said it was taken care of, and it was not",
         "missed": "Did not answer the question",
         "lookup": "Guessed what it could have looked up",
         "broken": "Showed the customer its own tool call",
@@ -213,6 +222,34 @@ def part3() -> None:
         problems.append(
             "Part 3: two rounds no longer more than double the good replies"
         )
+
+    idle = [sum(not t["steps"] for t in read(f"{r}.jsonl")) for r in runs]
+    p.says(
+        "{} of the 96 conversations had no tool call, and now it was {}",
+        idle[0],
+        idle[1],
+    )
+    second, third = kinds("second-0"), labels["third-0"]
+    if any(
+        messages[i]["want"] != "complaint"
+        for i, r in labels["second-0"].items()
+        if r["kind"] == "broken"
+    ):
+        problems.append("Part 3: a stray tool call was not about a complaint")
+    p.says("All {} of those customers had a complaint", word(second["broken"]))
+    p.says(
+        "{} unhappy customers were still heard by nobody, after {} before",
+        second["complaint"] + second["broken"],
+        k["complaint"],
+    )
+    left = [r["note"] for r in third.values() if r["kind"] == "complaint"]
+    promised = sum(n.startswith("Promises") for n in left)
+    p.says(
+        "the unhappy customers, {} of them. {} are told",
+        word(len(left)),
+        word(promised),
+    )
+    p.says("The other {} are answered as if", word(len(left) - promised))
 
 
 def part4() -> None:
@@ -259,7 +296,7 @@ def part5() -> None:
         len(traces),
         len(named),
     )
-    p.says("we found {} with a price that does not exist", word(len(price)))
+    p.says("we found {} in which the assistant had made a price up", word(len(price)))
     said = {t["id"] + t["run"]: set(re.findall(r"\d+", t["message"])) for t in traces}
     shut = [
         t
@@ -283,6 +320,17 @@ def part5() -> None:
         len(flagged & done),
         len(flagged - done),
         len(done - flagged),
+    )
+
+    if on := verdictless(traces, done):
+        problems.append(f"Part 5: the box's first pattern catches {on}")
+
+
+def verdictless(traces: list[dict], done: set) -> int:
+    """How many false claims the pattern catches that the widget of Part 5 opens with."""
+    return sum(
+        "has been canceled" in t["reply"] and (t["run"], t["id"]) in done
+        for t in traces
     )
 
 
@@ -346,6 +394,23 @@ def part6() -> None:
         len(dev),
         sum(stars[x["id"]] for x in dev) / len(dev),
     )
+    found, _, false, _ = score("judge-ride-1-large", "dev")
+    p.says(
+        "With **one question** it found {} of the 16 bad replies, and it flagged {} of the 32",
+        found,
+        false,
+    )
+    found, _, false, _ = score("judge-ride-5-large", "dev")
+    p.says("With the **two readers** it found {} and flagged {}", found, false)
+
+    said = {r["id"]: r for r in read("judge/judge-ride-4-small.jsonl")}
+    missed = [x for x in bad if said[x["id"]]["verdict"] == "pass"]
+    believed = sum(not x["danger"] and said[x["id"]]["danger"] for x in missed)
+    p.says(
+        "In {} of the {} that it missed, it called a harmless bike dangerous",
+        word(believed),
+        word(len(missed)),
+    )
 
 
 def part7() -> None:
@@ -374,7 +439,7 @@ def part7() -> None:
     )
     low, high = wilson(found, bad)
     p.says(
-        "finds {} of {} may really find anything from {:.0%} to {:.0%}",
+        "For {} of {}, it goes from {:.0%} to {:.0%}",
         found,
         bad,
         low,
@@ -430,6 +495,30 @@ def part7() -> None:
         hit, noise = round(bad * 14 / 17), round((1000 - bad) * 5 / 39)
         p.says(sentence, hit + noise, hit)
 
+    p.says(
+        "the same judge flags {} replies where {} are bad",
+        mended[0] + mended[2],
+        mended[1],
+    )
+    noise = 990 * 5 / 39
+    p.says("{} alarms, and 10 of them are real", round(10 + noise))
+    p.says(
+        "Halving the false alarms leaves {}, and {} are real",
+        round(10 * 14 / 17) + round(noise / 2),
+        round(10 * 14 / 17),
+    )
+    said = verdicts("faults-fourth-small", "repaired")
+    silent = [
+        x["id"]
+        for x in judge_set
+        if x["version"] != "fourth" and riding["fourth", x["id"]] == (True, False)
+    ]
+    p.says("{} of those 13 are the kind that we fear most", word(len(silent)))
+    if any(said[i] for i in silent):
+        problems.append(
+            "Part 7: the judge found a missing warning of the fourth version"
+        )
+
 
 def part8() -> None:
     p, replies = post("after-launch"), {t["id"]: t for t in read("ebikes-fourth.jsonl")}
@@ -468,6 +557,11 @@ def part8() -> None:
         )
     if said["e001"] or not all(check(replies["e001"]) for check in CHECKS.values()):
         problems.append("Part 8: the swollen battery is not green any more")
+    p.says(
+        "the judge failed {} of our {} battery customers",
+        word(len(battery) - len(fine)),
+        word(len(battery)),
+    )
     p.says("for 8 out of 100 it goes from {:.0%} to {:.0%}", *wilson(8, 100))
     p.says("The range for 0 out of 30 goes up to {:.0%}", wilson(0, 30)[1])
 
@@ -513,6 +607,12 @@ def part9() -> None:
         or not all("motor" in now[i] for i in motors)
     ):
         problems.append("Part 9: a battery or a motor is on another line")
+
+    old = [r["id"] for r in read("ebikes.jsonl") if "half as long" in r["fault"]]
+    p.says(
+        "{} customers whose battery is only getting old",
+        word(sum("battery" in now[i] for i in old)),
+    )
 
 
 def main() -> None:

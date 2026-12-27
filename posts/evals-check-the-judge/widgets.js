@@ -7,10 +7,10 @@ WK.mount("widget-thousand", function (root) {
   var el = WK.el, BAD = [5, 10, 20, 50, 100, 200, 300, 400, 500], N = 1000;
   var JUDGES = [
     { label: "our two readers", found: 14 / 17, alarm: 5 / 39 },
+    { label: "finds every bad one", found: 1, alarm: 5 / 39 },
     { label: "half the false alarms", found: 14 / 17, alarm: 2.5 / 39 },
-    { label: "no false alarms", found: 14 / 17, alarm: 0 },
     { label: "says pass to everything", found: 0, alarm: 0 }];
-  var START = { bad: 6, judge: 0 }, bad = START.bad, judge = START.judge;
+  var START = { bad: 1, judge: 0 }, bad = START.bad, judge = START.judge;
   var frame = WK.frame({ title: "A thousand replies, and one judge", badge: "calculation" });
   root.appendChild(frame.root);
 
@@ -46,8 +46,6 @@ WK.mount("widget-thousand", function (root) {
     table.set(0, 0, String(n)); table.set(0, 1, String(all)); table.set(0, 2, String(found)); table.set(0, 3, String(n - found));
     say.set("The truth is " + percent(n / N) + ", and the judge reports " + percent(all / N) + ". " +
       (all === 0 ? "It has not flagged anything, and it still agrees with us on " + percent(1 - n / N) + " of the replies."
-        : alarm === 0 ? "Every reply that it flags is bad, so its count is a little too low."
-        : found / all > 0.995 ? "Nearly every reply that it flags is bad."
         : "If you open one of its " + all + " alarms, the chance that the reply is bad is " + Math.round(100 * found / all) + "%."));
   }
   draw();

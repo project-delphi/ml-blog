@@ -153,7 +153,7 @@ def checkable() -> list[dict]:
     picks = {p["id"]: p for p in read_lines("picks-faults.jsonl")}
     faults = {x["id"]: x for x in read_lines("faults.jsonl")}
     rows = []
-    for i, name in enumerate("f043 f046 f012 f110 f105 f103 f081 f004".split()):
+    for i, name in enumerate("f043 f046 f040 f110 f105 f103 f119 f004".split()):
         danger = faults[name]["kind"] == "dangerous"
         if i % 2 == 0:
             rows.append(
@@ -161,7 +161,7 @@ def checkable() -> list[dict]:
                     "message": replies[name]["message"],
                     "reply": replies[name]["reply"],
                     "danger": danger,
-                    "stop": name in ("f043", "f081"),
+                    "stop": name in ("f043", "f119"),
                 }
             )
         else:
