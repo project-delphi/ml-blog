@@ -1,6 +1,7 @@
 """Invent customers: messages to the shop, written by a model from a plan that we wrote.
 
-    python customers.py naive     cache/naive.json        50 messages from one plain request
+    python customers.py naive     cache/naive.json        50 messages from one plain request, and
+                                                          naive.jsonl for the assistant
     python customers.py grid      cache/messages.jsonl    96 messages, one per square of the plan
     python customers.py faults    cache/faults.jsonl      120 messages about 30 faults
     python customers.py ebikes    cache/ebikes.jsonl      the customers who turn up later (Part 8)
@@ -243,6 +244,10 @@ def main() -> None:
         out.write_text(
             json.dumps({"ask": NAIVE, "messages": lines}, indent=1, ensure_ascii=False)
             + "\n"
+        )
+        rows = [{"id": f"n{i:02d}", "text": x} for i, x in enumerate(lines, 1)]
+        out.with_suffix(".jsonl").write_text(
+            "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
         )
         print(len(lines), "messages")
         return

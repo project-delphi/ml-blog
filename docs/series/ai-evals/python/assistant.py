@@ -61,10 +61,13 @@ def spoken_hand_off(text: str) -> list[dict]:
 
 
 def looked_up(trace: dict, call: dict) -> bool:
-    """Is the reference in this call one that find_booking or book returned earlier?"""
+    """Is the reference in this call one that find_booking or book returned earlier?
+
+    A lookup that finds several customers does not count: "a" is in nearly every name.
+    """
     ref = str(call["arguments"].get("ref"))
     return any(
-        ref in s["result"] or ref == s["result"].get("ref")
+        list(s["result"]) == [ref] or ref == s["result"].get("ref")
         for s in trace["steps"]
         if s["tool"] in ("find_booking", "book")
     )

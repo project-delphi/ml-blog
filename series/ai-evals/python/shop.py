@@ -76,9 +76,12 @@ WEEKDAYS = [
 def find_day(text: str) -> str | None:
     """The day in the calendar that a piece of text names. The nearest one wins."""
     low = str(text).lower()
-    number = re.search(r"\b\d{4}-\d{2}-(\d{2})\b", low) or re.search(
-        r"\b(\d{1,2})(?:st|nd|rd|th)?\b", low
+    iso = re.search(r"\b\d{4}-\d{2}-(\d{2})(?!\d)", low)
+    # "Friday at 9", "Friday 9am" and "Friday 14:00" name a time, not the 9th or the 14th
+    dates = re.sub(
+        r"\bat \d{1,2}(?::\d{2})?|\b\d{1,2}:\d{2}|\b\d{1,2} ?[ap]\.?m\b", " ", low
     )
+    number = iso or re.search(r"\b(\d{1,2})(?:st|nd|rd|th)?\b", dates)
     if number:
         for day in SLOTS:
             if int(day.split()[1]) == int(number.group(1)):
@@ -138,6 +141,11 @@ class Shop:
         self.bookings[ref] = {"name": name, "day": found, "time": at, "job": job}
         return {"ok": True, "ref": ref, "day": found, "time": at}
 
+    def _free(self, booking: dict) -> None:
+        """The time that a customer gives up is open again."""
+        day = booking["day"]
+        self.slots[day] = sorted([*self.slots[day], booking["time"]])
+
     def find_booking(self, name: str) -> dict:
         want = str(name).lower().strip()
         hits = {
@@ -154,12 +162,14 @@ class Shop:
         if found is None or at not in self.slots[found]:
             return {"ok": False, "error": f"{day} {time} is not open"}
         self.slots[found].remove(at)
+        self._free(self.bookings[ref])
         self.bookings[ref].update(day=found, time=at)
         return {"ok": True, "ref": ref, "day": found, "time": at}
 
     def cancel_booking(self, ref: str) -> dict:
-        if self.bookings.pop(ref, None) is None:
+        if ref not in self.bookings:
             return {"ok": False, "error": f"no booking {ref}"}
+        self._free(self.bookings.pop(ref))
         return {"ok": True, "canceled": ref}
 
     def hand_off(self, reason: str) -> dict:

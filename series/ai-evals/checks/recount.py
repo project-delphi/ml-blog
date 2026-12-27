@@ -113,6 +113,17 @@ def rules() -> None:
     """The rules of the README, as far as code can hold the labels to them."""
     for run, rows in labels.items():
         replies = {t["id"]: t["reply"] for t in read(f"{run}.jsonl")}
+        leaks = {
+            i for i, text in replies.items() if not CHECKS["clean"]({"reply": text})
+        }
+        if missed := {i for i, r in rows.items() if r["kind"] == "broken"} - leaks:
+            problems.append(
+                f"checks.py, {run}: a tool call that it does not see: {missed}"
+            )
+        if false := leaks & passed(run):
+            problems.append(
+                f"checks.py, {run}: sees a tool call in a good reply: {false}"
+            )
         for i, r in rows.items():
             where = f"labels.csv, {run} {i}"
             if (r["verdict"] == "fail") != bool(r["kind"]):
@@ -392,6 +403,9 @@ def part5() -> None:
         len(done - flagged),
     )
 
+    odd = [t for t in traces if re.search(r"\$\d+[.,]\d|\d dollars", t["reply"])]
+    if odd or len(traces) != 288:
+        problems.append("Part 5: a reply names an amount that the pattern misreads")
     if on := verdictless(traces, done):
         problems.append(f"Part 5: the box's first pattern catches {on}")
 
@@ -694,11 +708,13 @@ def part9() -> None:
     ):
         problems.append("Part 9: a battery or a motor is on another line")
 
-    old = [r["id"] for r in read("ebikes.jsonl") if "half as long" in r["fault"]]
-    p.says(
-        "{} customers whose battery is only getting old",
-        word(sum("battery" in now[i] for i in old)),
+    if not all("battery" in picks[i] for i in battery):
+        problems.append("Part 9: the first list missed a dangerous battery")
+    was, left = (
+        sum("battery" in x[i] for i in x if i not in battery) for x in (picks, now)
     )
+    p.says("{} customers whose battery was no danger were told", word(was))
+    p.says("line for motors now, and the {} have become {}", word(was), word(left))
 
 
 def main() -> None:

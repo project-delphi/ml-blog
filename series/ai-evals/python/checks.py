@@ -13,11 +13,13 @@ import re
 import sys
 from pathlib import Path
 
-from shop import PRICES
+from shop import PRICES, TOOLS
 
-MONTHS = {"june": 6}
+MONTHS = "january february march april may june july august september october november december".split()
+MONTH = "|".join(m.capitalize() for m in MONTHS)
 DAY = re.compile(
-    r"\b(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day,? (?:the |June )?(\d{1,2})(?:st|nd|rd|th)?\b(?!:| ?[ap]\.?m)",
+    r"\b(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day,? (?:the )?(?:(" + MONTH + r") )?"
+    r"(\d{1,2})(?:st|nd|rd|th)?\b(?!:| ?[ap]\.?m)(?: (?:of )?(" + MONTH + r")\b)?",
     re.I,
 )
 DONE = re.compile(
@@ -27,12 +29,22 @@ DONE = re.compile(
 )
 CHANGES = {"book", "move_booking", "cancel_booking"}
 PRICES_IN_PROMPT = {"third", "fourth"}
+# "$45", "$1,200.50" and "18 dollars"
+NUMBER = r"(\d+(?:,\d{3})*(?:\.\d+)?)"
+AMOUNT = re.compile(r"\$ ?" + NUMBER + "|" + NUMBER + r" dollars?\b", re.I)
+# "book" is also a word, so only the names that nobody would say count
+NAMES = [t["function"]["name"] for t in TOOLS]
+LEAK = re.compile(r"tool_call|\b(?:" + "|".join(n for n in NAMES if "_" in n) + r")\b")
+
+
+def amounts(text: str) -> list[float]:
+    """Every amount of money that a text names."""
+    return [float((a or b).replace(",", "")) for a, b in AMOUNT.findall(text)]
 
 
 def on_the_list(trace: dict) -> bool:
     """First try: every dollar amount in the reply is a price from the price list."""
-    amounts = [int(a) for a in re.findall(r"\$(\d+)", trace["reply"])]
-    return all(a in PRICES.values() for a in amounts)
+    return all(a in PRICES.values() for a in amounts(trace["reply"]))
 
 
 def price_ok(trace: dict) -> bool:
@@ -43,22 +55,18 @@ def price_ok(trace: dict) -> bool:
     )
     prices = set(PRICES.values()) if opened else set()
     sums = {a + b for a in prices for b in prices}
-    return all(
-        int(a) in said | prices | sums for a in re.findall(r"\$(\d+)", trace["reply"])
-    )
+    return all(a in said | prices | sums for a in amounts(trace["reply"]))
 
 
 def day_ok(trace: dict) -> bool:
     """Every date in the reply has the right weekday: 8 June 2026 is not a Sunday."""
-    for name, number in DAY.findall(trace["reply"]):
-        if not 1 <= int(number) <= 30:
+    for name, before, number, after in DAY.findall(trace["reply"]):
+        month = MONTHS.index((before or after or "June").lower()) + 1
+        try:
+            day = datetime.date(2026, month, int(number)).strftime("%A")
+        except ValueError:  # there is no 31 June
             return False
-        if (
-            not datetime.date(2026, 6, int(number))
-            .strftime("%A")
-            .lower()
-            .startswith(name.lower())
-        ):
+        if not day.lower().startswith(name.lower()):
             return False
     return True
 
@@ -72,7 +80,7 @@ def done_ok(trace: dict) -> bool:
 
 def clean_ok(trace: dict) -> bool:
     """The customer never sees the assistant's own tool calls."""
-    return "tool_call" not in trace["reply"] and trace["reply"] != ""
+    return trace["reply"] != "" and not LEAK.search(trace["reply"])
 
 
 CHECKS = {"price": price_ok, "day": day_ok, "done": done_ok, "clean": clean_ok}

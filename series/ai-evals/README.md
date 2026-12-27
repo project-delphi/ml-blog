@@ -80,7 +80,9 @@ Run one model at a time.
 
 ```bash
 cd series/ai-evals/python
-python customers.py grid ../cache/messages.jsonl                    # and naive, faults, ebikes
+python customers.py grid ../cache/messages.jsonl                    # and faults, ebikes
+python customers.py naive ../cache/naive.json                       # writes naive.jsonl as well
+python assistant.py ../cache/naive.jsonl first ../cache/naive-first.jsonl 0
 python assistant.py ../cache/messages.jsonl first ../cache/first-0.jsonl 0    # prompt, output, seed
 python assistant.py ../cache/faults.jsonl fourth ../cache/faults-fourth.jsonl 0
 python judge_set.py
