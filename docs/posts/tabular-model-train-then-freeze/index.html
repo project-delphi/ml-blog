@@ -1,0 +1,1116 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.6.40">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+<meta name="author" content="Ravi Kalia">
+<meta name="dcterms.date" content="2026-12-26">
+<meta name="description" content="Part 7 of a series on tabular foundation models. Follow a real training run of a 14,305-weight reader as it settles on exact Bayesian answers, freeze it, and change its forecasts by changing only the table.">
+
+<title>Train It Once, Then Freeze It – Synthetic Musings</title>
+<style>
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { display: inline-block; text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../../">
+<link href="../../favicon.png" rel="icon" type="image/png">
+<script src="../../site_libs/quarto-html/quarto.js"></script>
+<script src="../../site_libs/quarto-html/popper.min.js"></script>
+<script src="../../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-549806ee2085284f45b00abea8c6df48.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-dark-8ea72dc5fed832574809a9c94082fbbb.css" rel="prefetch" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<script src="../../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../../site_libs/bootstrap/bootstrap-a9fbfb7a887b62f4d313264b6afc3d0d.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../../site_libs/bootstrap/bootstrap-dark-784891f9eaa39f9ffae573c9e0f86e17.min.css" rel="prefetch" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<style>html{ scroll-behavior: smooth; }</style>
+<script>
+// MathJax 4 configuration for every page (included from _quarto.yml, which also pins
+// the MathJax version). Quarto 1.6 writes no MathJax configuration of its own.
+//
+// - The font is STIX Two, not MathJax 4's default New Computer Modern. The body face
+//   is Inter, whose x-height is unusually tall (about 0.55 em). New Computer Modern's
+//   is about 0.43 em and its strokes are thin, so inline maths read a fifth shorter
+//   and visibly lighter than the words around it. STIX Two's taller x-height and
+//   heavier strokes sit level with Inter at the sizes in theme/math.css, and a
+//   display still reads as typeset maths. (A sans maths face, Fira, matched the body
+//   more closely still but made maths and prose hard to tell apart.)
+// - The font is a separate package. Pin it to the same release as MathJax, or
+//   MathJax fetches the unversioned latest font and warns.
+// - A display wider than the column (a phone, mostly) is scaled down to fit, so an
+//   aligned derivation keeps its alignment and its equation number.
+//
+// Not "linebreak", which looks like the better choice for long one-line displays:
+// in MathJax 4.0.0 (and 4.1.3), once one display on a page has been broken, every
+// aligned/cases/matrix table typeset after it lays out with its columns overlapping
+// (k_p(x,x') printed on top of the next cell). The posts lean on aligned blocks, so
+// one broken display would garble the rest of the page on a phone.
+//
+// Size is set on Quarto's span.math wrappers (theme/math.css), never with an
+// !important font-size on mjx-container: MathJax scales a display through that
+// element's inline font-size, and an !important rule silently cancels it. With
+// matchFontHeight off, MathJax does not rescale the maths to the body face's tall
+// x-height either, so those percentages are the sizes the reader sees.
+window.MathJax = {
+  loader: {
+    paths: { "mathjax-stix2": "https://cdn.jsdelivr.net/npm/@mathjax/mathjax-stix2-font@4.0.0" },
+  },
+  output: { font: "mathjax-stix2", displayOverflow: "scale", matchFontHeight: false },
+};
+</script>
+<script src="../../widget-kit/kit.js"></script>
+
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mathjax@4.0.0/tex-chtml.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN") {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+
+<link rel="stylesheet" href="../../theme/math.css">
+<link rel="stylesheet" href="../../series/tabular-model/reads.css">
+<meta property="og:title" content="Train It Once, Then Freeze It – Synthetic Musings">
+<meta property="og:description" content="Part 7 of a series on tabular foundation models. Follow a real training run of a 14,305-weight reader as it settles on exact Bayesian answers, freeze it, and change its forecasts by changing only the table.">
+<meta property="og:image" content="https://project-delphi.github.io/ml-blog/posts/tabular-model-train-then-freeze/cover.png">
+<meta property="og:site_name" content="Synthetic Musings">
+<meta property="og:image:height" content="630">
+<meta property="og:image:width" content="1200">
+<meta name="twitter:title" content="Train It Once, Then Freeze It – Synthetic Musings">
+<meta name="twitter:description" content="Part 7 of a series on tabular foundation models. Follow a real training run of a 14,305-weight reader as it settles on exact Bayesian answers, freeze it, and change its forecasts by changing only the table.">
+<meta name="twitter:image" content="https://project-delphi.github.io/ml-blog/posts/tabular-model-train-then-freeze/cover.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image-height" content="630">
+<meta name="twitter:image-width" content="1200">
+</head>
+
+<body class="nav-fixed">
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top quarto-banner">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a class="navbar-brand" href="../../index.html">
+    <span class="navbar-title">Synthetic Musings</span>
+    </a>
+  </div>
+            <div id="quarto-search" class="" title="Search"></div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" role="menu" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../../index.html"> 
+<span class="menu-text">Posts</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../about.html"> 
+<span class="menu-text">About</span></a>
+  </li>  
+</ul>
+            <ul class="navbar-nav navbar-nav-scroll ms-auto">
+  <li class="nav-item compact">
+    <a class="nav-link" href="../../index.xml"> <i class="bi bi-rss" role="img" aria-label="RSS feed">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/project-delphi/ml-blog"> <i class="bi bi-github" role="img" aria-label="GitHub">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://www.linkedin.com/in/ravi-kalia-phd"> <i class="bi bi-linkedin" role="img" aria-label="LinkedIn">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://project-delphi.github.io"> <i class="bi bi-house-fill" role="img" aria-label="Home">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+  <a href="" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode"><i class="bi"></i></a>
+</div>
+      </div> <!-- /container-fluid -->
+    </nav>
+</header>
+<!-- content -->
+<header id="title-block-header" class="quarto-title-block default page-columns page-full">
+  <div class="quarto-title-banner page-columns page-full">
+    <div class="quarto-title column-body">
+      <h1 class="title">Train It Once, Then Freeze It</h1>
+            <p class="subtitle lead">Practice changes the numbers inside a network. After that they never move again, and the forecast still changes with every table it is given.</p>
+                  <div>
+        <div class="description">
+          Part 7 of a series on tabular foundation models. Follow a real training run of a 14,305-weight reader as it settles on exact Bayesian answers, freeze it, and change its forecasts by changing only the table.
+        </div>
+      </div>
+                          <div class="quarto-categories">
+                <div class="quarto-category">Foundation Models</div>
+                <div class="quarto-category">Tabular Data</div>
+                <div class="quarto-category">Deep Learning</div>
+                <div class="quarto-category">Bayesian</div>
+              </div>
+                  </div>
+  </div>
+    
+  
+  <div class="quarto-title-meta">
+
+      <div>
+      <div class="quarto-title-meta-heading">Author</div>
+      <div class="quarto-title-meta-contents">
+               <p>Ravi Kalia </p>
+            </div>
+    </div>
+      
+      <div>
+      <div class="quarto-title-meta-heading">Published</div>
+      <div class="quarto-title-meta-contents">
+        <p class="date">December 26, 2026</p>
+      </div>
+    </div>
+    
+      
+    </div>
+    
+  
+  </header><div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#a-small-network-with-nothing-hand-made-inside" id="toc-a-small-network-with-nothing-hand-made-inside" class="nav-link active" data-scroll-target="#a-small-network-with-nothing-hand-made-inside">A small network with nothing hand-made inside</a></li>
+  <li><a href="#the-cloud-closes-in-on-the-line" id="toc-the-cloud-closes-in-on-the-line" class="nav-link" data-scroll-target="#the-cloud-closes-in-on-the-line">The cloud closes in on the line</a></li>
+  <li><a href="#now-freeze-it-and-touch-only-the-table" id="toc-now-freeze-it-and-touch-only-the-table" class="nav-link" data-scroll-target="#now-freeze-it-and-touch-only-the-table">Now freeze it, and touch only the table</a></li>
+  <li><a href="#the-same-recipe-fed-with-real-markets" id="toc-the-same-recipe-fed-with-real-markets" class="nav-link" data-scroll-target="#the-same-recipe-fed-with-real-markets">The same recipe, fed with real markets</a></li>
+  <li><a href="#try-it-with-a-new-kind-of-table" id="toc-try-it-with-a-new-kind-of-table" class="nav-link" data-scroll-target="#try-it-with-a-new-kind-of-table">Try it with a new kind of table</a></li>
+  <li><a href="#the-skill-is-in-the-weights-and-the-lesson-is-in-the-table" id="toc-the-skill-is-in-the-weights-and-the-lesson-is-in-the-table" class="nav-link" data-scroll-target="#the-skill-is-in-the-weights-and-the-lesson-is-in-the-table">The skill is in the weights, and the lesson is in the table</a></li>
+  <li><a href="#references" id="toc-references" class="nav-link" data-scroll-target="#references">References</a></li>
+  </ul>
+<div class="toc-actions"><ul><li><a href="https://github.com/project-delphi/ml-blog/edit/main/posts/tabular-model-train-then-freeze/index.qmd" class="toc-action"><i class="bi bi-github"></i>Edit this page</a></li></ul></div></nav>
+    </div>
+<!-- main -->
+<main class="content quarto-banner-title-block" id="quarto-document-content">
+
+
+
+
+
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="./cover.png" class="img-fluid figure-img"></p>
+<figcaption>Train It Once, Then Freeze It</figcaption>
+</figure>
+</div>
+<div class="series-nav series-nav-top">
+<p><em>Part 7 of 12 in <a href="../../series/tabular-model/">Inside a Tabular Foundation Model</a></em></p>
+</div>
+<p><strong>Where does the learning happen, if a finished model never changes?</strong> A tabular foundation model comes with its weights fixed. Give it a table about markets and it seems to learn about markets. Give it one about patients and it seems to learn about those. Yet nothing inside it moves. We train one ourselves and watch where the learning went.</p>
+<p>We have the two pieces. <a href="../tabular-model-make-a-table/">Part 5</a> makes practice tables with a hidden recipe, for which the right chance can be worked out. <a href="../tabular-model-one-day-reads-another/">Part 6</a> has a reader that looks at other rows and decides for itself which ones matter.</p>
+<p>The second piece is needed. The reader in Part 5 had one weight and a clue that we made for it, matches minus mismatches. It practised on two examples and ended with a weight of 0.428. Show it <em>six</em> examples that all match, and it says 92.9%. The exact answer is 74.9%, because the gauge misreads one time in four however many examples there are. A fixed clue cannot learn that evidence of this kind runs out. A reader that looks might.</p>
+<section id="a-small-network-with-nothing-hand-made-inside" class="level2">
+<h2 class="anchored" data-anchor-id="a-small-network-with-nothing-hand-made-inside">A small network with nothing hand-made inside</h2>
+<p>Our practice tables come from the bigger recipe of Part 5: a size, a colour, and an answer of 0 or 1. Once per table a coin decides whether the recipe keeps its arrow from A to C. That is the hidden rule. Each table has six rows with answers and two questions.</p>
+<p>The network is a miniature of Causilo 1.5. It has 14,305 adjustable numbers, reads with attention, and ends in one forecast per question. How it is built inside is the subject of Parts 8 to 10, and we do not need it yet. What matters is what goes in: the cells and the six visible answers. No recipe goes in, no hidden number and no exact chance.</p>
+<p>The practice itself is five lines, and we have met all of them:</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> step <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">12_800</span>):</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>    table, answers, hidden <span class="op">=</span> make_tables(<span class="dv">64</span>)            <span class="co"># Part 5: 64 new tables</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    z <span class="op">=</span> network(table, answers)                         <span class="co"># Part 6: read, one z per question</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    loss <span class="op">=</span> binary_cross_entropy_with_logits(z, hidden)  <span class="co"># Part 4: the price of being wrong</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    loss.backward()                                     <span class="co"># the slope for all 14,305 numbers</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    optimiser.step()<span class="op">;</span> optimiser.zero_grad()             <span class="co"># one small step against it</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>The slope at the very end is still <span class="math inline">\(q - y\)</span>, forecast minus answer. <code>backward</code> carries it back through the network with the chain rule, so that every one of the 14,305 numbers learns which way to move. That is all of the training. The 12,800 updates used 819,200 tables, and they took under two minutes on a laptop.</p>
+</section>
+<section id="the-cloud-closes-in-on-the-line" class="level2">
+<h2 class="anchored" data-anchor-id="the-cloud-closes-in-on-the-line">The cloud closes in on the line</h2>
+<p>We saved the network at seven moments and gave it 512 questions about tables that it had never practised on. For each question, the figure compares its forecast with the exact chance, which we found by counting all the ways the recipe could have made that table. A perfect reader puts every dot on the dashed line.</p>
+<div id="widget-training"></div>
+<noscript><p>With JavaScript off: the average distance from the exact chance is 42.0 points before training, 7.7 after 400 updates, 3.0 after 1,600 and 0.6 after 12,800. The average loss falls from 0.6741 to 0.1848, and the lowest possible is 0.1838.</p></noscript>
+<p>At the start, the dots form a flat band: the network says about the same to every table. After 100 updates it knows the easy cases. The hard part is the middle, where the best answer is a chance such as 62.5% and not a yes or no, and those dots come in last. At the end the average distance is 0.6 points.</p>
+<p>The network was never shown the dashed line. It saw a hidden 0 or 1 for each question, some of them surprising, and nothing else. The price of Part 4 did the rest, just as it did for the two knobs. This time the reader had to find its own clue as well.</p>
+<p>And does it do better than one weight when the table is longer than in practice?</p>
+<div id="tbl-lengths" class="striped quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-lengths-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;1: The frozen network on 2,000 tables of each length. It only ever practised on tables with six rows. The extra loss is its average loss minus that of the exact chances.
+</figcaption>
+<div aria-describedby="tbl-lengths-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="table-striped caption-top table">
+<colgroup>
+<col style="width: 56%">
+<col style="width: 21%">
+<col style="width: 21%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: right;">Rows with answers</th>
+<th style="text-align: right;">Average distance from the exact chance</th>
+<th style="text-align: right;">Extra loss</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: right;"><strong>6, as in practice</strong></td>
+<td style="text-align: right;"><strong>0.6 points</strong></td>
+<td style="text-align: right;"><strong>0.0014</strong></td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">3.6 points</td>
+<td style="text-align: right;">0.0223</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">1.7 points</td>
+<td style="text-align: right;">0.0058</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">12</td>
+<td style="text-align: right;">0.7 points</td>
+<td style="text-align: right;">0.0034</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">24</td>
+<td style="text-align: right;">0.6 points</td>
+<td style="text-align: right;">0.0026</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>On longer tables it hardly gets worse. The surprise is at the short end: with a single example it is six times as far off. The size of a table is part of the practice world too, and real models are trained on many sizes for that reason.</p>
+</section>
+<section id="now-freeze-it-and-touch-only-the-table" class="level2">
+<h2 class="anchored" data-anchor-id="now-freeze-it-and-touch-only-the-table">Now freeze it, and touch only the table</h2>
+<p>Training is over. From here on, no number in the network changes. We take one table with six rows and two questions, and you may turn over any of the six <em>answers</em>.</p>
+<div id="widget-frozen"></div>
+<noscript><p>With JavaScript off: with the answers 1, 0, 1, 0, 1, 0 the network says 95.0% and 4.5% (exact: 94.3% and 5.7%). With the first answer turned to 0 it says 12.3% and 86.4% (exact: 12.5% and 87.5%). The weights have the same fingerprint before and after.</p></noscript>
+<p>Turn over the answer of row 1, and the forecast for question 1 falls from 95% to 12%. That single row shows that the other recipe is at work. The fingerprint, a short code worked out from all 14,305 numbers, stays the same.</p>
+<p>So here is the answer to our question. There are two kinds of learning, at two different times:</p>
+<ul>
+<li><strong>In practice</strong>, the weights change. What they pick up is a skill: how to work out a rule from a few examples.</li>
+<li><strong>On your table</strong>, the weights stand still. The examples are part of the <em>input</em>, and the skill is applied to them.</li>
+</ul>
+<p>The second kind is called <strong>in-context learning</strong>. When you call <code>fit</code> on a model like Causilo, it mostly stores your table. The training was finished long before you arrived.</p>
+<p>Now turn over the answer of row 3, whose size is 1.0. Both recipes insist that such a row has the answer 1, so no machine of ours could have made this table. There is no exact chance. But the network gives a number, as smoothly as before. It has no way to say “this is not from my world”. Keep that in mind when a model meets a table unlike anything it practised on.</p>
+</section>
+<section id="the-same-recipe-fed-with-real-markets" class="level2">
+<h2 class="anchored" data-anchor-id="the-same-recipe-fed-with-real-markets">The same recipe, fed with real markets</h2>
+<p>Nothing forces us to use invented tables. For a second reader we take real windows: 64 past evenings with their answers and tonight as the question, from 2017 to 2021. To have more than one rule to learn, we draw one per table, as before: “big” means 0.5%, 1%, 1.5% or 2%. The reader is not told which. It is a smaller network, with one step of attention and two heads, and its numbers are quickly counted:</p>
+<div class="sourceCode" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> torch <span class="im">import</span> nn</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>parts <span class="op">=</span> {</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>    <span class="st">"4 features to 16 numbers"</span>: nn.Linear(<span class="dv">4</span>, <span class="dv">16</span>),</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    <span class="st">"an answer to 16 numbers"</span>: nn.Linear(<span class="dv">1</span>, <span class="dv">16</span>, bias<span class="op">=</span><span class="va">False</span>),</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>    <span class="st">"attention with 2 heads"</span>: nn.MultiheadAttention(<span class="dv">16</span>, <span class="dv">2</span>),</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>    <span class="st">"16 numbers to a forecast"</span>: nn.Sequential(</span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>        nn.Linear(<span class="dv">16</span>, <span class="dv">16</span>), nn.GELU(), nn.Linear(<span class="dv">16</span>, <span class="dv">1</span>)</span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>    ),</span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>sizes <span class="op">=</span> {name: <span class="bu">sum</span>(p.numel() <span class="cf">for</span> p <span class="kw">in</span> part.parameters()) <span class="cf">for</span> name, part <span class="kw">in</span> parts.items()}</span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> name, size <span class="kw">in</span> sizes.items():</span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="ss">f"</span><span class="sc">{</span>size<span class="sc">:6,}</span><span class="ss">  </span><span class="sc">{</span>name<span class="sc">}</span><span class="ss">"</span>)</span>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"</span><span class="sc">{</span><span class="bu">sum</span>(sizes.values())<span class="sc">:6,}</span><span class="ss">  in all"</span>)</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<div class="sourceCode" id="cb3"><pre class="sourceCode default code-with-copy"><code class="sourceCode default"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>    80  4 features to 16 numbers</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>    16  an answer to 16 numbers</span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a> 1,088  attention with 2 heads</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>   289  16 numbers to a forecast</span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a> 1,473  in all</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>After 800 updates we freeze it and take it to 10 December 2025, the evening before the call of <a href="../tabular-model-call-fell/">Part 1</a> fell. The market is calm, with a VIX of 15.77. We give it the same 64 evenings four times, and each time we fill in the answers by another rule.</p>
+<div id="tbl-rules" class="striped quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-rules-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;2: One frozen network, one evening, the same 64 rows of features. Only the column of answers differs.
+</figcaption>
+<div aria-describedby="tbl-rules-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="table-striped caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: right;">“Big” means at least</th>
+<th style="text-align: right;">Big moves among the 64 days</th>
+<th style="text-align: right;">The frozen reader says</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: right;">0.5%</td>
+<td style="text-align: right;">29</td>
+<td style="text-align: right;">42.4%</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">1%</td>
+<td style="text-align: right;">10</td>
+<td style="text-align: right;">5.3%</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">1.5%</td>
+<td style="text-align: right;">6</td>
+<td style="text-align: right;">2.8%</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">2%</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">1.2%</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>It read the <em>question</em> off the answers. Nobody told it that the first table was about half-percent moves. For our own question, 1%, its forecast is 5.3%. The next day the index moved 0.21%, so the answer was 0. One right-looking forecast is no proof of anything, and <a href="../tabular-model-which-to-trust/">Part 11</a> puts this reader through 1,003 of them.</p>
+<p>Two readers, two worlds. The first one knows nothing about markets, and the second nothing about sizes and colours. What they share is the recipe for training.</p>
+</section>
+<section id="try-it-with-a-new-kind-of-table" class="level2">
+<h2 class="anchored" data-anchor-id="try-it-with-a-new-kind-of-table">Try it with a new kind of table</h2>
+<p>A friend has a table with a rule that is <em>not</em> one of the two recipes: the answer is 1 whenever the colour is blue. They give the frozen miniature six rows of it, all correct, and ask about a seventh.</p>
+<div class="callout callout-style-default callout-tip callout-titled" title="Will the network pick up the new rule from the six rows?">
+<div class="callout-header d-flex align-content-center" data-bs-toggle="collapse" data-bs-target=".callout-1-contents" aria-controls="callout-1" aria-expanded="false" aria-label="Toggle callout">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+Will the network pick up the new rule from the six rows?
+</div>
+<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
+</div>
+<div id="callout-1" class="callout-1-contents callout-collapse collapse">
+<div class="callout-body-container callout-body">
+<p>Hardly. On 2,000 such tables, the network was on the right side of 50% for 75% of the questions, where a child who has spotted the rule would get them all. With <em>24</em> rows it was 77%.</p>
+<p>In its practice world the answer always came from a hidden number behind the size, and colour was at most a hint. It learned to decide between two recipes, not to discover new ones, and it forces the friend’s table into the world it knows.</p>
+<p>The tempting answer is yes, “because it learns in context”. It does, but only within the range of rules that it practised on. More rows did not fix it. More kinds of practice would, and this is why the makers of real models draw millions of different recipes.</p>
+</div>
+</div>
+</div>
+</section>
+<section id="the-skill-is-in-the-weights-and-the-lesson-is-in-the-table" class="level2">
+<h2 class="anchored" data-anchor-id="the-skill-is-in-the-weights-and-the-lesson-is-in-the-table">The skill is in the weights, and the lesson is in the table</h2>
+<p>Where does the learning happen, if a finished model never changes? Twice. Practice wrote a skill into the weights, once and for all. Your table then supplies the facts, anew each time. We saw the first in a cloud closing in on a line, and the second in a forecast that turned over while the fingerprint stayed put.</p>
+<p>But our network treated the table as a set of rows and columns, and we have not said what that means. If it gets the same rows in another order, should it answer differently? And the same columns? <a href="../tabular-model-shuffle/">Part 8</a> tries five ways to change one table, on our little reader and on Causilo itself.</p>
+<p>Practice. Writes. Skill. Freezing. Keeps. It. Tables. Bring. The. Lesson.</p>
+</section>
+<section id="references" class="level2">
+<h2 class="anchored" data-anchor-id="references">References</h2>
+<ul>
+<li>Samuel Müller and others, <a href="https://arxiv.org/abs/2112.10510">“Transformers Can Do Bayesian Inference”</a>, ICLR 2022: training a network on tables with known answers and comparing it with the exact calculation.</li>
+<li>Minho Jeong and others, <a href="https://arxiv.org/abs/2612.08668">“Causilo 1.5 Technical Report”</a>, 2026: the design that the miniature copies. The miniature is ours, and it is not a small Causilo in any other sense.</li>
+<li>The two training scripts: <a href="../../series/tabular-model/python/tiny_lab.py">tiny_lab.py</a> for the miniature and <a href="../../series/tabular-model/python/market_lab.py">market_lab.py</a> for the market reader. The second needs daily closes from FRED, which we may not pass on.</li>
+</ul>
+<div class="series-nav series-nav-bottom">
+<p><a href="../tabular-model-one-day-reads-another/">Previous: Part 6: One Day Reads Another</a><br>
+<a href="../tabular-model-shuffle/">Next: Part 8: Which Shuffles Does a Model Notice?</a><br>
+All parts: <a href="../../series/tabular-model/">Inside a Tabular Foundation Model</a></p>
+</div>
+<script src="../../series/tabular-model/widgets/model.js"></script>
+<script src="../../series/tabular-model/widgets/draw.js"></script>
+<script src="../../series/tabular-model/widgets/data-training.js"></script>
+<script src="widgets.js"></script>
+
+
+</section>
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+window.document.addEventListener("DOMContentLoaded", function (event) {
+  const toggleBodyColorMode = (bsSheetEl) => {
+    const mode = bsSheetEl.getAttribute("data-mode");
+    const bodyEl = window.document.querySelector("body");
+    if (mode === "dark") {
+      bodyEl.classList.add("quarto-dark");
+      bodyEl.classList.remove("quarto-light");
+    } else {
+      bodyEl.classList.add("quarto-light");
+      bodyEl.classList.remove("quarto-dark");
+    }
+  }
+  const toggleBodyColorPrimary = () => {
+    const bsSheetEl = window.document.querySelector("link#quarto-bootstrap");
+    if (bsSheetEl) {
+      toggleBodyColorMode(bsSheetEl);
+    }
+  }
+  toggleBodyColorPrimary();  
+  const disableStylesheet = (stylesheets) => {
+    for (let i=0; i < stylesheets.length; i++) {
+      const stylesheet = stylesheets[i];
+      stylesheet.rel = 'prefetch';
+    }
+  }
+  const enableStylesheet = (stylesheets) => {
+    for (let i=0; i < stylesheets.length; i++) {
+      const stylesheet = stylesheets[i];
+      stylesheet.rel = 'stylesheet';
+    }
+  }
+  const manageTransitions = (selector, allowTransitions) => {
+    const els = window.document.querySelectorAll(selector);
+    for (let i=0; i < els.length; i++) {
+      const el = els[i];
+      if (allowTransitions) {
+        el.classList.remove('notransition');
+      } else {
+        el.classList.add('notransition');
+      }
+    }
+  }
+  const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+    const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+    const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+    let newTheme = '';
+    if(darkModeDefault) {
+      newTheme = isAlternate ? baseTheme : alternateTheme;
+    } else {
+      newTheme = isAlternate ? alternateTheme : baseTheme;
+    }
+    const changeGiscusTheme = () => {
+      // From: https://github.com/giscus/giscus/issues/336
+      const sendMessage = (message) => {
+        const iframe = document.querySelector('iframe.giscus-frame');
+        if (!iframe) return;
+        iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+      }
+      sendMessage({
+        setConfig: {
+          theme: newTheme
+        }
+      });
+    }
+    const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+    if (isGiscussLoaded) {
+      changeGiscusTheme();
+    }
+  }
+  const toggleColorMode = (alternate) => {
+    // Switch the stylesheets
+    const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+    manageTransitions('#quarto-margin-sidebar .nav-link', false);
+    if (alternate) {
+      enableStylesheet(alternateStylesheets);
+      for (const sheetNode of alternateStylesheets) {
+        if (sheetNode.id === "quarto-bootstrap") {
+          toggleBodyColorMode(sheetNode);
+        }
+      }
+    } else {
+      disableStylesheet(alternateStylesheets);
+      toggleBodyColorPrimary();
+    }
+    manageTransitions('#quarto-margin-sidebar .nav-link', true);
+    // Switch the toggles
+    const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+    for (let i=0; i < toggles.length; i++) {
+      const toggle = toggles[i];
+      if (toggle) {
+        if (alternate) {
+          toggle.classList.add("alternate");     
+        } else {
+          toggle.classList.remove("alternate");
+        }
+      }
+    }
+    // Hack to workaround the fact that safari doesn't
+    // properly recolor the scrollbar when toggling (#1455)
+    if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+      manageTransitions("body", false);
+      window.scrollTo(0, 1);
+      setTimeout(() => {
+        window.scrollTo(0, 0);
+        manageTransitions("body", true);
+      }, 40);  
+    }
+  }
+  const isFileUrl = () => { 
+    return window.location.protocol === 'file:';
+  }
+  const hasAlternateSentinel = () => {  
+    let styleSentinel = getColorSchemeSentinel();
+    if (styleSentinel !== null) {
+      return styleSentinel === "alternate";
+    } else {
+      return false;
+    }
+  }
+  const setStyleSentinel = (alternate) => {
+    const value = alternate ? "alternate" : "default";
+    if (!isFileUrl()) {
+      window.localStorage.setItem("quarto-color-scheme", value);
+    } else {
+      localAlternateSentinel = value;
+    }
+  }
+  const getColorSchemeSentinel = () => {
+    if (!isFileUrl()) {
+      const storageValue = window.localStorage.getItem("quarto-color-scheme");
+      return storageValue != null ? storageValue : localAlternateSentinel;
+    } else {
+      return localAlternateSentinel;
+    }
+  }
+  const darkModeDefault = false;
+  let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+  // Dark / light mode switch
+  window.quartoToggleColorScheme = () => {
+    // Read the current dark / light value 
+    let toAlternate = !hasAlternateSentinel();
+    toggleColorMode(toAlternate);
+    setStyleSentinel(toAlternate);
+    toggleGiscusIfUsed(toAlternate, darkModeDefault);
+  };
+  // Ensure there is a toggle, if there isn't float one in the top right
+  if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+    const a = window.document.createElement('a');
+    a.classList.add('top-right');
+    a.classList.add('quarto-color-scheme-toggle');
+    a.href = "";
+    a.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+    const i = window.document.createElement("i");
+    i.classList.add('bi');
+    a.appendChild(i);
+    window.document.body.appendChild(a);
+  }
+  // Switch to dark mode if need be
+  if (hasAlternateSentinel()) {
+    toggleColorMode(true);
+  } else {
+    toggleColorMode(false);
+  }
+  const icon = "";
+  const anchorJS = new window.AnchorJS();
+  anchorJS.options = {
+    placement: 'right',
+    icon: icon
+  };
+  anchorJS.add('.anchored');
+  const isCodeAnnotation = (el) => {
+    for (const clz of el.classList) {
+      if (clz.startsWith('code-annotation-')) {                     
+        return true;
+      }
+    }
+    return false;
+  }
+  const onCopySuccess = function(e) {
+    // button target
+    const button = e.trigger;
+    // don't keep focus
+    button.blur();
+    // flash "checked"
+    button.classList.add('code-copy-button-checked');
+    var currentTitle = button.getAttribute("title");
+    button.setAttribute("title", "Copied!");
+    let tooltip;
+    if (window.bootstrap) {
+      button.setAttribute("data-bs-toggle", "tooltip");
+      button.setAttribute("data-bs-placement", "left");
+      button.setAttribute("data-bs-title", "Copied!");
+      tooltip = new bootstrap.Tooltip(button, 
+        { trigger: "manual", 
+          customClass: "code-copy-button-tooltip",
+          offset: [0, -8]});
+      tooltip.show();    
+    }
+    setTimeout(function() {
+      if (tooltip) {
+        tooltip.hide();
+        button.removeAttribute("data-bs-title");
+        button.removeAttribute("data-bs-toggle");
+        button.removeAttribute("data-bs-placement");
+      }
+      button.setAttribute("title", currentTitle);
+      button.classList.remove('code-copy-button-checked');
+    }, 1000);
+    // clear code selection
+    e.clearSelection();
+  }
+  const getTextToCopy = function(trigger) {
+      const codeEl = trigger.previousElementSibling.cloneNode(true);
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+  }
+  const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+    text: getTextToCopy
+  });
+  clipboard.on('success', onCopySuccess);
+  if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+    const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+      text: getTextToCopy,
+      container: window.document.getElementById('quarto-embedded-source-code-modal')
+    });
+    clipboardModal.on('success', onCopySuccess);
+  }
+    var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+    var mailtoRegex = new RegExp(/^mailto:/);
+      var filterRegex = new RegExp("https:\/\/project-delphi\.github\.io\/ml-blog\/");
+    var isInternal = (href) => {
+        return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+    }
+    // Inspect non-navigation links and adorn them if external
+ 	var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+    for (var i=0; i<links.length; i++) {
+      const link = links[i];
+      if (!isInternal(link.href)) {
+        // undo the damage that might have been done by quarto-nav.js in the case of
+        // links that we want to consider external
+        if (link.dataset.originalHref !== undefined) {
+          link.href = link.dataset.originalHref;
+        }
+          // target, if specified
+          link.setAttribute("target", "_blank");
+          if (link.getAttribute("rel") === null) {
+            link.setAttribute("rel", "noopener");
+          }
+      }
+    }
+  function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+    const config = {
+      allowHTML: true,
+      maxWidth: 500,
+      delay: 100,
+      arrow: false,
+      appendTo: function(el) {
+          return el.parentElement;
+      },
+      interactive: true,
+      interactiveBorder: 10,
+      theme: 'quarto',
+      placement: 'bottom-start',
+    };
+    if (contentFn) {
+      config.content = contentFn;
+    }
+    if (onTriggerFn) {
+      config.onTrigger = onTriggerFn;
+    }
+    if (onUntriggerFn) {
+      config.onUntrigger = onUntriggerFn;
+    }
+    window.tippy(el, config); 
+  }
+  const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+  for (var i=0; i<noterefs.length; i++) {
+    const ref = noterefs[i];
+    tippyHover(ref, function() {
+      // use id or data attribute instead here
+      let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+      try { href = new URL(href).hash; } catch {}
+      const id = href.replace(/^#\/?/, "");
+      const note = window.document.getElementById(id);
+      if (note) {
+        return note.innerHTML;
+      } else {
+        return "";
+      }
+    });
+  }
+  const xrefs = window.document.querySelectorAll('a.quarto-xref');
+  const processXRef = (id, note) => {
+    // Strip column container classes
+    const stripColumnClz = (el) => {
+      el.classList.remove("page-full", "page-columns");
+      if (el.children) {
+        for (const child of el.children) {
+          stripColumnClz(child);
+        }
+      }
+    }
+    stripColumnClz(note)
+    if (id === null || id.startsWith('sec-')) {
+      // Special case sections, only their first couple elements
+      const container = document.createElement("div");
+      if (note.children && note.children.length > 2) {
+        container.appendChild(note.children[0].cloneNode(true));
+        for (let i = 1; i < note.children.length; i++) {
+          const child = note.children[i];
+          if (child.tagName === "P" && child.innerText === "") {
+            continue;
+          } else {
+            container.appendChild(child.cloneNode(true));
+            break;
+          }
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(container);
+        }
+        return container.innerHTML
+      } else {
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        return note.innerHTML;
+      }
+    } else {
+      // Remove any anchor links if they are present
+      const anchorLink = note.querySelector('a.anchorjs-link');
+      if (anchorLink) {
+        anchorLink.remove();
+      }
+      if (window.Quarto?.typesetMath) {
+        window.Quarto.typesetMath(note);
+      }
+      if (note.classList.contains("callout")) {
+        return note.outerHTML;
+      } else {
+        return note.innerHTML;
+      }
+    }
+  }
+  for (var i=0; i<xrefs.length; i++) {
+    const xref = xrefs[i];
+    tippyHover(xref, undefined, function(instance) {
+      instance.disable();
+      let url = xref.getAttribute('href');
+      let hash = undefined; 
+      if (url.startsWith('#')) {
+        hash = url;
+      } else {
+        try { hash = new URL(url).hash; } catch {}
+      }
+      if (hash) {
+        const id = hash.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note !== null) {
+          try {
+            const html = processXRef(id, note.cloneNode(true));
+            instance.setContent(html);
+          } finally {
+            instance.enable();
+            instance.show();
+          }
+        } else {
+          // See if we can fetch this
+          fetch(url.split('#')[0])
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.getElementById(id);
+            if (note !== null) {
+              const html = processXRef(id, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      } else {
+        // See if we can fetch a full url (with no hash to target)
+        // This is a special case and we should probably do some content thinning / targeting
+        fetch(url)
+        .then(res => res.text())
+        .then(html => {
+          const parser = new DOMParser();
+          const htmlDoc = parser.parseFromString(html, "text/html");
+          const note = htmlDoc.querySelector('main.content');
+          if (note !== null) {
+            // This should only happen for chapter cross references
+            // (since there is no id in the URL)
+            // remove the first header
+            if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+              note.children[0].remove();
+            }
+            const html = processXRef(null, note);
+            instance.setContent(html);
+          } 
+        }).finally(() => {
+          instance.enable();
+          instance.show();
+        });
+      }
+    }, function(instance) {
+    });
+  }
+      let selectedAnnoteEl;
+      const selectorForAnnotation = ( cell, annotation) => {
+        let cellAttr = 'data-code-cell="' + cell + '"';
+        let lineAttr = 'data-code-annotation="' +  annotation + '"';
+        const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+        return selector;
+      }
+      const selectCodeLines = (annoteEl) => {
+        const doc = window.document;
+        const targetCell = annoteEl.getAttribute("data-target-cell");
+        const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+        const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+        const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+        const lineIds = lines.map((line) => {
+          return targetCell + "-" + line;
+        })
+        let top = null;
+        let height = null;
+        let parent = null;
+        if (lineIds.length > 0) {
+            //compute the position of the single el (top and bottom and make a div)
+            const el = window.document.getElementById(lineIds[0]);
+            top = el.offsetTop;
+            height = el.offsetHeight;
+            parent = el.parentElement.parentElement;
+          if (lineIds.length > 1) {
+            const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+            const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+            height = bottom - top;
+          }
+          if (top !== null && height !== null && parent !== null) {
+            // cook up a div (if necessary) and position it 
+            let div = window.document.getElementById("code-annotation-line-highlight");
+            if (div === null) {
+              div = window.document.createElement("div");
+              div.setAttribute("id", "code-annotation-line-highlight");
+              div.style.position = 'absolute';
+              parent.appendChild(div);
+            }
+            div.style.top = top - 2 + "px";
+            div.style.height = height + 4 + "px";
+            div.style.left = 0;
+            let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+            if (gutterDiv === null) {
+              gutterDiv = window.document.createElement("div");
+              gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+              gutterDiv.style.position = 'absolute';
+              const codeCell = window.document.getElementById(targetCell);
+              const gutter = codeCell.querySelector('.code-annotation-gutter');
+              gutter.appendChild(gutterDiv);
+            }
+            gutterDiv.style.top = top - 2 + "px";
+            gutterDiv.style.height = height + 4 + "px";
+          }
+          selectedAnnoteEl = annoteEl;
+        }
+      };
+      const unselectCodeLines = () => {
+        const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+        elementsIds.forEach((elId) => {
+          const div = window.document.getElementById(elId);
+          if (div) {
+            div.remove();
+          }
+        });
+        selectedAnnoteEl = undefined;
+      };
+        // Handle positioning of the toggle
+    window.addEventListener(
+      "resize",
+      throttle(() => {
+        elRect = undefined;
+        if (selectedAnnoteEl) {
+          selectCodeLines(selectedAnnoteEl);
+        }
+      }, 10)
+    );
+    function throttle(fn, ms) {
+    let throttle = false;
+    let timer;
+      return (...args) => {
+        if(!throttle) { // first call gets through
+            fn.apply(this, args);
+            throttle = true;
+        } else { // all the others get throttled
+            if(timer) clearTimeout(timer); // cancel #2
+            timer = setTimeout(() => {
+              fn.apply(this, args);
+              timer = throttle = false;
+            }, ms);
+        }
+      };
+    }
+      // Attach click handler to the DT
+      const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+      for (const annoteDlNode of annoteDls) {
+        annoteDlNode.addEventListener('click', (event) => {
+          const clickedEl = event.target;
+          if (clickedEl !== selectedAnnoteEl) {
+            unselectCodeLines();
+            const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+            if (activeEl) {
+              activeEl.classList.remove('code-annotation-active');
+            }
+            selectCodeLines(clickedEl);
+            clickedEl.classList.add('code-annotation-active');
+          } else {
+            // Unselect the line
+            unselectCodeLines();
+            clickedEl.classList.remove('code-annotation-active');
+          }
+        });
+      }
+  const findCites = (el) => {
+    const parentEl = el.parentElement;
+    if (parentEl) {
+      const cites = parentEl.dataset.cites;
+      if (cites) {
+        return {
+          el,
+          cites: cites.split(' ')
+        };
+      } else {
+        return findCites(el.parentElement)
+      }
+    } else {
+      return undefined;
+    }
+  };
+  var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+  for (var i=0; i<bibliorefs.length; i++) {
+    const ref = bibliorefs[i];
+    const citeInfo = findCites(ref);
+    if (citeInfo) {
+      tippyHover(citeInfo.el, function() {
+        var popup = window.document.createElement('div');
+        citeInfo.cites.forEach(function(cite) {
+          var citeDiv = window.document.createElement('div');
+          citeDiv.classList.add('hanging-indent');
+          citeDiv.classList.add('csl-entry');
+          var biblioDiv = window.document.getElementById('ref-' + cite);
+          if (biblioDiv) {
+            citeDiv.innerHTML = biblioDiv.innerHTML;
+          }
+          popup.appendChild(citeDiv);
+        });
+        return popup.innerHTML;
+      });
+    }
+  }
+});
+</script>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+<p>Synthetic Musings, by Ravi Kalia</p>
+</div>   
+    <div class="nav-footer-center">
+      &nbsp;
+    <div class="toc-actions d-sm-block d-md-none"><ul><li><a href="https://github.com/project-delphi/ml-blog/edit/main/posts/tabular-model-train-then-freeze/index.qmd" class="toc-action"><i class="bi bi-github"></i>Edit this page</a></li></ul></div></div>
+    <div class="nav-footer-right">
+<p>Built with <a href="https://quarto.org/">Quarto</a></p>
+</div>
+  </div>
+</footer>
+
+
+
+
+<script src="../../site_libs/quarto-html/zenscroll-min.js"></script>
+</body></html>

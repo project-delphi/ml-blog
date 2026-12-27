@@ -1,0 +1,170 @@
+---
+title: "The Market Rose. Why Did the Call Fall?"
+subtitle: "On a real Thursday, a fund went up and the right to buy it went down. Before any model makes a forecast, we have to say what the forecast is about."
+description: "Part 1 of a series on tabular foundation models. Take the price of a real option apart, count how often it moves against the fund it belongs to, and choose the one question that the next eleven parts will answer."
+author: "Ravi Kalia"
+date: "2026-12-26"
+order: 1
+series-dir: ../../series/tabular-model
+categories: [Foundation Models, Tabular Data, Finance]
+image: "./cover.png"
+tags: [tabular-foundation-models, options, spy, intrinsic-value, conditional-probability]
+resources:
+  - widgets.js
+format:
+  html:
+    toc: true
+    css: ../../series/tabular-model/reads.css
+---
+
+![The Market Rose. Why Did the Call Fall?](./cover.png)
+
+{{< series-nav top >}}
+
+**If you knew today that the market goes up tomorrow, would you know that an option on it goes up too?** This series is about **tabular foundation models**: networks that have practised on millions of tables, and can answer a question about a new one at once, without being trained on it. We will ask them about a market. But a perfect answer to the wrong question is worth nothing, so the question comes first.
+
+Here is why that needs care. On Thursday 11 December 2025, SPY closed at $689.17, up $1.60 from the day before. SPY is a fund you can buy like a share, and its price follows the S&P 500, an index of 500 large American companies. On the same Thursday, one particular right to *buy* a share of SPY closed at $89.44. That was **down** 99 cents.
+
+The thing went up. The right to buy the thing went down. Nobody had made a mistake.
+
+## A call is a right with a price tag and a deadline
+
+Such a right is called a **call option**, or a call. To know which one we mean, we need three facts, and they are all in its code name, `SPY251219C00600000`:
+
+- **What it lets you buy:** a share of `SPY`.
+- **The deadline:** `251219`, which is 19 December 2025. This is the **expiry**.
+- **The price you would pay for the share:** `00600000`, which is $600.000. This is the **strike**. (The `C` is for call.)
+
+So on that Wednesday, with SPY at $687.57, the holder could buy a share for $600 and sell it at once for $687.57. Using the call would bring in $87.57. If SPY were under $600, the holder would simply not use it, so the least it can bring in is nothing. For a share price $S$ and a strike $K$, using the call now pays
+
+$$
+\max(S - K,\; 0).
+$$
+
+This is called the **intrinsic value**. But the call closed at $90.43, which is $2.86 more. That extra pays for the nine days that were left, in which SPY could still go higher.
+
+One more fact, because it changes the size of everything: options are sold in contracts for 100 shares. A price of $90.43 is per share, so a contract cost about $9,043.
+
+## Take the price apart and see which piece fell
+
+Now guess what the call did, before you look. We show both closes of SPY and cover the call.
+
+```{=html}
+<div id="widget-call"></div>
+<noscript><p>With JavaScript off: from Wednesday 10 to Thursday 11 December, using the call would pay $1.60 more, the rest of its price fell by $2.59, and the call fell by $0.99. From Friday 12 to Monday 15 December, SPY fell by $1.03 and the call rose by $0.13.</p></noscript>
+```
+
+On Thursday the first piece did what you would expect: SPY rose by $1.60, so using the call would pay $1.60 more. But the *rest* of the price fell from $2.86 to 27 cents. That is −$2.59, and +$1.60 − $2.59 = −$0.99.
+
+The same sum in Python, for all three pairs of days:
+
+```python
+strike = 600
+closes = {  # date: (SPY, the call), in dollars
+    "10 Dec": (687.57, 90.43),
+    "11 Dec": (689.17, 89.44),
+    "12 Dec": (681.76, 80.81),
+    "15 Dec": (680.73, 80.94),
+}
+
+
+def split(spy: float, call: float) -> tuple[float, float]:
+    """What using the call would pay now, and the rest of its price."""
+    now = max(spy - strike, 0)
+    return now, call - now
+
+
+days = list(closes)
+for a, b in zip(days, days[1:]):
+    (now_a, rest_a), (now_b, rest_b) = split(*closes[a]), split(*closes[b])
+    now, rest = now_b - now_a, rest_b - rest_a
+    print(f"{a} to {b}: used now {now:+.2f}, the rest {rest:+.2f}, call {now + rest:+.2f}")
+```
+
+```{.default}
+10 Dec to 11 Dec: used now +1.60, the rest -2.59, call -0.99
+11 Dec to 12 Dec: used now -7.41, the rest -1.22, call -8.63
+12 Dec to 15 Dec: used now -1.03, the rest +1.16, call +0.13
+```
+
+It adds up to the cent. But an exact sum is not an explanation. It says *where* the change sits, not *what caused* it. Time had passed, and time left is part of what the extra pays for. People may have expected smaller moves. And the two prices may not belong to the same moment.
+
+That last one is easy to miss. Look at Friday 12 December: using the call would have paid $81.76, and the call closed at $80.81, which is *less*. If both prices had been there at the same time, anyone could have bought the call, used it at once and kept 95 cents. The likelier story is that they were not. The close of an option is its last trade of the day, which can come hours before SPY's own last trade. On Wednesday the 10th, only 69 of these contracts changed hands all day. The same oddity turns up on 6 of the 116 days we have.
+
+So we will not say that "time" cost the holder $2.59. The numbers do not tell us that.
+
+## How often? That depends on out of which days
+
+Was Thursday a freak? We can count. There are 116 closes for this call from 9 July to its last day, 19 December 2025, and so 115 changes from one close to the next.
+
+```{=html}
+<div id="widget-signs"></div>
+<noscript><p>With JavaScript off: SPY fell and the call fell on 41 days, SPY fell and the call rose on 8, SPY rose and the call fell on 8, and both rose on 58. So 8 of 115 days in all, 8 of the 66 days when SPY rose, and 8 of the 49 days when the call fell.</p></noscript>
+```
+
+Mostly the two move together: 41 days both down and 58 days both up, which is 99 out of 115. On 8 days SPY rose and the call fell. Now switch between the three buttons. The eight days stay the same, and their share changes from 7.0% to 12.1% to 16.3%, because we divide by different days:
+
+| Question | Out of | Share |
+|:------------------------------------------------------|-------------------:|------:|
+| How often do we get this odd kind of day? | all 115 days | 7.0% |
+| SPY rose. How likely is it that the call fell? | 66 days with SPY up | 12.1% |
+| The call fell. How likely is it that SPY had risen? | 49 days with the call down | 16.3% |
+
+: Eight days, three questions. The words after "how likely" choose the row, and the words before it choose what to divide by. {#tbl-three .striped}
+
+Our opening question is the second row. If you had known for certain that SPY would go up, and had said "then the call goes up too", you would have been wrong on 8 of those 66 days. That share belongs to this one contract, in the last months of its life. Another strike or another deadline would have its own.
+
+This is a **conditional probability**, a share among the days that meet a condition, and every forecast in this series is one. The condition will be "a table that looks like this one".
+
+## So which question do we ask a model?
+
+"Will the market go up?", "will it move a lot?" and "will I make money?" sound like versions of one question. They need different facts to settle them, and on that Thursday they had different answers.
+
+| Question | What settles it | On 11 December |
+|:--------------------------------------------|:-------------------------------------------|:--------------------|
+| Does SPY close higher? | SPY's next close | yes, up 0.23% |
+| Does the S&P 500 close at least 1% away, up or down? | the index's next close | no, up 0.21% |
+| Would buying this call and selling it a day later make money? | the prices somebody would really have traded at, and the costs | we cannot know |
+
+: Three questions about one night. We ask the second. {#tbl-questions .striped}
+
+The third row is the one people care about, and closing prices cannot settle it. The last trade of the day is not an offer that is still open. {{< series-link 12 >}} comes back to it with everything we will have learned.
+
+We take the middle one, and we ask it every evening from 2017 to 2025:
+
+> **On the next trading day, will the S&P 500 close at least 1% away from today, up or down?**
+
+It is a fair question. The answer is a plain 1 or 0. It uses the index itself, with no thinly traded contract in between. And it is hard: a big move is the sort of thing everybody would like to see coming. A model should reply with a chance, such as 13%, and we can check later how good its chances were.
+
+## Try the other odd day
+
+The first widget has one more day on which the two parted company: Friday 12 to Monday 15 December. SPY fell by $1.03.
+
+::: {.callout-tip collapse="true" title="The call rose by 13 cents. Where does the change sit, and what should we make of it?"}
+Using the call would have paid $1.03 less, so the rest of the price must have gone *up* by $1.16, from −$0.95 to +$0.21.
+
+The tempting answer is that people became more hopeful about SPY over the weekend. But look at where the rest started: at *minus* 95 cents, which makes no sense for two prices of the same moment. A good part of the jump may be Friday's old last trade being replaced by a fresh one. When a strange number is followed by a strange change, check the first number before you explain the second.
+:::
+
+## A forecast is only as clear as its question
+
+If you knew that the market goes up tomorrow, would you know that the call goes up too? No. On 8 of 66 days it did not. The option has a strike, a deadline and a price for waiting, and its last trade has a time of day. Knowing where SPY goes leaves all of those open.
+
+So we have picked a question that one number can settle: a move of 1% or more, in the index, by the next close. The next step is to write the past down as a table from which a model could learn the answer. That sounds like a chore. It is also the place where most careless models cheat. {{< series-link 2 >}} shows how.
+
+SPY. Rose. Calls. Fell. Name. Questions. Before. Trusting. Answers.
+
+## References
+
+- ChartExchange, daily closes of [SPY](https://chartexchange.com/symbol/nyse-spy/historical/) and of [SPY251219C00600000](https://chartexchange.com/symbol/opra-spy20251219c600/historical/), 9 July to 19 December 2025, not adjusted for dividends. The page quotes four closes and shows the 115 changes without their dates.
+- Options Industry Council, [Options basics](https://www.optionseducation.org/optionsoverview/options-basics): strikes, expiries and contracts of 100 shares.
+- Federal Reserve Bank of St. Louis, FRED: [S&P 500](https://fred.stlouisfed.org/series/SP500), daily closes.
+
+{{< series-nav bottom >}}
+
+```{=html}
+<script src="../../series/tabular-model/widgets/model.js"></script>
+<script src="../../series/tabular-model/widgets/draw.js"></script>
+<script src="../../series/tabular-model/widgets/data-call.js"></script>
+<script src="widgets.js"></script>
+```

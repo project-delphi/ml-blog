@@ -1,0 +1,176 @@
+---
+title: "What Six Examples Can Teach"
+subtitle: "One big move in two days and three in six are the same share, but not the same evidence. Weigh every possible rate by how well it explains the days, and a forecast falls out."
+description: "Part 3 of a series on tabular foundation models. Turn a handful of real market days into a forecast with Bayes' rule: two candidate rates first, then nine, then all of them, and a formula with four numbers."
+author: "Ravi Kalia"
+date: "2026-12-26"
+order: 3
+series-dir: ../../series/tabular-model
+categories: [Foundation Models, Tabular Data, Bayesian]
+image: "./cover.png"
+tags: [tabular-foundation-models, bayes-rule, posterior-predictive, beta-distribution, prior]
+resources:
+  - widgets.js
+format:
+  html:
+    toc: true
+    css: ../../series/tabular-model/reads.css
+---
+
+![What Six Examples Can Teach](./cover.png)
+
+{{< series-nav top >}}
+
+**We have seen three big moves in six days. What chance should we give the seventh?** This is the smallest version of the job that a tabular foundation model does: a few examples with answers, one without, and a forecast to make.
+
+{{< series-link 2 >}} left us on the evening of 26 February 2020 with six answers: 0, 0, 1, 1, 1, 0. A 1 is a day followed by a move of 1% or more. Half of them are 1s, so 50% looks like the natural thing to say.
+
+But suppose we had only the last two answers, 1 and 0. That is also half. Would you bet as much on 50% after two days as after six? And if we had looked back over 64 days, we would have found 8 big moves, or 12.5%. The share on its own hides how much we know. So we will leave the features aside for now, use only the answers, and ask what they can teach.
+
+## Start with two suspects
+
+Pretend that there are only two kinds of market. In a **calm** one, a big move comes on 1 day in 4. In a **wild** one, on 3 days in 4. We do not know which one we are in, so we give both an even chance.
+
+Then we see one day, and it has a big move. How should our belief change? Imagine 8 markets, 4 of each kind, and let one day go by in every one of them.
+
+| Kind of market | Markets | Have a big move that day | Share of those |
+|:--------|------:|------:|------:|
+| calm, rate ¼ | 4 | 1 | 25% |
+| wild, rate ¾ | 4 | 3 | 75% |
+| both | 8 | 4 | 100% |
+
+: One day in eight imaginary markets. Only the four with a big move look like ours. {#tbl-eight .striped}
+
+We are in one of the four markets that had a big move, and three of those four are wild. So we are now 75% sure of the wild one.
+
+What about tomorrow? It is tempting to say 75%. But even in a wild market a big move comes only 3 times in 4, and there is still a 25% chance that we are in a calm one. We weigh the two rates by how much we believe in them:
+
+$$
+0.25 \times \tfrac14 + 0.75 \times \tfrac34 = 0.625 .
+$$
+
+So the forecast is 62.5%. **Being 75% sure of a cause is not the same as a 75% chance of its effect.** The two numbers get mixed up all the time, and we will meet both again in the next two parts.
+
+These steps have names. The belief we start with is the **prior**. The belief after the evidence is the **posterior**. The way from one to the other is **Bayes' rule**: multiply each belief by the chance of what we saw, then divide by the total so that the beliefs add up to 1. The forecast is the average of the rates, weighed by the posterior.
+
+## Let in more suspects
+
+Nobody believes that a market has only two possible rates. The widget starts with those two. Add a big move to see 62.5%, then a quiet day to see the beliefs go back to even. After that, allow nine rates, and then every rate there is.
+
+```{=html}
+<div id="widget-rates"></div>
+<noscript><p>With JavaScript off, for "every rate" with no opinion at the start: 1 big move in 2 days gives a forecast of 50.0%, 3 in 6 gives 50.0%, and 8 in 64 gives 13.6%. The middle 90% of the belief runs from 14% to 86%, from 23% to 77%, and from 7% to 21%.</p></noscript>
+```
+
+Some things to look for:
+
+1. **Allow two rates and press *the last 64 days*.** The belief goes all the way to ¼, although only one day in eight had a big move. A rate that we left out at the start can never win, however much evidence arrives. The forecast is stuck at 25%.
+2. **Allow every rate, and switch between the last 2 days and the last 6.** The forecast is 50% both times. But the hill of belief gets narrower. After two days, 90% of it lies between 14% and 86%, which says very little. After six it lies between 23% and 77%.
+3. **Then the last 64 days.** The hill moves to the left and becomes steep. The forecast is 13.6%.
+
+| Days we look back | Big moves | Share | Forecast | 90% of the belief lies in |
+|-------:|-------:|-------:|-------:|----------------:|
+| 2 | 1 | 50% | 50.0% | 14% to 86% |
+| 6 | 3 | 50% | 50.0% | 23% to 77% |
+| 64 | 8 | 12.5% | 13.6% | 7% to 21% |
+
+: The evening of 26 February 2020, looking back over 2, 6 and 64 days. The first two rows agree on the forecast and differ in how sure they are. {#tbl-look .striped}
+
+The last column is about the *rate*, a thing we can never see. Tomorrow is only ever a 1 or a 0. So "between 7% and 21%" does not mean that the index will do something between 7 and 21 of anything. It means that we would not be surprised by a market whose true rate is 10%, or 18%.
+
+## Every rate at once gives a very short formula
+
+With nine rates we add up nine products. With 99 rates we add up 99. Here is the sum in Python for the 64 days, with finer and finer lists of rates.
+
+```python
+def forecast(rates: list[float], big: int, quiet: int) -> float:
+    """The average rate, each weighed by how well it explains the days."""
+    weights = [r**big * (1 - r) ** quiet for r in rates]
+    return sum(w * r for w, r in zip(weights, rates)) / sum(weights)
+
+
+for n in (9, 99, 999):
+    rates = [i / (n + 1) for i in range(1, n + 1)]
+    print(f"{n:4} rates: {forecast(rates, big=8, quiet=56):.5f}")
+print(f" (8 + 1) / (64 + 2) = {9 / 66:.5f}")
+```
+
+```{.default}
+   9 rates: 0.12656
+  99 rates: 0.13636
+ 999 rates: 0.13636
+ (8 + 1) / (64 + 2) = 0.13636
+```
+
+The sum settles on a number, and that number is $(8 + 1)/(64 + 2)$. This works for any count. After $k$ big moves in $n$ days, if every rate was equally likely at the start, the forecast is
+
+$$
+\frac{k + 1}{n + 2} .
+$$
+
+It reads like a trick for beginners: add one imaginary big move and one imaginary quiet day to what you saw, and take the share. With 1 in 2 it gives 2/4, and with 3 in 6 it gives 4/8.
+
+::: {.callout-note collapse="true" title="Where the +1 and the +2 come from"}
+As the list of rates gets finer, the sums become integrals. The forecast is
+
+$$
+\frac{\int_0^1 r \cdot r^k (1-r)^{n-k}\, dr}{\int_0^1 r^k (1-r)^{n-k}\, dr} .
+$$
+
+Both have the same form, and there is a known result for it: $\int_0^1 r^a (1-r)^b\, dr = \dfrac{a!\, b!}{(a+b+1)!}$. Put $a = k+1$ on top, $a = k$ underneath, and $b = n - k$ in both. Nearly everything cancels, and what is left is $\dfrac{k+1}{n+2}$.
+
+For our six days, $k = 3$ and $n = 6$: the top is $\dfrac{4!\,3!}{8!}$, the bottom is $\dfrac{3!\,3!}{7!}$, and the ratio is $\dfrac{4}{8}$.
+:::
+
+We need not start with no opinion. From 2017 to 2021, 22% of the days were followed by a big move. If we want to start from there, we can imagine $a = 2$ big moves and $b = 7$ quiet days, since 2/9 is 22%. In general the forecast is
+
+$$
+\frac{k + a}{n + a + b} .
+$$
+
+Set the two sliders to 2 and 7 and go back to the last 6 days. The forecast drops from 50% to 5/15, or 33.3%. With the last 64 days it hardly moves, from 13.6% to 13.7%. **What you believed before matters when the evidence is thin, and fades when it is not.** Statisticians call this family of beliefs the **Beta distribution**, and write the starting point as Beta(2, 7).
+
+## The count throws away what makes tonight special
+
+So which is it for the evening of 26 February: 50%, 33%, or 13.7%? All of them follow the rules. They differ in how far back they look and in what they believed at the start, and nothing in the count tells us which to prefer.
+
+That is because the formula rests on two assumptions, and in a market both are shaky.
+
+- **The rate stays the same.** But the 8 big moves are not spread evenly over the 64 days. Three of them came in the last four. Something had changed.
+- **Only the count matters.** Shuffle the 64 days, and $k$ and $n$ stay the same. But we know more about each day than its answer. On four of the last six evenings the VIX was under 18. Tonight it is 27.56.
+
+The next day the index fell by 4.4%. That does not prove that 50% was a better forecast than 13.7%. One day cannot prove that, and {{< series-link 11 >}} looks at a thousand of them. But it does show the kind of information that a count cannot use.
+
+## Try it with a different start
+
+You have seen 10 days with 1 big move. You start from Beta(3, 7): three imaginary big moves and seven imaginary quiet days.
+
+::: {.callout-tip collapse="true" title="What is the forecast, and how much of it comes from the real days?"}
+$(1 + 3)/(10 + 3 + 7) = 4/20 = 20\%$.
+
+There are 10 real days and 10 imaginary ones, so both count for half. The real share is 10% and the imaginary one 30%, and the forecast lies in the middle.
+
+The tempting answer is 10%, the share we saw. It would be right if we had no reason to believe anything before the ten days. Someone who starts at 30% and sees ten days should move, but should not forget where they came from.
+:::
+
+## Evidence moves belief, and belief makes the forecast
+
+What chance should we give the seventh day? If all we have is the six answers and no opinion at the start: 50%, held loosely. The recipe behind it matters more than the number. List what might be true. Weigh each possibility by how well it explains what you saw. Average what they say about tomorrow.
+
+For one unknown rate this ends in a formula that fits on a stamp. But a table has features, and "what might be true" is then every rule that could connect them with the answer. Nobody can list those, let alone sum over them. So a new idea is needed: instead of doing the sum, train something to *behave as if* it had done it. {{< series-link 4 >}} tries that on the two suspects we started with, where we can check the result.
+
+Count. Days. Weigh. Rates. Small. Samples. Leave. Room. For. Doubt.
+
+## References
+
+- Pierre-Simon Laplace, *Essai philosophique sur les probabilités*, 1814: the rule $(k+1)/(n+2)$, now called the rule of succession.
+- Andrew Gelman and others, [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, 2013, chapter 2: one unknown rate, the Beta distribution and the forecast.
+- Federal Reserve Bank of St. Louis, FRED: [S&P 500](https://fred.stlouisfed.org/series/SP500), daily closes. The 64 days are the rows whose answers were known on 26 February 2020.
+
+{{< series-nav bottom >}}
+
+```{=html}
+<script src="../../series/tabular-model/widgets/model.js"></script>
+<script src="../../series/tabular-model/widgets/draw.js"></script>
+<script src="widgets.js"></script>
+```

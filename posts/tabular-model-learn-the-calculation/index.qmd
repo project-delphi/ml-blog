@@ -1,0 +1,186 @@
+---
+title: "Two Knobs Learn Bayes' Rule"
+subtitle: "Score a forecast on answers it has not seen, twenty thousand times, and it ends up where Bayes' rule would have put it. Nobody has to show it the rule."
+description: "Part 4 of a series on tabular foundation models. Put a price on being wrong, play a guessing game with two adjustable numbers, and meet the training objective of a prior-data fitted network."
+author: "Ravi Kalia"
+date: "2026-12-26"
+order: 4
+series-dir: ../../series/tabular-model
+categories: [Foundation Models, Tabular Data, Bayesian]
+image: "./cover.png"
+tags: [tabular-foundation-models, prior-data-fitted-network, log-loss, gradient-descent, amortised-inference]
+resources:
+  - widgets.js
+format:
+  html:
+    toc: true
+    css: ../../series/tabular-model/reads.css
+---
+
+![Two Knobs Learn Bayes' Rule](./cover.png)
+
+{{< series-nav top >}}
+
+**Can a machine learn the calculation of Part 3 if nobody shows it the formula?** It can. This is the trick on which tabular foundation models are built, and a machine with only two adjustable numbers is enough to see it work.
+
+In {{< series-link 3 >}} we worked out a forecast by listing what might be true and weighing it. With two kinds of market, calm and wild, that took three lines. After a day with a big move the answer was 62.5%, and after a quiet day it is 37.5%.
+
+With a real table the list of what might be true has no end, and the sum cannot be done. So we try something else. We let a machine guess, tell it how wrong it was, and let it adjust. The question is where it ends up. In our little world we know where it *should* end up, so we can check.
+
+## Being wrong needs a price
+
+A forecast is a chance, and the answer is only ever 1 or 0. So how wrong is "20%" when the big move comes? We need a rule that turns a forecast $q$ and an answer $y$ into a number, the **loss**, where lower is better. The usual one is the **log loss**: take the chance you gave to the thing that happened, and take minus its logarithm.
+
+$$
+\text{loss} = \begin{cases} -\ln q & \text{if } y = 1 \\ -\ln(1 - q) & \text{if } y = 0 \end{cases}
+$$
+
+Say 20%, and the big move comes: you gave it 0.2, and the loss is $-\ln 0.2 = 1.609$. If it does not come, you gave that 0.8, and the loss is 0.223. Say 100% and be wrong, and there is no limit to the loss.
+
+On one day, luck decides. But suppose that on days like these a big move comes with a true rate $p$. Then we can average, and see which forecast is cheapest in the long run. Make your guess first.
+
+```{=html}
+<div id="widget-score"></div>
+<noscript><p>With JavaScript off: with a true rate of 62.5%, a forecast of 20% has an average loss of 1.090, a forecast of 50% has 0.693, and a forecast of 62.5% has 0.662, the lowest there is.</p></noscript>
+```
+
+The lowest point of the purple curve is always at the dashed line. **The best thing to say is the true rate.** It does not pay to play safe at 50%, and it does not pay to exaggerate. (You can prove it in one line: the slope of $-p \ln q - (1-p)\ln(1-q)$ is zero only where $q = p$.) Many other prices do not have this property. If the price were simply the distance between $q$ and $y$, the cheapest forecast at 62.5% would be a flat 100%.
+
+## The slope says which way to turn
+
+A machine that wants to lower its loss has to know which way to move. It helps to let it move a number that can be anything, and to squeeze that number into a chance afterwards. We call the free number $z$, and squeeze it with the **sigmoid**:
+
+$$
+q = \frac{1}{1 + e^{-z}} .
+$$
+
+At $z = 0$ the forecast is 50%. A large $z$ takes it towards 100%, and a very negative one towards 0%. Now for a small miracle. Push $z$ up a little and ask how fast the loss changes, and nearly everything cancels:
+
+$$
+\text{slope} = q - y .
+$$
+
+Forecast minus answer. If you said 20% and the big move came, the slope is $0.2 - 1 = -0.8$: going up lowers the loss, and there is a long way to go. If you said 98% and it came, the slope is −0.02, and there is hardly anything to change. To learn, take a step against the slope. *Take one step* in the widget does that for the average, where the slope is $q - p$. Press it a few times, and the dot rolls to the bottom.
+
+## Play the game, and leave out the formula
+
+Now the machine. It has two knobs, $z_1$ and $z_0$. After seeing a big move it says $\text{sigmoid}(z_1)$, and after a quiet day $\text{sigmoid}(z_0)$. Both start at 0, so it says 50% whatever it sees. Then we play rounds:
+
+1. Draw a market, calm or wild, by the toss of a coin. Do not tell the machine.
+2. Draw one day from that market and show it.
+3. Draw the next day from the *same* market and hide it.
+4. Let the machine make its forecast.
+5. Uncover the hidden day, and move the knob that was used one step against the slope.
+
+We never tell the machine that there are two kinds of market, or what their rates are, or that 62.5% exists.
+
+```{=html}
+<div id="widget-knobs"></div>
+<noscript><p>With JavaScript off: after 20,000 rounds the first knob says about 62.5% and the second about 37.5%, within one or two points, whatever random markets are drawn.</p></noscript>
+```
+
+Play single rounds until you have seen both knobs move. A single round often pushes a knob the wrong way: a wild market can have a quiet day. Then play 100, then thousands, and the lines settle on the dashed ones. In 200 games with other random markets, the first knob always ended between 60% and 64% after 20,000 rounds, and the second between 36% and 39%.
+
+The game is as short in Python as it is in words:
+
+```python
+import math
+import random
+
+rng = random.Random(4)
+z = {1: 0.0, 0: 0.0}  # the two knobs: after a big move, after a quiet day
+
+
+def forecast(seen: int) -> float:
+    """Squeeze the knob for this kind of day into a chance."""
+    return 1 / (1 + math.exp(-z[seen]))
+
+
+for i in range(20_000):
+    rate = rng.choice([0.25, 0.75])     # draw a market, and tell nobody
+    seen = int(rng.random() < rate)     # one day is shown
+    hidden = int(rng.random() < rate)   # the next is hidden
+    slope = forecast(seen) - hidden     # uncover it: forecast minus answer
+    z[seen] -= 8 / (i + 40) * slope     # turn that one knob, less and less
+
+print(f"after a big move  {forecast(1):.3f}   Bayes' rule 0.625")
+print(f"after a quiet day {forecast(0):.3f}   Bayes' rule 0.375")
+```
+
+```{.default}
+after a big move  0.624   Bayes' rule 0.625
+after a quiet day 0.379   Bayes' rule 0.375
+```
+
+## Why it lands there
+
+It is not magic. Gather all the rounds in which a big move was shown. Knob 1 made every one of those forecasts, and its price is the log loss averaged over them. We saw that the cheapest forecast is the true rate, so knob 1 is pulled to the share of *those* rounds in which the hidden day also had a big move.
+
+What share is that? Part 3 has the numbers. Of 8 markets, 4 of each kind, 4 show a big move: 1 calm and 3 wild. Their next day has a big move in $1 \times \tfrac14 + 3 \times \tfrac34 = 2.5$ cases out of 4. That is 62.5%.
+
+So the game does the sum of Bayes' rule by *playing it out*. Drawing markets at random puts in the prior. Showing one day sorts the rounds by evidence. And the log loss takes the average within each pile. The formula was never needed, only a supply of rounds.
+
+The recipe works for any reader with adjustable numbers and any supply of practice tables, and it has a name: a **prior-data fitted network**, or PFN. Samuel Müller and colleagues introduced it in 2021 and wrote down what it minimises. With $\theta$ for all the adjustable numbers,
+
+$$
+\mathcal L(\theta) \;=\; \mathbb E_{\text{task}}\;\mathbb E_{\text{table from the task}}\Big[-\ln q_\theta\big(\text{hidden answer}\mid \text{the visible table}\big)\Big].
+$$
+
+The $\mathbb E$ means "average over", and each piece is a step of our game:
+
+| In the formula | In our game |
+|:-----------------------------|:----------------------------------------|
+| average over tasks | toss the coin: calm or wild |
+| average over tables from the task | draw the two days from that market |
+| the visible table | the day shown |
+| the hidden answer | the day hidden |
+| $\theta$ | $z_1$ and $z_0$ |
+
+: The training objective of a PFN, line by line. {#tbl-objective .striped}
+
+There is a pleasant side to this. All the work is done in advance. Once the knobs are set, a forecast takes one look, with no list of suspects and no sum. The cost of the reasoning is paid once and then shared by every forecast that comes after. The word for that is **amortised**.
+
+## It learns its practice world, and only that
+
+Switch the widget to *one in ten is wild* and play on. After a big move, the first knob now settles near 37.5% instead of 62.5%. It is the same game with the same rules. The practice world is different, and so is the lesson.
+
+That is the first of three ways in which such a machine can be wrong:
+
+- **The practice world is not like the real one.** The machine has learned a prior that does not fit. More rounds will not help.
+- **The machine is too simple.** Our two knobs cannot react to a second day, because no knob belongs to it.
+- **It has not practised enough.** After ten rounds the knobs are still full of luck.
+
+A network that reads market tables can go wrong in all three ways at once, and one bad forecast does not tell you which it was. That is why the PFN paper started with problems whose exact answer is known. It trained on random smooth curves from a *Gaussian process*, a model where the right forecast can be computed, and compared the two. We will do the same in {{< series-link 7 >}}.
+
+## Try it with the odds changed
+
+Stay in the world where one market in ten is wild. You see one *quiet* day.
+
+::: {.callout-tip collapse="true" title="Where does the second knob settle?"}
+At 26.8%.
+
+Take 40 markets: 36 calm and 4 wild. A quiet day comes in ¾ of the calm ones, which is 27, and in ¼ of the wild ones, which is 1. So 1 in 28 of the markets that look like ours is wild. The forecast is $\tfrac{27}{28} \times \tfrac14 + \tfrac{1}{28} \times \tfrac34 = 0.268$.
+
+The tempting answer is 25%, because after a quiet day the market "must be" calm. It nearly is. The last 1.8 points are the price of not being certain. Check it in the widget.
+:::
+
+## Practice can replace the formula
+
+Can a machine learn the calculation if nobody shows it the formula? Yes, on two conditions. It needs a price that rewards honest chances, and a supply of practice rounds in which the shown and the hidden come from the same source. The rest is repetition.
+
+But two knobs only cover two possible tables. A market table has thousands of possible contents, and there will never be a knob for each. A real reader must share its numbers between all tables. And its supply must hold not two kinds of market but a whole zoo of rules connecting features with answers. Who makes those? {{< series-link 5 >}} builds the machine that does.
+
+Guess. Hide. Score. Nudge. Repeat. Knobs. Find. Bayes. Themselves.
+
+## References
+
+- Samuel Müller, Noah Hollmann, Sebastian Pineda Arango, Josif Grabocka and Frank Hutter, ["Transformers Can Do Bayesian Inference"](https://arxiv.org/abs/2112.10510), ICLR 2022: the prior-data fitted network. Algorithm 1 is our game, and Figure 1 shows the comparison with the exact answer.
+- Tilmann Gneiting and Adrian Raftery, ["Strictly Proper Scoring Rules, Prediction, and Estimation"](https://doi.org/10.1198/016214506000001437), *Journal of the American Statistical Association* 102, 2007: which prices reward an honest forecast.
+
+{{< series-nav bottom >}}
+
+```{=html}
+<script src="../../series/tabular-model/widgets/model.js"></script>
+<script src="../../series/tabular-model/widgets/draw.js"></script>
+<script src="widgets.js"></script>
+```

@@ -1,0 +1,222 @@
+---
+title: "How to Make a Table Nobody Has Seen"
+subtitle: "A small program with a hidden rule makes as many practice tables as we like. A reader that never sees the rule can still learn what the tables give away about it."
+description: "Part 5 of a series on tabular foundation models. Run a structural causal model that makes one practice table, work out the exact answer by counting, make one update to a reader, and find out why a whole table has to share one rule."
+author: "Ravi Kalia"
+date: "2026-12-26"
+order: 5
+series-dir: ../../series/tabular-model
+categories: [Foundation Models, Tabular Data, Causality]
+image: "./cover.png"
+tags: [tabular-foundation-models, structural-causal-model, synthetic-data, pretraining, tabpfn, causilo]
+resources:
+  - widgets.js
+format:
+  html:
+    toc: true
+    css: ../../series/tabular-model/reads.css
+---
+
+![How to Make a Table Nobody Has Seen](./cover.png)
+
+{{< series-nav top >}}
+
+**Where do thousands of practice tables come from, when we have only one market?** They come from a program that we write ourselves. This is how most tabular foundation models are trained, and one small program is enough to show why it works.
+
+The two knobs of {{< series-link 4 >}} learned from 20,000 small tasks, and a real network needs millions. History cannot supply them. The evenings of 2017 to 2021 give 1,174 windows of 65 days, and each is almost a copy of the one before. And in {{< series-link 2 >}} we saw that a table can hide its own question: six answers looked the same under a 0.5% rule and a 1% rule.
+
+So we will make tables. No market data and no units from here on, until we come back to the market at the end.
+
+## A table can come from a machine we cannot open
+
+Picture a sealed machine. Inside is a **state**, which is 0 or 1. On the outside are two things we can see. A **gauge** shows the state, but one time in four it misreads and shows the opposite. A **lamp** is wired to the state in one of two ways: it copies the state, or it shows the opposite. We are not told which.
+
+Each reading of the machine is one row of a table, gauge first and then lamp. The machine takes two lines of Python. The sign `^` means "different": `a ^ b` is 1 when `a` and `b` differ, and 0 when they agree.
+
+```{.python}
+gauge = state ^ misread     # the state, or its opposite after a misreading
+lamp  = state ^ wiring      # the state, or its opposite when the wiring is 1
+```
+
+Two kinds of chance feed it, and the difference between them is the main thing to take from this part.
+
+- **Once per table**, we draw the wiring: 0 or 1, with even odds. It then stays put for every row.
+- **Once per row**, we draw a new state (even odds) and a new misreading (one chance in four).
+
+A program like this is a **structural causal model**, or SCM. It says which value is computed from which, by what rule, and what random numbers go in. Drawn as a graph, it has an arrow from state to gauge and one from state to lamp. There is no arrow between gauge and lamp. They move together only because they share a parent, and that parent is not in the table.
+
+## The reader gets the table and nothing else
+
+Now for the exercise. We take two readings with gauge and lamp showing, and a third with the lamp covered. What is the chance that the third lamp is on?
+
+Our reader is as simple as a reader can be. It forms one **clue**: it counts the examples where gauge and lamp match, takes away those where they do not, and turns the sign over if the third gauge shows 0. Then it multiplies the clue by its one **weight** $w$ and squeezes the result into a probability with the sigmoid from Part 4. A weight of 0 means "no opinion", and the forecast is 50%.
+
+Press the three numbered buttons in order.
+
+```{=html}
+<div id="widget-machine"></div>
+<noscript><p>With JavaScript off: the first table is (0, 0), (1, 1) and the question is a gauge of 1. The clue is 2. With a weight of 0 the forecast is 50%. The hidden lamp is 1, so the loss is ln 2 = 0.693 and the slope is −1. A step of size 0.1 moves the weight to 0.1, and the next forecast is 55.0%.</p></noscript>
+```
+
+The first table gives a clue of 2, a forecast of 50%, a hidden lamp of 1, a loss of 0.693 and a slope of −1. One step of size 0.1 moves the weight from 0 to 0.1. Press *Predict* again and the forecast is 55.0%.
+
+Then try to fool the reader, with that weight of 0.1:
+
+- **Swap the wiring.** Both visible lamps turn over, the clue becomes −2, and the forecast drops to 45.0%. The weight did not move. Only the table did.
+- **Same gauge, other state.** The visible table stays the same to the last digit, and so must the forecast. But the hidden lamp has turned over. The best reader in the world would lose on one of the two.
+
+So a reader cannot be right every time. It can only be right about the *odds*. What are they?
+
+## Count the machines that could have made it
+
+Suppose we see two examples and gauge and lamp match in both. A machine whose lamp copies the state gives a match whenever the gauge does not misread, so three times in four. A machine wired the other way gives a match only when the gauge misreads, one time in four.
+
+Now imagine 32 machines, 16 of each kind, and ask each for two readings.
+
+| Wiring | Machines | Give two matches | Share of those |
+|:------------------------|-------:|-------:|-------:|
+| the lamp copies | 16 | 9 | 90% |
+| the lamp shows the opposite | 16 | 1 | 10% |
+| both | 32 | 10 | 100% |
+
+: How many of 32 machines give two matches, on average: 16 × ¾ × ¾ and 16 × ¼ × ¼. {#tbl-count .striped}
+
+Two matches leave us 90% sure that this lamp copies. The third gauge shows 1. If the lamp copies, it is on with chance ¾, since the gauge may have misread. If not, with chance ¼. Weigh the two:
+
+$$
+0.90 \times 0.75 + 0.10 \times 0.25 = 0.70 .
+$$
+
+This is the calculation from {{< series-link 3 >}}, with two wirings in place of two rates. We are 90% sure of the wiring and only 70% sure of the lamp, because the gauge still misreads one time in four. Tick *Show the exact answer* in the widget to see it beside the reader's forecast.
+
+The reader knows none of this. Nobody told it about states, misreadings or 16 machines, and it is never shown the 70%. It is only ever shown lamps.
+
+## Fifteen thousand machines teach one weight
+
+One table moved the weight by 0.1. Now we do what Part 4 did: draw a new machine, let it make one table, predict, uncover the lamp, move the weight, and go again. The step size shrinks as we go, so that the weight settles.
+
+```python
+import math
+import random
+
+
+def reading(wiring: int, rng: random.Random) -> tuple[int, int]:
+    """One row of the table: the gauge and the lamp."""
+    state = rng.getrandbits(1)
+    misread = rng.random() < 0.25
+    return state ^ misread, state ^ wiring
+
+
+def practise(tables: int, shared: bool) -> float:
+    """Train the weight. `shared` keeps one wiring for all three rows of a table."""
+    rng, w = random.Random(17), 0.0
+    for i in range(tables):
+        wiring = rng.getrandbits(1)
+        rows = [
+            reading(wiring if shared else rng.getrandbits(1), rng) for _ in range(3)
+        ]
+        *examples, (gauge, lamp) = rows
+        clue = sum(1 if g == l else -1 for g, l in examples) * (1 if gauge else -1)
+        q = 1 / (1 + math.exp(-w * clue))
+        w -= 0.15 / (1 + i / 160) * (q - lamp) * clue  # the slope from Part 4
+    return w
+
+
+for shared in (True, False):
+    w = practise(15_000, shared)
+    q = 1 / (1 + math.exp(-2 * w))
+    print(f"one wiring per table: {shared!s:5}  weight {w:6.3f}  two matches: {q:.1%}")
+```
+
+```{.default}
+one wiring per table: True   weight  0.428  two matches: 70.2%
+one wiring per table: False  weight  0.032  two matches: 51.6%
+```
+
+The first line is the good news. After 15,000 tables the reader says 70.2%, and the exact answer is 70%. It learned the odds from lamps alone.
+
+The second line is a test that ought to fail, and does. Here we drew a new wiring for *every row*. The gauges, lamps and labels look as random as before. But now two matches say nothing about the third machine, the exact answer is 50%, and the reader learns to have no opinion.
+
+```{=html}
+<div id="widget-practice"></div>
+<noscript><p>With JavaScript off: with one wiring per table the forecast wanders at first and settles near 70%. With a new wiring on every row it settles near 50%.</p></noscript>
+```
+
+Move the slider and watch the forecast wander before it settles. Then press *Other random machines* a few times. In 200 such runs, the forecast after 15,000 tables ended between 66% and 73% with one wiring per table, and between 47% and 54% with a new one on every row.
+
+So this is what a practice table needs. **Its rows must share something that nobody can see.** That shared thing makes the examples worth reading, and learning how to read it from examples is all that the training does.
+
+## Real recipes are bigger, and the idea is the same
+
+Our program had one hidden number and two rules to choose from. The programs that train real models draw much more at random for each new table: how many hidden nodes there are, which feeds which, what the rules are, which nodes get a column, and which stay unseen.
+
+Here is one step in that direction, a made-up recipe with three hidden nodes. A holds two numbers, B is worked out from A, and C from both. Then the hidden numbers have to become cells of a table. A column can show a number, or it can show a category: the recipe turns B into a chance of blue, and a random draw picks blue or amber.
+
+```{=html}
+<div id="widget-recipe"></div>
+<noscript><p>With JavaScript off: A = (1, 0) gives B = (2, 1) and C = 3. The row reads size 1.0, a chance of blue of 0.7, and answer 1, because C is above 0.</p></noscript>
+```
+
+Three things to try:
+
+1. **Move the random draw from 0.60 to 0.80.** The colour turns to amber. The answer does not move, because no arrow runs from colour to answer.
+2. **Set A to (0, 1), then cut the arrow from A to C.** The size and colour stay as they were, and the answer flips. Same visible features, other recipe, other answer. This is the wiring all over again.
+3. **Ask which numbers never show.** A, B and C have no column. The table is their shadow.
+
+Causilo 1.5, the model we open up in {{< series-link 10 >}}, was trained this way. Its report describes a freshly drawn graph for every table, nodes that hold vectors, some nodes that feed several columns, others that feed none, and columns with missing values. One graph makes all the rows of a table, examples and questions alike. The classifier and the regressor each saw about 82 million such tables. The report does not give the exact recipe, so ours is an illustration, not a copy.
+
+There is another way. TabDPT learns from real tables, by hiding one of their columns and asking for it back. Either way, the training needs many tables whose rows share a rule.
+
+## A table does not say what causes what
+
+It is tempting to think that a model trained on causal programs must see causes. It does not. It sees tables. Here is our first machine again, one whose lamp copies the state.
+
+```{=html}
+<div id="widget-push"></div>
+<noscript><p>With JavaScript off: among rows where the gauge says 1, the lamp is on in 3 of 4. If we push every gauge to 1 by hand, the lamp is on in 4 of 8.</p></noscript>
+```
+
+Keep only the rows where the gauge says 1, and the lamp is on in 75% of them. Push every needle to 1 by hand, and the lamp is on in 50%, as if we had done nothing. The gauge is a good *sign* of the lamp and no *cause* of it. A reader trained on tables gives the first number. Only someone who knows the wiring can give the second. ([A Causal Model Is a Program You Can Edit](../linear-scm-edit-the-program/) works through that difference with real students.)
+
+The market version: a high VIX today is a sign that tomorrow may bring a big move. Nothing in a table says that pushing the VIX up would *make* the market move. A nervous market may well be the hidden state behind both.
+
+The other lesson also carries over. Take the real windows from 2017 to 2021, 64 past days and a question, and answer them under two rules: "big" is 1%, or "big" is 1.5%. In 65 of the 1,174 windows the two rules give the same 64 answers. In four of those the next answer differs, as it did for the row written on 9 August 2017. Two different questions, one table. No reader, however large, can tell them apart.
+
+## Try it with one more match
+
+Use a new table: three examples, and gauge and lamp match in all three. The question's gauge shows **0**. The two wirings start with even odds.
+
+::: {.callout-tip collapse="true" title="What is the exact chance that the lamp is on?"}
+About 27%.
+
+Three matches happen with chance (¾)³ = 27/64 if the lamp copies and (¼)³ = 1/64 if not. So we are 27/28, or 96%, sure that it copies. A gauge of 0 then means the lamp is on only if the gauge misread, with chance ¼. In the other wiring it is ¾. The mix is (27/28)(¼) + (1/28)(¾) = 30/112 ≈ 0.268.
+
+The tempting answer is 4%, because we are 96% sure that the lamp copies and the gauge says 0. That forgets the misreadings. However sure we are of the wiring, the answer can never go under 25%.
+
+And our reader, with its weight of 0.428? Its clue is −3, and its forecast is 22%, which is under that limit. It has only ever practised on two examples, and it does not know that evidence of this kind runs out. {{< series-link 7 >}} pushes it further.
+:::
+
+## The program supplies the tables, the reader does the learning
+
+Where do thousands of practice tables come from? From a program with a hidden rule, drawn afresh for each table and shared by all its rows. The program is never shown to the reader, and it never learns anything. The reader learns, and what it learns is how much a handful of examples gives away about a rule it cannot see.
+
+We gave our reader one big present, though. We told it what to count. Matches minus mismatches is a clever clue, and somebody had to think of it. A market table has no gauge and no lamp, only days that are more alike or less alike. How should a reader decide which of them to listen to? {{< series-link 6 >}} lets it look.
+
+Hide. Rules. Share. Them. Tables. Leak. Evidence. Readers. Learn. Odds.
+
+## References
+
+- Noah Hollmann, Samuel Müller, Katharina Eggensperger and Frank Hutter, ["TabPFN: A Transformer That Solves Small Tabular Classification Problems in a Second"](https://arxiv.org/abs/2207.01848), 2022: the first model of this kind trained on tables from structural causal models.
+- Minho Jeong and others, ["Causilo 1.5 Technical Report"](https://arxiv.org/abs/2612.08668), 2026: section 2.1 and Figure 1 for the synthetic tables, section 2.2 for the training loss.
+- Jingang Qu, David Holzmüller, Gaël Varoquaux and Marine Le Morvan, ["TabICLv2"](https://arxiv.org/abs/2602.11139), 2026: the way that Causilo assigns columns to nodes.
+- Junwei Ma and others, ["TabDPT: Scaling Tabular Foundation Models on Real Data"](https://arxiv.org/abs/2410.18164), NeurIPS 2025: learning from real tables instead.
+- Judea Pearl, *Causality: Models, Reasoning, and Inference*, second edition, Cambridge University Press, 2009, chapter 1: structural causal models, and the difference between seeing and setting.
+- The program with all its tests: [scm_lab.py](../../series/tabular-model/python/scm_lab.py). It needs nothing but Python.
+
+{{< series-nav bottom >}}
+
+```{=html}
+<script src="../../series/tabular-model/widgets/model.js"></script>
+<script src="../../series/tabular-model/widgets/draw.js"></script>
+<script src="widgets.js"></script>
+```

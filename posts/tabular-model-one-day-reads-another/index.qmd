@@ -1,0 +1,187 @@
+---
+title: "One Day Reads Another"
+subtitle: "Let every past day vote on tonight, and let the days most like tonight count for more. That is attention, and a network can learn what 'most like' should mean."
+description: "Part 6 of a series on tabular foundation models. Build attention from six real days of February 2020: distances become weights, weights add up votes, and a dot product lets a model learn which days to listen to."
+author: "Ravi Kalia"
+date: "2026-12-26"
+order: 6
+series-dir: ../../series/tabular-model
+categories: [Foundation Models, Tabular Data, Deep Learning]
+image: "./cover.png"
+tags: [tabular-foundation-models, attention, softmax, query-key-value, kernel-smoothing, numpy]
+resources:
+  - widgets.js
+format:
+  html:
+    toc: true
+    css: ../../series/tabular-model/reads.css
+---
+
+![One Day Reads Another](./cover.png)
+
+{{< series-nav top >}}
+
+**How should tonight use the days before it?** Ask a trader and they would say: look at the days that were like today. Attention, the part that every tabular foundation model is built around, does that with one formula.
+
+Until now our readers have only counted. {{< series-link 3 >}} counted big moves, and {{< series-link 5 >}} counted matches. A count treats every past day the same. But look at our Wednesday, 26 February 2020. The VIX stands at 27.56. Four of the six days before it had a VIX between 14 and 18, and two had 25.03 and 27.85. Surely those two should have more to say.
+
+## Every old day gets a vote, and near days get a bigger one
+
+We want a forecast that is still an average of the six answers, but a weighted one. Let us build the weights in three steps.
+
+1. **Distance.** How far is that day's VIX from 27.56? For 25 February it is 0.29 points, and for 18 February 12.73.
+2. **Score.** Turn the distance into a score that is higher when the day is nearer: minus the distance, divided by a number $h$ that we choose.
+3. **Weight.** Raise $e$ to the score, which makes every number positive. Then divide by the sum, so that the weights add up to 1.
+
+The third step has a name, **softmax**. In symbols, day $i$ has score $s_i$, weight $w_i$ and answer $y_i$, and the forecast is $\hat p$:
+
+$$
+s_i = -\frac{|\text{VIX}_i - 27.56|}{h}, \qquad
+w_i = \frac{e^{s_i}}{e^{s_1} + \dots + e^{s_6}}, \qquad
+\hat p = w_1 y_1 + \dots + w_6 y_6 .
+$$
+
+The number $h$ is measured in VIX points. It says how far a day's voice carries. Make your guess, then move it.
+
+```{=html}
+<div id="widget-vote"></div>
+<noscript><p>With JavaScript off, at h = 5: the weights of 18, 19, 20, 21, 24 and 25 February are 0.0410, 0.0375, 0.0475, 0.0644, 0.3156 and 0.4940, and the forecast is 0.4275.</p></noscript>
+```
+
+With $h$ at 5, the nearest day, 25 February, has almost half of the weight, 0.4940. Yet it adds *nothing* to the forecast, because its answer is 0. The 42.7% comes from 20, 21 and 24 February. A day can be the most important one and still vote no.
+
+Now go to the two ends:
+
+- **Drag $h$ down to 0.1.** Only 25 February is heard, and the forecast is 0%. That is a lot of trust in one day.
+- **Drag $h$ up to 100.** The weights are almost equal, and we are back at the plain count: 3 out of 6, about 50%.
+
+So a count is the special case where nobody's voice fades. Then tick *Count 24 February twice* at $h = 5$. The forecast jumps from 42.7% to 56.5%, though we learned nothing new. The vote cannot tell a second witness from the same witness speaking twice. Keep that in mind when a table has near-copies in it.
+
+This rule is older than neural networks. Statisticians call it a **kernel smoother**. Its weakness is that we made all the choices: we chose the VIX, we chose plain distance, and we chose $h$.
+
+## What we compare and what we collect are different things
+
+Look at the two jobs that a past day does in the vote. Its VIX decides *how loudly* it speaks. Its answer decides *what it says*. We could change either one and leave the other alone.
+
+They have names, and so does tonight's side:
+
+| Name | Job | In our vote |
+|:-----------|:------------------------------------------|:------------------------------|
+| **query** | what tonight is looking for | tonight's VIX, 27.56 |
+| **key** | what a past day offers for comparison | that day's VIX |
+| **message** | what the day says once it is heard | that day's answer |
+
+: The three roles in attention. Most papers call the message the *value*. We say *message*, because every cell of a table also has a value. {#tbl-roles .striped}
+
+A message can have more than one number. Let ours be $[1 - y,\; y]$: a day followed by a big move says $[0, 1]$, and a quiet one says $[1, 0]$. The weighted sum of the six messages is then two numbers that add up to 1: the chance of a quiet day, and the chance of a big move.
+
+## A dot product lets the model choose what "alike" means
+
+Distance on the VIX was our idea. A network should find its own, from as many features as it likes. For that it needs a score that is easy to change, and the usual one is the **dot product**: multiply two lists of numbers entry by entry, and add up.
+
+Give every day two numbers: how nervous it was, (VIX − 20)/5, and how much it shook, which is the size of its move in % minus 1. For 24 February that is the key $k = (1.01, 2.35)$. If tonight's query is $q = (2, 0)$, the score is $2 \times 1.01 + 0 \times 2.35 = 2.01$. The zero says that shaking does not matter.
+
+On a picture the days are points and the query is an arrow. A day scores high if it lies far out *in the direction of the arrow*.
+
+```{=html}
+<div id="widget-arrow"></div>
+<noscript><p>With JavaScript off: with tonight's own numbers as the query, (1.51, −0.62), the forecast is 40.7%. The query (2, 0) asks for nervous days and gives 33.6%. The query (0, 2) asks for shaky days and gives 61.4%. The query (0, 0) gives 50%.</p></noscript>
+```
+
+The arrow has a direction and a length, and they do different things:
+
+- **Direction chooses who is heard.** *Ask for nervous days* gives 25 February the most weight and a forecast of 33.6%. *Ask for shaky days* prefers 24 February, and the forecast is 61.4%. The six days are the same in both cases.
+- **Length chooses how sharply.** Start from *Ask for nervous days* and push the arrow further to the right: the weights pile up on one day. Shrink it to nothing, and all days are equal again. The length does the work that $1/h$ did before.
+
+Here is the step that turns this into a learning machine. We do not have to pick the arrow by hand. The query is made from tonight's features by multiplying them with a table of adjustable numbers. The keys and the messages are made in the same way, with tables of their own. Those numbers are **weights** in the sense of {{< series-link 4 >}}: they start at random, and practice moves them. (The other weights, the six that add up to 1, are worked out afresh for every query. It is a pity that both have the same name.) A real model holds several of these votes side by side, each with tables of its own, so that one can ask about nervous days while another asks about shaky ones. Each such vote is a **head**.
+
+With many queries at once, we stack them as the rows of a matrix $Q$, the keys as the rows of $K$ and the messages as the rows of $V$. The whole thing is then
+
+$$
+\text{softmax}\!\left(\frac{QK^\top}{\sqrt d}\right) V ,
+$$
+
+where $d$ is how many numbers a key has. This is equation 1 of "Attention Is All You Need", the paper that named the Transformer. Here it is for our six days:
+
+```python
+import numpy as np
+
+vix = np.array([14.83, 14.38, 15.56, 17.08, 25.03, 27.85, 27.56])
+move = np.array([0.292, 0.471, 0.382, 1.052, 3.351, 3.028, 0.378])
+y = np.array([0, 0, 1, 1, 1, 0])
+
+rows = np.column_stack([(vix - 20) / 5, move - 1])
+K, Q = rows[:6], rows[6:]              # six past days, and tonight
+V = np.column_stack([1 - y, y])        # what each day says
+
+
+def attention(Q: np.ndarray, K: np.ndarray, V: np.ndarray) -> np.ndarray:
+    """One row of output for every row of Q."""
+    scores = Q @ K.T / np.sqrt(K.shape[1])
+    e = np.exp(scores - scores.max(axis=1, keepdims=True))
+    weights = e / e.sum(axis=1, keepdims=True)
+    return weights @ V
+
+
+print("Q", Q.shape, " K", K.shape, " V", V.shape, " output", attention(Q, K, V).shape)
+print("tonight's own numbers  ", attention(Q, K, V).round(3))
+print("ask for shaky days     ", attention(np.array([[0.0, 2.0]]), K, V).round(3))
+```
+
+```{.default}
+Q (1, 2)  K (6, 2)  V (6, 2)  output (1, 2)
+tonight's own numbers   [[0.593 0.407]]
+ask for shaky days      [[0.386 0.614]]
+```
+
+The shapes tell the story. $QK^\top$ has one row for tonight and six columns, one score for each past day. The six weights then mix six messages of width 2 into one row of width 2. How many days we have never entered the *weights that are learned*. The same reader works with six days or six hundred.
+
+::: {.callout-note collapse="true" title="Why divide by the square root of d?"}
+Suppose the numbers in $q$ and $k$ are like independent draws with mean 0 and variance 1. Each product then has variance 1, and a sum of $d$ of them has variance $d$. Typical scores are about $\sqrt d$ in size. With 64 numbers in a list, scores of 8 and −8 would be ordinary, and $e^{8}$ is nine million times $e^{-8}$. The softmax would then give almost everything to one row. In that state a small change to the learned weights changes almost nothing, so there is little to learn from. Dividing by $\sqrt d$ brings the scores back to a size of about 1.
+:::
+
+::: {.callout-note collapse="true" title="Can a dot product do what distance did?"}
+Yes, for *squared* distance. Take one number $q$ for the query and $k$ for the key. Then
+
+$$
+-\tfrac12 (q - k)^2 = qk - \tfrac12 k^2 - \tfrac12 q^2 .
+$$
+
+The last piece is the same for every key, and the softmax divides it out. The first two are the dot product of $(q, -\tfrac12)$ with $(k, k^2)$. So if a key also carries its own square, a dot product can prefer near days to far ones on both sides. Our first widget used the plain distance $|q - k|$, which fades in another way and has no such exact form.
+:::
+
+## Try it without the widget
+
+Keep the first rule, with $h = 5$ and the same six days. This time tonight's VIX is 20, and each distance has to be worked out again: 5.17, 5.62, 4.44, 2.92, 5.03 and 7.85.
+
+::: {.callout-tip collapse="true" title="Which day has the largest weight, and is the forecast over or under 50%?"}
+21 February, with a VIX of 17.08, is the nearest, so it has the largest weight. Its answer is 1.
+
+The forecast is 60%. The terms $e^{-\text{distance}/5}$ are 0.356, 0.325, 0.411, 0.558, 0.366 and 0.208, and they add up to 2.224. The three days with answer 1 hold 0.411 + 0.558 + 0.366 = 1.335 of that, and 1.335/2.224 = 0.60.
+
+The tempting answer is 100%, because the nearest day says 1. At $h = 5$ it holds only a quarter of the weight, 0.558/2.224, and the three days with answer 0 still speak.
+:::
+
+## Attention is a vote with learned manners
+
+How should tonight use the days before it? By letting them all vote, with a weight that says how well each one fits tonight's question. A plain count is the case where the question is empty. A copy of the nearest day is the case where the question is far too sharp. In between, the model decides what "alike" means, and it learns that from practice.
+
+We still have two pieces lying on the table. Part 5 has a machine that makes practice tables with known odds. This part has a reader that can look. {{< series-link 7 >}} puts them together, trains the result, and checks it against the exact answer.
+
+Days. Vote. Near. Days. Louder. Queries. Choose. Networks. Learn. How.
+
+## References
+
+- Ashish Vaswani and others, ["Attention Is All You Need"](https://arxiv.org/abs/1706.03762), 2017: section 3.2 and Figure 2 for the dot product, the softmax and the division by $\sqrt d$.
+- E. A. Nadaraya, ["On Estimating Regression"](https://doi.org/10.1137/1109020), *Theory of Probability and Its Applications* 9, 1964, and G. S. Watson, ["Smooth Regression Analysis"](https://www.jstor.org/stable/25049340), *Sankhyā* A 26, 1964: the kernel smoother.
+- Federal Reserve Bank of St. Louis, FRED: [VIXCLS](https://fred.stlouisfed.org/series/VIXCLS) and [SP500](https://fred.stlouisfed.org/series/SP500), daily closes for February 2020.
+- [Attention](../attention/), on this blog: the same mechanism, for the words of a sentence.
+
+{{< series-nav bottom >}}
+
+```{=html}
+<script src="../../series/tabular-model/widgets/model.js"></script>
+<script src="../../series/tabular-model/widgets/draw.js"></script>
+<script src="../../series/tabular-model/widgets/data-days.js"></script>
+<script src="widgets.js"></script>
+```

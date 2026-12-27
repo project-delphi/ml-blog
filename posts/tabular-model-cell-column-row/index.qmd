@@ -1,0 +1,172 @@
+---
+title: "A Cell Asks Its Column, Then Its Row"
+subtitle: "A number in a table means nothing alone. Follow one cell as it reads up, down and across, and see what three famous models do with it."
+description: "Part 9 of a series on tabular foundation models. Follow one cell through three ways of reading a table, those of TabPFNv2, TabICL and Causilo 1.5, and count what each of them costs."
+author: "Ravi Kalia"
+date: "2026-12-26"
+order: 9
+series-dir: ../../series/tabular-model
+categories: [Foundation Models, Tabular Data, Deep Learning]
+image: "./cover.png"
+tags: [tabular-foundation-models, attention, set-transformer, inducing-points, tabicl, tabpfn]
+resources:
+  - widgets.js
+format:
+  html:
+    toc: true
+    css: ../../series/tabular-model/reads.css
+---
+
+![A Cell Asks Its Column, Then Its Row](./cover.png)
+
+{{< series-nav top >}}
+
+**What does a model have to read to understand one number in a table?** Take 27.56. In a column of VIX values, it says that the market is nervous. In a column of outdoor temperatures it is a warm day, and in a column of days until an option expires it is almost a month. The models of this series are not told what a column is called. They have the number, and the rest of the table.
+
+The small reader of {{< series-link 7 >}} got around this by insisting that the VIX comes first. {{< series-link 8 >}} showed what happens when it does not. A model for *any* table needs a better way, and the table itself offers two. The **column** tells us what values are usual here. The **row** tells us what else happened on the same day.
+
+## Every cell gets a list of its own
+
+Until now, one evening was one list of numbers. We now go one level down and give every *cell* its own list, 256 numbers long in Causilo 1.5. At the start, the list says little more than "I hold a 27.56, and that is high for my column". Papers call such a list a **token** or an *embedding*. We stay with "list".
+
+Then the cells read each other with the attention of {{< series-link 6 >}}: ask, compare, collect. The only new question is who may read whom.
+
+- **Down the column.** The VIX of tonight reads the VIX of the six days with answers. One rule, with one set of weights, serves every column, so the model does not care how many columns there are or which comes first.
+- **Along the row.** The VIX of tonight reads tonight's move, tonight's average and tonight's return. Again one rule serves every row.
+
+Here is our table from February 2020. Say first how many steps it takes until tonight's VIX has heard *every* number in it. Then follow the outlined cell.
+
+```{=html}
+<div id="widget-reach"></div>
+<noscript><p>With JavaScript off: under "summaries report back", tonight's VIX has heard 1 number at the start, 13 after reading down its column (seven VIX values and six answers), and all 34 after reading along its row. Under "squeeze early" it takes three steps, and after the second only 7 lists are left, one per row.</p></noscript>
+```
+
+Two steps are enough. Reading down the column brings in the other six VIX values. The other cells of tonight's row have done the same with *their* columns, so reading along the row brings in everything that they have heard. Try another cell: it works from anywhere.
+
+## Hearing everything once is not enough
+
+If two steps reach the whole table, why does Causilo go around eight times?
+
+Think about what a cell can *ask*. In the first step, tonight's VIX knows only itself. So all it can ask its column is: "Who had a VIX like mine?" The nearest is 25 February, with 27.85. But that was the day when the index fell by 3.03%, and tonight it fell by only 0.38%. Are the two alike? The VIX cells cannot tell, because neither of them knows its row yet.
+
+In the second round they know. Now the question can be: "Who had a VIX like mine *on a day that was otherwise calm*?" That is a question about two columns at once, asked inside one of them. For this to work, what was learned along the row has to come *back* into the cells before they read down again.
+
+This is where the three plans in the widget part ways:
+
+| Plan | When a row becomes one list | What the cells can still ask after that |
+|:------------------------------|:---------------------------|:-------------------------|
+| **keep every cell** (TabPFNv2) | never | everything |
+| **squeeze early** (TabICL) | after one pass down and one across | nothing, they are gone |
+| **summaries report back** (Causilo 1.5) | after eight rounds | nothing, they are gone |
+
+: Three ways to read a table. In all three, each row ends up reading the labelled rows. {#tbl-plans .striped}
+
+Go to *squeeze early* and step to the second stage. Four cells per day have become one list per day. From then on, the model can compare whole days, and it can no longer go back and look up the VIX of 24 February. Whatever did not make it into the list is lost.
+
+That sounds bad, and it need not be. A good summary keeps what matters and drops the noise. TabICL is a strong model, and on the benchmark in its paper it matched TabPFNv2 while running up to ten times faster. So why would anybody squeeze? For the same reason that we do it with holiday luggage.
+
+## Letting everybody read everybody costs too much
+
+Attention compares pairs. If $N$ rows read each other, that is $N \times N$ scores. Let us count for a table with $N$ rows and $F$ columns.
+
+- **Every cell reads every cell.** There are $NF$ cells, so $(NF)^2$ pairs. For our market table, with 64 rows and 4 columns, that is $256^2 = 65{,}536$.
+- **Down the columns, then along the rows.** Each of the $F$ columns costs $N^2$, and each of the $N$ rows costs $F^2$. Together that is $FN^2 + NF^2 = 16{,}384 + 1{,}024 = 17{,}408$.
+- **Rows only, after squeezing.** $N^2 = 4{,}096$.
+
+At this size it hardly matters. At 16,384 rows and 100 columns the second plan compares 27 *billion* pairs, for one vote in one round. Most of that is $FN^2$, the reading down the columns.
+
+There is a trick for this part, from the Set Transformer paper of 2019. Do not let all cells of a column talk to each other. Put $M$ **summaries** in the middle: first the summaries read the cells, then the cells read the summaries. It is like a class in which nobody asks all the others, but everybody reads the notes of a few note-takers. That costs $NM + NM = 2NM$ instead of $N^2$. Causilo has 256 of these note-takers for every column, and four for every row.
+
+```{=html}
+<div id="widget-cost"></div>
+<noscript><p>With JavaScript off: with 64 rows, 4 columns and 256 summaries the counts are 65,536 for every cell with every cell, 17,408 for columns then rows, 135,168 through summaries, and 4,096 for rows only. With 16,384 rows and 100 columns they are 2.7 trillion, 27 billion, 0.85 billion and 0.27 billion.</p></noscript>
+```
+
+Look at our market table first. With 256 summaries per column, the clever plan is the *most expensive* of all: 135,168 pairs, nearly eight times as many as reading directly. A class of 64 does not need 256 note-takers. Now drag the rows up. At 512 rows the two ways of reading a column cost the same, and beyond that the summaries win by more and more. The trick is made for big tables.
+
+And the summaries are a bottleneck. Everything that one cell tells another has to fit through them. That is the price of the trick, and it is paid at any size.
+
+## A fifth column changes nothing in the weights
+
+Here is the skeleton of such a reader. It goes down the columns once and along the rows once, then averages each row into one list. The weights are random, since we only want to see its shape.
+
+```python
+import numpy as np
+
+rng = np.random.default_rng(0)
+d = 8  # numbers per list
+start = rng.normal(size=(1, d))  # one number -> one list
+W = rng.normal(size=(d, d))  # how a list turns into a question
+
+
+def read(x: np.ndarray) -> np.ndarray:
+    """All lists in a group read each other. A group is the last-but-one axis."""
+    q = x @ W
+    score = q @ q.swapaxes(-1, -2) / np.sqrt(d)
+    e = np.exp(score - score.max(axis=-1, keepdims=True))
+    return x + e / e.sum(axis=-1, keepdims=True) @ x
+
+
+def encode(table: np.ndarray) -> np.ndarray:
+    cells = table[:, :, None] @ start  # rows, columns, d
+    cells = read(cells.swapaxes(0, 1)).swapaxes(0, 1)  # down every column
+    cells = read(cells)  # along every row
+    return cells.mean(axis=1)  # one list per row
+
+
+table = rng.normal(size=(7, 5))  # any numbers will do
+four = encode(table[:, :4])
+swapped = encode(table[:, [1, 0, 2, 3]])
+print("four columns ", four.shape)
+print("five columns ", encode(table).shape)
+print("weights      ", start.size + W.size)
+print("columns swapped, largest change", f"{abs(four - swapped).max():.0e}")
+```
+
+```{.default}
+four columns  (7, 8)
+five columns  (7, 8)
+weights       72
+columns swapped, largest change 4e-16
+```
+
+The fifth column goes through the same 72 weights as the other four. Swapping two columns changes nothing but the last digit of the arithmetic, for the reason that we saw in {{< series-link 8 >}}: every column is treated by the same rule, and then we add up. The small market reader could do neither.
+
+## Try it with two columns that look the same
+
+Now a case where all this fairness backfires. A table has two columns, *home goals* and *away goals*, and the answer is 1 if the home side won. Both columns hold the same kind of numbers, equally often. One match ended 5–1 and another 1–5.
+
+::: {.callout-tip collapse="true" title="Can a model tell the two matches apart if it treats all columns alike?"}
+Not from the numbers alone. Each match is a row with a 5 and a 1 in it. Every column gets the same treatment, both columns have the same usual values, and so nothing says which of the two numbers belongs to the home side. The two rows get the same list.
+
+What can save the model is the *answers*. In the rows with answers, a high number in the first column goes along with a 1, and a high number in the second goes along with a 0. If the cells carry their row's answer while they read down the column, as they do in Causilo, then the two columns no longer look the same.
+
+TabICL adds the answers only after squeezing. Its makers saw rows collapse onto each other in exactly this way. They then told the model the position of each column after all, and gave up the indifference to column order. To make up for it, they average the forecasts over several orders.
+
+The tempting answer is yes, "because attention can look at everything". It can, and here everything looks the same twice.
+:::
+
+## Usual here, and unusual tonight
+
+What does a model have to read to understand one number in a table? Its column, to learn what is usual. Its row, to learn what else was going on. And then its column again, because only now does it know what to ask. The three plans differ in how often they go around before they pack each row into one list, and in what they are willing to pay for it.
+
+We now have all the parts: a cell with a list, attention, columns, rows, summaries, and answers that go only where they are allowed. {{< series-link 10 >}} puts them together and follows 27.56 through the real thing, all 275 million weights of it.
+
+Column. Tells. Usual. Row. Tells. Tonight. Together. Meaning.
+
+## References
+
+- Juho Lee and others, ["Set Transformer"](https://proceedings.mlr.press/v97/lee19d.html), ICML 2019, Section 3: attention through a fixed number of summaries, called *inducing points* there.
+- Noah Hollmann and others, ["Accurate predictions on small data with a tabular foundation model"](https://doi.org/10.1038/s41586-024-08328-6), *Nature*, 2025: TabPFNv2, which keeps every cell.
+- Jingang Qu and others, ["TabICL"](https://arxiv.org/abs/2502.05564), 2025, Sections 3.2 to 3.5: column, row, squeeze, and the collapse of rows with look-alike columns. The comparison with TabPFNv2 is the authors' own.
+- Jingang Qu and others, ["TabICLv2"](https://arxiv.org/abs/2602.11139), 2026: the same plan, improved.
+- Minho Jeong and others, ["Causilo 1.5 Technical Report"](https://arxiv.org/abs/2612.08668), 2026, Section 3. In the [first Causilo](https://arxiv.org/abs/2609.22866), the way back from the rows to the cells came between two groups of column layers, and now it is in seven of the eight rounds.
+
+{{< series-nav bottom >}}
+
+```{=html}
+<script src="../../series/tabular-model/widgets/model.js"></script>
+<script src="../../series/tabular-model/widgets/draw.js"></script>
+<script src="../../series/tabular-model/widgets/data-days.js"></script>
+<script src="widgets.js"></script>
+```

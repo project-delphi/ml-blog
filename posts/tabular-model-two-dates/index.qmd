@@ -1,0 +1,142 @@
+---
+title: "Every Row Has Two Dates"
+subtitle: "A row of a market table is written on one evening and finished on the next. A model that is shown a finished row too early only looks clever."
+description: "Part 2 of a series on tabular foundation models. Turn a market clock one evening at a time, watch the answers fill in, and see how one careless line of code hands a model tomorrow's close."
+author: "Ravi Kalia"
+date: "2026-12-26"
+order: 2
+series-dir: ../../series/tabular-model
+categories: [Foundation Models, Tabular Data, Finance]
+image: "./cover.png"
+tags: [tabular-foundation-models, time-series, data-leakage, context, query, vix]
+resources:
+  - widgets.js
+format:
+  html:
+    toc: true
+    css: ../../series/tabular-model/reads.css
+---
+
+![Every Row Has Two Dates](./cover.png)
+
+{{< series-nav top >}}
+
+**When do we know the answer in a row, and which answers may a model see?** We settle that before any model reads the table, because one answer shown a day too early makes every forecast look brilliant.
+
+{{< series-link 1 >}} left us with one question to ask every evening: will the S&P 500 index close at least 1% away from today, up or down, at the next session? A model can only learn that from past evenings. So we have to write the past down as a table, one row for each evening, and the last row is tonight.
+
+## An evening writes half a row
+
+It is Wednesday evening, 26 February 2020. The news is about a virus that has reached Italy. The S&P 500, which tracks the share prices of 500 large American companies, has closed at 3,116.39, which is 0.378% lower than on Tuesday.
+
+A second number comes out every evening too. The **VIX** is worked out from the prices of options on the S&P 500. Options are a kind of insurance, and they cost more when people expect big moves, so a high VIX means a nervous market. It stands at 27.56 tonight. On half the evenings from 2017 to 2025 it was under 17.1. It is not a chance: 27.56 does not mean 27.56%.
+
+From those two series we make four numbers to describe an evening. They are the **features**.
+
+| Feature | How we get it | On 26 February |
+|:---------------|:-------------------------------------------------|---------:|
+| `logvix` | $\ln(\text{VIX}/20)$, so 0 is a VIX of 20 | 0.321 |
+| `absolute` | the size of today's move in %, without the sign | 0.378 |
+| `trailing` | the average size of the last 20 daily moves in % | 0.862 |
+| `signed` | today's move in % again, with its sign | −0.378 |
+
+: The four features of one evening. All four are known by the end of that evening. {#tbl-features .striped}
+
+The answer column is another matter. We write a 1 if the index moves 1% or more by the next close, and a 0 if it does not. That needs Thursday's close, and on Wednesday evening nobody on earth has it. So the row of 26 February carries **two dates**: its features are known on the 26th and its answer on the 27th. In between, the row is half written.
+
+## Turn the clock and watch one blank fill
+
+The clock starts on that Wednesday. Make your guess, then press *Next evening* once.
+
+```{=html}
+<div id="widget-clock"></div>
+<noscript><p>With JavaScript off: on 26 February 2020 the rows of 18, 19, 20, 21, 24 and 25 February have the answers 0, 0, 1, 1, 1, 0, and the row of 26 February has a blank. On 27 February that blank becomes a 1, and a new row with a blank appears.</p></noscript>
+```
+
+One new close did two jobs. It *finished* Wednesday's row: the index fell 4.416%, so the answer is 1. And it *started* Thursday's row, which now has the blank.
+
+The finished rows and the row with the blank do different work, so they get names. The finished ones are the **context**: past evenings with their answers, the only examples we may learn from tonight. The unfinished one is the **query**, the row we want an answer for. On 26 February the context is six rows with four features, and six answers. The query is one row with four features and a blank. That is all that a model in this series is ever given.
+
+Two more things to try before you move on:
+
+- **Go back to Wednesday and change the rule to 0.5%.** Not one of the six answers changes. A 1% rule and a 0.5% rule leave the same trace in this table, so nobody could tell from the six answers which one we used. {{< series-link 5 >}} builds on that.
+- **Tick *Use the next close too early*.** The blank fills with a number that comes from the future. In the table it looks like any other row.
+
+## One careless line hands over tomorrow
+
+That box mimics a common mistake, and it is easy to make because the code runs perfectly well. The usual way to build the answer column is to shift the moves by one row. After the shift, every row *has* an answer, including tonight's, since the file on our disk goes on into the future. Now we have to choose which rows go into the context.
+
+```python
+dates = ["02-18", "02-19", "02-20", "02-21", "02-24", "02-25", "02-26", "02-27"]
+move = [-0.292, 0.471, -0.382, -1.052, -3.351, -3.028, -0.378, -4.416]  # today's move, %
+
+# Row i: the evening it was written, the evening its answer was known, the answer.
+rows = [
+    (dates[i], dates[i + 1], int(abs(move[i + 1]) >= 1)) for i in range(len(dates) - 1)
+]
+tonight = "02-26"
+
+careless = [r for r in rows if r[0] <= tonight]  # written by tonight
+correct = [r for r in rows if r[1] <= tonight]   # answered by tonight
+
+print(len(careless), "rows, the last one is", careless[-1])
+print(len(correct), "rows, the last one is", correct[-1])
+```
+
+```{.default}
+7 rows, the last one is ('02-26', '02-27', 1)
+6 rows, the last one is ('02-25', '02-26', 0)
+```
+
+The two filters differ in one index: `r[0]`, the date the row was written, against `r[1]`, the date it was answered. The careless one lets in the row of 26 February with its 1, which nobody knew until the 27th.
+
+How much does that help a model that should not have it? Think of the laziest possible forecaster. It looks for the context row most like the query and copies its answer. With the careless filter, the row most like tonight *is* tonight, so it is right on every day of the test. On a real evening, when the answer does not exist, it has nothing to copy. This is called **data leakage**, and a perfect score is its usual symptom.
+
+## The market's calendar decides what "next" means
+
+Look at Friday 21 February in the clock. Its answer was known on Monday, three days later, because the market is shut at the weekend. "Next" always means the next session. We never invent a close for a Saturday, and never carry Friday's price into it.
+
+The second date also decides which *year* a row belongs to. We have 2,241 finished rows from 2017 to 2025, and we divide them by the year in which the answer was known. The row written on 31 December 2021 was answered on 3 January 2022, so it counts as 2022.
+
+| Years | What we use them for | Rows | Big moves | Share |
+|:----------|:--------------------------------------------|------:|------:|------:|
+| 2017–2021 | teaching models | 1,238 | 273 | 22% |
+| 2022–2023 | trying things out and making choices | 501 | 186 | 37% |
+| 2024–2025 | comparing the finished models | 502 | 105 | 21% |
+
+: The rows, divided by the year in which their answer was known. A big move is 1% or more, up or down. {#tbl-years .striped}
+
+The order matters more than the sizes. A model that was taught on 2023 and tested on 2021 would have read about its own future. One warning about the last line: those two years are in the past, and we have looked at them. They make a fair comparison between models. They do not prove what any of them would have earned.
+
+## Try it with a longer wait
+
+Suppose the question changes. Instead of the next session, we ask about the close *five* sessions later. It is still Wednesday evening, 26 February, and the same seven rows are on the table.
+
+::: {.callout-tip collapse="true" title="How many of the seven rows have an answer tonight?"}
+Two. The row of the 18th waits for the 25th, five sessions later, and the row of the 19th waits for tonight's close. Both are in. The row of the 20th waits for Thursday the 27th, which has not happened.
+
+The tempting answer is six, because that is how many we had before. But a row is finished by its *second* date, and we moved that date. A longer question costs you your most recent examples, and in a week like this one those are the examples you would most like to have.
+:::
+
+## A row can teach only after its second date
+
+When do we know the answer in a row? On its second date, and not a session earlier. That leaves six finished rows and one blank on our Wednesday evening, and the same shape on every other evening of the series: a context, a query, and no peeking.
+
+It also leaves a question. The six answers are 0, 0, 1, 1, 1, 0. Three big moves in six days, against 22 in 100 in the years we teach from. Should we now say 50%? {{< series-link 3 >}} works out what six examples are worth.
+
+Features. Tonight. Answers. Tomorrow. Finished. Rows. Teach. Unfinished. Rows. Ask.
+
+## References
+
+- Federal Reserve Bank of St. Louis, FRED: [S&P 500 (SP500)](https://fred.stlouisfed.org/series/SP500) and [CBOE Volatility Index (VIXCLS)](https://fred.stlouisfed.org/series/VIXCLS), daily closes, 3 January 2017 to 31 December 2025.
+- Cboe, [*Volatility Index Methodology: Cboe Volatility Index*](https://cdn.cboe.com/resources/vix/VIX_Methodology.pdf): how the VIX is worked out from option prices.
+- Shachar Kaufman, Saharon Rosset and Claudia Perlich, ["Leakage in Data Mining: Formulation, Detection, and Avoidance"](https://doi.org/10.1145/2020408.2020496), KDD 2011.
+
+{{< series-nav bottom >}}
+
+```{=html}
+<script src="../../series/tabular-model/widgets/model.js"></script>
+<script src="../../series/tabular-model/widgets/draw.js"></script>
+<script src="../../series/tabular-model/widgets/data-days.js"></script>
+<script src="widgets.js"></script>
+```

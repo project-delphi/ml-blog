@@ -1,0 +1,173 @@
+---
+title: "Train It Once, Then Freeze It"
+subtitle: "Practice changes the numbers inside a network. After that they never move again, and the forecast still changes with every table it is given."
+description: "Part 7 of a series on tabular foundation models. Follow a real training run of a 14,305-weight reader as it settles on exact Bayesian answers, freeze it, and change its forecasts by changing only the table."
+author: "Ravi Kalia"
+date: "2026-12-26"
+order: 7
+series-dir: ../../series/tabular-model
+categories: [Foundation Models, Tabular Data, Deep Learning, Bayesian]
+image: "./cover.png"
+tags: [tabular-foundation-models, in-context-learning, pretraining, pytorch, bayesian-oracle]
+resources:
+  - widgets.js
+format:
+  html:
+    toc: true
+    css: ../../series/tabular-model/reads.css
+---
+
+![Train It Once, Then Freeze It](./cover.png)
+
+{{< series-nav top >}}
+
+**Where does the learning happen, if a finished model never changes?** A tabular foundation model comes with its weights fixed. Give it a table about markets and it seems to learn about markets. Give it one about patients and it seems to learn about those. Yet nothing inside it moves. We train one ourselves and watch where the learning went.
+
+We have the two pieces. {{< series-link 5 >}} makes practice tables with a hidden recipe, for which the right chance can be worked out. {{< series-link 6 >}} has a reader that looks at other rows and decides for itself which ones matter.
+
+The second piece is needed. The reader in Part 5 had one weight and a clue that we made for it, matches minus mismatches. It practised on two examples and ended with a weight of 0.428. Show it *six* examples that all match, and it says 92.9%. The exact answer is 74.9%, because the gauge misreads one time in four however many examples there are. A fixed clue cannot learn that evidence of this kind runs out. A reader that looks might.
+
+## A small network with nothing hand-made inside
+
+Our practice tables come from the bigger recipe of Part 5: a size, a colour, and an answer of 0 or 1. Once per table a coin decides whether the recipe keeps its arrow from A to C. That is the hidden rule. Each table has six rows with answers and two questions.
+
+The network is a miniature of Causilo 1.5. It has 14,305 adjustable numbers, reads with attention, and ends in one forecast per question. How it is built inside is the subject of Parts 8 to 10, and we do not need it yet. What matters is what goes in: the cells and the six visible answers. No recipe goes in, no hidden number and no exact chance.
+
+The practice itself is five lines, and we have met all of them:
+
+```{.python}
+for step in range(12_800):
+    table, answers, hidden = make_tables(64)            # Part 5: 64 new tables
+    z = network(table, answers)                         # Part 6: read, one z per question
+    loss = binary_cross_entropy_with_logits(z, hidden)  # Part 4: the price of being wrong
+    loss.backward()                                     # the slope for all 14,305 numbers
+    optimiser.step(); optimiser.zero_grad()             # one small step against it
+```
+
+The slope at the very end is still $q - y$, forecast minus answer. `backward` carries it back through the network with the chain rule, so that every one of the 14,305 numbers learns which way to move. That is all of the training. The 12,800 updates used 819,200 tables, and they took under two minutes on a laptop.
+
+## The cloud closes in on the line
+
+We saved the network at seven moments and gave it 512 questions about tables that it had never practised on. For each question, the figure compares its forecast with the exact chance, which we found by counting all the ways the recipe could have made that table. A perfect reader puts every dot on the dashed line.
+
+```{=html}
+<div id="widget-training"></div>
+<noscript><p>With JavaScript off: the average distance from the exact chance is 42.0 points before training, 7.7 after 400 updates, 3.0 after 1,600 and 0.6 after 12,800. The average loss falls from 0.6741 to 0.1848, and the lowest possible is 0.1838.</p></noscript>
+```
+
+At the start, the dots form a flat band: the network says about the same to every table. After 100 updates it knows the easy cases. The hard part is the middle, where the best answer is a chance such as 62.5% and not a yes or no, and those dots come in last. At the end the average distance is 0.6 points.
+
+The network was never shown the dashed line. It saw a hidden 0 or 1 for each question, some of them surprising, and nothing else. The price of Part 4 did the rest, just as it did for the two knobs. This time the reader had to find its own clue as well.
+
+And does it do better than one weight when the table is longer than in practice?
+
+| Rows with answers | Average distance from the exact chance | Extra loss |
+|--------------------:|-------:|-------:|
+| **6, as in practice** | **0.6 points** | **0.0014** |
+| 1 | 3.6 points | 0.0223 |
+| 2 | 1.7 points | 0.0058 |
+| 12 | 0.7 points | 0.0034 |
+| 24 | 0.6 points | 0.0026 |
+
+: The frozen network on 2,000 tables of each length. It only ever practised on tables with six rows. The extra loss is its average loss minus that of the exact chances. {#tbl-lengths .striped}
+
+On longer tables it hardly gets worse. The surprise is at the short end: with a single example it is six times as far off. The size of a table is part of the practice world too, and real models are trained on many sizes for that reason.
+
+## Now freeze it, and touch only the table
+
+Training is over. From here on, no number in the network changes. We take one table with six rows and two questions, and you may turn over any of the six *answers*.
+
+```{=html}
+<div id="widget-frozen"></div>
+<noscript><p>With JavaScript off: with the answers 1, 0, 1, 0, 1, 0 the network says 95.0% and 4.5% (exact: 94.3% and 5.7%). With the first answer turned to 0 it says 12.3% and 86.4% (exact: 12.5% and 87.5%). The weights have the same fingerprint before and after.</p></noscript>
+```
+
+Turn over the answer of row 1, and the forecast for question 1 falls from 95% to 12%. That single row shows that the other recipe is at work. The fingerprint, a short code worked out from all 14,305 numbers, stays the same.
+
+So here is the answer to our question. There are two kinds of learning, at two different times:
+
+- **In practice**, the weights change. What they pick up is a skill: how to work out a rule from a few examples.
+- **On your table**, the weights stand still. The examples are part of the *input*, and the skill is applied to them.
+
+The second kind is called **in-context learning**. When you call `fit` on a model like Causilo, it mostly stores your table. The training was finished long before you arrived.
+
+Now turn over the answer of row 3, whose size is 1.0. Both recipes insist that such a row has the answer 1, so no machine of ours could have made this table. There is no exact chance. But the network gives a number, as smoothly as before. It has no way to say "this is not from my world". Keep that in mind when a model meets a table unlike anything it practised on.
+
+## The same recipe, fed with real markets
+
+Nothing forces us to use invented tables. For a second reader we take real windows: 64 past evenings with their answers and tonight as the question, from 2017 to 2021. To have more than one rule to learn, we draw one per table, as before: "big" means 0.5%, 1%, 1.5% or 2%. The reader is not told which. It is a smaller network, with one step of attention and two heads, and its numbers are quickly counted:
+
+```python
+from torch import nn
+
+parts = {
+    "4 features to 16 numbers": nn.Linear(4, 16),
+    "an answer to 16 numbers": nn.Linear(1, 16, bias=False),
+    "attention with 2 heads": nn.MultiheadAttention(16, 2),
+    "16 numbers to a forecast": nn.Sequential(
+        nn.Linear(16, 16), nn.GELU(), nn.Linear(16, 1)
+    ),
+}
+sizes = {name: sum(p.numel() for p in part.parameters()) for name, part in parts.items()}
+for name, size in sizes.items():
+    print(f"{size:6,}  {name}")
+print(f"{sum(sizes.values()):6,}  in all")
+```
+
+```{.default}
+    80  4 features to 16 numbers
+    16  an answer to 16 numbers
+ 1,088  attention with 2 heads
+   289  16 numbers to a forecast
+ 1,473  in all
+```
+
+After 800 updates we freeze it and take it to 10 December 2025, the evening before the call of {{< series-link 1 >}} fell. The market is calm, with a VIX of 15.77. We give it the same 64 evenings four times, and each time we fill in the answers by another rule.
+
+| "Big" means at least | Big moves among the 64 days | The frozen reader says |
+|-------:|-------:|-------:|
+| 0.5% | 29 | 42.4% |
+| 1% | 10 | 5.3% |
+| 1.5% | 6 | 2.8% |
+| 2% | 1 | 1.2% |
+
+: One frozen network, one evening, the same 64 rows of features. Only the column of answers differs. {#tbl-rules .striped}
+
+It read the *question* off the answers. Nobody told it that the first table was about half-percent moves. For our own question, 1%, its forecast is 5.3%. The next day the index moved 0.21%, so the answer was 0. One right-looking forecast is no proof of anything, and {{< series-link 11 >}} puts this reader through 1,003 of them.
+
+Two readers, two worlds. The first one knows nothing about markets, and the second nothing about sizes and colours. What they share is the recipe for training.
+
+## Try it with a new kind of table
+
+A friend has a table with a rule that is *not* one of the two recipes: the answer is 1 whenever the colour is blue. They give the frozen miniature six rows of it, all correct, and ask about a seventh.
+
+::: {.callout-tip collapse="true" title="Will the network pick up the new rule from the six rows?"}
+Hardly. On 2,000 such tables, the network was on the right side of 50% for 75% of the questions, where a child who has spotted the rule would get them all. With *24* rows it was 77%.
+
+In its practice world the answer always came from a hidden number behind the size, and colour was at most a hint. It learned to decide between two recipes, not to discover new ones, and it forces the friend's table into the world it knows.
+
+The tempting answer is yes, "because it learns in context". It does, but only within the range of rules that it practised on. More rows did not fix it. More kinds of practice would, and this is why the makers of real models draw millions of different recipes.
+:::
+
+## The skill is in the weights, and the lesson is in the table
+
+Where does the learning happen, if a finished model never changes? Twice. Practice wrote a skill into the weights, once and for all. Your table then supplies the facts, anew each time. We saw the first in a cloud closing in on a line, and the second in a forecast that turned over while the fingerprint stayed put.
+
+But our network treated the table as a set of rows and columns, and we have not said what that means. If it gets the same rows in another order, should it answer differently? And the same columns? {{< series-link 8 >}} tries five ways to change one table, on our little reader and on Causilo itself.
+
+Practice. Writes. Skill. Freezing. Keeps. It. Tables. Bring. The. Lesson.
+
+## References
+
+- Samuel Müller and others, ["Transformers Can Do Bayesian Inference"](https://arxiv.org/abs/2112.10510), ICLR 2022: training a network on tables with known answers and comparing it with the exact calculation.
+- Minho Jeong and others, ["Causilo 1.5 Technical Report"](https://arxiv.org/abs/2612.08668), 2026: the design that the miniature copies. The miniature is ours, and it is not a small Causilo in any other sense.
+- The two training scripts: [tiny_lab.py](../../series/tabular-model/python/tiny_lab.py) for the miniature and [market_lab.py](../../series/tabular-model/python/market_lab.py) for the market reader. The second needs daily closes from FRED, which we may not pass on.
+
+{{< series-nav bottom >}}
+
+```{=html}
+<script src="../../series/tabular-model/widgets/model.js"></script>
+<script src="../../series/tabular-model/widgets/draw.js"></script>
+<script src="../../series/tabular-model/widgets/data-training.js"></script>
+<script src="widgets.js"></script>
+```
