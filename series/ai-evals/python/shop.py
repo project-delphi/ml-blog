@@ -88,10 +88,12 @@ def find_day(text: str) -> str | None:
     low = str(text).lower()
     if OTHER_MONTH.search(low):
         return None  # the calendar has only June
-    if re.search(r"\d/\d", low):
-        return None  # 6/5 is a day in June or in May, so the assistant has to say it in words
-    iso = re.search(r"\b\d{4}-(\d{2})-(\d{2})(?!\d)", low)
-    if iso and iso.group(1) != "06":
+    iso = re.search(r"\b\d{4}[-/](\d{1,2})[-/](\d{1,2})(?!\d)", low)
+    if iso and int(iso.group(1)) != 6:
+        return None
+    # 6/5 and 5/6 are both the 5th: the calendar has only June, so one of the two has to be the 6
+    slash = None if iso else re.search(r"(?<!\d)(\d{1,2})/(\d{1,2})(?!\d)", low)
+    if slash and "6" not in (slash.group(1).lstrip("0"), slash.group(2).lstrip("0")):
         return None
     # "Friday at 9", "Friday 9am" and "Friday 14:00" name a time, not the 9th or the 14th
     dates = re.sub(
@@ -99,6 +101,9 @@ def find_day(text: str) -> str | None:
     )
     word = re.search(r"\b(\d{1,2})(?:st|nd|rd|th)?\b", dates)
     number = iso.group(2) if iso else word and word.group(1)
+    if slash:
+        first, second = map(int, slash.groups())
+        number = second if first == 6 else first
     if number:
         for day in SLOTS:
             if int(day.split()[1]) == int(number):
@@ -110,9 +115,8 @@ def find_day(text: str) -> str | None:
         return "Friday 5 June"
     if "tomorrow" in low:
         return "Thursday 4 June"
-    later = (
-        "next week" in low
-    )  # "Friday next week" is the 12th; "next week" alone is no day
+    # "Friday next week" is the 12th, and "next week" alone is no day
+    later = "next week" in low
     days = [day for day in SLOTS if not later or int(day.split()[1]) > 7]
     for name in WEEKDAYS:
         if name in low:

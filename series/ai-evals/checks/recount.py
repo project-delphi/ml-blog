@@ -800,6 +800,12 @@ def part9() -> None:
         problems.append("Part 9: not one motor on the line about batteries")
     line = [i for i in now if "motor" in now[i]]
     pushes = {r["id"] for r in read("ebikes.jsonl") if "keeps pushing" in r["fault"]}
+    gears = {i for i in motors if "gears" in picks[i]}
+    p.says(
+        "{} of the {} had a motor that goes on pushing",
+        word(len(gears & pushes)),
+        word(len(gears)),
+    )
     p.says(
         "{} of the {} customers on that line are warned for nothing",
         word(len(set(line) - pushes)),

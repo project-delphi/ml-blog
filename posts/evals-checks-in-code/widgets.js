@@ -36,10 +36,19 @@ WK.mount("widget-pattern", function (root) {
     return el("span", {}, (a ? "\u2026" : "") + s.slice(a, m.index), el("mark", { text: s.slice(m.index, b) }), s.slice(b, b + 80) + (b + 80 < s.length ? "\u2026" : ""));
   }
 
+  /** Is a bracket repeated that holds a repeat or a choice, as in (\w+\s?)+ ? That can take longer than anybody waits. */
+  function risky(pattern) {
+    var s = pattern.replace(/\\./g, "x").replace(/\[[^\]]*\]/g, "x").replace(/\(\?(?::|<?[=!]|<\w+>)/g, "("), open = [];
+    for (var i = 0; i < s.length; i++) {
+      if (s[i] === "(") open.push(i);
+      else if (s[i] === ")" && open.length && /[+*?{|]/.test(s.slice(open.pop() + 1, i)) && /[+*{]/.test(s.charAt(i + 1))) return true;
+    }
+    return false;
+  }
+
   function draw() {
     var re = null, bad = "";
-    // (\w+\s?)+ can take longer than anybody waits, and the page would freeze
-    if (/\([^)]*[+*{][^)]*\)+\s*[+*{]/.test(input.value)) bad = "A repeat inside a repeat can freeze the page. Try it without one of the two.";
+    if (risky(input.value)) bad = "A repeated bracket with a repeat or a choice inside can freeze the page. Try it without one of the two.";
     else try { re = input.value ? new RegExp(input.value, "i") : null; } catch (e) { bad = "This is not a valid pattern yet: " + e.message; }
     var groups = { right: [], wrong: [], missed: [] };
     T.forEach(function (t) {
