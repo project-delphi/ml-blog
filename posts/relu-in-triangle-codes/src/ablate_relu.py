@@ -20,8 +20,8 @@ divided by its largest training entry, an L2 logistic or ridge regression with i
 and 3 seeds. Training sets are capped at 20,000 rows. This ablation is an afterthought to that study, so it stays on the
 eight datasets the study explored on and leaves alone the 22 it held out.
 
-`--check` compares the triangle codes with scores the study stored, given a clone of its repository: around random
-centres they repeat its E18 "mean" arm, and around k-means centres its E12 "learned@4" arm.
+`--check` compares the triangle codes of the committed table with scores the study stored, given a clone of its
+repository: around random centres they repeat its E18 "mean" arm, and around k-means centres its E12 "learned@4" arm.
 
 From this folder, in about two hours on a 10-core laptop (it resumes where it stopped):
 
@@ -30,7 +30,7 @@ From this folder, in about two hours on a 10-core laptop (it resumes where it st
 
 scikit-learn 1.10 fits other k-means centres from the same seeds, so the study's version is pinned. The script downloads
 the datasets to $CBC_DATA_HOME (default: ../data, which git ignores), keeps one JSON file per fit in $ABLATE_PARTS
-(default: ../data/parts) and writes ../cache/ablation.csv.
+(default: ../data/parts) and, once every fit is there, writes ../cache/ablation.csv.
 """
 
 import argparse
@@ -196,8 +196,12 @@ def run(name, seed, how, threads):
                 "score": clean, "noise_0.1": small, "noise_0.3": large, "penalty": best.param,
                 **shape(relu, A, B, centres, noise, scales),
             }  # fmt: skip
+            # Written aside and renamed, so that a run killed here leaves no half file.
             PARTS.mkdir(parents=True, exist_ok=True)
-            part(name, seed, how, relu).write_text(json.dumps(row))
+            done = part(name, seed, how, relu)
+            aside = done.with_suffix(".tmp")
+            aside.write_text(json.dumps(row))
+            os.replace(aside, done)
             print(
                 f"{name:15s} {seed} {how:8s} {relu:8s} {clean:.4f}  bend {row['bend']:.3f}  {time.perf_counter() - t0:.0f}s",
                 flush=True,
@@ -205,12 +209,16 @@ def run(name, seed, how, threads):
 
 
 def collect():
-    """Every finished fit, in a fixed order, as one table."""
-    rows = [
-        json.loads(p.read_text())
+    """All the fits, in a fixed order, as one table; an incomplete set writes nothing."""
+    parts = [
+        part(d, s, how, relu)
         for d in DATASETS for how in CODES for relu in CODES[how] for s in SEEDS
-        if (p := part(d, s, how, relu)).exists()
     ]  # fmt: skip
+    missing = [p.stem for p in parts if not p.exists()]
+    if missing:
+        print(f"{OUT.name} left alone: {len(missing)} of {len(parts)} fits missing")
+        return
+    rows = [json.loads(p.read_text()) for p in parts]
     OUT.parent.mkdir(exist_ok=True)
     with open(OUT, "w", newline="") as f:
         w = csv.DictWriter(f, FIELDS, lineterminator="\n")
@@ -224,31 +232,21 @@ def collect():
 
 def check(study):
     """The largest gap to the scores that the study stored for the same codes."""
-    for how, folder, variant in (
-        ("random", "tri_threshold", "mean"),
-        ("k-means", "soft_random", "learned@4"),
-    ):
+    arms = {
+        "random": ("tri_threshold", "mean"),
+        "k-means": ("soft_random", "learned@4"),
+    }
+    with open(OUT, newline="") as f:
+        table = [r for r in csv.DictReader(f) if r["relu"] == "with"]
+    for how, (folder, variant) in arms.items():
         gaps = []
-        for d in DATASETS:
-            for s in SEEDS:
-                p = part(d, s, how, "with")
-                if p.exists():
-                    stored = json.loads(
-                        (
-                            study / f"results/raw/{folder}/dataset={d}__seed={s}.json"
-                        ).read_text()
-                    )["rows"]
-                    gaps.append(
-                        abs(
-                            json.loads(p.read_text())["score"]
-                            - next(r for r in stored if r["variant"] == variant)[
-                                "score"
-                            ]
-                        )
-                    )
-        print(
-            f"triangle code, {how} centres: {len(gaps)} fits, largest gap to the study {max(gaps):.6f}"
-        )
+        for r in table:
+            if r["centres"] == how:
+                name = f"dataset={r['dataset']}__seed={r['seed']}.json"
+                stored = json.loads((study / "results/raw" / folder / name).read_text())
+                same = next(s for s in stored["rows"] if s["variant"] == variant)
+                gaps.append(abs(float(r["score"]) - same["score"]))
+        print(f"{how} centres: {len(gaps)} fits, largest gap {max(gaps):.6f}")
 
 
 if __name__ == "__main__":
