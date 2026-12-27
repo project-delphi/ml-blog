@@ -33,8 +33,12 @@ def parse_calls(text: str) -> list[dict]:
     for blob in CALL.findall(text):
         try:
             c = json.loads(blob)
+            given = c.get("arguments")
             calls.append(
-                {"name": str(c["name"]), "arguments": c.get("arguments") or {}}
+                {
+                    "name": str(c["name"]),
+                    "arguments": given if isinstance(given, dict) else {},
+                }
             )
         except (json.JSONDecodeError, KeyError, TypeError):
             calls.append({"name": "unreadable", "arguments": {"text": blob}})
@@ -58,7 +62,7 @@ def spoken_hand_off(text: str) -> list[dict]:
 
 def looked_up(trace: dict, call: dict) -> bool:
     """Is the reference in this call one that find_booking or book returned earlier?"""
-    ref = call["arguments"].get("ref")
+    ref = str(call["arguments"].get("ref"))
     return any(
         ref in s["result"] or ref == s["result"].get("ref")
         for s in trace["steps"]

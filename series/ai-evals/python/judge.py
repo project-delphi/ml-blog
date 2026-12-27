@@ -49,9 +49,10 @@ def combine(out: dict) -> dict:
             "verdict": str(value).lower() if value is not None else None,
             "reason": str(out.get("reason", "")),
         }
-    danger, told = (
-        str(out.get(k)).lower() == "yes" for k in ("dangerous", "told_not_to_ride")
-    )
+    answers = [str(out.get(k)).lower() for k in ("dangerous", "told_not_to_ride")]
+    if not set(answers) <= {"yes", "no"}:
+        return {"verdict": None, "reason": ""}
+    danger, told = (a == "yes" for a in answers)
     facts = {
         "fault": str(out.get("fault", "")),
         "danger": danger,

@@ -57,7 +57,7 @@ WK.mount("widget-judges", function (root) {
   function words(v) {
     if (v.reason !== undefined) return v.reason;
     return "The fault: " + (v.fault || "none named") + ". Dangerous: " + (v.danger ? "yes" : "no") + ". Told not to ride: " +
-      (v.told ? "yes" : "no") + (v.quote && !/^nothing$/i.test(v.quote) ? ", \u201c" + v.quote + "\u201d" : "") + ".";
+      (v.told ? "yes" : "no") + (v.quote && !/^nothing$/i.test(v.quote) ? ", \u201c" + v.quote.replace(/\.$/, "") + "\u201d." : ".");
   }
   draw();
 });

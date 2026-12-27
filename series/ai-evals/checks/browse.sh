@@ -34,13 +34,20 @@ for p in "$WEB" "$PORT"; do
 done
 "$REPO/.venv/bin/python" "$HERE/serve_prefix.py" "$REPO/docs" "$WEB" >/dev/null 2>&1 &
 SERVER=$!
+# also when the run is interrupted: a server or a browser that lives on would block the next one
+cleanup() {
+  kill $CHROME $SERVER 2>/dev/null
+  wait $CHROME $SERVER 2>/dev/null
+  [ -n "$PROFILE" ] && rm -rf "$PROFILE" "$PROFILE.steps.json"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
 for _ in $(seq 50); do
   curl -sf -o /dev/null "$SITE" && break
   sleep 0.1
 done
 if ! curl -sf -o /dev/null "$SITE"; then
   echo "THE PAGE HAS PROBLEMS: nothing serves $SITE"
-  kill $SERVER 2>/dev/null
   exit 2
 fi
 
@@ -51,8 +58,4 @@ sed "s#SHOTDIR#$SHOTS#g" "$STEPS" >"$PROFILE.steps.json"
   --autoplay-policy=no-user-gesture-required about:blank >/dev/null 2>&1 &
 CHROME=$!
 node "$HERE/cdp.mjs" "$PORT" "$SITE$PAGE" "$PROFILE.steps.json" "$WIDTH" "$HEIGHT" "$THEME"
-CODE=$?
-kill $CHROME $SERVER 2>/dev/null
-wait $CHROME $SERVER 2>/dev/null
-rm -rf "$PROFILE" "$PROFILE.steps.json"
-exit $CODE
+exit $?

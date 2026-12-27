@@ -56,6 +56,8 @@ WK.mount("widget-reader", function (root) {
     note.value = m.note;
     pass.setAttribute("aria-pressed", String(m.verdict === "pass"));
     fail.setAttribute("aria-pressed", String(m.verdict === "fail"));
+    // a button that is switched off loses the focus, and the keys with it
+    if ((at === 0 && document.activeElement === back) || (at === N - 1 && document.activeElement === next)) frame.root.focus({ preventScroll: true });
     back.disabled = at === 0;
     next.disabled = at === N - 1;
     WK.clear(ours);

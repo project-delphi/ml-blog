@@ -44,7 +44,7 @@ WK.mount("widget-piles", function (root) {
     var t = EV.table({ head: ["Name", "Notes", "", "What to do on Monday"], rows: piles.length, label: "The piles", numbers: [1] });
     var inside = piles.map(function (p) { return NOTES.filter(function (n) { return p.kinds.indexOf(n.kind) >= 0; }); });
     piles.forEach(function (p, i) {
-      var b = el("button", { type: "button", class: "ev-link", "aria-pressed": String(i === open), text: p.name, onclick: function () { open = i; draw(); } });
+      var b = el("button", { type: "button", class: "ev-link", "aria-pressed": String(i === open), text: p.name, onclick: function () { open = i; draw(); holder.querySelector("[aria-pressed=true]").focus({ preventScroll: true }); } });
       var bar = EV.bar(i === open ? "accent" : "muted");
       bar.set(inside[i].length / 27);
       t.set(i, 0, b); t.set(i, 1, String(inside[i].length)); t.set(i, 2, bar.root); t.set(i, 3, p.monday);

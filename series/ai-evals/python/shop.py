@@ -76,7 +76,9 @@ WEEKDAYS = [
 def find_day(text: str) -> str | None:
     """The day in the calendar that a piece of text names. The nearest one wins."""
     low = str(text).lower()
-    number = re.search(r"\b(\d{1,2})\b", low)
+    number = re.search(r"\b\d{4}-\d{2}-(\d{2})\b", low) or re.search(
+        r"\b(\d{1,2})\b", low
+    )
     if number:
         for day in SLOTS:
             if int(day.split()[1]) == int(number.group(1)):

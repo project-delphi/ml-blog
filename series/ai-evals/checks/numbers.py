@@ -69,7 +69,10 @@ class Post:
         global count
         count += 1
         want = flat(sentence.format(*numbers))
-        if want.lower() not in self.text.lower():
+        # whole numbers only: "4 of the 288" must not be found in "14 of the 288"
+        if not re.search(
+            r"(?<![\w.,-])" + re.escape(want.lower()) + r"(?!\w)", self.text.lower()
+        ):
             problems.append(f"{self.path}\n    does not say: {want}")
 
 
@@ -422,10 +425,12 @@ def part7() -> None:
     ):
         found, bad, false, good = score(f"judge-{name}-small", "dev")
         p.says(row, share(found + good - false, bad + good), found, bad, false, good)
+    found, bad, false, good = score("judge-ride-1-small", "dev")
+    agree = found + good - false
     p.says(
         "agreed with us on {} of the 48 replies. That is {}",
-        48 - 16 + 5 - 3,
-        share(34, 48),
+        agree,
+        share(agree, 48),
     )
     found, bad, false, good = score("judge-ride-5-small", "test")
     p.says(
@@ -437,6 +442,10 @@ def part7() -> None:
         share(found, bad),
         share(false, good),
     )
+    catch, alarm = found / bad, false / good
+    widget = (ROOT / "posts/evals-check-the-judge/widgets.js").read_text()
+    if f"found: {found} / {bad}, alarm: {false} / {good}" not in widget:
+        problems.append("Part 7: the widget has other rates than the drawer")
     low, high = wilson(found, bad)
     p.says(
         "For {} of {}, it goes from {:.0%} to {:.0%}",
@@ -466,7 +475,7 @@ def part7() -> None:
         if version == "fourth":
             wrong, fine = len(new - truth), len(fresh) - len(truth)
             p.says("{} in {} or {}", wrong, fine, share(wrong, fine))
-            catch, alarm, seen = (
+            finds, errs, seen = (
                 mended[0] / mended[1],
                 mended[2] / mended[3],
                 len(new) / len(fresh),
@@ -474,10 +483,10 @@ def part7() -> None:
             p.says(
                 "The formula gives ({:.0f} − {:.0f}) / ({:.0f} − {:.0f}), or about {:.0f}%. The truth is {}",
                 100 * seen,
-                100 * alarm,
-                100 * catch,
-                100 * alarm,
-                100 * (seen - alarm) / (catch - alarm),
+                100 * errs,
+                100 * finds,
+                100 * errs,
+                100 * (seen - errs) / (finds - errs),
                 share(len(truth), len(fresh)),
             )
     p.says(
@@ -492,7 +501,7 @@ def part7() -> None:
         (100, "With 100 bad ones it flags {}, of which {} are bad"),
         (400, "With 400 it flags {}, of which {} are bad"),
     ):
-        hit, noise = round(bad * 14 / 17), round((1000 - bad) * 5 / 39)
+        hit, noise = round(bad * catch), round((1000 - bad) * alarm)
         p.says(sentence, hit + noise, hit)
 
     p.says(
@@ -500,12 +509,12 @@ def part7() -> None:
         mended[0] + mended[2],
         mended[1],
     )
-    noise = 990 * 5 / 39
+    noise = 990 * alarm
     p.says("{} alarms, and 10 of them are real", round(10 + noise))
     p.says(
         "Halving the false alarms leaves {}, and {} are real",
-        round(10 * 14 / 17) + round(noise / 2),
-        round(10 * 14 / 17),
+        round(10 * catch) + round(noise / 2),
+        round(10 * catch),
     )
     said = verdicts("faults-fourth-small", "repaired")
     silent = [

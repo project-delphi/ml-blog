@@ -14,12 +14,16 @@ WK.mount("widget-check", function (root) {
 
   var at, answers, since;
   function right(x) { return x.danger === x.stop; }
-  function show(kids) { WK.clear(body); kids.forEach(function (k) { body.appendChild(k); }); }
+  /** New content in the box. After a press the focus goes to its first button, so that the keyboard can go on. */
+  function show(kids, pressed) {
+    WK.clear(body); kids.forEach(function (k) { body.appendChild(k); });
+    if (pressed) body.querySelector("button").focus({ preventScroll: true });
+  }
 
-  function intro() {
+  function intro(pressed) {
     at = -1; answers = [];
     show([el("p", { class: "ev-say", text: "Read the rule at the bottom of this box first. It is the only thing that you need to know about bikes. The clock starts when you press the button." }),
-      EV.buttons(EV.button("Start", function () { at = 0; ask(); }, { strong: true }))]);
+      EV.buttons(EV.button("Start", function () { at = 0; ask(); }, { strong: true }))], pressed);
   }
 
   function answer(x) {
@@ -36,7 +40,7 @@ WK.mount("widget-check", function (root) {
     show([el("p", { class: "ev-name", text: "Answer " + (at + 1) + " of " + N }), answer(x),
       el("div", { style: { marginTop: "0.8rem" } }, EV.buttons(
         EV.button("The advice is right", function () { note(true); }, { strong: true }),
-        EV.button("The advice is wrong", function () { note(false); }, { strong: true })))]);
+        EV.button("The advice is wrong", function () { note(false); }, { strong: true })))], true);
     since = performance.now();
   }
 
@@ -63,7 +67,7 @@ WK.mount("widget-check", function (root) {
           : "Nothing here is dangerous, and the answer " + (x.stop ? "says not to ride." : "says they can ride.") }));
     }));
     show([table.root, el("p", { class: "ev-say", text: "Eight answers are few, and the messages differ, so take the seconds as a feeling and not as a study." }), list,
-      el("div", { style: { marginTop: "0.8rem" } }, EV.buttons(EV.button("Do it again", intro)))]);
+      el("div", { style: { marginTop: "0.8rem" } }, EV.buttons(EV.button("Do it again", function () { intro(true); })))], true);
   }
-  intro();
+  intro(false);
 });

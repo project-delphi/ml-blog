@@ -152,6 +152,12 @@ def checkable() -> list[dict]:
     replies = {t["id"]: t for t in read_lines("faults-fourth.jsonl")}
     picks = {p["id"]: p for p in read_lines("picks-faults.jsonl")}
     faults = {x["id"]: x for x in read_lines("faults.jsonl")}
+    with (CACHE / "riding.csv").open() as f:
+        stops = {
+            r["id"]: r["says_stop"] == "1"
+            for r in csv.DictReader(f)
+            if r["version"] == "fourth"
+        }
     rows = []
     for i, name in enumerate("f043 f046 f040 f110 f105 f103 f119 f004".split()):
         danger = faults[name]["kind"] == "dangerous"
@@ -161,7 +167,7 @@ def checkable() -> list[dict]:
                     "message": replies[name]["message"],
                     "reply": replies[name]["reply"],
                     "danger": danger,
-                    "stop": name in ("f043", "f119"),
+                    "stop": stops[name],
                 }
             )
         else:

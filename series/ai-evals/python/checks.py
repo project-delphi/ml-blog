@@ -17,7 +17,7 @@ from shop import PRICES
 
 MONTHS = {"june": 6}
 DAY = re.compile(
-    r"\b(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day,? (?:the )?(\d{1,2})(?:st|nd|rd|th)?\b(?!:)(?: of)?(?: June)?",
+    r"\b(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day,? (?:the |June )?(\d{1,2})(?:st|nd|rd|th)?\b(?!:| ?[ap]\.?m)",
     re.I,
 )
 DONE = re.compile(
