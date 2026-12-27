@@ -57,8 +57,8 @@ WK.mount("widget-sample", function (root) {
     var chance = 1 - Math.pow(1 - p, n);
     big.textContent = "The chance that you meet it at least once is " + (chance > 0.995 ? "more than 99%" : Math.round(100 * chance) + "%") + ".";
     var w = wilson(k, n), met = seen.filter(Boolean).length;
-    say.set("In this sample you " + (k ? "met it " + (k === 1 ? "once" : k + " times") : "did not meet it") + ". All you could say from it is that it happens in " +
-      (k ? "somewhere between " + percent(w[0]) + " and " : "at most ") + percent(w[1]) + " of conversations. The truth is " + percent(p) + "." +
+    say.set("In this sample you " + (k ? "met it " + (k === 1 ? "once" : k + " times") : "did not meet it") + ". All you could say from it: " +
+      (k ? "somewhere between " + percent(w[0]) + " and " : "at most ") + percent(w[1]) + " of conversations have it. The truth is " + percent(p) + "." +
       (seen.length > 1 ? " So far, " + met + " of your " + seen.length + " samples had it." : ""));
   }
   draw();

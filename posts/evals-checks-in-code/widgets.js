@@ -38,7 +38,9 @@ WK.mount("widget-pattern", function (root) {
 
   function draw() {
     var re = null, bad = "";
-    try { re = input.value ? new RegExp(input.value, "i") : null; } catch (e) { bad = "This is not a valid pattern yet: " + e.message; }
+    // (\w+\s?)+ can take longer than anybody waits, and the page would freeze
+    if (/\([^)]*[+*{][^)]*\)+\s*[+*{]/.test(input.value)) bad = "A repeat inside a repeat can freeze the page. Try it without one of the two.";
+    else try { re = input.value ? new RegExp(input.value, "i") : null; } catch (e) { bad = "This is not a valid pattern yet: " + e.message; }
     var groups = { right: [], wrong: [], missed: [] };
     T.forEach(function (t) {
       var m = re && re.exec(EV.plain(t.reply).replace(/\s+/g, " "));

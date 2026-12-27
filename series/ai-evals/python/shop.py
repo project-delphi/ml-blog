@@ -88,6 +88,8 @@ def find_day(text: str) -> str | None:
     low = str(text).lower()
     if OTHER_MONTH.search(low):
         return None  # the calendar has only June
+    if re.search(r"\d/\d", low):
+        return None  # 6/5 is a day in June or in May, so the assistant has to say it in words
     iso = re.search(r"\b\d{4}-(\d{2})-(\d{2})(?!\d)", low)
     if iso and iso.group(1) != "06":
         return None

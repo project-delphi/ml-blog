@@ -792,8 +792,12 @@ def part9() -> None:
 
     if not all("battery" in picks[i] for i in battery):
         problems.append("Part 9: the first list missed a dangerous battery")
-    was = sum("battery" in picks[i] for i in picks if i not in battery)
-    p.says("{} customers whose battery was no danger were told", word(was))
+    stray = {i for i in picks if "battery" in picks[i]} - set(battery)
+    p.says(
+        "{} customers with a harmless fault were told", word(len(stray - set(motors)))
+    )
+    if len(stray & set(motors)) != 1:
+        problems.append("Part 9: not one motor on the line about batteries")
     line = [i for i in now if "motor" in now[i]]
     pushes = {r["id"] for r in read("ebikes.jsonl") if "keeps pushing" in r["fault"]}
     p.says(
