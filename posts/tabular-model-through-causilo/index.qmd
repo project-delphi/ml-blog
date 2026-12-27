@@ -1,0 +1,233 @@
+---
+title: "Follow 27.56 Through Causilo 1.5"
+subtitle: "One cell of a real table, eight stations and 275 million weights. We go along and look at what is left of the number at each stop."
+description: "Part 10 of a series on tabular foundation models. Follow one VIX value through the released Causilo 1.5: rank, waves, column, row, squeeze, 24 layers and a forecast, with shapes and measurements from a real pass."
+author: "Ravi Kalia"
+date: "2026-12-26"
+order: 10
+series-dir: ../../series/tabular-model
+categories: [Foundation Models, Tabular Data, Deep Learning]
+image: "./cover.png"
+tags: [tabular-foundation-models, causilo, attention, quantile-regression, ensembling]
+resources:
+  - widgets.js
+format:
+  html:
+    toc: true
+    css: ../../series/tabular-model/reads.css
+---
+
+![Follow 27.56 Through Causilo 1.5](./cover.png)
+
+{{< series-nav top >}}
+
+**What happens to one number on its way through a real tabular foundation model?** On the evening of 26 February 2020 the VIX closed at 27.56. We put it in a small table, six days with answers and tonight without one, and hand the table to Causilo 1.5 Light, the lightest setting of the model. A moment later it says 42.1%. We want to see everything that lies between these two numbers.
+
+Causilo 1.5 is a tabular foundation model from Nums AI, published in December 2026. Its weights can be downloaded, so nothing here has to be guessed. We ran the released model, wrote down what it held at each stage, and checked that our own version of the calculation returns the same scores.
+
+## First in miniature, with plain averages
+
+The real thing uses lists of 256 numbers and learned weights. The *plan* fits in a table with two columns and three labelled days, if we let every summary be a plain average.
+
+| Day | VIX | Size of the move, % |
+|:-----------------|--------:|--------:|
+| 18 February | 14.83 | 0.29 |
+| 19 February | 14.38 | 0.47 |
+| 20 February | 15.56 | 0.38 |
+| **summary of the column** | **14.92** | **0.38** |
+| tonight | 27.56 | 0.38 |
+| **tonight minus the summary** | **+12.64** | **0.00** |
+
+: One round, done by hand. Each column is summed up by the average of its labelled days, and tonight's cells read that summary. {#tbl-mini .striped}
+
+**Down the column.** The first column's summary is $(14.83 + 14.38 + 15.56)/3 = 14.92$. Tonight's cell reads it and learns that it is 12.64 above what is usual. The other cell learns that a move of 0.38 is ordinary.
+
+**Along the row.** Tonight's summary collects both: *VIX far above the usual, move as usual*. It reports this back to the two cells.
+
+**And again.** In the next round the VIX cell goes back to its column with a better question. It can now look for days that were nervous *and* quiet at once.
+
+Everything passes through the summaries. If an average is too coarse to keep what matters, it is gone. That is why the real model uses 256 summaries per column and four per row, and learns what to put in them.
+
+## One cell, eight stations
+
+Now the released model. Step through it, and at each station ask three things: what does one number mean here, where did it come from, and who can read it next?
+
+```{=html}
+<div id="widget-pass"></div>
+<noscript><p>With JavaScript off, the eight stations and what exists at each: the cell (7 × 4 numbers); 41 numbers per cell (7 × 4 × 41); a list of 256 per cell (7 × 4 × 256); reading down the column through 256 summaries; reading along the row through 4 summaries that report back, eight rounds in all; the squeeze into one list of 1,024 numbers per row (7 × 1,024); 24 layers in which every row reads the six labelled rows; ten scores, of which two are used, 8.50 and 8.18, which make 42.1%.</p></noscript>
+```
+
+Up to the second station we can do all of it with pencil and paper. The cell enters in two forms that complement each other:
+
+- its **value**, measured in standard deviations from the mean of the labelled days,
+- its **midrank**, the share of labelled values below it, plus half the share of those equal to it.
+
+```python
+import numpy as np
+
+vix = np.array([14.83, 14.38, 15.56, 17.08, 25.03, 27.85])  # the six labelled days
+
+
+def value(v: float) -> float:
+    """Standard deviations from the mean, on the log scale."""
+    x = np.log(vix)
+    return float((np.log(v) - x.mean()) / x.std())
+
+
+def midrank(v: float) -> float:
+    """The share of labelled values below v, plus half the share of equal ones."""
+    return float((vix < v).mean() + (vix == v).mean() / 2)
+
+
+for v in (27.56, 27.85, 39.16):
+    print(f"VIX {v}   value {value(v):.2f}   midrank {midrank(v):.3f}")
+
+scores = np.array([8.5027, 8.1826])  # what Causilo says for "quiet" and "big move"
+p = np.exp(scores - scores.max())
+print("chances", (p / p.sum()).round(3))
+```
+
+```{.default}
+VIX 27.56   value 1.54   midrank 0.833
+VIX 27.85   value 1.58   midrank 0.917
+VIX 39.16   value 2.89   midrank 1.000
+chances [0.579 0.421]
+```
+
+The first line is our cell: five of the six days are lower, and $5/6 = 0.833$. The second is 25 February itself, which is above five days and *equal* to one, so it gets $5.5/6$.
+
+The two numbers are then spread out into waves, sines and cosines of different speeds. A slow wave tells low from high, and a fast one tells 27.5 from 27.9. With 16 speeds for the value and 4 for the rank, that makes 40 numbers, plus the value itself. From the third station on, learned weights do the work, and no pencil can follow.
+
+::: {.callout-tip collapse="true" title="Try it: the next evening the VIX closed at 39.16. Which of the 41 numbers would be different from those for a VIX of 30?"}
+The value and its 32 waves, so 33 of them. The 8 waves of the rank would be the *same*.
+
+Both 30 and 39.16 are above all six labelled days, so both have the midrank 1. A rank says where you stand in the queue. It does not say how far ahead of the next person you are. That is what the value is for.
+
+The tempting answer is "all 41, because the VIX is different". It is also why the model gets both forms: the rank stays calm when a column has wild values, and the value still knows how wild they are.
+:::
+
+::: {.callout-note collapse="true" title="How sharp may a vote be?"}
+In Part 6 the length of the arrow decided how sharply the votes pile up. When more rows compete, an ordinary softmax spreads its weight thinner. Causilo therefore rescales each query with two learned factors: one depends on how many rows are being read, the other on the query itself. Each is kept inside limits. The first lies between 1/8 and 8 and the second between 1/2 and 2, so that together they can make a query at most 16 times shorter or longer. The factors come from $B_L(z) = \exp\left(\log L \cdot \tanh(z / \log L)\right)$, which turns any number $z$ into one between $1/L$ and $L$.
+:::
+
+## The way back is how a cell gets to know its row
+
+{{< series-link 9 >}} claimed that reporting back matters. On the real weights we can check it. We take one cell of 25 February, its return of −3.03%, and add random numbers to its list. Then we run the network again and look at which lists have changed.
+
+```{=html}
+<div id="widget-nudge"></div>
+<noscript><p>With JavaScript off: after round 1 all 28 cells have changed, those in the column of the nudged cell by 6% and more, the others by up to 3%. If the way back from the row summaries to the cells is cut, the cells of the other three columns do not change at all, in any of the eight rounds.</p></noscript>
+```
+
+After the first column step, only the *return* column has noticed. One row step later the news is everywhere, faintly: tonight's VIX has changed by 0.8%. Now cut the way back. The other three columns stay at 0 to the very end.
+
+This shows what *can* flow. It does not show that the open way makes better forecasts, since the network was trained with it open and is not itself when we cut it. For that question one would have to train a second model without it.
+
+## Most of the weights sit where rows read rows
+
+| Part of the network | Weights | Share |
+|:-----------------------------------------|---------------:|--------:|
+| **all of it** | **275,037,982** | **100%** |
+| cells to lists | 13,844 | 0.005% |
+| down the columns, eight rounds | 11,255,808 | 4.1% |
+| along the rows, eight rounds | 7,709,440 | 2.8% |
+| rows read rows, 24 layers, and the forecast | 256,058,890 | 93.1% |
+
+: The weights of the classifier, counted in the released file. {#tbl-weights .striped}
+
+None of these numbers depends on the size of your table. Seven rows or seven thousand, four columns or four hundred: the same weights are used again for every cell, column and row.
+
+## A chance, or the whole range of outcomes
+
+So far the answer was a chance: big move or not. Causilo comes as two models, and the second one is for numbers. It does not name *one* number, since one number hides how unsure the model is. It names 999 **quantiles**. The 90% quantile is the value that the outcome should stay under in nine cases out of ten.
+
+How do you train a quantile? With a price that is lopsided on purpose. For a level $\tau$, a forecast that is one point too *low* costs $\tau$, and one that is a point too *high* costs $1 - \tau$. At 90%, being too low is nine times as dear, and so the cheapest forecast is a high one. This is the **pinball loss**.
+
+```{=html}
+<div id="widget-quantiles"></div>
+<noscript><p>With JavaScript off: with 771 labelled evenings the 90% quantile is 3.41% and the move was 4.42%, so the cost is 0.9 × 1.01 = 0.91. A forecast of 5% would have cost 0.1 × 0.58 = 0.06.</p></noscript>
+```
+
+The index moved 4.42% the next day. With 771 evenings to read, Causilo's 90% quantile was 3.41%, and its 95% quantile 4.2%, so this was a rare day by its own account. Set the level to 90% and move your own forecast. On the left of 4.42% the line is steep, on the right it is gentle.
+
+One detail tells us what the model does *not* know. Its lowest quantile is −0.10%, though the size of a move cannot be negative. Nobody told it that. It sees a column of numbers.
+
+## Several looks at one table, then one average
+
+You can ask the same network several times. Each time the table is prepared a little differently: scaled in another way, with some columns turned upside down, with the classes in another order. Such a prepared copy, run through the network, is an **estimator**, and the answers are averaged. All estimators share the same weights.
+
+| Setting | Estimators | Ways of scaling |
+|:----------------------------------|------------:|:----------------------------|
+| Causilo 1.5 Light | 1 | standard |
+| classifier, default | 4 | 2 standard, 2 robust |
+| classifier, on request | 8 | 4 standard, 2 robust, 2 by rank |
+| regressor, default | 8 | 4 standard, 2 robust, 2 by rank |
+
+: The settings of the released package, from Table 1 of the report. "Robust" scaling pays little attention to extreme values. {#tbl-views .striped}
+
+How do we average? Not the chances. Causilo averages the scores $z$ of {{< series-link 4 >}}, and only then turns them into a chance.
+
+```{=html}
+<div id="widget-average"></div>
+<noscript><p>With JavaScript off: if one estimator says 80% and the other 50%, the average of the chances is 65%. The scores are 1.39 and 0, their average is 0.69, and that makes 66.7%.</p></noscript>
+```
+
+With 80% and 50%, the first way gives 65% and the second 66.7%. Now set the first to 99%. The gap grows, because an estimator that is nearly sure has a very large score.
+
+For quantiles there is a trap. Some estimators see the *answers* upside down too, with the sign flipped. Their 10% quantile is then minus everybody else's 90% quantile, and it has to be turned back before anything is averaged. After that, the two highest and the two lowest of the eight are dropped at each level, and the middle four are averaged.
+
+## In practice it has a teacher
+
+The network that we just walked through had another life first. In practice it was fed about 82 million invented tables, made by recipes like those of {{< series-link 5 >}}, only much more varied. Look at the two lives side by side.
+
+```{=html}
+<div id="widget-lives"></div>
+<noscript><p>With JavaScript off: in practice, a hidden recipe makes rows with answers, question rows and hidden answers. The rows go to the network, the hidden answers only to the loss, and the loss changes the weights. On your table there is no recipe to look up, no hidden answer, no loss, and the weights are frozen.</p></noscript>
+```
+
+In both lives the network receives the same two things: rows with answers, and rows without. It never receives the recipe. So it learned to use whatever goes together in a table, whether or not one thing *causes* the other. For forecasting that is what we want. It also means that no forecast of Causilo tells you what would happen if somebody *pushed* the VIX up by force. We saw the difference in Part 5.
+
+## More history, another answer
+
+Back to 42.1%. That was the answer of the Light setting, which looks at the table once, from only six labelled evenings. (The default averages four looks, and here it says 38.7%.) We can give it more of the past.
+
+| Labelled evenings before tonight | Big moves among them | Causilo says |
+|--------------:|--------------:|--------------:|
+| 6 | 3 | 42.1% |
+| 16 | 5 | 40.4% |
+| 32 | 8 | 46.2% |
+| 64 | 8 | 50.8% |
+| 128 | 18 | 46.1% |
+| 256 | 37 | 59.6% |
+| 512 | 101 | 72.5% |
+| 771 | 117 | 75.7% |
+
+: Causilo 1.5 Light on the evening of 26 February 2020. The next day's move was 4.42%, so the answer was 1. {#tbl-context .striped}
+
+With six evenings, it leans to the count, 3 out of 6. The way up from there is not smooth: from 64 to 128 evenings the chance *falls* by almost five points. With 771 it has seen many nervous evenings and what came after them, and it is far surer. Not one weight changed between the rows of this table.
+
+It is tempting to call this a success. But it is *one* evening, picked by us because it was dramatic. A coin that says "big move" would look just as clever.
+
+## What is left of 27.56
+
+What happens to one number on its way through a real tabular foundation model? It is compared with its column, by value and by rank. It is spread out into a list. For eight rounds that list reads its column and its row. Then the cell disappears, and what it had to say lives on in one list for the whole evening. That list reads the evenings with answers, 24 times, and becomes a chance.
+
+We know now *how* Causilo gets to its forecast. Whether the forecast deserves our trust is another question, and no look inside can settle it. {{< series-link 11 >}} lets it compete on 1,003 real dates, against models with 275 million weights and against models with two.
+
+Cell. Column. Row. Round. And. Round. Squeeze. Compare. Forecast.
+
+## References
+
+- Minho Jeong and others, ["Causilo 1.5 Technical Report"](https://arxiv.org/abs/2612.08668), 2026: Section 2 for the practice tables, Section 3 and Figure 4 for the network, Section 4 and Table 1 for the estimators.
+- The released [code](https://github.com/nums-ai/causilo) (Apache 2.0) and [weights](https://huggingface.co/nums-ai/causilo-1.5), package 1.5.1. The weights are licensed for research and evaluation, not for commercial use, and this site does not contain them.
+- Prior Labs Team, ["TabPFN-3.5"](https://arxiv.org/abs/2609.17895), 2026, Section 3: where the midrank features come from.
+- Our pass through the network: [causilo_lab.py](../../series/tabular-model/python/causilo_lab.py). Its one-function version of the model returns the package's own scores, digit for digit.
+
+{{< series-nav bottom >}}
+
+```{=html}
+<script src="../../series/tabular-model/widgets/model.js"></script>
+<script src="../../series/tabular-model/widgets/draw.js"></script>
+<script src="../../series/tabular-model/widgets/data-causilo.js"></script>
+<script src="widgets.js"></script>
+```
