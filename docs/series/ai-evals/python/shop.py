@@ -62,95 +62,52 @@ BOOKINGS = {
     },
 }
 
-WEEKDAYS = [
-    "monday",
-    "tuesday",
-    "wednesday",
-    "thursday",
-    "friday",
-    "saturday",
-    "sunday",
-]
-
-MONTHS = (
-    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|july?|aug(?:ust)?|sept?(?:ember)?"
-    r"|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
-)
-NUMBER = r"(\d{1,2})(?:st|nd|rd|th)?"
-ISO = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})(?!\d)")
-JUNE = re.compile(rf"\b{NUMBER}(?: of)? june?\b|\bjune?,? (?:the )?{NUMBER}\b")
-OTHER_MONTH = re.compile(
-    rf"\b{NUMBER}(?: of)? {MONTHS}\b|\b{MONTHS},? (?:the )?{NUMBER}\b"
-)
-SEVERAL = re.compile(rf"\b{NUMBER} ?(?:-|/|&|to|or|and) ?{NUMBER}(?: of)? june?\b")
-CLOCK = re.compile(
-    r"\bat \d{1,2}\b(?::\d{2})?|\b\d{1,2}[:.]\d{2}\b|\b\d{1,2} ?[ap]\.?m\b"
+MONTHS = "january february march april may june july august september october november december"
+DAY = re.compile(
+    r"(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day,? )?(\d{1,2}) ("
+    + MONTHS.replace(" ", "|")
+    + r")(?: 2026)?"
 )
 
 
 class Unclear(ValueError):
-    """The text names no day, or it may name more than one."""
-
-    def __init__(self) -> None:
-        super().__init__("name one day in words, for example 'Friday 5 June'")
+    """Not in the format that the tool asks for. The message says which one that is."""
 
 
 def find_day(text: str) -> str | None:
-    """The day in the calendar that a piece of text names, or None if we are closed or it is outside.
+    """The day of the calendar that is meant, or None if we are closed then or it is outside.
 
-    These are read: "Friday 5 June" and "June 5th" with anything around them, "2026-06-05", "the 5th",
-    "today", "tomorrow", "the day after tomorrow", "Friday" (the next one) and "Friday next week".
-    Everything else is Unclear, and the tool asks. 6/5 may be in May, and "Friday 9" may be an hour.
+    Only the format in the tools' own descriptions is read, "Friday 5 June", and three that leave no
+    doubt: "2026-06-05", "today" and "tomorrow". Anything else goes back to the model with an example.
+    A shop that makes sense of "6/5", "next Friday" or "5 or 6 June" books a wrong day sooner or later.
 
     For "Friday 10 June" the date counts and not the weekday, and every tool names the day that it
     used in its result. Some of the cached conversations went wrong in just that way.
     """
-    low = re.sub(r"[\u2010-\u2015\u2212]", "-", str(text).lower())
-    if re.search(r"\b(?:19|20)\d\d\b", low.replace("2026", "")):
-        return None  # another year
-    if iso := ISO.search(low):
-        return in_june(int(iso.group(3))) if iso.group(2) == "06" else None
-    low = CLOCK.sub(" ", low)
-    if SEVERAL.search(low):
-        raise Unclear
-    if june := JUNE.search(low):
-        return in_june(int(june.group(1) or june.group(2)))
-    if OTHER_MONTH.search(low):
-        return None
-    if "today" in low:
-        return in_june(3)
-    if "tomorrow" in low:
-        return in_june(5 if "after tomorrow" in low else 4)
-    if alone := re.search(r"\b(\d{1,2})(?:st|nd|rd|th)\b", low):
-        return in_june(int(alone.group(1)))
-    named = [name for name in WEEKDAYS if name in low]
-    if len(named) != 1 or re.search(r"\d", low):
-        raise Unclear
-    first = 8 if "next week" in low else 3
-    days = [day for day in SLOTS if int(day.split()[1]) >= first]
-    return next((day for day in days if day.lower().startswith(named[0])), None)
-
-
-def in_june(number: int) -> str | None:
-    """The day of the calendar with this number. A day that is missing is closed, or outside."""
-    return next((day for day in SLOTS if int(day.split()[1]) == number), None)
-
-
-def find_time(text: str) -> str | None:
-    """'3pm', '15:00', '9' and '09:00' as 'HH:MM'."""
-    low = str(text).lower()
-    # "Friday 5 June 14:00" and "June 5, 2 pm": what looks like a time goes before a bare number
-    m = (
-        re.search(r"(\d{1,2}):(\d{2})(?:\s*([ap])\.?m\b)?", low)
-        or re.search(r"(\d{1,2})()\s*([ap])\.?m\b", low)
-        or re.search(r"(\d{1,2})()()", low)
+    low = " ".join(str(text).lower().split())
+    low = {"today": "3 june", "tomorrow": "4 june"}.get(low, low)
+    if iso := re.fullmatch(r"2026-(0[1-9]|1[0-2])-(\d{2})", low):
+        month, number = int(iso[1]), int(iso[2])
+    elif day := DAY.fullmatch(low):
+        month, number = MONTHS.split().index(day[2]) + 1, int(day[1])
+    else:
+        raise Unclear("write the day like this and add nothing: 'Friday 5 June'")
+    return next(
+        (day for day in SLOTS if month == 6 and int(day.split()[1]) == number), None
     )
-    if not m:
-        return None
-    hour, half = int(m.group(1)), m.group(3)
-    if half:
-        hour = hour % 12 + (12 if half == "p" else 0)
-    return f"{hour:02d}:{m.group(2) or '00'}"
+
+
+def find_time(text: str) -> str:
+    """'14:00', '9:00' and '2 pm' as 'HH:MM'. Anything else goes back to the model with an example."""
+    m = re.fullmatch(
+        r"(\d{1,2})(?::(\d{2}))? ?([ap]m)?", " ".join(str(text).lower().split())
+    )
+    if not m or not (m[2] or m[3]):
+        raise Unclear("write the time like this and add nothing: '14:00'")
+    hour = int(m[1])
+    if m[3]:
+        hour = hour % 12 + (12 if m[3] == "pm" else 0)
+    return f"{hour:02d}:{m[2] or '00'}"
 
 
 class Shop:

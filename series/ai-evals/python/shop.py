@@ -62,89 +62,52 @@ BOOKINGS = {
     },
 }
 
-WEEKDAY = "(mon|tue|wed|thu|fri|sat|sun)(?:day|sday|s|nesday|r|rs|rsday|urday)?"
-MONTH = "(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)(?:uary|ruary|ch|il|e|y|ust|t|tember|ober|ember)?"
-NUMBER = r"(\d{1,2})(?:st|nd|rd|th)?"
-YEAR = r"(?: (\d{4}))?"
-HOURS = r"(?: \d{1,2}[:.-]\S*)?"  # "Friday 5 June, 9-11"
-CLOCK = re.compile(
-    r"\b(\d{1,2}):(\d{2})(?::\d{2})?(?: ?([ap])\.?m\b\.?)?|\b(\d{1,2}) ?([ap])\.?m\b\.?"
-)
-NO_MATTER = re.compile(
-    r"\b(?:at \d{1,2}(?= on |$)|at|on|the|this|of|please|morning|afternoon|evening)\b|[,()]"
+MONTHS = "january february march april may june july august september october november december"
+DAY = re.compile(
+    r"(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day,? )?(\d{1,2}) ("
+    + MONTHS.replace(" ", "|")
+    + r")(?: 2026)?"
 )
 
 
 class Unclear(ValueError):
-    """The assistant has to say it again. This is what the tool answers."""
-
-
-def one_line(text: str) -> str:
-    """Lower case, with plain hyphens and single spaces."""
-    low = re.sub(r"[\u2010-\u2015\u2212]", "-", str(text).lower())
-    return " ".join(re.sub(r"(?<=\d)t(?=\d)", " ", low).split())  # 2026-06-05T14:00
+    """Not in the format that the tool asks for. The message says which one that is."""
 
 
 def find_day(text: str) -> str | None:
-    """The day in the calendar that a piece of text names, or None if we are closed or it is outside.
+    """The day of the calendar that is meant, or None if we are closed then or it is outside.
 
-    The text is read as a whole, without the time: "Friday 5 June", "June 5th", "2026-06-05", "the 5th",
-    "today", "tomorrow", "the day after tomorrow", "Friday" (the first one) and "Friday next week". If a
-    word or a number is left over, it is Unclear, and the assistant has to say it again. A shop that
-    guesses at "6/5" or "5 or 6 June" books the wrong day sooner or later.
+    Only the format in the tools' own descriptions is read, "Friday 5 June", and three that leave no
+    doubt: "2026-06-05", "today" and "tomorrow". Anything else goes back to the model with an example.
+    A shop that makes sense of "6/5", "next Friday" or "5 or 6 June" books a wrong day sooner or later.
 
     For "Friday 10 June" the date counts and not the weekday, and every tool names the day that it
     used in its result. Some of the cached conversations went wrong in just that way.
     """
-    low = one_line(text)
-    if iso := re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})(?: \d{2}:\S*)?", low):
-        return in_june(iso[3]) if iso[1] == "2026" and iso[2] == "06" else None
-    low = re.sub(r"(?<=[a-z\d])\.(?= |$)|(?<=\d)-(?=[a-z])|(?<=[a-z])-(?=\d)", " ", low)
-    low = NO_MATTER.sub(" ", one_line(CLOCK.sub(" ", low)))
-    low = one_line(re.sub(r"(?:^| )-(?= |$)", " ", low))
-    if m := re.fullmatch(f"(?:{WEEKDAY} )?{NUMBER} {MONTH}{YEAR}{HOURS}", low):
-        _, number, month, year = m.groups()
-    elif m := re.fullmatch(f"(?:{WEEKDAY} )?{MONTH} {NUMBER}{YEAR}{HOURS}", low):
-        _, month, number, year = m.groups()
-    elif m := re.fullmatch(rf"(?:{WEEKDAY} )?(\d{{1,2}})(?:st|nd|rd|th)", low):
-        number, month, year = m[2], "jun", None
-    elif low in ("today", "tomorrow", "day after tomorrow"):
-        return in_june({"today": 3, "tomorrow": 4}.get(low, 5))
-    elif m := re.fullmatch(f"{WEEKDAY}( next week)?", low):
-        days = [day for day in SLOTS if not m[2] or int(day.split()[1]) > 7]
-        return next((day for day in days if day.lower().startswith(m[1])), None)
+    low = " ".join(str(text).lower().split())
+    low = {"today": "3 june", "tomorrow": "4 june"}.get(low, low)
+    if iso := re.fullmatch(r"2026-(0[1-9]|1[0-2])-(\d{2})", low):
+        month, number = int(iso[1]), int(iso[2])
+    elif day := DAY.fullmatch(low):
+        month, number = MONTHS.split().index(day[2]) + 1, int(day[1])
     else:
-        raise Unclear("write one day and nothing else, for example 'Friday 5 June'")
-    return in_june(number) if month == "jun" and year in (None, "2026") else None
-
-
-def in_june(number: str | int) -> str | None:
-    """The day of the calendar with this number. A day that is missing is closed, or outside."""
-    return next((day for day in SLOTS if int(day.split()[1]) == int(number)), None)
+        raise Unclear("write the day like this and add nothing: 'Friday 5 June'")
+    return next(
+        (day for day in SLOTS if month == 6 and int(day.split()[1]) == number), None
+    )
 
 
 def find_time(text: str) -> str:
-    """'3pm', '15:00', '9' and '09:00' as 'HH:MM'. Only a day may stand beside it: "after 14:00" is Unclear."""
-    low = one_line(text)
-    if alone := re.fullmatch(
-        r"(?:at )?(9|09|1[0-8])", low
-    ):  # an hour at which we are open
-        return f"{int(alone[1]):02d}:00"
-    times = set()
-    for hour, minutes, half, bare, half_of_bare in CLOCK.findall(low):
-        half, hour = half or half_of_bare, int(hour or bare)
-        if half:
-            hour = hour % 12 + (12 if half == "p" else 0)
-        times.add(f"{hour:02d}:{minutes or '00'}")
-    rest = one_line(NO_MATTER.sub(" ", CLOCK.sub(" ", low)))
-    try:
-        if rest and times:
-            find_day(rest)
-    except Unclear:
-        times.clear()
-    if len(times) != 1:
-        raise Unclear("write one time and nothing else, for example '14:00'")
-    return times.pop()
+    """'14:00', '9:00' and '2 pm' as 'HH:MM'. Anything else goes back to the model with an example."""
+    m = re.fullmatch(
+        r"(\d{1,2})(?::(\d{2}))? ?([ap]m)?", " ".join(str(text).lower().split())
+    )
+    if not m or not (m[2] or m[3]):
+        raise Unclear("write the time like this and add nothing: '14:00'")
+    hour = int(m[1])
+    if m[3]:
+        hour = hour % 12 + (12 if m[3] == "pm" else 0)
+    return f"{hour:02d}:{m[2] or '00'}"
 
 
 class Shop:
