@@ -1,0 +1,227 @@
+---
+title: "Why ReLU Turns Up in Triangle Codes"
+subtitle: "Far centres score zero, near ones in proportion"
+description: "A triangle code turns distances to cluster centres into features, and its last step is ReLU. What ReLU does there to noise, scale and shape, and what is left when you take it out."
+author: "Ravi Kalia"
+date: "2026-12-27"
+categories: [Clustering, Deep Learning]
+image: "./cover.png"
+tags: [triangle code, ReLU, k-means, clustering features, scale invariance, noise, activation functions, random features, digits]
+jupyter: replearn-blog
+bibliography: references.bib
+link-citations: true
+resources:
+  - requirements.txt
+format:
+  html:
+    toc: true
+    code-fold: true
+    number-sections: true
+execute:
+  warning: false
+---
+
+![A triangle code in three steps. You are at 2 km.](./cover.png){#fig-steps fig-alt="Three bar charts for shops at 0, 3, 6 and 9 km. First, distance: 2, 1, 4 and 7, with a dashed line at the average, 3.5. Second, nearer than average by: plus 1.5, plus 2.5, minus 0.5 and minus 3.5. Third, after ReLU, the code: 1.5, 2.5, 0 and 0."}
+
+```{python}
+#| label: numbers
+#| include: false
+# What the prose quotes from the run on eight datasets. The claims are asserted in the last cell.
+import pandas as pd
+
+runs = pd.read_csv("cache/ablation.csv")  # written by src/ablate_relu.py
+values = ["score", "bend", "wobble", "spread", "noise_0.1"]
+means = runs.groupby(["centres", "dataset", "relu"])[values].mean().unstack()
+by, km = means.loc["random"], means.loc["k-means"]
+inputs = means.loc["none"].score["none"]  # the linear model on the inputs
+times = by.bend["with"] / by.bend["without"]
+adds, km_adds = (100 * (m.score["with"] - m.score["without"]) for m in (by, km))
+# Both are mean squares, so their roots say how far the code moves and how much it varies.
+moves_less, varies_less = (100 * (1 - (by[v]["with"] / by[v]["without"]) ** 0.5) for v in ("wobble", "spread"))
+
+
+def signed(points):
+    """The smallest and largest value, with typographic signs."""
+    return [f"{v:+.1f}".replace("-", "−") for v in (points.min(), points.max())]
+```
+
+A triangle code turns distances to cluster centres into features, and its last step is ReLU, the function inside many neural networks. ReLU silences far centres, works in any unit and makes the features curve, yet a linear model can often do without it.
+
+Four shops stand at 0, 3, 6 and 9 km along a road, and you are at 2 km. They are 2, 1, 4 and 7 km away, 3.5 on average, so nearer than average by 1.5, 2.5, −0.5 and −3.5. Zero the negative numbers, and you have a [triangle code](../kmeans-triangle-codes/index.qmd): 1.5, 2.5, 0, 0 (@fig-steps). That step is ${\mathrm{ReLU}(a) = \max(0, a)}$.
+
+```{python}
+#| label: shops
+#| code-fold: show
+import numpy as np
+from scipy.spatial.distance import cdist
+
+you, shops = np.array([[2]]), np.array([[0], [3], [6], [9]])
+z = cdist(you, shops)
+np.maximum(0, z.mean(axis=1, keepdims=True) - z)
+```
+
+In general, shops are cluster centres, from k-means or [drawn at random from the data](https://project-delphi.github.io/classification-by-clustering/). With ${z_k = \lVert x - c_k \rVert}$ the distance from a point $x$ to centre $c_k$, and $\bar z$ the average distance, feature $k$ is ${\mathrm{ReLU}(\bar z - z_k)}$ [@coates2011analysis]. A linear model reads these features instead of the raw data, so that it can follow curves.
+
+## Two demands
+
+A feature should say how near its centre is. That makes two demands:
+
+1. **Far centres score zero.** They still move the average.
+2. **Near centres score in proportion.** Nearer than average by 2\ km scores twice as much as by 1\ km.
+
+Only ReLU, or a multiple of it, meets both. It turns up wherever something counts for nothing up to a threshold and in proportion beyond it: overtime pay, option payoffs, the SVM's hinge loss.
+
+## Noise and scale
+
+- **Noise fades, and signal with it.** A far centre's distance can wobble while its feature stays zero. On the datasets below ReLU cuts the wobble by `{python} f"{moves_less.median():.0f}"`%, but the code's spread by `{python} f"{varies_less.median():.0f}"`%, and predictions do not reliably gain.
+- **Scale passes straight through.** Multiply all the data by $c$, and every feature is multiplied by $c$. A linear model divides its weights by $c$ and predicts the same, once any penalty is tuned again.
+
+## Bend
+
+A linear model learns nothing new from a straight-line function of the raw data. So measure the code's *bend*: the share of its variance that no straight-line function explains, ${1 - R^2}$. "Without ReLU" means the middle panel of @fig-steps.
+
+```{python}
+#| label: tbl-digits
+#| tbl-cap: "Bend and test accuracy, in percent, on scikit-learn's handwritten digits [@alpaydin1998digits]. Ten splits, 400 random images as centres."
+#| code-summary: "Build the codes, measure the bend, score two linear models"
+from IPython.display import Markdown
+from sklearn.datasets import load_digits
+from sklearn.linear_model import LinearRegression, LogisticRegressionCV, RidgeClassifierCV
+from sklearn.metrics import r2_score
+from sklearn.model_selection import train_test_split
+
+
+def relu(a):
+    return np.maximum(0, a)
+
+
+def nearer(X, C, power=1):
+    """How much nearer than average each centre is, in distance ** power."""
+    z = cdist(X, C) ** power
+    return z.mean(axis=1, keepdims=True) - z
+
+
+def bend(A, F, B, G):
+    """Share of the test code G that a straight-line function of the inputs B misses."""
+    line = LinearRegression().fit(A, F).predict(B)
+    return 1 - r2_score(G, line, multioutput="variance_weighted")
+
+
+codes = {
+    "Pixels": lambda X, C: X,
+    "Triangle code without ReLU": lambda X, C: nearer(X, C),
+    "Triangle code": lambda X, C: relu(nearer(X, C)),
+    "Squared version without ReLU": lambda X, C: nearer(X, C, 2),
+    "Squared version": lambda X, C: relu(nearer(X, C, 2)),
+}
+
+X, y = load_digits(return_X_y=True)
+rows = []
+for seed in range(10):
+    A, B, a, b = train_test_split(X / 16, y, test_size=0.3, stratify=y, random_state=seed)
+    rng = np.random.default_rng(seed)
+    C = A[rng.choice(len(A), 400, replace=False)]  # random images as centres
+    for name, code in codes.items():
+        F, G = code(A, C), code(B, C)
+        ridge = RidgeClassifierCV(np.logspace(-4, 4, 17)).fit(F, a)
+        logistic = LogisticRegressionCV(Cs=np.logspace(-1, 5, 7), cv=3, max_iter=5000).fit(F, a)
+        rows.append((seed, name, bend(A, F, B, G), ridge.score(G, b), logistic.score(G, b)))
+
+digits = pd.DataFrame(rows, columns=["seed", "Features", "Bend", "Ridge", "Logistic"])
+table = 100 * digits.groupby("Features", sort=False)[["Bend", "Ridge", "Logistic"]].mean()
+Markdown(table.map("{:.1f}".format).reset_index().to_markdown(index=False, disable_numparse=True))
+```
+
+ReLU supplies most of the bend. Distances also curve slightly on their own. That is enough for ridge regression; logistic regression wants more, and gains a point from ReLU.
+
+Square the distances, and even that curve goes. In ${\lVert x - c_k \rVert^2 = \lVert x \rVert^2 - 2\,c_k \cdot x + \lVert c_k \rVert^2}$ only $\lVert x \rVert^2$ curves. All centres share it, so subtracting from the average cancels it. Then everything hangs on ReLU, and the code is a neural-network layer whose weights come from the centres.
+
+```{python}
+#| label: fig-ablation
+#| fig-cap: "Eight public datasets, random centres, three splits."
+#| fig-alt: "Two dot charts with one row per dataset. Left, bend: without ReLU between 2 and 9 percent; with ReLU between 5 and 29 percent. Right, score gained over a linear model on the inputs: the marks with and without ReLU lie close together on every dataset."
+#| code-summary: "Draw the eight datasets"
+import matplotlib.pyplot as plt
+
+NAMES = {
+    "phoneme": "Spoken vowels, accuracy",
+    "letter": "Printed letters, accuracy",
+    "covertype": "Forest cover, accuracy",
+    "higgs": "Particle collisions, accuracy",
+    "kin8nm": "Robot arm, $R^2$",
+    "california": "House prices, $R^2$",
+    "credit_default": "Credit default, AUC",
+    "cas_reserving": "Insurance losses, $R^2$",
+}
+INK, MUTED, RULE, PURPLE = "#1F2430", "#5F6672", "#C9CDD4", "#4A3AA7"
+plt.rcParams.update(
+    {
+        "figure.dpi": 200,
+        "savefig.dpi": 200,
+        "figure.facecolor": "white",
+        "axes.facecolor": "white",
+        "font.size": 9,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "axes.spines.left": False,
+        "axes.spines.bottom": False,
+    }
+)
+gain = 100 * by.score.sub(inputs, axis=0)
+order = gain["with"].sort_values().index
+at = range(len(order))
+fig, axes = plt.subplots(1, 2, figsize=(8.4, 3.7), sharey=True)
+panels = [
+    (100 * by.bend, "Bend", "percent of the code"),
+    (gain, "Score", "points (0.01) over a linear model on the inputs"),
+]
+for ax, (values, title, label) in zip(axes, panels):
+    off, on = values["without"][order], values["with"][order]
+    ax.axvline(0, color=MUTED, lw=0.9, ls=":")
+    ax.hlines(at, off, on, color=PURPLE, lw=2, alpha=0.35)
+    ax.plot(off, at, "o", ms=9.5, mfc="white", mec=PURPLE, mew=1.4, label="without ReLU")
+    ax.plot(on, at, "o", ms=4.8, color=PURPLE, label="with ReLU")
+    ax.set_title(title, color=INK, fontsize=10, fontweight="bold", loc="left")
+    ax.set_xlabel(label, color=MUTED)
+    ax.set_yticks(at, [NAMES[d] for d in order])
+    ax.grid(axis="y", color=RULE, lw=0.5)
+    ax.set_axisbelow(True)
+    ax.tick_params(length=0, labelcolor=INK)
+axes[1].legend(frameon=False, loc="lower right", labelcolor=INK)
+fig.tight_layout(w_pad=2)
+```
+
+On eight public datasets from @kalia2026clustering, ReLU makes the bend `{python} f"{times.min():.0f}"` to `{python} f"{times.max():.0f}"` times larger and moves the score either way, by `{python} signed(adds)[0]` to `{python} signed(adds)[1]` points (@fig-ablation), or `{python} signed(km_adds)[0]` to `{python} signed(km_adds)[1]` around k-means centres.
+
+```{python}
+#| label: claims
+#| include: false
+# Every comparison in the prose, tested on the numbers behind it.
+wide = digits.pivot(index="seed", columns="Features")
+on, off = "Triangle code", "Triangle code without ReLU"
+sq, sq_off = "Squared version", "Squared version without ReLU"
+assert table.Bend[on] > 10 * table.Bend[off] > 0  # "supplies most of the bend"
+assert table.Bend[sq_off] < 1e-6  # "even that curve goes"
+assert abs(table.Ridge[on] - table.Ridge[off]) < 0.3  # "enough for ridge regression"
+assert table.Ridge[off] - table.Ridge["Pixels"] > 4
+assert 0.8 < table.Logistic[on] - table.Logistic[off] < 1.2  # "gains a point"
+assert (wide["Logistic"][on] > wide["Logistic"][off]).sum() >= 9
+assert abs(table.Ridge[sq_off] - table.Ridge["Pixels"]) < 0.3  # "Then everything hangs on ReLU"
+assert table.Logistic[sq_off] < table.Logistic["Pixels"]
+assert (table.loc[sq, ["Ridge", "Logistic"]] - table.loc["Pixels", ["Ridge", "Logistic"]] > 1).all()
+assert len(times) == len(km_adds.dropna()) == 8 and times.min() > 1.5
+assert (by.bend["with"] - by.bend["without"] > 0).all()
+assert moves_less.between(20, 28).all() and (varies_less > moves_less).sum() == 7
+for m in (by, km):  # "predictions do not reliably gain", around either kind of centre
+    assert (m["noise_0.1"]["with"] > m["noise_0.1"]["without"]).sum() <= 4
+assert adds.min() < 0 < adds.max() and km_adds.min() < 0 < km_adds.max()  # "either way"
+both = pd.concat([adds, km_adds])
+assert (both < 0.5).sum() >= 12  # "a linear model can often do without it", 16 cases
+```
+
+Far. Centres. Score. Zero. ReLU. Bends. Much. Little. Often. Suffices.
+
+## References
+
+::: {#refs}
+:::

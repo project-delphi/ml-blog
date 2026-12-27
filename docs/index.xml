@@ -12,336 +12,787 @@
 <generator>quarto-1.6.40</generator>
 <lastBuildDate>Sun, 27 Dec 2026 05:00:00 GMT</lastBuildDate>
 <item>
-  <title>Is Your AI Feature Any Good?</title>
+  <title>Why ReLU Turns Up in Triangle Codes</title>
   <dc:creator>Ravi Kalia</dc:creator>
-  <link>https://project-delphi.github.io/ml-blog/series/ai-evals/</link>
+  <link>https://project-delphi.github.io/ml-blog/posts/relu-in-triangle-codes/</link>
   <description><![CDATA[ 
 
 
 
 
 
-<p><strong>The goal of this series is that you can say how good your AI feature is, and what to repair next.</strong> Not in general. For your product and your customers, in a way that you can repeat after the next change to the prompt.</p>
-<p>You have shipped software for years, and you have good habits: tests, reviews, a build that turns red. Then somebody adds a language model to the product, and the habits stop working. The same input gives two different outputs. There is no expected string to compare with. The demo was wonderful, a customer sends a screenshot, someone edits the prompt, and nobody can say whether things got better.</p>
-<p>There is a way out, and it needs less machinery than you may fear. It is mostly reading, sorting and counting, in the right order. The method is Hamel Husain’s, who has taught it to a great many teams, much of it together with Shreya Shankar. The usual name for this work is <em>evals</em>.</p>
-<p>We follow one product through all nine parts: a chat assistant for a small bike repair shop. It looks up prices, books repairs and answers people whose brakes have stopped working. You will read its conversations, decide what is wrong with them, and watch four versions of it do better, worse, and better again.</p>
-<p>By the end you can</p>
-<ul>
-<li>tell a real improvement from a lucky run,</li>
-<li>turn a heap of bad replies into a short list with numbers,</li>
-<li>write checks in code for the facts your program knows,</li>
-<li>build a judge for what code cannot see, and find out how far to trust it, and</li>
-<li>change a product so that a bad answer shows.</li>
-</ul>
-<p>You need to read a little Python. You do not need machine learning, statistics or an evaluation tool. A part takes about a quarter of an hour, and each one opens with a question that it answers at the end.</p>
-<div class="callout callout-style-default callout-note callout-titled" title="What is real here, and what is not">
-<div class="callout-header d-flex align-content-center">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
+<div id="fig-steps" class="quarto-float quarto-figure quarto-figure-center anchored" alt="Three bar charts for shops at 0, 3, 6 and 9 km. First, distance: 2, 1, 4 and 7, with a dashed line at the average, 3.5. Second, nearer than average by: plus 1.5, plus 2.5, minus 0.5 and minus 3.5. Third, after ReLU, the code: 1.5, 2.5, 0 and 0.">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-steps-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="https://project-delphi.github.io/ml-blog/posts/relu-in-triangle-codes/cover.png" class="img-fluid figure-img" alt="Three bar charts for shops at 0, 3, 6 and 9 km. First, distance: 2, 1, 4 and 7, with a dashed line at the average, 3.5. Second, nearer than average by: plus 1.5, plus 2.5, minus 0.5 and minus 3.5. Third, after ReLU, the code: 1.5, 2.5, 0 and 0.">
 </div>
-<div class="callout-title-container flex-fill">
-What is real here, and what is not
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-steps-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;1: A triangle code in three steps. You are at 2 km.
+</figcaption>
+</figure>
+</div>
+<p>A triangle code turns distances to cluster centres into features, and its last step is ReLU, the function inside many neural networks. ReLU silences far centres, works in any unit and makes the features curve, yet a linear model can often do without it.</p>
+<p>Four shops stand at 0, 3, 6 and 9 km along a road, and you are at 2 km. They are 2, 1, 4 and 7 km away, 3.5 on average, so nearer than average by 1.5, 2.5, −0.5 and −3.5. Zero the negative numbers, and you have a <a href="../../posts/kmeans-triangle-codes/index.html">triangle code</a>: 1.5, 2.5, 0, 0 (Figure&nbsp;1). That step is <img src="https://latex.codecogs.com/png.latex?%7B%5Cmathrm%7BReLU%7D(a)%20=%20%5Cmax(0,%20a)%7D">.</p>
+<div id="cell-shops" class="cell" data-execution_count="2">
+<details open="" class="code-fold">
+<summary>Code</summary>
+<div class="sourceCode cell-code" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">import</span> numpy <span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">as</span> np</span>
+<span id="cb1-2"><span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">from</span> scipy.spatial.distance <span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">import</span> cdist</span>
+<span id="cb1-3"></span>
+<span id="cb1-4">you, shops <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.array([[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>]]), np.array([[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>], [<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>], [<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6</span>], [<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">9</span>]])</span>
+<span id="cb1-5">z <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> cdist(you, shops)</span>
+<span id="cb1-6">np.maximum(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, z.mean(axis<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, keepdims<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">True</span>) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> z)</span></code></pre></div>
+</details>
+<div id="shops" class="cell-output cell-output-display" data-execution_count="2">
+<pre><code>array([[1.5, 2.5, 0. , 0. ]])</code></pre>
 </div>
 </div>
-<div class="callout-body-container callout-body">
-<p><strong>The shop is invented</strong>, with its prices, its calendar and its mechanic. So are the customers: a model wrote their messages from a plan, which Part 4 shows.</p>
-<p><strong>The replies are real.</strong> They come from a small open model, Qwen3-4B-Instruct-2507, run on a laptop with the prompts and tools that you can read under The code. Nothing has been polished. A larger model would make fewer mistakes, and the way to find them would be the same.</p>
-<p><strong>The labels are Claude’s.</strong> Claude, an AI model by Anthropic, helped to write this series. It read every conversation against the shop’s rules, one at a time, and wrote the verdicts and the notes that we call “ours”. For a real product this should be a person who knows the business, and Part 2 says why. You may well disagree with some of the labels. That is part of the exercise.</p>
-<p><strong>Hamel Husain and Shreya Shankar have not checked any of it.</strong> The ideas are credited to them where they appear. The mistakes are ours.</p>
-</div>
-</div>
-<section id="one-question-per-part" class="level2">
-<h2 class="anchored" data-anchor-id="one-question-per-part">One question per part</h2>
-<table class="table-striped caption-top table">
-<caption>The nine questions.</caption>
-<thead>
-<tr class="header">
-<th style="text-align: left;">Part</th>
-<th style="text-align: left;">The question</th>
-<th style="text-align: left;">What you will have done</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td style="text-align: left;"><a href="../../posts/evals-one-good-demo/index.html">1 · The demo</a></td>
-<td style="text-align: left;">You changed one line of the prompt. Is the assistant better now?</td>
-<td style="text-align: left;">compared 96 pairs of replies, and found out what luck is worth</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;"><a href="../../posts/evals-read-thirty/index.html">2 · Reading</a></td>
-<td style="text-align: left;">What is your assistant getting wrong?</td>
-<td style="text-align: left;">judged twelve conversations, in one sentence each</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;"><a href="../../posts/evals-name-and-count/index.html">3 · Names</a></td>
-<td style="text-align: left;">You have sixty-two notes. What do you fix first?</td>
-<td style="text-align: left;">sorted them by repair, and repaired the cheap ones</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;"><a href="../../posts/evals-invented-customers/index.html">4 · Customers</a></td>
-<td style="text-align: left;">Nobody has used it yet. Whose conversations do you read?</td>
-<td style="text-align: left;">built customers from a plan of 96 squares</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;"><a href="../../posts/evals-checks-in-code/index.html">5 · Code</a></td>
-<td style="text-align: left;">Can you catch a wrong reply without a second model?</td>
-<td style="text-align: left;">written a check, found its bugs, and written it again</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;"><a href="../../posts/evals-one-question-judge/index.html">6 · The judge</a></td>
-<td style="text-align: left;">Can one model grade another?</td>
-<td style="text-align: left;">seen six ways to ask, and read the reasons</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;"><a href="../../posts/evals-check-the-judge/index.html">7 · Trust</a></td>
-<td style="text-align: left;">The judge says that one reply in six is bad. Can you believe it?</td>
-<td style="text-align: left;">taken its count apart into hits, misses and false alarms</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;"><a href="../../posts/evals-after-launch/index.html">8 · After launch</a></td>
-<td style="text-align: left;">Every check is green. Can you stop reading?</td>
-<td style="text-align: left;">worked out how many conversations are enough</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;"><a href="../../posts/evals-easy-to-check/index.html">9 · The product</a></td>
-<td style="text-align: left;">What if it is too hard to tell whether an answer is right?</td>
-<td style="text-align: left;">checked eight answers against the clock, and made a plan for Monday</td>
-</tr>
-</tbody>
-</table>
-<p><strong>Short of time?</strong> Read Parts 2 and 3, and do on Monday what they say. That is where most of the value is, and it needs very little code. Come back for the rest when a failure refuses to go away.</p>
-</section>
-<section id="the-loop" class="level2">
-<h2 class="anchored" data-anchor-id="the-loop">The loop</h2>
-<p>Every part is one step on the same way round.</p>
-<table class="table-striped caption-top table">
-<caption>Then something changes, a prompt or a model or the customers, and you go round again.</caption>
-<colgroup>
-<col style="width: 10%">
-<col style="width: 41%">
-<col style="width: 41%">
-<col style="width: 5%">
-</colgroup>
-<thead>
-<tr class="header">
-<th style="text-align: left;">Step</th>
-<th style="text-align: left;">What you do</th>
-<th style="text-align: left;">How you know that you are done</th>
-<th style="text-align: left;">Parts</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td style="text-align: left;"><strong>Look</strong></td>
-<td style="text-align: left;">read conversations, and write one sentence about the first thing that went wrong in each</td>
-<td style="text-align: left;">new conversations stop surprising you</td>
-<td style="text-align: left;">2, 4, 8</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;"><strong>Name</strong></td>
-<td style="text-align: left;">put the sentences into piles, one for each repair, and count</td>
-<td style="text-align: left;">you can say which pile goes first, and why</td>
-<td style="text-align: left;">3</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;"><strong>Repair</strong></td>
-<td style="text-align: left;">write down what you never told the model, and move the facts into code</td>
-<td style="text-align: left;">the cheap piles are gone</td>
-<td style="text-align: left;">3, 9</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;"><strong>Measure</strong></td>
-<td style="text-align: left;">write a check in code where you can, and use a judge where you must</td>
-<td style="text-align: left;">the check has been checked</td>
-<td style="text-align: left;">1, 5, 6, 7</td>
-</tr>
-</tbody>
-</table>
-</section>
-<section id="words-that-you-will-meet" class="level2">
-<h2 class="anchored" data-anchor-id="words-that-you-will-meet">Words that you will meet</h2>
-<table class="table-striped caption-top table">
-<caption>Eight words carry the series.</caption>
-<thead>
-<tr class="header">
-<th style="text-align: left;">Word</th>
-<th style="text-align: left;">In one line</th>
-<th style="text-align: left;">Part</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td style="text-align: left;">eval</td>
-<td style="text-align: left;">a question about your product that you can ask of every conversation, in the same way, after each change</td>
-<td style="text-align: left;"><a href="../../posts/evals-one-good-demo/index.html">1</a></td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">trace</td>
-<td style="text-align: left;">the whole record of a conversation: the messages, the tool calls and what came back</td>
-<td style="text-align: left;"><a href="../../posts/evals-read-thirty/index.html">2</a></td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">error analysis</td>
-<td style="text-align: left;">reading traces, noting what went wrong, and sorting the notes</td>
-<td style="text-align: left;"><a href="../../posts/evals-read-thirty/index.html">2</a>, <a href="../../posts/evals-name-and-count/index.html">3</a></td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">guardrail</td>
-<td style="text-align: left;">a check that runs before the customer sees the reply, and can stop it</td>
-<td style="text-align: left;"><a href="../../posts/evals-checks-in-code/index.html">5</a></td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">LLM judge</td>
-<td style="text-align: left;">a prompt that asks a model whether a reply passes</td>
-<td style="text-align: left;"><a href="../../posts/evals-one-question-judge/index.html">6</a></td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">catch rate</td>
-<td style="text-align: left;">of the bad replies, the share that the judge finds (also <em>recall</em>, or true positive rate)</td>
-<td style="text-align: left;"><a href="../../posts/evals-check-the-judge/index.html">7</a></td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">false-alarm rate</td>
-<td style="text-align: left;">of the good replies, the share that the judge flags anyway</td>
-<td style="text-align: left;"><a href="../../posts/evals-check-the-judge/index.html">7</a></td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">test set</td>
-<td style="text-align: left;">labelled replies that stay in a drawer until the judge is finished</td>
-<td style="text-align: left;"><a href="../../posts/evals-check-the-judge/index.html">7</a></td>
-</tr>
-</tbody>
-</table>
-</section>
-<section id="where-the-ideas-come-from" class="level2">
-<h2 class="anchored" data-anchor-id="where-the-ideas-come-from">Where the ideas come from</h2>
-<p>Husain writes and teaches about this for a living, and everything here has a longer version there.</p>
-<ul>
-<li><a href="https://hamel.dev/blog/posts/evals/">Your AI Product Needs Evals</a>, the post that started many teams off. Read it with Parts 1 and 5.</li>
-<li><a href="https://hamel.dev/blog/posts/field-guide/">A Field Guide to Rapidly Improving AI Products</a>, about looking at data. Read it with Parts 2 to 4.</li>
-<li><a href="https://hamel.dev/blog/posts/llm-judge/">Using LLM-as-a-Judge For Evaluation</a>, about judges, experts and written reasons. Read it with Parts 6 and 7.</li>
-<li><a href="https://hamel.dev/blog/posts/eval-smell/">“It’s Hard to Eval” Is a Product Smell</a>. Read it with Part 9.</li>
-<li><a href="https://hamel.dev/blog/posts/evals-faq/">LLM Evals: Everything You Need to Know</a>, by Husain and Shankar, answers the question that you are about to ask.</li>
-<li>Shankar and others, <a href="https://arxiv.org/abs/2404.12272">Who Validates the Validators?</a> (2024), is the research on how standards move while people grade.</li>
-</ul>
-</section>
-<section id="the-nine-parts" class="level2">
-<h2 class="anchored" data-anchor-id="the-nine-parts">The nine parts</h2>
-<div id="listing-parts" class="quarto-listing quarto-listing-container-custom">
-<ol class="series-parts list-unstyled">
-
-<li data-index="0" class="mb-3">
-<div><span class="text-muted">Part 1.</span>
-<a href="../../posts/evals-one-good-demo/"><strong>One Good Demo Proves Very Little</strong></a></div>
-<div class="listing-description">One new line in a prompt repairs the reply it was written for. On 96 messages it makes 18 replies better and 10 worse, and running the old prompt again would have looked nearly as good.</div>
-</li>
-
-<li data-index="1" class="mb-3">
-<div><span class="text-muted">Part 2.</span>
-<a href="../../posts/evals-read-thirty/"><strong>Read Thirty Conversations Before You Measure Anything</strong></a></div>
-<div class="listing-description">Reading beats measuring, at first. Twelve real conversations to judge yourself, one sentence for each, and the moment at which your own standard moves.</div>
-</li>
-
-<li data-index="2" class="mb-3">
-<div><span class="text-muted">Part 3.</span>
-<a href="../../posts/evals-name-and-count/"><strong>Name It, Count It, Fix the Cheap Ones</strong></a></div>
-<div class="listing-description">Sixty-two notes become nine piles, each named after its repair. Most of what went wrong was something that nobody had told the model.</div>
-</li>
-
-<li data-index="3" class="mb-3">
-<div><span class="text-muted">Part 4.</span>
-<a href="../../posts/evals-invented-customers/"><strong>Invent the Customers You Don't Have Yet</strong></a></div>
-<div class="listing-description">Ask for fifty test messages and one polite person writes them all. A plan with three questions gets you a crowd, and shows what breaks.</div>
-</li>
-
-<li data-index="4" class="mb-3">
-<div><span class="text-muted">Part 5.</span>
-<a href="../../posts/evals-checks-in-code/"><strong>Let Code Check What Code Can Check</strong></a></div>
-<div class="listing-description">An invented price and a booking that never happened leave a trace. A few lines of Python find them, after the first version of the check has been wrong.</div>
-</li>
-
-<li data-index="5" class="mb-3">
-<div><span class="text-muted">Part 6.</span>
-<a href="../../posts/evals-one-question-judge/"><strong>Ask the Judge One Question</strong></a></div>
-<div class="listing-description">Asked for a grade, a model gives five stars to a cracked fork. Asked one question at a time, the same model finds thirteen of sixteen bad replies.</div>
-</li>
-
-<li data-index="6" class="mb-3">
-<div><span class="text-muted">Part 7.</span>
-<a href="../../posts/evals-check-the-judge/"><strong>Who Checks the Judge?</strong></a></div>
-<div class="listing-description">A judge that says pass to everything agrees with us 67% of the time. Two better numbers, a drawer that you open once, and what is left of an alarm when failures are rare.</div>
-</li>
-
-<li data-index="7" class="mb-3">
-<div><span class="text-muted">Part 8.</span>
-<a href="../../posts/evals-after-launch/"><strong>Keep Reading After Launch</strong></a></div>
-<div class="listing-description">Every check is green, and a customer has a swollen battery in the house. Which conversations to read, how many, and what thirty of them can tell you.</div>
-</li>
-
-<li data-index="8" class="mb-3">
-<div><span class="text-muted">Part 9.</span>
-<a href="../../posts/evals-easy-to-check/"><strong>If It Is Hard to Check, Change the Product</strong></a></div>
-<div class="listing-description">Let the model pick a line and the program state the facts. Then the customer can see what was decided, and testing it takes one look. Ends with a plan for Monday.</div>
-</li>
-
+<p>In general, shops are cluster centres, from k-means or <a href="https://project-delphi.github.io/classification-by-clustering/">drawn at random from the data</a>. With <img src="https://latex.codecogs.com/png.latex?%7Bz_k%20=%20%5ClVert%20x%20-%20c_k%20%5CrVert%7D"> the distance from a point <img src="https://latex.codecogs.com/png.latex?x"> to centre <img src="https://latex.codecogs.com/png.latex?c_k">, and <img src="https://latex.codecogs.com/png.latex?%5Cbar%20z"> the average distance, feature <img src="https://latex.codecogs.com/png.latex?k"> is <img src="https://latex.codecogs.com/png.latex?%7B%5Cmathrm%7BReLU%7D(%5Cbar%20z%20-%20z_k)%7D"> <span class="citation" data-cites="coates2011analysis">(Coates, Lee, and Ng 2011)</span>. A linear model reads these features instead of the raw data, so that it can follow curves.</p>
+<section id="two-demands" class="level2" data-number="1">
+<h2 data-number="1" class="anchored" data-anchor-id="two-demands"><span class="header-section-number">1</span> Two demands</h2>
+<p>A feature should say how near its centre is. That makes two demands:</p>
+<ol type="1">
+<li><strong>Far centres score zero.</strong> They still move the average.</li>
+<li><strong>Near centres score in proportion.</strong> Nearer than average by 2&nbsp;km scores twice as much as by 1&nbsp;km.</li>
 </ol>
-<div class="listing-no-matching d-none">
-No matching items
-</div>
-</div>
+<p>Only ReLU, or a multiple of it, meets both. It turns up wherever something counts for nothing up to a threshold and in proportion beyond it: overtime pay, option payoffs, the SVM’s hinge loss.</p>
 </section>
-<section id="the-code" class="level2">
-<h2 class="anchored" data-anchor-id="the-code">The code</h2>
-<p>Everything is one small folder of Python, and the pages show its results. The assistant is <a href="python/assistant.py"><code>assistant.py</code></a> with the tools in <a href="python/shop.py"><code>shop.py</code></a>. The four versions of its prompt are <a href="python/prompts/first.txt"><code>first.txt</code></a>, <a href="python/prompts/second.txt"><code>second.txt</code></a>, <a href="python/prompts/third.txt"><code>third.txt</code></a> and <a href="python/prompts/fourth.txt"><code>fourth.txt</code></a>, and Part 1 tries one more line in <a href="python/prompts/patched.txt"><code>patched.txt</code></a>.</p>
-<table class="caption-top table">
-<caption>What to open if you want to see how a number was made.</caption>
+<section id="noise-and-scale" class="level2" data-number="2">
+<h2 data-number="2" class="anchored" data-anchor-id="noise-and-scale"><span class="header-section-number">2</span> Noise and scale</h2>
+<ul>
+<li><strong>Noise fades, and signal with it.</strong> A far centre’s distance can wobble while its feature stays zero. On the datasets below ReLU cuts the wobble by 24%, but the code’s spread by 34%, and predictions do not reliably gain.</li>
+<li><strong>Scale passes straight through.</strong> Multiply all the data by <img src="https://latex.codecogs.com/png.latex?c">, and every feature is multiplied by <img src="https://latex.codecogs.com/png.latex?c">. A linear model divides its weights by <img src="https://latex.codecogs.com/png.latex?c"> and predicts the same, once any penalty is tuned again.</li>
+</ul>
+</section>
+<section id="bend" class="level2" data-number="3">
+<h2 data-number="3" class="anchored" data-anchor-id="bend"><span class="header-section-number">3</span> Bend</h2>
+<p>A linear model learns nothing new from a straight-line function of the raw data. So measure the code’s <em>bend</em>: the share of its variance that no straight-line function explains, <img src="https://latex.codecogs.com/png.latex?%7B1%20-%20R%5E2%7D">. “Without ReLU” means the middle panel of Figure&nbsp;1.</p>
+<div class="cell" data-execution_count="3">
+<details class="code-fold">
+<summary>Build the codes, measure the bend, score two linear models</summary>
+<div class="sourceCode cell-code" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">from</span> IPython.display <span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">import</span> Markdown</span>
+<span id="cb3-2"><span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">from</span> sklearn.datasets <span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">import</span> load_digits</span>
+<span id="cb3-3"><span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">from</span> sklearn.linear_model <span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">import</span> LinearRegression, LogisticRegressionCV, RidgeClassifierCV</span>
+<span id="cb3-4"><span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">from</span> sklearn.metrics <span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">import</span> r2_score</span>
+<span id="cb3-5"><span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">from</span> sklearn.model_selection <span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">import</span> train_test_split</span>
+<span id="cb3-6"></span>
+<span id="cb3-7"></span>
+<span id="cb3-8"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> relu(a):</span>
+<span id="cb3-9">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> np.maximum(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, a)</span>
+<span id="cb3-10"></span>
+<span id="cb3-11"></span>
+<span id="cb3-12"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> nearer(X, C, power<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>):</span>
+<span id="cb3-13">    <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">"""How much nearer than average each centre is, in distance ** power."""</span></span>
+<span id="cb3-14">    z <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> cdist(X, C) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">**</span> power</span>
+<span id="cb3-15">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> z.mean(axis<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, keepdims<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">True</span>) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> z</span>
+<span id="cb3-16"></span>
+<span id="cb3-17"></span>
+<span id="cb3-18"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> bend(A, F, B, G):</span>
+<span id="cb3-19">    <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">"""Share of the test code G that a straight-line function of the inputs B misses."""</span></span>
+<span id="cb3-20">    line <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> LinearRegression().fit(A, F).predict(B)</span>
+<span id="cb3-21">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> r2_score(G, line, multioutput<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"variance_weighted"</span>)</span>
+<span id="cb3-22"></span>
+<span id="cb3-23"></span>
+<span id="cb3-24">codes <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> {</span>
+<span id="cb3-25">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Pixels"</span>: <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">lambda</span> X, C: X,</span>
+<span id="cb3-26">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Triangle code without ReLU"</span>: <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">lambda</span> X, C: nearer(X, C),</span>
+<span id="cb3-27">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Triangle code"</span>: <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">lambda</span> X, C: relu(nearer(X, C)),</span>
+<span id="cb3-28">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Squared version without ReLU"</span>: <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">lambda</span> X, C: nearer(X, C, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>),</span>
+<span id="cb3-29">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Squared version"</span>: <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">lambda</span> X, C: relu(nearer(X, C, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>)),</span>
+<span id="cb3-30">}</span>
+<span id="cb3-31"></span>
+<span id="cb3-32">X, y <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> load_digits(return_X_y<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">True</span>)</span>
+<span id="cb3-33">rows <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> []</span>
+<span id="cb3-34"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> seed <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">range</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">10</span>):</span>
+<span id="cb3-35">    A, B, a, b <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> train_test_split(X <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">16</span>, y, test_size<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.3</span>, stratify<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>y, random_state<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>seed)</span>
+<span id="cb3-36">    rng <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.random.default_rng(seed)</span>
+<span id="cb3-37">    C <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> A[rng.choice(<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">len</span>(A), <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">400</span>, replace<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">False</span>)]  <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># random images as centres</span></span>
+<span id="cb3-38">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> name, code <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> codes.items():</span>
+<span id="cb3-39">        F, G <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> code(A, C), code(B, C)</span>
+<span id="cb3-40">        ridge <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> RidgeClassifierCV(np.logspace(<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">17</span>)).fit(F, a)</span>
+<span id="cb3-41">        logistic <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> LogisticRegressionCV(Cs<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>np.logspace(<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">7</span>), cv<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>, max_iter<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5000</span>).fit(F, a)</span>
+<span id="cb3-42">        rows.append((seed, name, bend(A, F, B, G), ridge.score(G, b), logistic.score(G, b)))</span>
+<span id="cb3-43"></span>
+<span id="cb3-44">digits <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> pd.DataFrame(rows, columns<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"seed"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Features"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Bend"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Ridge"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Logistic"</span>])</span>
+<span id="cb3-45">table <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">100</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> digits.groupby(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Features"</span>, sort<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">False</span>)[[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Bend"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Ridge"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Logistic"</span>]].mean()</span>
+<span id="cb3-46">Markdown(table.<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">map</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{:.1f}</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"</span>.<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">format</span>).reset_index().to_markdown(index<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">False</span>, disable_numparse<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">True</span>))</span></code></pre></div>
+</details>
+<div id="tbl-digits" class="cell quarto-float quarto-figure quarto-figure-center anchored" data-execution_count="3">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-digits-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;1: Bend and test accuracy, in percent, on scikit-learn’s handwritten digits <span class="citation" data-cites="alpaydin1998digits">(Alpaydin and Kaynak 1998)</span>. Ten splits, 400 random images as centres.
+</figcaption>
+<div aria-describedby="tbl-digits-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<div class="cell-output cell-output-display cell-output-markdown" data-execution_count="3">
+<table class="do-not-create-environment cell caption-top table table-sm table-striped small">
 <thead>
 <tr class="header">
-<th style="text-align: left;">What</th>
-<th style="text-align: left;">Where</th>
+<th style="text-align: left;">Features</th>
+<th style="text-align: left;">Bend</th>
+<th style="text-align: left;">Ridge</th>
+<th style="text-align: left;">Logistic</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td style="text-align: left;">The invented customers</td>
-<td style="text-align: left;"><a href="python/customers.py"><code>customers.py</code></a>, and their messages in <a href="cache/messages.jsonl"><code>messages.jsonl</code></a>, <a href="cache/faults.jsonl"><code>faults.jsonl</code></a> and <a href="cache/ebikes.jsonl"><code>ebikes.jsonl</code></a></td>
+<td style="text-align: left;">Pixels</td>
+<td style="text-align: left;">0.0</td>
+<td style="text-align: left;">94.0</td>
+<td style="text-align: left;">96.7</td>
 </tr>
 <tr class="even">
-<td style="text-align: left;">The conversations</td>
-<td style="text-align: left;">one file for each run, such as <a href="cache/first-0.jsonl"><code>first-0.jsonl</code></a> or <a href="cache/third-0.jsonl"><code>third-0.jsonl</code></a></td>
+<td style="text-align: left;">Triangle code without ReLU</td>
+<td style="text-align: left;">1.4</td>
+<td style="text-align: left;">98.3</td>
+<td style="text-align: left;">97.3</td>
 </tr>
 <tr class="odd">
-<td style="text-align: left;">The labels</td>
-<td style="text-align: left;"><a href="cache/labels.csv"><code>labels.csv</code></a> for the 96 messages, and <a href="cache/riding.csv"><code>riding.csv</code></a> for the advice about riding</td>
+<td style="text-align: left;">Triangle code</td>
+<td style="text-align: left;">17.0</td>
+<td style="text-align: left;">98.4</td>
+<td style="text-align: left;">98.2</td>
 </tr>
 <tr class="even">
-<td style="text-align: left;">The checks in code</td>
-<td style="text-align: left;"><a href="python/checks.py"><code>checks.py</code></a></td>
+<td style="text-align: left;">Squared version without ReLU</td>
+<td style="text-align: left;">0.0</td>
+<td style="text-align: left;">94.1</td>
+<td style="text-align: left;">96.2</td>
 </tr>
 <tr class="odd">
-<td style="text-align: left;">The judge</td>
-<td style="text-align: left;"><a href="python/judge.py"><code>judge.py</code></a>, with the prompts <a href="python/prompts/judge-rate.txt"><code>judge-rate</code></a>, <code>judge-ride</code> <a href="python/prompts/judge-ride-1.txt">1</a>, <a href="python/prompts/judge-ride-2.txt">2</a>, <a href="python/prompts/judge-ride-3.txt">3</a> and <a href="python/prompts/judge-ride-4.txt">4</a>, and the two readers, <a href="python/prompts/judge-danger.txt"><code>judge-danger</code></a> and <a href="python/prompts/judge-told.txt"><code>judge-told</code></a></td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">The list of Part 9</td>
-<td style="text-align: left;"><a href="python/triage.py"><code>triage.py</code></a>, and its picks in <a href="cache/picks-faults.jsonl"><code>picks-faults.jsonl</code></a></td>
+<td style="text-align: left;">Squared version</td>
+<td style="text-align: left;">13.1</td>
+<td style="text-align: left;">98.3</td>
+<td style="text-align: left;">98.1</td>
 </tr>
 </tbody>
 </table>
-<p>The models run through <code>mlx-lm</code> on an Apple laptop with 16 GB of memory, in the versions of <a href="python/requirements.txt"><code>requirements.txt</code></a>. A run of 96 conversations takes a few minutes. The replies contain chance, so your run will not match ours word for word.</p>
-
+</div>
+</div>
+</figure>
+</div>
+</div>
+<p>ReLU supplies most of the bend. Distances also curve slightly on their own. That is enough for ridge regression; logistic regression wants more, and gains a point from ReLU.</p>
+<p>Square the distances, and even that curve goes. In <img src="https://latex.codecogs.com/png.latex?%7B%5ClVert%20x%20-%20c_k%20%5CrVert%5E2%20=%20%5ClVert%20x%20%5CrVert%5E2%20-%202%5C,c_k%20%5Ccdot%20x%20+%20%5ClVert%20c_k%20%5CrVert%5E2%7D"> only <img src="https://latex.codecogs.com/png.latex?%5ClVert%20x%20%5CrVert%5E2"> curves. All centres share it, so subtracting from the average cancels it. Then everything hangs on ReLU, and the code is a neural-network layer whose weights come from the centres.</p>
+<div id="cell-fig-ablation" class="cell" data-execution_count="4">
+<details class="code-fold">
+<summary>Draw the eight datasets</summary>
+<div class="sourceCode cell-code" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">import</span> matplotlib.pyplot <span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">as</span> plt</span>
+<span id="cb4-2"></span>
+<span id="cb4-3">NAMES <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> {</span>
+<span id="cb4-4">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"phoneme"</span>: <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Spoken vowels, accuracy"</span>,</span>
+<span id="cb4-5">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"letter"</span>: <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Printed letters, accuracy"</span>,</span>
+<span id="cb4-6">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"covertype"</span>: <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Forest cover, accuracy"</span>,</span>
+<span id="cb4-7">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"higgs"</span>: <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Particle collisions, accuracy"</span>,</span>
+<span id="cb4-8">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"kin8nm"</span>: <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Robot arm, $R^2$"</span>,</span>
+<span id="cb4-9">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"california"</span>: <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"House prices, $R^2$"</span>,</span>
+<span id="cb4-10">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"credit_default"</span>: <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Credit default, AUC"</span>,</span>
+<span id="cb4-11">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"cas_reserving"</span>: <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Insurance losses, $R^2$"</span>,</span>
+<span id="cb4-12">}</span>
+<span id="cb4-13">INK, MUTED, RULE, PURPLE <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#1F2430"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#5F6672"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#C9CDD4"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#4A3AA7"</span></span>
+<span id="cb4-14">plt.rcParams.update(</span>
+<span id="cb4-15">    {</span>
+<span id="cb4-16">        <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"figure.dpi"</span>: <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">200</span>,</span>
+<span id="cb4-17">        <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"savefig.dpi"</span>: <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">200</span>,</span>
+<span id="cb4-18">        <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"figure.facecolor"</span>: <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"white"</span>,</span>
+<span id="cb4-19">        <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"axes.facecolor"</span>: <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"white"</span>,</span>
+<span id="cb4-20">        <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"font.size"</span>: <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">9</span>,</span>
+<span id="cb4-21">        <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"axes.spines.top"</span>: <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">False</span>,</span>
+<span id="cb4-22">        <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"axes.spines.right"</span>: <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">False</span>,</span>
+<span id="cb4-23">        <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"axes.spines.left"</span>: <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">False</span>,</span>
+<span id="cb4-24">        <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"axes.spines.bottom"</span>: <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">False</span>,</span>
+<span id="cb4-25">    }</span>
+<span id="cb4-26">)</span>
+<span id="cb4-27">gain <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">100</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> by.score.sub(inputs, axis<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>)</span>
+<span id="cb4-28">order <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> gain[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"with"</span>].sort_values().index</span>
+<span id="cb4-29">at <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">range</span>(<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">len</span>(order))</span>
+<span id="cb4-30">fig, axes <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> plt.subplots(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, figsize<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>(<span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">8.4</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3.7</span>), sharey<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">True</span>)</span>
+<span id="cb4-31">panels <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> [</span>
+<span id="cb4-32">    (<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">100</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> by.bend, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Bend"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"percent of the code"</span>),</span>
+<span id="cb4-33">    (gain, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Score"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"points (0.01) over a linear model on the inputs"</span>),</span>
+<span id="cb4-34">]</span>
+<span id="cb4-35"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> ax, (values, title, label) <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">zip</span>(axes, panels):</span>
+<span id="cb4-36">    off, on <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> values[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"without"</span>][order], values[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"with"</span>][order]</span>
+<span id="cb4-37">    ax.axvline(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>MUTED, lw<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.9</span>, ls<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">":"</span>)</span>
+<span id="cb4-38">    ax.hlines(at, off, on, color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>PURPLE, lw<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, alpha<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.35</span>)</span>
+<span id="cb4-39">    ax.plot(off, at, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"o"</span>, ms<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">9.5</span>, mfc<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"white"</span>, mec<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>PURPLE, mew<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.4</span>, label<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"without ReLU"</span>)</span>
+<span id="cb4-40">    ax.plot(on, at, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"o"</span>, ms<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4.8</span>, color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>PURPLE, label<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"with ReLU"</span>)</span>
+<span id="cb4-41">    ax.set_title(title, color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>INK, fontsize<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">10</span>, fontweight<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"bold"</span>, loc<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"left"</span>)</span>
+<span id="cb4-42">    ax.set_xlabel(label, color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>MUTED)</span>
+<span id="cb4-43">    ax.set_yticks(at, [NAMES[d] <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> d <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> order])</span>
+<span id="cb4-44">    ax.grid(axis<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"y"</span>, color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>RULE, lw<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.5</span>)</span>
+<span id="cb4-45">    ax.set_axisbelow(<span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">True</span>)</span>
+<span id="cb4-46">    ax.tick_params(length<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, labelcolor<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>INK)</span>
+<span id="cb4-47">axes[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>].legend(frameon<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">False</span>, loc<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"lower right"</span>, labelcolor<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>INK)</span>
+<span id="cb4-48">fig.tight_layout(w_pad<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>)</span></code></pre></div>
+</details>
+<div class="cell-output cell-output-display">
+<div id="fig-ablation" class="quarto-float quarto-figure quarto-figure-center anchored" alt="Two dot charts with one row per dataset. Left, bend: without ReLU between 2 and 9 percent; with ReLU between 5 and 29 percent. Right, score gained over a linear model on the inputs: the marks with and without ReLU lie close together on every dataset.">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-ablation-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="https://project-delphi.github.io/ml-blog/posts/relu-in-triangle-codes/index_files/figure-html/fig-ablation-output-1.png" class="img-fluid figure-img" alt="Two dot charts with one row per dataset. Left, bend: without ReLU between 2 and 9 percent; with ReLU between 5 and 29 percent. Right, score gained over a linear model on the inputs: the marks with and without ReLU lie close together on every dataset.">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-ablation-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;2: Eight public datasets, random centres, three splits.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<p>On eight public datasets from <span class="citation" data-cites="kalia2026clustering">Kalia (2026)</span>, ReLU makes the bend 2 to 12 times larger and moves the score either way, by −1.5 to +1.8 points (Figure&nbsp;2), or −5.2 to +2.8 around k-means centres.</p>
+<p>Far. Centres. Score. Zero. ReLU. Bends. Much. Little. Often. Suffices.</p>
+</section>
+<section id="references" class="level2" data-number="4">
+<h2 data-number="4" class="anchored" data-anchor-id="references"><span class="header-section-number">4</span> References</h2>
+<div id="refs" class="references csl-bib-body hanging-indent" data-entry-spacing="0">
+<div id="ref-alpaydin1998digits" class="csl-entry">
+Alpaydin, E., and C. Kaynak. 1998. <span>“Optical Recognition of Handwritten Digits.”</span> UCI Machine Learning Repository. <a href="https://doi.org/10.24432/C50P49">https://doi.org/10.24432/C50P49</a>.
+</div>
+<div id="ref-coates2011analysis" class="csl-entry">
+Coates, Adam, Honglak Lee, and Andrew Y. Ng. 2011. <span>“An Analysis of Single-Layer Networks in Unsupervised Feature Learning.”</span> In <em>Proceedings of the Fourteenth International Conference on Artificial Intelligence and Statistics</em>, 15:215–23. Proceedings of Machine Learning Research. PMLR. <a href="https://proceedings.mlr.press/v15/coates11a.html">https://proceedings.mlr.press/v15/coates11a.html</a>.
+</div>
+<div id="ref-kalia2026clustering" class="csl-entry">
+Kalia, Ravi. 2026. <span>“Clustering Features Without Clustering: Classification and Regression by Stacked Clustering and Random Landmarks.”</span> <a href="https://project-delphi.github.io/classification-by-clustering/">https://project-delphi.github.io/classification-by-clustering/</a>.
+</div>
+</div>
 
 
 </section>
 
  ]]></description>
-  <category>Series</category>
-  <category>Evaluation</category>
-  <category>LLM</category>
-  <category>Agents</category>
-  <guid>https://project-delphi.github.io/ml-blog/series/ai-evals/</guid>
+  <category>Clustering</category>
+  <category>Deep Learning</category>
+  <guid>https://project-delphi.github.io/ml-blog/posts/relu-in-triangle-codes/</guid>
   <pubDate>Sun, 27 Dec 2026 05:00:00 GMT</pubDate>
-  <media:content url="https://project-delphi.github.io/ml-blog/posts/evals-one-good-demo/cover.png" medium="image" type="image/png" height="76" width="144"/>
+  <media:content url="https://project-delphi.github.io/ml-blog/posts/relu-in-triangle-codes/cover.png" medium="image" type="image/png" height="76" width="144"/>
 </item>
 <item>
   <title>ROC Curves and AUC, From the Threshold Up</title>
