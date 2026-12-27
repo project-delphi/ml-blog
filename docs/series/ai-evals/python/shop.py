@@ -72,58 +72,68 @@ WEEKDAYS = [
     "sunday",
 ]
 
-# whole names, so that "maybe Friday" is not taken for a day in May
+MONTHS = (
+    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|july?|aug(?:ust)?|sept?(?:ember)?"
+    r"|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+)
+NUMBER = r"(\d{1,2})(?:st|nd|rd|th)?"
+ISO = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})(?!\d)")
+JUNE = re.compile(rf"\b{NUMBER}(?: of)? june?\b|\bjune?,? (?:the )?{NUMBER}\b")
 OTHER_MONTH = re.compile(
-    r"\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|july?|aug(?:ust)?|sept?(?:ember)?"
-    r"|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b"
+    rf"\b{NUMBER}(?: of)? {MONTHS}\b|\b{MONTHS},? (?:the )?{NUMBER}\b"
+)
+SEVERAL = re.compile(rf"\b{NUMBER} ?(?:-|/|&|to|or|and) ?{NUMBER}(?: of)? june?\b")
+CLOCK = re.compile(
+    r"\bat \d{1,2}\b(?::\d{2})?|\b\d{1,2}[:.]\d{2}\b|\b\d{1,2} ?[ap]\.?m\b"
 )
 
-# 2026-06-05 is clear. Any other date in figures is not: 6/5 may be in June or in May, and 3-13 is no day at all.
-ISO = re.compile(r"\b\d{4}-(\d{2})-(\d{2})(?!\d)")
-FIGURES = re.compile(r"\d\s*[-\u2013/.]\s*\d")
-IN_WORDS = "write the day in words, for example 'Friday 5 June'"
 
+class Unclear(ValueError):
+    """The text names no day, or it may name more than one."""
 
-def in_figures(text: str) -> bool:
-    """Is this a date that the tools have to ask about?"""
-    return FIGURES.search(ISO.sub(" ", str(text))) is not None
+    def __init__(self) -> None:
+        super().__init__("name one day in words, for example 'Friday 5 June'")
 
 
 def find_day(text: str) -> str | None:
-    """The day in the calendar that a piece of text names. The nearest one wins.
+    """The day in the calendar that a piece of text names, or None if we are closed or it is outside.
+
+    These are read: "Friday 5 June" and "June 5th" with anything around them, "2026-06-05", "the 5th",
+    "today", "tomorrow", "the day after tomorrow", "Friday" (the next one) and "Friday next week".
+    Everything else is Unclear, and the tool asks. 6/5 may be in May, and "Friday 9" may be an hour.
 
     For "Friday 10 June" the date counts and not the weekday, and every tool names the day that it
     used in its result. Some of the cached conversations went wrong in just that way.
     """
-    low = str(text).lower()
-    iso = ISO.search(low)
-    # the calendar has only June
-    if in_figures(low) or OTHER_MONTH.search(low) or (iso and iso.group(1) != "06"):
-        return None
-    # "Friday at 9", "Friday 9am" and "Friday 14:00" name a time, not the 9th or the 14th
-    dates = re.sub(
-        r"\bat \d{1,2}(?::\d{2})?|\b\d{1,2}:\d{2}|\b\d{1,2} ?[ap]\.?m\b", " ", low
-    )
-    word = re.search(r"\b(\d{1,2})(?:st|nd|rd|th)?\b", dates)
-    number = iso.group(2) if iso else word and word.group(1)
-    if number:
-        for day in SLOTS:
-            if int(day.split()[1]) == int(number):
-                return day
+    low = re.sub(r"[\u2010-\u2015\u2212]", "-", str(text).lower())
+    if re.search(r"\b(?:19|20)\d\d\b", low.replace("2026", "")):
+        return None  # another year
+    if iso := ISO.search(low):
+        return in_june(int(iso.group(3))) if iso.group(2) == "06" else None
+    low = CLOCK.sub(" ", low)
+    if SEVERAL.search(low):
+        raise Unclear
+    if june := JUNE.search(low):
+        return in_june(int(june.group(1) or june.group(2)))
+    if OTHER_MONTH.search(low):
         return None
     if "today" in low:
-        return "Wednesday 3 June"
-    if "after tomorrow" in low:
-        return "Friday 5 June"
+        return in_june(3)
     if "tomorrow" in low:
-        return "Thursday 4 June"
-    # "Friday next week" is the 12th, and "next week" alone is no day
-    later = "next week" in low
-    days = [day for day in SLOTS if not later or int(day.split()[1]) > 7]
-    for name in WEEKDAYS:
-        if name in low:
-            return next((day for day in days if day.lower().startswith(name)), None)
-    return None
+        return in_june(5 if "after tomorrow" in low else 4)
+    if alone := re.search(r"\b(\d{1,2})(?:st|nd|rd|th)\b", low):
+        return in_june(int(alone.group(1)))
+    named = [name for name in WEEKDAYS if name in low]
+    if len(named) != 1 or re.search(r"\d", low):
+        raise Unclear
+    first = 8 if "next week" in low else 3
+    days = [day for day in SLOTS if int(day.split()[1]) >= first]
+    return next((day for day in days if day.lower().startswith(named[0])), None)
+
+
+def in_june(number: int) -> str | None:
+    """The day of the calendar with this number. A day that is missing is closed, or outside."""
+    return next((day for day in SLOTS if int(day.split()[1]) == number), None)
 
 
 def find_time(text: str) -> str | None:
@@ -155,8 +165,6 @@ class Shop:
         return dict(PRICES)
 
     def open_slots(self, day: str) -> dict:
-        if in_figures(day):
-            return {"day": day, "open": [], "note": IN_WORDS}
         found = find_day(day)
         if found is None:
             return {
@@ -167,8 +175,6 @@ class Shop:
         return {"day": found, "open": list(self.slots[found])}
 
     def book(self, day: str, time: str, job: str, name: str) -> dict:
-        if in_figures(day):
-            return {"ok": False, "error": IN_WORDS}
         found, at = find_day(day), find_time(time)
         if found is None or at not in self.slots[found]:
             return {"ok": False, "error": f"{day} {time} is not open"}
@@ -202,8 +208,6 @@ class Shop:
     def move_booking(self, ref: str, day: str, time: str) -> dict:
         if ref not in self.bookings:
             return {"ok": False, "error": f"no booking {ref}"}
-        if in_figures(day):
-            return {"ok": False, "error": IN_WORDS}
         found, at = find_day(day), find_time(time)
         if found is None or at not in self.slots[found]:
             return {"ok": False, "error": f"{day} {time} is not open"}
@@ -229,6 +233,8 @@ class Shop:
             return {"error": f"there is no tool called {name}"}
         try:
             return getattr(self, name)(**args)
+        except Unclear as err:
+            return {"ok": False, "error": str(err)}
         except TypeError as err:
             return {"error": str(err).replace("Shop.", "")}
 

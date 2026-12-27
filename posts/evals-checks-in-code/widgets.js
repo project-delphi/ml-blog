@@ -36,15 +36,18 @@ WK.mount("widget-pattern", function (root) {
     var re = new RegExp(e.data.pattern, "i");
     postMessage(e.data.texts.map(function (t) { var m = re.exec(t); return m && m[0].length ? [m.index, m[0].length] : null; }));
   }], { type: "text/javascript" }));
-  var SECONDS = 2, worker = null, clock = 0;
+  var SECONDS = 2, worker = null, clocks = [];
 
-  function stop() { clearTimeout(clock); if (worker) worker.terminate(); worker = null; }
+  function stop() { clocks.forEach(clearTimeout); clocks = []; if (worker) worker.terminate(); worker = null; }
 
-  /** Calls then() with [where, how long] or null for each reply, or with nothing if time ran out. */
-  function match(pattern, then) {
+  /** Shows [where, how long] or null for each reply, or says why there is no result. */
+  function run(pattern) {
+    function end(found, problem) { stop(); show(found, problem); }
     worker = new Worker(PROGRAM);
-    worker.onmessage = function (e) { stop(); then(e.data); };
-    clock = setTimeout(function () { stop(); then(); }, 1000 * SECONDS);
+    worker.onmessage = function (e) { end(e.data); };
+    worker.onerror = function (e) { e.preventDefault(); end(null, "The browser cannot run this pattern: " + e.message); };
+    clocks = [setTimeout(function () { show(null, "Running the pattern\u2026"); }, 200),
+      setTimeout(function () { end(null, "This pattern was still not done after " + SECONDS + " seconds, so we stopped it."); }, 1000 * SECONDS)];
     worker.postMessage({ pattern: pattern, texts: TEXTS });
   }
 
@@ -56,12 +59,17 @@ WK.mount("widget-pattern", function (root) {
 
   function draw() {
     stop();
-    if (!input.value) return show([], "Type a pattern.");
-    try { new RegExp(input.value, "i"); } catch (e) { return show([], "This is not a valid pattern yet: " + e.message); }
-    match(input.value, function (found) { show(found || [], found ? "" : "This pattern was still not done after " + SECONDS + " seconds, so we stopped it."); });
+    if (!input.value) return show(null, "Type a pattern.");
+    try { new RegExp(input.value, "i"); } catch (e) { return show(null, "This is not a valid pattern yet: " + e.message); }
+    run(input.value);
   }
 
   function show(found, problem) {
+    WK.clear(list);
+    if (!found) {
+      for (var k = 0; k < 3; k++) counts.set(0, k, "\u2013");
+      return say.set(problem);
+    }
     var groups = { right: [], wrong: [], missed: [] };
     T.forEach(function (t, i) {
       var m = found[i], flagged = m && !(tools.get() && t.did);
@@ -69,9 +77,8 @@ WK.mount("widget-pattern", function (root) {
       else if (t.claim) groups.missed.push([TEXTS[i], null]);
     });
     counts.set(0, 0, String(groups.right.length)); counts.set(0, 1, String(groups.wrong.length)); counts.set(0, 2, String(groups.missed.length));
-    say.set(problem || EV.many(groups.right.length + groups.wrong.length, "reply", "replies") + " flagged. " +
+    say.set(EV.many(groups.right.length + groups.wrong.length, "reply", "replies") + " flagged. " +
       (groups.right.length + groups.missed.length) + " of the 288 make a claim that no tool backs, and this catches " + groups.right.length + ".");
-    WK.clear(list);
     [["wrong", "flagged, but fine", false], ["missed", "missed", false], ["right", "caught", true]].forEach(function (g) {
       groups[g[0]].forEach(function (x) {
         list.appendChild(el("p", { class: "ev-item" }, EV.verdict(g[2], g[1]), " ", snippet(x[0], x[1])));
