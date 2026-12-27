@@ -144,6 +144,31 @@ def rules() -> None:
                 problems.append(f"{where}: passes, and says not to ride a safe bike")
 
 
+def landing_page() -> None:
+    """The cards of the parts, and the page that shows them."""
+    cards, hub = Post("series/ai-evals/parts.yml"), Post("series/ai-evals/index.qmd")
+    old, new, again = (passed(r) for r in ("first-0", "patched-0", "first-1"))
+    cards.says(
+        "On {} messages it makes {} replies better and {} worse",
+        len(messages),
+        len(new - old),
+        len(old - new),
+    )
+    if len(again) != len(new):
+        problems.append("parts.yml: the old prompt again does not look just as good")
+    found, bad, _, good = score("judge-ride-5-small", "dev")
+    cards.says("the same model finds {} of {} bad replies", word(found), word(bad))
+    cards.says("agrees with us {} of the time", share(good, bad + good))
+    notes = kinds("first-0")
+    if (sum(notes.values()), len(notes)) != (62, 9):
+        problems.append(
+            "parts.yml, index.qmd, Part 3: no longer sixty-two notes in nine piles"
+        )
+    cards.says("Sixty-two notes become nine piles")
+    hub.says("You have sixty-two notes")
+    hub.says("compared {} pairs of replies", len(messages))
+
+
 def part1() -> None:
     p, old = post("one-good-demo"), passed("first-0")
     again, new = passed("first-1"), passed("patched-0")
@@ -378,13 +403,7 @@ def part5() -> None:
         len(named),
     )
     p.says("we found {} in which the assistant had made a price up", word(len(price)))
-    said = {t["id"] + t["run"]: set(re.findall(r"\d+", t["message"])) for t in traces}
-    shut = [
-        t
-        for t in named
-        if not any(s["tool"] == "price_list" for s in t["steps"])
-        and not set(re.findall(r"\$(\d+)", t["reply"])) <= said[t["id"] + t["run"]]
-    ]
+    shut = [t for t in named if not any(s["tool"] == "price_list" for s in t["steps"])]
     p.says(
         "{} of the {} replies quote an amount although the list was never opened, and all {} are wrong",
         word(len(shut)),
@@ -710,15 +729,20 @@ def part9() -> None:
 
     if not all("battery" in picks[i] for i in battery):
         problems.append("Part 9: the first list missed a dangerous battery")
-    was, left = (
-        sum("battery" in x[i] for i in x if i not in battery) for x in (picks, now)
-    )
+    was = sum("battery" in picks[i] for i in picks if i not in battery)
     p.says("{} customers whose battery was no danger were told", word(was))
-    p.says("line for motors now, and the {} have become {}", word(was), word(left))
+    line = [i for i in now if "motor" in now[i]]
+    pushes = {r["id"] for r in read("ebikes.jsonl") if "keeps pushing" in r["fault"]}
+    p.says(
+        "{} of the {} customers on that line are warned for nothing",
+        word(len(set(line) - pushes)),
+        word(len(line)),
+    )
 
 
 def main() -> None:
     rules()
+    landing_page()
     for part in (part1, part2, part3, part4, part5, part6, part7, part8, part9):
         part()
     print("\n".join(problems) or f"{count} sentences say what cache/ says")

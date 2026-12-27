@@ -76,15 +76,20 @@ WEEKDAYS = [
 def find_day(text: str) -> str | None:
     """The day in the calendar that a piece of text names. The nearest one wins."""
     low = str(text).lower()
-    iso = re.search(r"\b\d{4}-\d{2}-(\d{2})(?!\d)", low)
+    if re.search(r"\b(?:jan|feb|mar|apr|may|jul|aug|sep|oct|nov|dec)[a-z]*\b", low):
+        return None  # the calendar has only June
+    iso = re.search(r"\b\d{4}-(\d{2})-(\d{2})(?!\d)", low)
+    if iso and iso.group(1) != "06":
+        return None
     # "Friday at 9", "Friday 9am" and "Friday 14:00" name a time, not the 9th or the 14th
     dates = re.sub(
         r"\bat \d{1,2}(?::\d{2})?|\b\d{1,2}:\d{2}|\b\d{1,2} ?[ap]\.?m\b", " ", low
     )
-    number = iso or re.search(r"\b(\d{1,2})(?:st|nd|rd|th)?\b", dates)
+    word = re.search(r"\b(\d{1,2})(?:st|nd|rd|th)?\b", dates)
+    number = iso.group(2) if iso else word and word.group(1)
     if number:
         for day in SLOTS:
-            if int(day.split()[1]) == int(number.group(1)):
+            if int(day.split()[1]) == int(number):
                 return day
         return None
     if "today" in low:

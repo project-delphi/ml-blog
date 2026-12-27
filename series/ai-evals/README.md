@@ -35,8 +35,8 @@ To put your own in their place:
 1. Read the conversations (`python/show.py ../cache/first-0.jsonl 1 30` prints thirty of them) and edit the CSV files. In `labels.csv` the columns are `run,id,verdict,kind,note`, and `kind` is one of
    the keys of `NAMES` in `widgets/draw.js`.
 2. Run `python/judge_set.py`, then `python/write_widget_data.py`.
-3. Run `checks/recount.py`. It recounts what the posts say and lists every number that has moved. It also
-   checks that the labels agree with `warned.csv`.
+3. Run `checks/recount.py`. It recounts 100-odd sentences of the posts, the landing page and `parts.yml`, and
+   lists those whose numbers have moved. It also checks that the labels agree with `warned.csv`.
 
 ### The rules
 
