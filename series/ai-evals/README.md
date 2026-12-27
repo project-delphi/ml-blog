@@ -70,7 +70,7 @@ All five runs were read a second time, message by message, with these rules besi
 S=series/ai-evals
 .venv/bin/python $S/checks/fences.py [slug ...]   # every python fence prints what its post shows
 .venv/bin/python $S/checks/recount.py             # the counts that the posts quote, from cache/
-.venv/bin/python $S/checks/days.py                # which days the shop's tools understand
+.venv/bin/python $S/checks/days.py                # the days and times that the shop's tools read
 .venv/bin/python $S/python/write_widget_data.py   # widgets/data-*.js
 uv run --no-project --python 3.12 --with matplotlib python $S/checks/make_covers.py [part ...]
 $S/checks/sync.sh                                 # copies the widgets into docs/ without a render
