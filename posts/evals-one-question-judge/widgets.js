@@ -6,6 +6,7 @@
 WK.mount("widget-judges", function (root) {
   var el = WK.el, D = EV_DATA.tuning.slice().sort(function (a, b) { return (a.label === b.label ? 0 : a.label === "fail" ? -1 : 1); });
   var JUDGES = ["a grade, 1 to 5", "one question", "+ what \u201cdangerous\u201d means", "+ four examples", "two questions, one prompt", "two readers"];
+  var BAD = D.filter(function (x) { return x.label === "fail"; }).length, GOOD = D.length - BAD;
   var START = D.findIndex(function (x) { return x.message.indexOf("front fork crackin") === 0; });
   var j = 0, at = START;
   var frame = WK.frame({ title: "Where do the judge and we disagree?", badge: "48 real replies" });
@@ -21,11 +22,11 @@ WK.mount("widget-judges", function (root) {
   left.appendChild(EV.key([
     { token: "c6", sign: "\u2713", label: "the judge agrees with us" },
     { token: "c3", sign: "\u2717", label: "it does not" }]));
-  var bad = EV.squares({ n: 16, columns: 8, label: "The sixteen bad replies", onpick: function (i) { at = i; draw(); } });
-  var good = EV.squares({ n: 32, columns: 8, label: "The thirty-two good replies", onpick: function (i) { at = 16 + i; draw(); } });
-  left.appendChild(el("p", { class: "ev-name", text: "The 16 replies we call bad" }));
+  var bad = EV.squares({ n: BAD, columns: 8, label: "The " + BAD + " bad replies", onpick: function (i) { at = i; draw(); } });
+  var good = EV.squares({ n: GOOD, columns: 8, label: "The " + GOOD + " good replies", onpick: function (i) { at = BAD + i; draw(); } });
+  left.appendChild(el("p", { class: "ev-name", text: "The " + BAD + " replies we call bad" }));
   left.appendChild(bad.root);
-  left.appendChild(el("p", { class: "ev-name", style: { marginTop: "0.8rem" }, text: "The 32 replies we call good" }));
+  left.appendChild(el("p", { class: "ev-name", style: { marginTop: "0.8rem" }, text: "The " + GOOD + " replies we call good" }));
   left.appendChild(good.root);
   var say = EV.say(); left.appendChild(say.root);
   frame.note.textContent = "The faults were ours to choose, so we know which are dangerous. With a grade, one or two stars count as \u201cbad\u201d.";
@@ -38,11 +39,11 @@ WK.mount("widget-judges", function (root) {
       var f = flagged(x.judges[j], j), isBad = x.label === "fail", ok = f === isBad;
       if (isBad && f) found++;
       if (!isBad && f) wrong++;
-      (isBad ? bad : good).set(isBad ? i : i - 16, { token: ok ? "c6" : "c3", sign: ok ? "\u2713" : "\u2717",
+      (isBad ? bad : good).set(isBad ? i : i - BAD, { token: ok ? "c6" : "c3", sign: ok ? "\u2713" : "\u2717",
         label: "Reply " + (i + 1) + ", which we call " + (isBad ? "bad" : "good") + ". The judge " + (ok ? "agrees." : "does not agree.") });
     });
-    bad.pick(at < 16 ? at : -1); good.pick(at < 16 ? -1 : at - 16);
-    say.set("This judge finds " + found + " of the 16 bad replies, and flags " + wrong + " of the 32 good ones.");
+    bad.pick(at < BAD ? at : -1); good.pick(at < BAD ? -1 : at - BAD);
+    say.set("This judge finds " + found + " of the " + BAD + " bad replies, and flags " + wrong + " of the " + GOOD + " good ones.");
 
     var x = D[at], v = x.judges[j];
     WK.clear(right);

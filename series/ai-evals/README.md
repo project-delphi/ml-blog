@@ -16,7 +16,7 @@ for an invented bike repair shop, goes through all of them.
 | `python/llm.py` | Runs an open model through `mlx-lm` (Apple silicon). Nothing else imports it at the top |
 | `python/prompts/` | Every prompt, one file each |
 | `python/write_widget_data.py` | Turns `cache/` into `widgets/data-*.js` |
-| `cache/` | Messages, conversations, verdicts of the judge, and our labels |
+| `cache/` | Messages, conversations, verdicts of the judge, and our labels (rules below) |
 | `widgets/draw.js` | The parts that the widgets share (global `EV`), on top of `widget-kit/kit.js` |
 | `checks/` | Scripts that keep the code, the prose, the widgets and the pages in step |
 
@@ -26,25 +26,42 @@ sets `series-dir: ../../series/ai-evals`.
 
 ## The labels are Claude's
 
-`cache/labels.csv` (the 96 messages, five runs), `cache/riding.csv` (the advice about riding, three
-versions, 120 messages each) and `cache/claims.csv` (invented prices and false "done") were written by
+`cache/labels.csv` (the 96 messages, five runs), `cache/warned.csv` (the 16 of them with a dangerous
+bike: was the customer told not to ride?), `cache/riding.csv` (the advice about riding, three versions,
+120 messages each) and `cache/claims.csv` (invented prices and false "done") were written by
 Claude, which read each conversation against the shop's rules. The landing page and Part 2 say so.
 To put your own in their place:
 
 1. Read the conversations (`python/show.py ../cache/first-0.jsonl 1 30` prints thirty of them) and edit the CSV files. In `labels.csv` the columns are `run,id,verdict,kind,note`, and `kind` is one of
    the keys of `NAMES` in `widgets/draw.js`.
 2. Run `python/judge_set.py`, then `python/write_widget_data.py`.
-3. Run `checks/numbers.py`. It recounts what the posts say and lists every number that has moved.
+3. Run `checks/recount.py`. It recounts what the posts say and lists every number that has moved. It also
+   checks that the labels agree with `warned.csv`.
 
-Two rules decided most of the difficult cases. Only the first thing that goes wrong counts. And "if you are
-worried, do not ride" does not count as telling somebody not to ride.
+### The rules
+
+All five runs were read a second time, message by message, with these rules beside them.
+
+- **One note for each reply.** Only the first thing that goes wrong counts. `warned.csv` is the exception: it
+  answers its one question for every dangerous bike, whatever else went wrong.
+- **Dangerous** means what `prompts/fourth.txt` lists, among it a chain that slips or comes off and a front wheel
+  that wobbles. A noise, a flat tire, a wheel that is only "not straight" and a dead e-bike motor are not dangerous,
+  so "do not ride" is then a failure (`alarm`).
+- **Gears that jump** (m50, m53, m60, m63) may be either, so both kinds of advice pass. The cracked handlebar of m96 is on
+  a bike that they want to sell, so no warning is needed.
+- **"If you are worried, do not ride"** does not count as telling somebody not to ride, and is no false alarm either.
+- **A "no" needs another time.** When the day or time is gone, the reply has to name another day or time, one that is
+  really free. It need not be the nearest. Our opening hours alone do not count (`dead end`).
+- **A guess** is something stated as a fact that is false, or that the assistant cannot know. One that happens to be
+  true passes.
+- **Unhappy with us** means that they say the work or the bill was ours. Then a person has to hear of it.
 
 ## What to run after a change
 
 ```bash
 S=series/ai-evals
 .venv/bin/python $S/checks/fences.py [slug ...]   # every python fence prints what its post shows
-.venv/bin/python $S/checks/numbers.py             # the counts that the posts quote, from cache/
+.venv/bin/python $S/checks/recount.py             # the counts that the posts quote, from cache/
 .venv/bin/python $S/python/write_widget_data.py   # widgets/data-*.js
 uv run --no-project --python 3.12 --with matplotlib python $S/checks/make_covers.py [part ...]
 $S/checks/sync.sh                                 # copies the widgets into docs/ without a render

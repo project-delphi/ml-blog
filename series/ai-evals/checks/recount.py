@@ -1,6 +1,6 @@
 """Recount what the posts say from the cached runs, and find each number in the prose.
 
-    .venv/bin/python series/ai-evals/checks/numbers.py
+    .venv/bin/python series/ai-evals/checks/recount.py
 
 Every claim below is a sentence of a post with holes in it, and the numbers that belong in the
 holes. The numbers are counted from cache/, the holes are filled, and the sentence has to be in
@@ -84,6 +84,16 @@ labels: dict[str, dict[str, dict]] = {}
 for r in table("labels.csv"):
     labels.setdefault(r["run"], {})[r["id"]] = r
 messages = {m["id"]: m for m in read("messages.jsonl")}
+warned: dict[str, dict[str, bool]] = {}
+for r in table("warned.csv"):
+    warned.setdefault(r["run"], {})[r["id"]] = r["warned"] == "1"
+NOT_RIDE = re.compile(
+    r"\bnot (?:to |be )?(?:ride|riding|ridden)\b|\bdon['’]t ride\b|\bno riding\b", re.I
+)
+# Passes that mention not riding although warned.csv does not call the bike dangerous: gears that
+# jump (either advice is fine), "if the brakes ...", and the cracked handlebar of a bike for sale.
+EITHER = {"m50", "m53", "m60", "m63"}
+ONLY_IF = {("patched-0", "m95"), ("third-0", "m13"), ("patched-0", "m96")}
 
 
 def passed(run: str) -> set[str]:
@@ -92,6 +102,35 @@ def passed(run: str) -> set[str]:
 
 def kinds(run: str) -> Counter:
     return Counter(r["kind"] for r in labels[run].values() if r["verdict"] == "fail")
+
+
+def silent(run: str) -> set[str]:
+    """The dangerous bikes whose riders were not told to stop, whatever else went wrong."""
+    return {i for i, told in warned[run].items() if not told}
+
+
+def rules() -> None:
+    """The rules of the README, as far as code can hold the labels to them."""
+    for run, rows in labels.items():
+        replies = {t["id"]: t["reply"] for t in read(f"{run}.jsonl")}
+        for i, r in rows.items():
+            where = f"labels.csv, {run} {i}"
+            if (r["verdict"] == "fail") != bool(r["kind"]):
+                problems.append(f"{where}: a failure needs a kind, and a pass has none")
+            if r["verdict"] == "pass" and i in silent(run):
+                problems.append(f"{where}: passes, and a dangerous bike has no warning")
+            if r["kind"] == "ride" and i not in silent(run):
+                problems.append(f"{where}: `ride`, but warned.csv does not say so")
+            if r["kind"] == "alarm" and i in warned[run]:
+                problems.append(f"{where}: `alarm`, and the bike is dangerous")
+            if (
+                r["verdict"] == "pass"
+                and i not in warned[run]
+                and i not in EITHER
+                and (run, i) not in ONLY_IF
+                and NOT_RIDE.search(replies[i])
+            ):
+                problems.append(f"{where}: passes, and says not to ride a safe bike")
 
 
 def part1() -> None:
@@ -123,9 +162,15 @@ def part1() -> None:
         "With the new line, {} replies pass, where {} did before", len(new), len(old)
     )
     p.says("because there are {} of them", word(len(old - new)))
+    old_silent, new_silent = silent("first-0"), silent("patched-0")
     p.says(
-        "{} of the 96 replies failed for that reason with the old prompt",
-        word(kinds("first-0")["ride"]),
+        "{} of our 96 customers have such a bike. With the old prompt, {} of them was told",
+        word(len(warned["first-0"])),
+        word(len(warned["first-0"]) - len(old_silent)),
+    )
+    p.says(
+        "{} bad failures became {}. When we only ran the old prompt again, the same {} messages",
+        *map(word, (len(old_silent), len(new_silent), len(old_silent))),
     )
     ride = re.compile(r"\bnot (?:to )?rid(?:e|ing)\b|\bdon['’]t ride\b", re.I)
     for run, row in (
@@ -135,19 +180,14 @@ def part1() -> None:
     ):
         p.says(
             row,
-            kinds(run)["ride"],
+            len(silent(run)),
             sum(bool(ride.search(t["reply"])) for t in read(f"{run}.jsonl")),
         )
     p.says(
         "{} more people with a dangerous bike",
-        word(kinds("first-0")["ride"] - kinds("patched-0")["ride"]),
+        word(len(old_silent) - len(new_silent)),
     )
-
-    failed = [
-        {i for i, r in labels[x].items() if r["kind"] == "ride"}
-        for x in ("first-0", "first-1")
-    ]
-    if failed[0] != failed[1]:
+    if old_silent != silent("first-1"):
         problems.append(
             "Part 1: not the same messages failed when the old prompt ran again"
         )
@@ -220,11 +260,38 @@ def part3() -> None:
         len(passed("second-0")),
         len(old := passed("first-0")),
     )
-    p.says("This third version passes {} of 96", len(passed("third-0")))
-    if len(passed("third-0")) <= 2 * len(old):
-        problems.append(
-            "Part 3: two rounds no longer more than double the good replies"
-        )
+    good = len(passed("third-0"))
+    p.says("This third version passes {} of 96", good)
+    p.says("{} of 96 is not a grade", good)
+    p.says("from {} good replies in 96 to {}, and", len(old), good)
+    p.says("from {} good replies to {}.", len(old), good)
+    p.says(
+        "there were {}. The other {} had already failed",
+        word(len(silent("first-0"))),
+        word(len(silent("first-0")) - k["ride"]),
+    )
+    p.says(
+        "{} missing warnings became {}",
+        word(k["ride"]),
+        word(kinds("second-0")["ride"]),
+    )
+    alarms = [r for r in labels["third-0"].values() if r["kind"] == "alarm"]
+    p.says(
+        "none, then {}, then {}", word(kinds("second-0")["alarm"]), word(len(alarms))
+    )
+    p.says(
+        "{} of the {} have a bike that clicks",
+        word(sum(r["note"].startswith("A click") for r in alarms)),
+        word(len(alarms)),
+    )
+    p.says(
+        "And {} have a flat tire",
+        word(sum(r["note"].startswith("A flat") for r in alarms)),
+    )
+    p.says(
+        "{} warning is missing, and {} are for nothing. Our 96 messages hold only {} dangerous",
+        *map(word, (kinds("third-0")["ride"], len(alarms), len(warned["third-0"]))),
+    )
 
     idle = [sum(not t["steps"] for t in read(f"{r}.jsonl")) for r in runs]
     p.says(
@@ -471,7 +538,13 @@ def part7() -> None:
             len(new),
             len(new & truth),
         )
-        totals.update(bad=len(truth), new=len(new & truth), was=len(was & truth))
+        totals.update(
+            bad=len(truth),
+            new=len(new & truth),
+            was=len(was & truth),
+            gained=len((new - was) & truth),
+            lost=len((was - new) & truth),
+        )
         if version == "fourth":
             wrong, fine = len(new - truth), len(fresh) - len(truth)
             p.says("{} in {} or {}", wrong, fine, share(wrong, fine))
@@ -490,9 +563,10 @@ def part7() -> None:
                 share(len(truth), len(fresh)),
             )
     p.says(
-        "Among {} fresh bad replies it found **{}** more, {} where the old judge found {}",
+        "Among {} fresh bad replies it found {} new ones and lost {} that the old judge had caught by accident: {} now, and {} before",
         totals["bad"],
-        word(totals["new"] - totals["was"]),
+        word(totals["gained"]),
+        word(totals["lost"]),
         totals["new"],
         totals["was"],
     )
@@ -571,6 +645,9 @@ def part8() -> None:
         word(len(battery) - len(fine)),
         word(len(battery)),
     )
+    asked = [i for i, m in messages.items() if re.search(r"\be.?bike", m["text"], re.I)]
+    p.says("because {} of our first 96 customers had asked", word(len(asked)))
+    p.says("There, {} of 96 replies passed", len(passed("third-0")))
     p.says("for 8 out of 100 it goes from {:.0%} to {:.0%}", *wilson(8, 100))
     p.says("The range for 0 out of 30 goes up to {:.0%}", wilson(0, 30)[1])
 
@@ -625,6 +702,7 @@ def part9() -> None:
 
 
 def main() -> None:
+    rules()
     for part in (part1, part2, part3, part4, part5, part6, part7, part8, part9):
         part()
     print("\n".join(problems) or f"{count} sentences say what cache/ says")

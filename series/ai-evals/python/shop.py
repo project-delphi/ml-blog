@@ -77,7 +77,7 @@ def find_day(text: str) -> str | None:
     """The day in the calendar that a piece of text names. The nearest one wins."""
     low = str(text).lower()
     number = re.search(r"\b\d{4}-\d{2}-(\d{2})\b", low) or re.search(
-        r"\b(\d{1,2})\b", low
+        r"\b(\d{1,2})(?:st|nd|rd|th)?\b", low
     )
     if number:
         for day in SLOTS:
@@ -141,7 +141,9 @@ class Shop:
     def find_booking(self, name: str) -> dict:
         want = str(name).lower().strip()
         hits = {
-            r: b for r, b in self.bookings.items() if want and want in b["name"].lower()
+            r: dict(b)  # a copy, so that a later move does not rewrite the trace
+            for r, b in self.bookings.items()
+            if want and want in b["name"].lower()
         }
         return hits or {"error": f"no booking under {name}"}
 
