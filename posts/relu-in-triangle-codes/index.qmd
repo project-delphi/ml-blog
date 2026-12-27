@@ -71,14 +71,96 @@ A feature should say how near its centre is. That makes two demands:
 
 Only ReLU, or a multiple of it, meets both. It turns up wherever something counts for nothing up to a threshold and in proportion beyond it: overtime pay, option payoffs, the SVM's hinge loss.
 
+## Wobble, spread and bend
+
+Walk from 0 to 9\ km and watch the last shop's feature (@fig-walk). Without ReLU it climbs all the way. With ReLU it lies flat for 6\ km, then climbs. Three words describe the difference:
+
+- **Wobble** is how much the code varies while you stand still, because no reading of your position is exact. It is noise.
+- **Spread** is how much the code varies as you walk. It is signal.
+- **Bend** is the share of that variance the best straight line misses, ${1 - R^2}$. Only this is new to a linear model, which can draw the line itself.
+
+```{python}
+#| label: fig-walk
+#| fig-cap: "The last shop's feature along the road."
+#| fig-alt: "Six small charts of the last shop's feature from 0 to 9 km. Without ReLU it climbs from minus 4.5 at 0 km through minus 3 at 3 km and 0 at 6 km to 4.5 at 9 km. With ReLU it is 0 up to 6 km, then climbs to 4.5. Wobble: a reading half a km off moves it by 0.25 at 2 km and by 0.75 at 8 km without ReLU, and by 0 and 0.75 with ReLU. Spread: 0, 3, 6 and 9 km give four heights without ReLU and two with ReLU. Bend: the best straight line misses 4 percent without ReLU and 40 percent with ReLU."
+#| code-summary: "Walk the road and draw the three words"
+import matplotlib.pyplot as plt
+
+INK, MUTED, RULE, PURPLE = "#1F2430", "#5F6672", "#C9CDD4", "#4A3AA7"
+plt.rcParams.update(
+    {
+        "figure.dpi": 200,
+        "savefig.dpi": 200,
+        "figure.facecolor": "white",
+        "axes.facecolor": "white",
+        "font.size": 9,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "axes.spines.left": False,
+        "axes.spines.bottom": False,
+    }
+)
+
+
+def last(at, cut):
+    """How much nearer than average the last shop is, seen from each place in `at`."""
+    z = cdist(np.reshape(at, (-1, 1)), shops)
+    a = z.mean(axis=1) - z[:, -1]
+    return np.maximum(0, a) if cut else a
+
+
+road = (np.arange(900) + 0.5) / 100  # every 10 m from 0 to 9 km
+fig, axes = plt.subplots(2, 3, figsize=(8.4, 3.8), sharex=True, height_ratios=[11, 7])
+for (wobble, spread, bends), cut in zip(axes, [False, True]):
+    feature = last(road, cut)
+    for ax in (wobble, spread, bends):
+        ax.axhline(0, color=RULE, lw=0.9)
+        ax.plot(road, feature, color=PURPLE, lw=1.8)
+        ax.set(xlim=(-0.2, 9.2), ylim=(-2 if cut else -6, 5), yticks=[])  # one scale for both rows
+        ax.set_xticks([0, 3, 6, 9], ["0", "3", "6", "9 km"])
+        ax.tick_params(length=0, labelcolor=INK)
+    wobble.set_ylabel("With ReLU" if cut else "Without ReLU", color=INK, fontweight="bold")
+
+    for at in (2, 8):  # stand still, and read your position up to half a km wrong
+        reading = np.array([at - 0.5, at + 0.5])
+        low, high = last(reading, cut)
+        wobble.axvspan(*reading, color=RULE, alpha=0.45, lw=0)
+        wobble.plot(reading, [low, high], color=PURPLE, lw=5, solid_capstyle="butt")
+        wobble.text(at, high + 0.45, f"±{(high - low) / 2:g}", ha="center" if at == 2 else "right", color=INK)
+
+    places = np.array([0, 3, 6, 9])  # walk, and compare places
+    heights = last(places, cut)
+    spread.plot(places, heights, "o", ms=5.5, color=PURPLE, mec="white", mew=1, clip_on=False)
+    for height in np.unique(heights):
+        first = places[heights == height].min()
+        spread.plot([first, 9.5], [height, height], color=MUTED, lw=0.7, ls=":", zorder=1, clip_on=False)
+        spread.text(9.65, height, f"{height:g}".replace("-", "−"), va="center", color=INK)
+
+    line = np.polyval(np.polyfit(road, feature, 1), road)
+    missed = ((feature - line) ** 2).mean() / feature.var()
+    bends.plot(road, line, color=MUTED, lw=1.2, ls=(0, (4, 3)))
+    bends.fill_between(road, feature, line, color=PURPLE, alpha=0.22, lw=0)
+    bends.text(0, 3.4, f"misses {missed:.0%}", color=INK)
+
+glosses = ["varies while you stand still", "varies as you walk", "what a straight line misses"]
+for ax, word, gloss in zip(axes[0], ["Wobble", "Spread", "Bend"], glosses):
+    ax.set_title(word, color=INK, fontsize=10, fontweight="bold", loc="left", pad=17)
+    ax.text(0, 1.04, gloss, transform=ax.transAxes, color=MUTED)
+axes[0, 0].text(3.6, -5.4, "grey: readings\nup to 0.5 km off", color=MUTED, fontsize=7.5)
+fig.supxlabel("where you stand", color=MUTED, fontsize=9)
+fig.tight_layout(w_pad=2, h_pad=0.8)
+```
+
+On the flat stretch a wrong reading changes nothing, and neither does walking: ReLU cuts both wobble and spread. The corner at 6\ km adds bend.
+
 ## Noise and scale
 
-- **Noise fades, and signal with it.** A far centre's distance can wobble while its feature stays zero. On the datasets below ReLU cuts the wobble by `{python} f"{moves_less.median():.0f}"`%, but the code's spread by `{python} f"{varies_less.median():.0f}"`%, and predictions do not reliably gain.
+- **Noise fades, and signal with it.** On the eight datasets of @fig-ablation, with readings off by a tenth of a standard deviation, ReLU typically cuts wobble by `{python} f"{moves_less.median():.0f}"`% but spread by `{python} f"{varies_less.median():.0f}"`%, and predictions do not reliably gain.
 - **Scale passes straight through.** Multiply all the data by $c$, and every feature is multiplied by $c$. A linear model divides its weights by $c$ and predicts the same, once any penalty is tuned again.
 
-## Bend
+## Bend and score
 
-A linear model learns nothing new from a straight-line function of the raw data. So measure the code's *bend*: the share of its variance that no straight-line function explains, ${1 - R^2}$. "Without ReLU" means the middle panel of @fig-steps.
+On digits your position is 64 pixels, and a straight line is a weighted sum of them (@tbl-digits).
 
 ```{python}
 #| label: tbl-digits
@@ -132,17 +214,15 @@ table = 100 * digits.groupby("Features", sort=False)[["Bend", "Ridge", "Logistic
 Markdown(table.map("{:.1f}".format).reset_index().to_markdown(index=False, disable_numparse=True))
 ```
 
-ReLU supplies most of the bend. Distances also curve slightly on their own. That is enough for ridge regression; logistic regression wants more, and gains a point from ReLU.
+ReLU supplies most of the bend. The little that distances have on their own is enough for ridge regression; logistic regression gains a point from ReLU.
 
-Square the distances, and even that curve goes. In ${\lVert x - c_k \rVert^2 = \lVert x \rVert^2 - 2\,c_k \cdot x + \lVert c_k \rVert^2}$ only $\lVert x \rVert^2$ curves. All centres share it, so subtracting from the average cancels it. Then everything hangs on ReLU, and the code is a neural-network layer whose weights come from the centres.
+Square the distances, and even that little goes. In ${\lVert x - c_k \rVert^2 = \lVert x \rVert^2 - 2\,c_k \cdot x + \lVert c_k \rVert^2}$ only $\lVert x \rVert^2$ curves. All centres share it, so subtracting from the average cancels it. Then everything hangs on ReLU, and the code is a neural-network layer whose weights come from the centres.
 
 ```{python}
 #| label: fig-ablation
 #| fig-cap: "Eight public datasets, random centres, three splits."
 #| fig-alt: "Two dot charts with one row per dataset. Left, bend: without ReLU between 2 and 9 percent; with ReLU between 5 and 29 percent. Right, score gained over a linear model on the inputs: the marks with and without ReLU lie close together on every dataset."
 #| code-summary: "Draw the eight datasets"
-import matplotlib.pyplot as plt
-
 NAMES = {
     "phoneme": "Spoken vowels, accuracy",
     "letter": "Printed letters, accuracy",
@@ -153,26 +233,12 @@ NAMES = {
     "credit_default": "Credit default, AUC",
     "cas_reserving": "Insurance losses, $R^2$",
 }
-INK, MUTED, RULE, PURPLE = "#1F2430", "#5F6672", "#C9CDD4", "#4A3AA7"
-plt.rcParams.update(
-    {
-        "figure.dpi": 200,
-        "savefig.dpi": 200,
-        "figure.facecolor": "white",
-        "axes.facecolor": "white",
-        "font.size": 9,
-        "axes.spines.top": False,
-        "axes.spines.right": False,
-        "axes.spines.left": False,
-        "axes.spines.bottom": False,
-    }
-)
 gain = 100 * by.score.sub(inputs, axis=0)
 order = gain["with"].sort_values().index
 at = range(len(order))
 fig, axes = plt.subplots(1, 2, figsize=(8.4, 3.7), sharey=True)
 panels = [
-    (100 * by.bend, "Bend", "percent of the code"),
+    (100 * by.bend, "Bend", "percent of the code's variance"),
     (gain, "Score", "points (0.01) over a linear model on the inputs"),
 ]
 for ax, (values, title, label) in zip(axes, panels):
@@ -197,11 +263,26 @@ On eight public datasets from @kalia2026clustering, ReLU makes the bend `{python
 #| label: claims
 #| include: false
 # Every comparison in the prose, tested on the numbers behind it.
+assert (np.diff(last(road, False)) > 0).all()  # "it climbs all the way"
+assert (last(road[road < 6], True) == 0).all() and (np.diff(last(road[road > 6], True)) > 0).all()  # "flat for 6 km"
+walk = road[:, None]
+reading = walk + np.random.default_rng(0).normal(0, walk.std() / 10, walk.shape)  # slightly wrong
+for shop in ([3], [0, 1, 2, 3]):  # the last shop's feature, then the whole code
+    three = []
+    for f in (lambda a: a, relu):  # without ReLU, with ReLU
+        still, moved = (f(nearer(x, shops))[:, shop] for x in (walk, reading))
+        three.append(
+            [((moved - still) ** 2).sum(axis=1).mean() ** 0.5, still.var(axis=0).sum() ** 0.5, bend(walk, still, walk, still)]
+        )
+    (wobble_off, spread_off, bend_off), (wobble_on, spread_on, bend_on) = three
+    assert wobble_on < 0.9 * wobble_off and spread_on < 0.9 * spread_off  # "cuts both wobble and spread"
+    assert spread_on / spread_off < wobble_on / wobble_off  # as on the datasets, spread more than wobble
+    assert bend_on > 3 * bend_off  # "adds bend"
 wide = digits.pivot(index="seed", columns="Features")
 on, off = "Triangle code", "Triangle code without ReLU"
 sq, sq_off = "Squared version", "Squared version without ReLU"
 assert table.Bend[on] > 10 * table.Bend[off] > 0  # "supplies most of the bend"
-assert table.Bend[sq_off] < 1e-6  # "even that curve goes"
+assert table.Bend[sq_off] < 1e-6  # "even that little goes"
 assert abs(table.Ridge[on] - table.Ridge[off]) < 0.3  # "enough for ridge regression"
 assert table.Ridge[off] - table.Ridge["Pixels"] > 4
 assert 0.8 < table.Logistic[on] - table.Logistic[off] < 1.2  # "gains a point"
