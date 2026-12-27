@@ -50,9 +50,9 @@ def check(post: Path) -> list[str]:
 def main() -> None:
     """Check the posts named on the command line, or all of them."""
     names = sys.argv[1:] or [p.name for p in sorted(POSTS.glob("tabular-model-*"))]
-    problems = [
-        q for n in names if (POSTS / n / "index.qmd").exists() for q in check(POSTS / n)
-    ]
+    if missing := [n for n in names if not (POSTS / n / "index.qmd").exists()]:
+        sys.exit(f"no such post: {', '.join(missing)}")
+    problems = [q for n in names for q in check(POSTS / n)]
     print("\n".join(problems) or "every fence prints what its post shows")
     sys.exit(bool(problems))
 

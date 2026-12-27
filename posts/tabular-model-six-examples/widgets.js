@@ -57,7 +57,9 @@ WK.mount("widget-rates", function (root) {
       });
       mark(p, forecast); holder.appendChild(p.svg);
       low = w.indexOf(Math.max.apply(null, w));
-      tiles[2].set(WK.fmt.pct(rates[low])); tiles[2].root.querySelector(".widget-stat-label").textContent = "most believed rate (belief " + WK.fmt.pct(w[low], 0) + ")";
+      var even = w[low] - Math.min.apply(null, w) < 1e-9;
+      tiles[2].set(even ? "all equal" : WK.fmt.pct(rates[low]));
+      tiles[2].root.querySelector(".widget-stat-label").textContent = (even ? "belief in each rate: " + WK.fmt.pct(w[low], 0) : "most believed rate (belief " + WK.fmt.pct(w[low], 0) + ")");
       keyBox.appendChild(RD.key([{ mark: "dash", token: "ink", label: "belief before the days" }, { mark: "box", token: "c5", label: "belief after the days" }, { mark: "line", token: "c1", label: "forecast" }]));
     } else {
       var A = state.a + state.k, B = state.b + state.m, i, x, top = 0, before = [], after = [], like = [], peak = n ? state.k / n : 0;

@@ -151,11 +151,16 @@ def dates() -> None:
     model = market.Reader().eval()
     y = (z >= 1).float()
     base = model(x[:8], y[:8, :-1])
-    other = z.clone()
-    other[:, -1] = 9  # every hidden answer becomes a big move
+    try:
+        model(x[:8], y[:8])  # 65 answers, the hidden one among them
+    except ValueError:
+        ok("a window that brings its own answer is refused", True)
+    else:
+        ok("a window that brings its own answer is refused", False)
+    shown = [rows.move.iloc[i : i + market.CONTEXT].to_numpy() for i in range(8)]
     ok(
-        "the hidden answer never reaches the reader",
-        torch.equal(base, model(x[:8], (other[:8, :-1] >= 1).float())),
+        "the answers shown are those of the 64 days before",
+        np.array_equal(z[:8, :-1].numpy(), np.stack(shown)),
     )
     order = torch.randperm(64)
     mixed = torch.cat([x[:8, :-1][:, order], x[:8, -1:]], 1)

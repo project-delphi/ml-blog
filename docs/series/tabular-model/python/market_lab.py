@@ -86,6 +86,8 @@ class Reader(nn.Module):
 
     def forward(self, x: Tensor, labels: Tensor) -> Tensor:
         """One logit per episode. The last row of x is the query and has no label."""
+        if labels.shape[1] != x.shape[1] - 1:
+            raise ValueError("one label for each day before the query, and none for it")
         query = self.embed(x[:, -1:])
         memory = self.embed(x[:, :-1]) + self.label(labels.unsqueeze(-1))
         read, _ = self.attn(query, memory, memory, need_weights=False)
