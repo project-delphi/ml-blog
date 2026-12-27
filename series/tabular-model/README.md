@@ -63,7 +63,10 @@ The labs take their versions from `python/requirements.txt` (Python 3.12). In th
 ## What may not be published
 
 - **The price histories.** The index providers and ChartExchange do not allow it. The posts quote a
-  handful of closes. `data-call.js` holds 115 pairs of rounded changes, sorted by size and without dates.
+  handful of closes. A forecast can give a close away: the *VIX alone* model returned all 1,003 of them at
+  six decimals, and all but one at four. So the three formulas (`FORMULAS` in `market_lab.py`) answer in
+  whole percents, which puts a close within about half a point, and `check_labs.py` tries to get
+  the closes back. `data-call.js` holds 115 pairs of rounded changes, sorted by size and without dates.
 - **Causilo's weights.** They are licensed for research and evaluation, not for commercial use.
 - **Anything sent to a hosted model.** Every forecast was made on a laptop.
 

@@ -169,6 +169,13 @@ def dates() -> None:
     )
 
 
+def recovered(chance: np.ndarray, closes: np.ndarray) -> float:
+    """The share of closes that a straight line in the log odds gives back to the cent."""
+    odds = np.log(chance / (1 - chance))
+    slope, start = np.polyfit(odds, np.log(closes), 1)
+    return float((np.abs(np.exp(start + slope * odds) - closes) < 0.005).mean())
+
+
 def results() -> None:
     """The files of forecasts, as they are published."""
     cache = HERE.parent / "cache"
@@ -188,6 +195,22 @@ def results() -> None:
         "no prices are published",
         not {"SP500", "VIXCLS", *market.FEATURES} & {*p.columns, *q.columns},
     )
+    whole = 100 * p[market.FORMULAS]
+    ok(
+        "the formulas answer in whole percents",
+        (whole - whole.round()).abs().lt(1e-9).all().all(),
+    )
+    if (market.DATA / "market.csv").exists():
+        closes = market.read_prices().VIXCLS.reindex(p.date).to_numpy()
+        ok(
+            "no forecast gives the closes of the VIX back",
+            all(
+                recovered(f[c].to_numpy(), closes) < 0.1
+                for f in (p, q)
+                for c in f
+                if c in {*chances, *q.columns[1:]}
+            ),
+        )
     held = p[p.known.dt.year.between(2024, 2025)]
     ok("502 dates in the held-out years", len(held) == 502)
 

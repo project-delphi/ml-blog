@@ -52,14 +52,21 @@ const part7 = readFileSync(here + "../../posts/tabular-model-train-then-freeze/i
 for (const r of D.reader.rules) ok(`Part 7, the rule of ${r.rule}%`, part7.includes(`| ${r.rule}% | ${r.events} | ${(100 * r.p).toFixed(1)}% |`));
 ok("four rules", D.reader.rules.length === 4);
 
+// ---- the scores that Part 11 lists for readers without JavaScript
+const part11 = readFileSync(here + "../../posts/tabular-model-which-to-trust/index.qmd", "utf8").replace(/\s+/g, " ");
+for (const [id, words] of Object.entries({ logistic_rate: "four features and the count", vix: "VIX alone", causilo_all: "Causilo on the long table", causilo_light_all: "Causilo Light on the long table",
+  logistic: "four features", reader7: "our small reader", tabicl_all: "TabICL on the long table", causilo_light_64: "Causilo Light on 64 evenings", trees: "boosted trees", causilo_64: "Causilo on 64 evenings",
+  rate64: "the plain count", tabicl_64: "TabICL on 64 evenings" }))
+  ok("Part 11 lists " + words, part11.includes(` ${words} ${D.forecasts.table["2024-25"].scores[id][0].toFixed(4)}`));
+
 // ---- the sentence under the dots in Part 11
 {
   const F = D.forecasts, gaps = F.known.map((k, i) => (k < "2024" ? null : RM.logLoss(F.p.causilo_all[i], +F.y[i]) - RM.logLoss(F.p.vix[i], +F.y[i]))).filter((g) => g !== null);
-  ok("502 dates, 46 of them over 0.2", gaps.length === 502 && gaps.filter((g) => Math.abs(g) > 0.2).length === 46);
+  ok("502 dates, 44 of them over 0.2", gaps.length === 502 && gaps.filter((g) => Math.abs(g) > 0.2).length === 44);
   const small = gaps.filter((g) => Math.abs(g) < 0.05).length / 502;
   ok("nearly two in three under 0.05", small > 0.62 && small < 0.667);
-  near("the average gap", RM.mean(gaps), 0.0005, 5e-5);
-  near("without the VIX's best date", (RM.sum(gaps) - Math.max(...gaps)) / 501, -0.0006, 5e-5);
+  near("the average gap", RM.mean(gaps), 0.0008, 5e-5);
+  near("without the VIX's best date", (RM.sum(gaps) - Math.max(...gaps)) / 501, -0.0002, 5e-5);
 }
 
 // ---- scores and votes

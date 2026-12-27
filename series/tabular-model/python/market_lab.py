@@ -30,6 +30,11 @@ HERE = Path(__file__).resolve().parent
 DATA, CACHE = HERE.parent / "data", HERE.parent / "cache"
 CONTEXT = 64
 FEATURES = ["logvix", "absolute", "trailing", "signed"]
+FORMULAS = [
+    "vix",
+    "logistic",
+    "logistic_rate",
+]  # their forecasts could be turned back into closes
 LEVELS = [0.5, 1.0, 1.5, 2.0]
 SEEDS = [7, 11, 19]
 FRED = "https://fred.stlouisfed.org/graph/fredgraph.csv?id={}&cosd=2017-01-01&coed=2025-12-31"
@@ -139,7 +144,11 @@ def block_interval(diff: np.ndarray, block: int, draws: int = 3000) -> list[floa
 
 
 def baselines(rows: pd.DataFrame, z: Tensor, later: np.ndarray) -> pd.DataFrame:
-    """Forecasts of the simple models, all fitted on outcomes known by the end of 2021."""
+    """Forecasts of the simple models, all fitted on outcomes known by the end of 2021.
+
+    The three formulas answer in whole percents. With more digits, a forecast gives away the
+    closes it was made of, and those are not ours to publish.
+    """
     out = pd.DataFrame(index=rows.index[CONTEXT:][later])
     events = (z[:, :-1] >= 1).sum(1).numpy()
     out["rate64"] = (events[later] + 1) / (CONTEXT + 2)
@@ -163,6 +172,7 @@ def baselines(rows: pd.DataFrame, z: Tensor, later: np.ndarray) -> pd.DataFrame:
     answer = (z[:, -1] >= 1).numpy()
     model = LogisticRegression().fit(wide[~later], answer[~later])
     out["logistic_rate"] = model.predict_proba(wide[later])[:, 1]
+    out[FORMULAS] = out[FORMULAS].round(2)
     return out
 
 

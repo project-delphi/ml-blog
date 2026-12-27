@@ -29,7 +29,7 @@ WK.mount("widget-call", function (root) {
   frame.body.appendChild(t.root);
 
   var W = 720, svg = WK.svg(W, 128, { "aria-label": "The change in what the call would pay now, the change in the rest, and the two added up" });
-  var x = WK.lin([-9, 9], [150, W - 20]);
+  var x = WK.lin([-11.5, 11.5], [150, W - 20]);   // room for a label between the longest bar and its name
   svg.appendChild(h("line", { x1: x(0), x2: x(0), y1: 4, y2: 124, stroke: "muted", "stroke-width": 1.5 }));
   var bars = [["if used now", "c5"], ["the rest", "c4"], ["the call", "ink"]].map(function (b, i) {
     var y = 10 + 39 * i;

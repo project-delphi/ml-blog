@@ -48,7 +48,7 @@ WK.mount("widget-rates", function (root) {
       var rates = SETS[state.set], start = rates.map(function () { return 1 / rates.length; }), w = RM.weigh(rates, start, state.k, state.m);
       forecast = RM.dot(w, rates);
       var p = RD.plot({ w: W, h: H, x: [0, 1], y: [0, 1], xTicks: rates, xFmt: function (v) { return WK.fmt.pct(v); }, yFmt: function (v) { return WK.fmt.pct(v); },
-        xLabel: "rate of big moves", yLabel: "belief", label: "Belief in each allowed rate, before and after the days" });
+        xLabel: "rate of big moves", yLabel: "belief", label: "Belief in each allowed rate, before and after the days", pad: { t: 26 } });
       var wide = state.set === "two" ? 70 : 44;
       rates.forEach(function (r, i) {
         p.marks.appendChild(h("rect", { x: p.sx(r) - wide / 2, y: p.sy(w[i]), width: wide, height: p.sy(0) - p.sy(w[i]), fill: "c5", rx: 2 }));

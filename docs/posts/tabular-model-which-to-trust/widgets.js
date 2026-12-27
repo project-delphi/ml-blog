@@ -131,7 +131,7 @@ WK.mount("widget-pair", function (root) {
     }
     right.appendChild(t.root);
     var S = D.table[period].scores, both = v[0] < 0 && v[1] > 0;
-    say.set(A === B ? "Pick two different forecasters." : "In " + period.replace("-", "–") + " the " + (la < lb ? "first" : "second") + " has the lower loss. The range of the gap " + (both ? "goes from below 0 to above 0, so these dates do not settle which is better." : "stays on one side of 0.") + " By AUROC: " + S[A][2].toFixed(3) + " and " + S[B][2].toFixed(3) + ".");
+    say.set(A === B ? "Pick two different forecasters." : "In " + period.replace("-", "–") + " the " + (la < lb ? "first" : "second") + " has the lower loss. The range of the gap " + (both ? "goes from below 0 to above 0, so these dates do not settle which is better." : "stays on one side of 0.") + " By AUROC: " + S[A][2].toFixed(4) + " and " + S[B][2].toFixed(4) + ".");
   }
   function pct(v) { return Math.round(100 * v) + "%"; }
   draw();

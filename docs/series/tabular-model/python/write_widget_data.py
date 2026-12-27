@@ -191,7 +191,7 @@ def comparison(rows: pd.DataFrame) -> dict:
 
 
 def main() -> None:
-    """Write every file whose inputs are there."""
+    """Write every file. All inputs have to be there (see the README); only causilo.json may wait."""
     prices = read_prices()
     rows = make_rows(prices)
     write("days", days(rows, prices))
