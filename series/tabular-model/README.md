@@ -3,7 +3,8 @@
 | Path | What it is |
 |---|---|
 | `parts.yml` | Part order, titles, slugs and status |
-| `index.qmd` | The landing page, which has the series' row on the home page: the questions, the glossary, the reading list, and a Quarto listing of `parts.yml` drawn by `../parts.ejs` |
+| `more-posts.yml` | The post that belongs to the series and is not one of its parts, `tabular-foundation-models` |
+| `index.qmd` | The landing page, which has the series' row on the home page: the questions, the glossary, the reading list, and Quarto listings of `parts.yml` and `more-posts.yml` drawn by `../parts.ejs` |
 | `hub.js` | The route selector of the landing page (50, 60 or 75 hours) |
 | `reads.css` | The series' own rules for widgets and tables; each post links it under `format: html: css:` |
 | `python/scm_lab.py` | The machine with a gauge and a lamp, the exact answer and the one-weight reader (Parts 3 to 5, 7 and 12). Needs nothing but Python |
@@ -82,4 +83,5 @@ The labs take their versions from `python/requirements.txt` (Python 3.12). In th
   ln(VIX/20): 0.7 stands for a VIX of 40.
 - **The small market reader of Part 7 and the miniature of Part 7 are two networks**: 1,473 weights
   taught on real windows, and 14,305 weights taught on invented tables.
-- **TabPFN was not run.** Its licence has to be accepted by a person first.
+- **TabPFN was not run for the twelve parts.** The licence of its current version has to be accepted by a
+  person first. The tour in `more-posts.yml` ran the open version 2.
