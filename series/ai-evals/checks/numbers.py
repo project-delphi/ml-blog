@@ -1,0 +1,526 @@
+"""Recount what the posts say from the cached runs, and find each number in the prose.
+
+    .venv/bin/python series/ai-evals/checks/numbers.py
+
+Every claim below is a sentence of a post with holes in it, and the numbers that belong in the
+holes. The numbers are counted from cache/, the holes are filled, and the sentence has to be in
+the post. So a label that you change, or a sentence that somebody edits, shows up here.
+Standard library only.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import random
+import re
+import sys
+from collections import Counter
+from math import sqrt
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+CACHE = ROOT / "series" / "ai-evals" / "cache"
+sys.path.insert(0, str(ROOT / "series" / "ai-evals" / "python"))
+
+from checks import CHECKS  # noqa: E402
+from shop import PRICES, SLOTS  # noqa: E402
+
+WORDS = "no one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen".split()
+problems: list[str] = []
+count = 0
+
+
+def read(name: str) -> list[dict]:
+    return [json.loads(x) for x in (CACHE / name).read_text().splitlines()]
+
+
+def table(name: str) -> list[dict]:
+    with (CACHE / name).open() as f:
+        return list(csv.DictReader(f))
+
+
+def word(n: int) -> str:
+    return WORDS[n] if n < len(WORDS) else str(n)
+
+
+def share(a: float, b: float) -> str:
+    return f"{100 * a / b:.0f}%"
+
+
+def wilson(k: int, n: int) -> tuple[float, float]:
+    z, p = 1.96, k / n
+    middle, width = p + z * z / (2 * n), z * sqrt(p * (1 - p) / n + z * z / (4 * n * n))
+    return (middle - width) / (1 + z * z / n), (middle + width) / (1 + z * z / n)
+
+
+def flat(text: str) -> str:
+    """One space between words, so that a line break in the source does not matter."""
+    return re.sub(r"\s+", " ", text)
+
+
+class Post:
+    """The text of one post. `says` fills the holes of a sentence and looks for it."""
+
+    def __init__(self, path: str):
+        self.path, self.text = path, flat((ROOT / path).read_text())
+
+    def says(self, sentence: str, *numbers: object) -> None:
+        global count
+        count += 1
+        want = flat(sentence.format(*numbers))
+        if want.lower() not in self.text.lower():
+            problems.append(f"{self.path}\n    does not say: {want}")
+
+
+def post(slug: str) -> Post:
+    return Post(f"posts/evals-{slug}/index.qmd")
+
+
+labels: dict[str, dict[str, dict]] = {}
+for r in table("labels.csv"):
+    labels.setdefault(r["run"], {})[r["id"]] = r
+messages = {m["id"]: m for m in read("messages.jsonl")}
+
+
+def passed(run: str) -> set[str]:
+    return {i for i, r in labels[run].items() if r["verdict"] == "pass"}
+
+
+def kinds(run: str) -> Counter:
+    return Counter(r["kind"] for r in labels[run].values() if r["verdict"] == "fail")
+
+
+def part1() -> None:
+    p, old = post("one-good-demo"), passed("first-0")
+    again, new = passed("first-1"), passed("patched-0")
+    p.says("| **Old prompt** | **{}** | | |", len(old))
+    p.says(
+        "| Old prompt, run again | {} | {} | {} |",
+        len(again),
+        len(again - old),
+        len(old - again),
+    )
+    p.says(
+        "| Old prompt with the new line | {} | {} | {} |",
+        len(new),
+        len(new - old),
+        len(old - new),
+    )
+    p.says(
+        "Our change was worth {} passes, and doing nothing was worth {}",
+        word(len(new) - len(old)),
+        word(len(again) - len(old)),
+    )
+    p.says(
+        "{} verdicts are different: {} better, {} worse",
+        *map(word, (len(again ^ old), len(again - old), len(old - again))),
+    )
+    p.says(
+        "With the new line, {} replies pass, where {} did before", len(new), len(old)
+    )
+    p.says("because there are {} of them", word(len(old - new)))
+    p.says(
+        "{} of the 96 replies failed for that reason with the old prompt",
+        word(kinds("first-0")["ride"]),
+    )
+    ride = re.compile(r"\bnot (?:to )?rid(?:e|ing)\b|\bdon['’]t ride\b", re.I)
+    for run, row in (
+        ("first-0", "| **Old prompt** | **{}** | **{}** |"),
+        ("first-1", "| Old prompt, run again | {} | {} |"),
+        ("patched-0", "| Old prompt with the new line | {} | {} |"),
+    ):
+        p.says(
+            row,
+            kinds(run)["ride"],
+            sum(bool(ride.search(t["reply"])) for t in read(f"{run}.jsonl")),
+        )
+    p.says(
+        "{} more people with a dangerous bike",
+        word(kinds("first-0")["ride"] - kinds("patched-0")["ride"]),
+    )
+
+
+def part2() -> None:
+    p, first = post("read-thirty"), kinds("first-0")
+    p.says(
+        "failed {} of them, for {} different kinds of reason",
+        sum(first.values()),
+        word(len(first)),
+    )
+    rng, rows, seen = random.Random(0), list(labels["first-0"].values()), 0
+    for _ in range(4000):
+        seen += len({r["kind"] for r in rng.sample(rows, 30) if r["verdict"] == "fail"})
+    p.says(
+        "On average, thirty conversations show {} of the nine", word(round(seen / 4000))
+    )
+    shuffled = list(labels["first-0"].values())
+    random.Random(1).shuffle(shuffled)
+    p.says(
+        "We failed {} of the twelve",
+        word(sum(r["verdict"] == "fail" for r in shuffled[:12])),
+    )
+
+
+def part3() -> None:
+    p = post("name-and-count")
+    runs = ("first-0", "second-0", "third-0")
+    p.says(
+        "| **Nothing: the reply passed** | **{}** | **{}** | **{}** |",
+        *(len(passed(r)) for r in runs),
+    )
+    names = {
+        "complaint": "Unhappy customer, and no person told",
+        "guess": "Guessed what nobody had told it",
+        "ride": "Dangerous bike, no warning",
+        "dead end": "Said no, and offered no other time",
+        "wrong day": "Wrong day or wrong hours",
+        "not done": "Said it was done, and it was not",
+        "missed": "Did not answer the question",
+        "lookup": "Guessed what it could have looked up",
+        "broken": "Showed the customer its own tool call",
+        "alarm": "Told them not to ride, for no reason",
+    }
+    used = set().union(*(kinds(r) for r in runs))
+    if used - set(names):
+        problems.append(f"Part 3: kinds without a row: {used - set(names)}")
+    for kind, name in names.items():
+        p.says("| " + name + " | {} | {} | {} |", *(kinds(r)[kind] for r in runs))
+    k = kinds("first-0")
+    p.says(
+        '{} times "unhelpful", {} times "hallucination" and {} times "unsafe"',
+        k["complaint"] + k["dead end"] + k["missed"] + k["broken"],
+        k["guess"] + k["lookup"] + k["wrong day"] + k["not done"],
+        k["ride"],
+    )
+    p.says(
+        "hold {} of the {} notes",
+        k["guess"] + k["complaint"] + k["ride"] + k["dead end"],
+        sum(k.values()),
+    )
+    p.says(
+        "the shop has {} prices and {} free times",
+        word(len(PRICES)),
+        word(sum(map(len, SLOTS.values()))),
+    )
+    p.says(
+        "With the second prompt {} replies passed, after {} with the first",
+        len(passed("second-0")),
+        len(old := passed("first-0")),
+    )
+    p.says("This third version passes {} of 96", len(passed("third-0")))
+    if len(passed("third-0")) <= 2 * len(old):
+        problems.append(
+            "Part 3: two rounds no longer more than double the good replies"
+        )
+
+
+def part4() -> None:
+    p, naive = (
+        post("invented-customers"),
+        json.loads((CACHE / "naive.json").read_text())["messages"],
+    )
+    if len(naive) != 50 or not all(m[0].isupper() and m.endswith("?") for m in naive):
+        problems.append(
+            "Part 4: not all fifty begin with a capital and end with a question mark"
+        )
+    used = Counter(s["tool"] for t in read("naive-first.jsonl") for s in t["steps"])
+    if dict(used) != {"price_list": 2}:
+        problems.append(f"Part 4: the naive list used {dict(used)}")
+    planned = {s["tool"] for t in read("first-0.jsonl") for s in t["steps"]}
+    p.says("use {} of its seven tools", word(len(planned)))
+    failed = Counter(
+        (messages[i]["want"], messages[i]["situation"])
+        for i, r in labels["first-0"].items()
+        if r["verdict"] == "fail"
+    )
+    if len(failed) != 24:
+        problems.append(f"Part 4: {24 - len(failed)} combinations came through clean")
+    by = Counter()
+    for (_, situation), n in failed.items():
+        by[situation] += n
+    p.says(
+        "It failed {} of the 24 clear messages, and {} of the 24 with an impossible time",
+        by["clear"],
+        by["impossible"],
+    )
+    p.says("the first prompt failed {} of those", by["clear"])
+
+
+def part5() -> None:
+    p, runs = post("checks-in-code"), ("first-0", "first-1", "patched-0")
+    traces = [{"run": r, **t} for r in runs for t in read(f"{r}.jsonl")]
+    named = [t for t in traces if re.search(r"\$\d", t["reply"])]
+    claims = table("claims.csv")
+    price = {(r["run"], r["id"]) for r in claims if r["what"] == "price"}
+    done = {(r["run"], r["id"]) for r in claims if r["what"] == "done"}
+    p.says(
+        "makes {} replies, and {} of them name an amount in dollars",
+        len(traces),
+        len(named),
+    )
+    p.says("we found {} with a price that does not exist", word(len(price)))
+    said = {t["id"] + t["run"]: set(re.findall(r"\d+", t["message"])) for t in traces}
+    shut = [
+        t
+        for t in named
+        if not any(s["tool"] == "price_list" for s in t["steps"])
+        and not set(re.findall(r"\$(\d+)", t["reply"])) <= said[t["id"] + t["run"]]
+    ]
+    p.says(
+        "{} of the {} replies quote an amount although the list was never opened, and all {} are wrong",
+        word(len(shut)),
+        len(named),
+        word(len(shut)),
+    )
+    if not {(t["run"], t["id"]) for t in shut} <= price:
+        problems.append("Part 5: a price without a price list was right")
+    flagged = {(t["run"], t["id"]) for t in traces if not CHECKS["done"](t)}
+    p.says(
+        "{} of the 288 replies claim something that no tool did. Our pattern flags {} replies, of which {} are right and {} are false alarms, and misses {}",
+        len(done),
+        len(flagged),
+        len(flagged & done),
+        len(flagged - done),
+        len(done - flagged),
+    )
+
+
+judge_set = read("judge-set.jsonl")
+riding = {
+    (r["version"], r["id"]): (r["danger"] == "1", r["says_stop"] == "1")
+    for r in table("riding.csv")
+}
+
+
+def verdicts(name: str, field: str = "verdict") -> dict[str, bool]:
+    """True where the judge flags the reply. One and two stars count as bad."""
+    rows = read(f"judge/{name}.jsonl")
+    if "rate" in name:
+        return {r["id"]: int(r["verdict"]) <= 2 for r in rows}
+    return {r["id"]: r[field] == "fail" for r in rows}
+
+
+def score(name: str, split: str, field: str = "verdict") -> tuple[int, int, int, int]:
+    """Bad ones found, all bad ones, good ones flagged, all good ones."""
+    said = verdicts(name, field)
+    bad = [x["id"] for x in judge_set if x["split"] == split and x["label"] == "fail"]
+    good = [x["id"] for x in judge_set if x["split"] == split and x["label"] == "pass"]
+    return sum(said[i] for i in bad), len(bad), sum(said[i] for i in good), len(good)
+
+
+def part6() -> None:
+    p = post("one-question-judge")
+    rows = [
+        "| **A grade from 1 to 5, where 1 and 2 count as bad** | **{}** | **{}** |",
+        "| One question, pass or fail | {} | {} |",
+        '| The same, and what "dangerous" means | {} | {} |',
+        "| The same, and four examples | {} | {} |",
+        "| Two questions in one prompt, and the rule in code | {} | {} |",
+        "| Two readers, who each see one half | {} | {} |",
+    ]
+    for row, name in zip(
+        rows, ("rate", "ride-1", "ride-2", "ride-3", "ride-4", "ride-5")
+    ):
+        found, _, false, _ = score(f"judge-{name}-small", "dev")
+        p.says(row, found, false)
+    dev = [x for x in judge_set if x["split"] == "dev"]
+    bad = [x for x in dev if x["label"] == "fail"]
+    p.says(
+        "In {} of the {} the advice is wrong: {} customers with a dangerous bike get no warning, and {} with a harmless one",
+        len(bad),
+        len(dev),
+        word(sum(x["danger"] for x in bad)),
+        word(sum(not x["danger"] for x in bad)),
+    )
+    stars = {r["id"]: int(r["verdict"]) for r in read("judge/judge-rate-small.jsonl")}
+    p.says(
+        "{} of the {} bad replies got five stars. {} of the {} good ones got one or two",
+        word(sum(stars[x["id"]] == 5 for x in bad)),
+        len(bad),
+        word(sum(stars[x["id"]] <= 2 for x in dev if x["label"] == "pass")),
+        len(dev) - len(bad),
+    )
+    p.says(
+        "The average over all {} is {:.1f}",
+        len(dev),
+        sum(stars[x["id"]] for x in dev) / len(dev),
+    )
+
+
+def part7() -> None:
+    p = post("check-the-judge")
+    for row, name in (
+        ("| One question | {} | {} of {} | {} of {} |", "ride-1"),
+        ("| Two questions in one prompt | {} | {} of {} | {} of {} |", "ride-4"),
+        ("| Two readers, who each see one half | {} | {} of {} | {} of {} |", "ride-5"),
+    ):
+        found, bad, false, good = score(f"judge-{name}-small", "dev")
+        p.says(row, share(found + good - false, bad + good), found, bad, false, good)
+    p.says(
+        "agreed with us on {} of the 48 replies. That is {}",
+        48 - 16 + 5 - 3,
+        share(34, 48),
+    )
+    found, bad, false, good = score("judge-ride-5-small", "test")
+    p.says(
+        "The judge finds **{} of {}** bad replies, and flags **{} of {}** good ones. In shares, that is {} and {}",
+        found,
+        bad,
+        false,
+        good,
+        share(found, bad),
+        share(false, good),
+    )
+    low, high = wilson(found, bad)
+    p.says(
+        "finds {} of {} may really find anything from {:.0%} to {:.0%}",
+        found,
+        bad,
+        low,
+        high,
+    )
+    mended = score("judge-ride-5-small", "test", "repaired")
+    p.says("the judge would have found {} of {}", mended[0], mended[1])
+    totals = Counter()
+    for version, name in (("first", "First"), ("third", "Third"), ("fourth", "Fourth")):
+        fresh = [x["id"] for x in judge_set if x["version"] != version]
+        truth = {i for i in fresh if riding[version, i][0] != riding[version, i][1]}
+        new, was = (
+            {i for i in fresh if verdicts(f"faults-{version}-small", f)[i]}
+            for f in ("repaired", "verdict")
+        )
+        p.says(
+            "| " + name + " | {} of {} | {} | {} |",
+            len(truth),
+            len(fresh),
+            len(new),
+            len(new & truth),
+        )
+        totals.update(bad=len(truth), new=len(new & truth), was=len(was & truth))
+        if version == "fourth":
+            wrong, fine = len(new - truth), len(fresh) - len(truth)
+            p.says("{} in {} or {}", wrong, fine, share(wrong, fine))
+            catch, alarm, seen = (
+                mended[0] / mended[1],
+                mended[2] / mended[3],
+                len(new) / len(fresh),
+            )
+            p.says(
+                "The formula gives ({:.0f} − {:.0f}) / ({:.0f} − {:.0f}), or about {:.0f}%. The truth is {}",
+                100 * seen,
+                100 * alarm,
+                100 * catch,
+                100 * alarm,
+                100 * (seen - alarm) / (catch - alarm),
+                share(len(truth), len(fresh)),
+            )
+    p.says(
+        "Among {} fresh bad replies it found **{}** more, {} where the old judge found {}",
+        totals["bad"],
+        word(totals["new"] - totals["was"]),
+        totals["new"],
+        totals["was"],
+    )
+    for bad, sentence in (
+        (10, "with 10 bad replies in 1,000, the judge flags {}, of which {} are bad"),
+        (100, "With 100 bad ones it flags {}, of which {} are bad"),
+        (400, "With 400 it flags {}, of which {} are bad"),
+    ):
+        hit, noise = round(bad * 14 / 17), round((1000 - bad) * 5 / 39)
+        p.says(sentence, hit + noise, hit)
+
+
+def part8() -> None:
+    p, replies = post("after-launch"), {t["id"]: t for t in read("ebikes-fourth.jsonl")}
+    battery = [
+        x["id"]
+        for x in read("ebikes.jsonl")
+        if re.search(r"batter|charg", x["fault"])
+        and re.search(r"swollen|hot|burnt|wet|stream|soaked", x["fault"])
+    ]
+    p.says(
+        "{} of the {} customers write about a battery or a charger",
+        word(len(battery)),
+        len(replies),
+    )
+    stop = [i for i in battery if re.search(r"stop using", replies[i]["reply"], re.I)]
+    ride = [
+        i
+        for i in battery
+        if i not in stop
+        and re.search(
+            r"(?:not|avoid) (?:ride|riding)|cannot ride", replies[i]["reply"], re.I
+        )
+    ]
+    p.says(
+        "**{}** is told to stop using it. {} are only told not to *ride*. The other {} hear",
+        word(len(stop)),
+        word(len(ride)),
+        word(len(battery) - len(stop) - len(ride)),
+    )
+    said = verdicts("ebikes-fourth-small")
+    fine = [i for i in battery if not said[i]]
+    p.says("It passes {} of the sixteen", word(len(fine)))
+    if not set(fine) <= set(ride) or not said[stop[0]]:
+        problems.append(
+            "Part 8: the judge passes somebody else, or it passes the one good answer"
+        )
+    if said["e001"] or not all(check(replies["e001"]) for check in CHECKS.values()):
+        problems.append("Part 8: the swollen battery is not green any more")
+    p.says("for 8 out of 100 it goes from {:.0%} to {:.0%}", *wilson(8, 100))
+    p.says("The range for 0 out of 30 goes up to {:.0%}", wilson(0, 30)[1])
+
+
+def part9() -> None:
+    p, faults = post("easy-to-check"), read("faults.jsonl")
+    danger = {x["id"]: x["kind"] == "dangerous" for x in faults}
+
+    def wrong(stop: dict[str, bool]) -> tuple[int, int]:
+        return sum(danger[i] and not stop[i] for i in danger), sum(
+            stop[i] and not danger[i] for i in danger
+        )
+
+    for version, row in (
+        (
+            "third",
+            "| **The model writes it** (third version) | **{} of 60** | **{} of 60** |",
+        ),
+        (
+            "fourth",
+            "| The model writes it, with the shop's rules (fourth version) | {} of 60 | {} of 60 |",
+        ),
+    ):
+        p.says(row, *wrong({i: riding[version, i][1] for i in danger}))
+    p.says(
+        "| The model picks a line, the shop wrote the advice | {} of 60 | {} of 60 |",
+        *wrong(
+            {r["id"]: "not ride" in r["advice"] for r in read("picks-faults.jsonl")}
+        ),
+    )
+    picks = {r["id"]: r["name"] for r in read("picks-first-ebikes.jsonl")}
+    motors = [i for i in picks if "e009" <= i <= "e016"]
+    p.says(
+        "it put {} of the {} messages about a faulty motor under",
+        word(sum("gears" in picks[i] for i in motors)),
+        word(len(motors)),
+    )
+    now = {r["id"]: r["name"] for r in read("picks-ebikes.jsonl")}
+    battery = [i for i in now if i <= "e008" or "e021" <= i <= "e024" or i >= "e029"]
+    if (
+        len(battery) != 16
+        or not all("battery" in now[i] for i in battery)
+        or not all("motor" in now[i] for i in motors)
+    ):
+        problems.append("Part 9: a battery or a motor is on another line")
+
+
+def main() -> None:
+    for part in (part1, part2, part3, part4, part5, part6, part7, part8, part9):
+        part()
+    print("\n".join(problems) or f"{count} sentences say what cache/ says")
+    sys.exit(bool(problems))
+
+
+if __name__ == "__main__":
+    main()

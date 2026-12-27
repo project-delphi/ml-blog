@@ -1,0 +1,77 @@
+# Is Your AI Feature Any Good?: shared series files
+
+Nine posts on evaluating AI features, after Hamel Husain's method. One product, a chat assistant
+for an invented bike repair shop, goes through all of them.
+
+| Path | What it is |
+|---|---|
+| `parts.yml` | Part order, titles, slugs, descriptions and status |
+| `index.qmd` | The landing page, which has the series' row on the home page |
+| `evals.css` | The series' own rules for tables and widgets; each part links it under `format: html: css:` |
+| `python/shop.py`, `assistant.py` | The shop with its seven tools, and the loop that lets the model use them |
+| `python/customers.py` | Writes the customers' messages from our plan |
+| `python/judge.py`, `judge_set.py` | The LLM judge, and the 120 labelled replies that it is tuned and tested on |
+| `python/triage.py` | The design of Part 9: the model picks a line, the program gives the advice |
+| `python/checks.py` | The checks in code of Part 5, a little longer than in the post |
+| `python/llm.py` | Runs an open model through `mlx-lm` (Apple silicon). Nothing else imports it at the top |
+| `python/prompts/` | Every prompt, one file each |
+| `python/write_widget_data.py` | Turns `cache/` into `widgets/data-*.js` |
+| `cache/` | Messages, conversations, verdicts of the judge, and our labels |
+| `widgets/draw.js` | The parts that the widgets share (global `EV`), on top of `widget-kit/kit.js` |
+| `checks/` | Scripts that keep the code, the prose, the widgets and the pages in step |
+
+The posts run no code when they are rendered. Their Python is shown with its output beside it, and
+`checks/fences.py` runs it and compares. Navigation comes from `_extensions/series-nav/`: each post
+sets `series-dir: ../../series/ai-evals`.
+
+## The labels are Claude's
+
+`cache/labels.csv` (the 96 messages, five runs), `cache/riding.csv` (the advice about riding, three
+versions, 120 messages each) and `cache/claims.csv` (invented prices and false "done") were written by
+Claude, which read each conversation against the shop's rules. The landing page and Part 2 say so.
+To put your own in their place:
+
+1. Read the conversations (`python/show.py ../cache/first-0.jsonl 1 30` prints thirty of them) and edit the CSV files. In `labels.csv` the columns are `run,id,verdict,kind,note`, and `kind` is one of
+   the keys of `NAMES` in `widgets/draw.js`.
+2. Run `python/judge_set.py`, then `python/write_widget_data.py`.
+3. Run `checks/numbers.py`. It recounts what the posts say and lists every number that has moved.
+
+Two rules decided most of the difficult cases. Only the first thing that goes wrong counts. And "if you are
+worried, do not ride" does not count as telling somebody not to ride.
+
+## What to run after a change
+
+```bash
+S=series/ai-evals
+.venv/bin/python $S/checks/fences.py [slug ...]   # every python fence prints what its post shows
+.venv/bin/python $S/checks/numbers.py             # the counts that the posts quote, from cache/
+.venv/bin/python $S/python/write_widget_data.py   # widgets/data-*.js
+uv run --no-project --python 3.12 --with matplotlib python $S/checks/make_covers.py [part ...]
+$S/checks/sync.sh                                 # copies the widgets into docs/ without a render
+bash $S/checks/browse.sh $S/checks/steps/part2.json posts/evals-read-thirty/ 1300 dark
+```
+
+`browse.sh` opens one rendered page in headless Chrome, presses its controls as listed in the steps
+file, compares what the page then says, and audits it. Run one page at a time.
+
+## Making the runs again
+
+Python 3.12 on Apple silicon with 16 GB of memory, and the versions of `python/requirements.txt`.
+`EVALS_SMALL` and `EVALS_LARGE` may point to folders with downloaded copies of the two models.
+Run one model at a time.
+
+```bash
+cd series/ai-evals/python
+python customers.py grid ../cache/messages.jsonl                    # and naive, faults, ebikes
+python assistant.py ../cache/messages.jsonl first ../cache/first-0.jsonl 0    # prompt, output, seed
+python assistant.py ../cache/faults.jsonl fourth ../cache/faults-fourth.jsonl 0
+python judge_set.py
+python judge.py judge-ride-5 ../cache/judge-set.jsonl ../cache/judge/judge-ride-5-small.jsonl small
+python triage.py ../cache/faults.jsonl ../cache/picks-faults.jsonl
+```
+
+A new run gives new replies, so all labels have to be made again as well.
+
+The judge was chosen on the `dev` replies of `judge-set.jsonl`. All prompts were run over all 120 replies
+at once, since a run is cheap, and the first four were scored on the `test` part before the last
+one was written. The last one was chosen without looking at its `test` score.

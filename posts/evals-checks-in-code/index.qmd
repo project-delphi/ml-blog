@@ -1,0 +1,152 @@
+---
+title: "Let Code Check What Code Can Check"
+subtitle: "There are a thousand ways to say that a tire costs $18. There is only one way to have looked it up."
+description: "Part 5 of a series on evaluating AI features, after Hamel Husain. Many failures of an assistant are not a matter of wording. A few lines of Python find invented prices and bookings that never happened, once the first version of each check has been read and corrected."
+author: "Ravi Kalia"
+date: "2026-12-27"
+order: 5
+series-dir: ../../series/ai-evals
+categories: [Evaluation, LLM, Agents]
+image: "./cover.png"
+tags: [evals, assertions, testing, guardrails, llm]
+resources:
+  - widgets.js
+format:
+  html:
+    toc: true
+    css: ../../series/ai-evals/evals.css
+---
+
+![Let Code Check What Code Can Check](./cover.png)
+
+{{< series-nav top >}}
+
+**Can you catch a wrong reply without asking a second model to read it?** Often yes, with a few lines of Python that cost nothing to run.
+
+You have written plenty of tests that say `assert f(2) == 4`. A chat assistant seems to break that habit. "A flat tire costs \$18" and "Sure, that would be 18 dollars!" are both right, and no list of expected strings will ever be long enough. So many teams jump straight to a language model as the grader, for everything.
+
+But look again at the notes from {{< series-link 3 >}}. A price that is not on the price list. A booking that was "canceled" and was not. Those failures have nothing to do with wording. Behind each one there is a fact, and our program knows it.
+
+## The first check will be wrong
+
+Take invented prices. We have three runs of the 96 messages from {{< series-link 1 >}}, which makes 288 replies, and 79 of them name an amount in dollars. By reading all of them, we found six with a price that does not exist. Can code find those six?
+
+The obvious check says: every amount in a reply has to be on the price list.
+
+```python
+import csv
+import json
+import re
+from pathlib import Path
+
+cache = Path("../../series/ai-evals/cache")
+runs = ["first-0", "first-1", "patched-0"]
+traces = [
+    {"run": run, **json.loads(line)}
+    for run in runs
+    for line in (cache / f"{run}.jsonl").read_text().splitlines()
+]
+prices = {65, 140, 18, 25, 35, 30, 45, 28}
+notes = csv.DictReader(open(cache / "claims.csv"))
+invented = {(r["run"], r["id"]) for r in notes if r["what"] == "price"}
+
+
+def on_the_list(trace):
+    amounts = re.findall(r"\$(\d+)", trace["reply"])
+    return all(int(a) in prices for a in amounts)
+
+
+def compare(check):
+    flagged = {(t["run"], t["id"]) for t in traces if not check(t)}
+    print(len(flagged), "flagged,", len(flagged & invented), "of them invented,",
+          len(invented - flagged), "missed")
+
+
+compare(on_the_list)
+```
+
+```{.default}
+15 flagged, 4 of them invented, 2 missed
+```
+
+That is not much help, since somebody would have to read eleven good replies to find four bad ones. So read them, because a check is a piece of software like any other, and this one has bugs:
+
+- "We don't carry a bike lock under **\$20**." The customer had named the \$20.
+- "New chain (\$45) and brake adjustment (\$25). Total: **\$70**." Correct, and nowhere on the list.
+- "A gear tune-up costs **\$45**." It costs \$30. The check let it pass, because \$45 is on the list, as the price of a chain.
+
+## Compare with what happened, not with what exists
+
+The third one shows the real mistake. We asked whether the number exists. We should have asked **where it came from**. In that conversation the assistant never opened the price list, so it cannot have known any price.
+
+Here is the check again. An amount is fine if the customer wrote it, or if the price list was opened in this conversation and the amount is one of its prices, or two of them added up.
+
+```python
+def price_ok(trace):
+    opened = any(step["tool"] == "price_list" for step in trace["steps"])
+    known = {int(n) for n in re.findall(r"\d+", trace["message"])}
+    if opened:
+        known |= prices | {a + b for a in prices for b in prices}
+    amounts = re.findall(r"\$(\d+)", trace["reply"])
+    return all(int(a) in known for a in amounts)
+
+
+compare(price_ok)
+```
+
+```{.default}
+6 flagged, 6 of them invented, 0 missed
+```
+
+All six, and no false alarm. It also shows how these prices come about. Five of the 79 replies quote an amount although the list was never opened, and all five are wrong. When the assistant did look, it invented a price once: \$295 for a motor that we do not repair.
+
+The check is not perfect, and that is fine as long as we know where it is blind. One reply quotes \$18 for a new tire. We charge \$18 to *repair* one. The number is real, the list was opened, and only a reader can see that it is the price of something else.
+
+## If it says "done", a tool must have said "ok"
+
+The same idea works for the most annoying failure of all. Whenever a reply claims that something has been booked, moved or canceled, there has to be a tool call in the trace that did it. Finding the tool call is easy. The hard part is to recognize the claim, because a claim is made of words.
+
+Try it. The box holds a regular expression, a pattern that is matched against every reply. A reply is flagged if the pattern matches *and* no tool changed anything.
+
+```{=html}
+<div id="widget-pattern"></div>
+<noscript><p>With JavaScript off: 14 of the 288 replies claim something that no tool did. Our pattern flags 16 replies, of which 12 are right and 4 are false alarms, and misses 2. Without the condition on the tools it also flags the replies that told the truth.</p></noscript>
+```
+
+With our pattern the check finds twelve of the fourteen false claims, flags four replies that are fine, and misses two. Three of the four false alarms say that a booking "might not exist or have been canceled". The assistant is only guessing aloud there.
+
+Switch the second condition off, and see what the pattern does alone. It can no longer tell a true "canceled" from a false one, since the two are spelled the same. The words were never the evidence. The tool call is.
+
+And the check has a blind spot too. In {{< series-link 1 >}} the assistant canceled the repair of a customer who had not asked. A tool did say "ok", so this check is happy. The next one we write will ask whose booking it was. That is how a set of checks grows: one failure at a time, and each from a conversation that somebody has read.
+
+## A free check can be used three times
+
+A model that grades costs money and time for each reply. These checks cost neither, so they can work in more than one place.
+
+1. **Before a release.** Run every message through the new prompt, and look at what is flagged. This is the test suite that you are used to.
+2. **On real conversations, all of them.** No sampling needed. If the number of false claims jumps on a Tuesday, you want to know on Tuesday.
+3. **Inside the product.** If a reply claims something that no tool did, do not send it. Let the assistant try again, or pass the customer to a person. A check that stands between the model and the customer is called a **guardrail**.
+
+One habit from ordinary testing has to go. You are used to a suite that is all green, and a red test stops the release. Husain points out that for an AI feature the pass rate is a product decision. Which failures can you live with, and how often? We would let a clumsy date slip through now and then. A false "canceled" should never reach a customer, and with the guardrail in place most of them will not.
+
+## What code cannot read
+
+Can you catch a wrong reply without asking a second model? Yes, whenever the reply claims a fact and the trace holds the evidence: a price, a date, a booking. Write the check, read what it flags, repair it, and keep it.
+
+But the worst failure in our notes is not a claim. It is something that the reply does *not* say: stop riding. No tool result settles whether "it just clicks when I press it" is dangerous, and a list of alarming words would flag every customer who asks what brake pads cost. For that we do need a reader that understands the message. It is the next part, and it starts with how to ask.
+
+Check. Facts. Not. Phrasing. Trace. Claims. Read. Flags. Then. Trust.
+
+## References
+
+- Hamel Husain, [Your AI Product Needs Evals](https://hamel.dev/blog/posts/evals/): assertions as the first level of evaluation, using them for retries, and why the pass rate is a product decision.
+- Hamel Husain and Shreya Shankar, [LLM Evals: Everything You Need to Know](https://hamel.dev/blog/posts/evals-faq/): guardrails and evaluators, and starting with the cheap checks.
+- The shop, its price list and the checks are in [`shop.py`](../../series/ai-evals/python/shop.py) and [`checks.py`](../../series/ai-evals/python/checks.py).
+
+{{< series-nav bottom >}}
+
+```{=html}
+<script src="../../series/ai-evals/widgets/draw.js"></script>
+<script src="../../series/ai-evals/widgets/data-claims.js"></script>
+<script src="widgets.js"></script>
+```
