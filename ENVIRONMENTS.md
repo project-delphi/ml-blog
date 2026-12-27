@@ -285,9 +285,9 @@ Tests: `.venv-deep-clustering/bin/python -m pytest posts/deep-clustering-dec/tes
 ## The representation posts share one venv
 
 `what-is-representation-learning`, `supervised-learning-as-clustering`,
-`cluster-assignments-as-features` and `kmeans-triangle-codes` pin the kernel
-**`replearn-blog`** over `.venv-replearn`: numpy, pandas, matplotlib and
-scikit-learn only.
+`cluster-assignments-as-features`, `kmeans-triangle-codes` and
+`relu-in-triangle-codes` pin the kernel **`replearn-blog`** over `.venv-replearn`:
+numpy, pandas, matplotlib and scikit-learn only.
 
 ```bash
 uv venv .venv-replearn --python 3.12
@@ -319,6 +319,12 @@ All of them read `data/letter.npz` and `data/fmnist.npz`, which `src/fetch_data.
 downloads from OpenML; `data/` stays ignored, since Fashion-MNIST's file is about 35 MB. The
 widget's numbers come from `model.js`; run
 `node posts/kmeans-triangle-codes/src/check_model.js` after touching it.
+
+`relu-in-triangle-codes` scores its codes on digits in the render, in about a minute, and
+reads the other eight datasets from `cache/ablation.csv`. `src/ablate_relu.py` writes that
+file in about two hours, in an environment of its own: it needs the PyPI package
+`classification-by-clustering` at a pinned version, and its docstring has the command.
+`src/draw_steps.py` draws the cover, which is also the post's Figure 1.
 
 ## The Variable Encoding posts share one venv, one R environment and one package
 
