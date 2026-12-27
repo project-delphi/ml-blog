@@ -170,7 +170,7 @@ def name_and_count():
         "not done": "“Done”, and it was not",
     }
     count = Counter(n["kind"] for n in data("notes"))
-    fig, ax = canvas("62 notes, sorted by what would repair them")
+    fig, ax = canvas(f"{sum(count.values())} notes, sorted by what would repair them")
     for i, (kind, name) in enumerate(names.items()):
         y, n = 4.65 - i * 0.78, count[kind]
         say(ax, 5.1, y, name, INK, 22, ha="right", fontweight="normal")

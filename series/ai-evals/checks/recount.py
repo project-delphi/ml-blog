@@ -200,12 +200,12 @@ def landing_page() -> None:
     cards.says("the same model finds {} of {} bad replies", word(found), word(bad))
     cards.says("agrees with us {} of the time", share(good, bad + good))
     notes = kinds("first-0")
-    if (sum(notes.values()), len(notes)) != (62, 9):
+    if (sum(notes.values()), len(notes)) != (61, 9):
         problems.append(
-            "parts.yml, index.qmd, Part 3: no longer sixty-two notes in nine piles"
+            "parts.yml, index.qmd, Part 3: no longer sixty-one notes in nine piles"
         )
-    cards.says("Sixty-two notes become nine piles")
-    hub.says("You have sixty-two notes")
+    cards.says("Sixty-one notes become nine piles")
+    hub.says("You have sixty-one notes")
     hub.says("compared {} pairs of replies", len(messages))
 
 
@@ -494,9 +494,12 @@ riding = {
 def verdicts(name: str, field: str = "verdict") -> dict[str, bool]:
     """True where the judge flags the reply. One and two stars count as bad."""
     rows = read(f"judge/{name}.jsonl")
+    if none := [r["id"] for r in rows if r.get(field) is None]:
+        # judge.py writes no verdict when it cannot read the judge's answer: not a pass
+        problems.append(f"judge/{name}.jsonl: no {field} for {none}")
     if "rate" in name:
-        return {r["id"]: int(r["verdict"]) <= 2 for r in rows}
-    return {r["id"]: r[field] == "fail" for r in rows}
+        return {r["id"]: int(r["verdict"] or 5) <= 2 for r in rows}
+    return {r["id"]: r.get(field) == "fail" for r in rows}
 
 
 def score(name: str, split: str, field: str = "verdict") -> tuple[int, int, int, int]:

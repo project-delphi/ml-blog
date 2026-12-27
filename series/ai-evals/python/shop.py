@@ -72,6 +72,12 @@ WEEKDAYS = [
     "sunday",
 ]
 
+# whole names, so that "maybe Friday" is not taken for a day in May
+OTHER_MONTH = re.compile(
+    r"\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|july?|aug(?:ust)?|sept?(?:ember)?"
+    r"|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b"
+)
+
 
 def find_day(text: str) -> str | None:
     """The day in the calendar that a piece of text names. The nearest one wins.
@@ -80,7 +86,7 @@ def find_day(text: str) -> str | None:
     used in its result. Some of the cached conversations went wrong in just that way.
     """
     low = str(text).lower()
-    if re.search(r"\b(?:jan|feb|mar|apr|may|jul|aug|sep|oct|nov|dec)[a-z]*\b", low):
+    if OTHER_MONTH.search(low):
         return None  # the calendar has only June
     iso = re.search(r"\b\d{4}-(\d{2})-(\d{2})(?!\d)", low)
     if iso and iso.group(1) != "06":
@@ -98,11 +104,17 @@ def find_day(text: str) -> str | None:
         return None
     if "today" in low:
         return "Wednesday 3 June"
+    if "after tomorrow" in low:
+        return "Friday 5 June"
     if "tomorrow" in low:
         return "Thursday 4 June"
+    later = (
+        "next week" in low
+    )  # "Friday next week" is the 12th; "next week" alone is no day
+    days = [day for day in SLOTS if not later or int(day.split()[1]) > 7]
     for name in WEEKDAYS:
         if name in low:
-            return next((day for day in SLOTS if day.lower().startswith(name)), None)
+            return next((day for day in days if day.lower().startswith(name)), None)
     return None
 
 

@@ -88,7 +88,7 @@ def flips() -> dict:
 
 
 def notes() -> list[dict]:
-    """The 62 notes about the first run."""
+    """The notes about the first run."""
     text = {m["id"]: m["text"] for m in read_lines("messages.jsonl")}
     return [
         {"kind": r["kind"], "note": r["note"], "message": text[i]}

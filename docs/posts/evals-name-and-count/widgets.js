@@ -1,4 +1,4 @@
-/* widgets.js -- 62 notes sorted under two sets of names, for "Name It, Count It, Fix the
+/* widgets.js -- 61 notes sorted under two sets of names, for "Name It, Count It, Fix the
  * Cheap Ones". The notes are EV_DATA.notes; the parts are EV.
  */
 "use strict";
@@ -25,7 +25,7 @@ WK.mount("widget-piles", function (root) {
     return { name: EV.NAMES[k], kinds: [k], monday: MONDAY[k] };
   });
   var set = "borrowed", open = 0;
-  var frame = WK.frame({ title: "The same 62 notes, under two sets of names", badge: "from 96 real runs" });
+  var frame = WK.frame({ title: "The same 61 notes, under two sets of names", badge: "from 96 real runs" });
   root.appendChild(frame.root);
   var pick = WK.toggle({ label: "Sort them under", value: set, options: [
     { value: "borrowed", label: "borrowed names" }, { value: "own", label: "names from the notes" }],

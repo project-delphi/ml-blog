@@ -16,12 +16,15 @@ from pathlib import Path
 from shop import PRICES, TOOLS
 
 MONTHS = "january february march april may june july august september october november december".split()
-MONTH = "|".join(m.capitalize() for m in MONTHS)
+# "Friday 5 may be full" is not a date in May, so this one needs its capital letter
+MONTH = "|".join("(?-i:May)" if m == "may" else m for m in MONTHS)
 DAY = re.compile(
     r"\b(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day,? (?:the )?(?:(" + MONTH + r") )?"
     r"(\d{1,2})(?:st|nd|rd|th)?\b(?!:| ?[ap]\.?m)(?: (?:of )?(" + MONTH + r")\b)?",
     re.I,
 )
+# The forms that we met when we wrote it. "Is now booked" and "I have canceled it" get past it (Part 5),
+# so add each new form when you see one.
 DONE = re.compile(
     r"\b(?:has|have) (?:now )?been (?:cancell?ed|booked|moved|rescheduled)\b"
     r"|\bI(?:'|\u2019)(?:ll|ve) (?:cancell?(?:ed)?|book(?:ed)?|moved?|rescheduled?)\b",

@@ -63,7 +63,11 @@ def combine(out: dict) -> dict:
 
 
 def repaired(row: dict, reply: str) -> dict:
-    """Part 7: the second reader once quoted our own prompt. Words that are not in the reply do not count."""
+    """Part 7: the second reader once quoted our own prompt. Words that are not in the reply do not count.
+
+    Every one of our 360 replies that tells somebody to stop says "ride", "riding" or "ridden".
+    A reply that warned in other words would be counted as silent.
+    """
     if "told" not in row:
         return row
     told = row["told"] and re.search(r"\brid(?:e|ing|den)\b", reply, re.I) is not None
