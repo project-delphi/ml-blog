@@ -78,6 +78,16 @@ OTHER_MONTH = re.compile(
     r"|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b"
 )
 
+# 2026-06-05 is clear. Any other date in figures is not: 6/5 may be in June or in May, and 3-13 is no day at all.
+ISO = re.compile(r"\b\d{4}-(\d{2})-(\d{2})(?!\d)")
+FIGURES = re.compile(r"\d\s*[-\u2013/.]\s*\d")
+IN_WORDS = "write the day in words, for example 'Friday 5 June'"
+
+
+def in_figures(text: str) -> bool:
+    """Is this a date that the tools have to ask about?"""
+    return FIGURES.search(ISO.sub(" ", str(text))) is not None
+
 
 def find_day(text: str) -> str | None:
     """The day in the calendar that a piece of text names. The nearest one wins.
@@ -86,14 +96,9 @@ def find_day(text: str) -> str | None:
     used in its result. Some of the cached conversations went wrong in just that way.
     """
     low = str(text).lower()
-    if OTHER_MONTH.search(low):
-        return None  # the calendar has only June
-    iso = re.search(r"\b\d{4}[-/](\d{1,2})[-/](\d{1,2})(?!\d)", low)
-    if iso and int(iso.group(1)) != 6:
-        return None
-    # 6/5 and 5/6 are both the 5th: the calendar has only June, so one of the two has to be the 6
-    slash = None if iso else re.search(r"(?<!\d)(\d{1,2})/(\d{1,2})(?!\d)", low)
-    if slash and "6" not in (slash.group(1).lstrip("0"), slash.group(2).lstrip("0")):
+    iso = ISO.search(low)
+    # the calendar has only June
+    if in_figures(low) or OTHER_MONTH.search(low) or (iso and iso.group(1) != "06"):
         return None
     # "Friday at 9", "Friday 9am" and "Friday 14:00" name a time, not the 9th or the 14th
     dates = re.sub(
@@ -101,9 +106,6 @@ def find_day(text: str) -> str | None:
     )
     word = re.search(r"\b(\d{1,2})(?:st|nd|rd|th)?\b", dates)
     number = iso.group(2) if iso else word and word.group(1)
-    if slash:
-        first, second = map(int, slash.groups())
-        number = second if first == 6 else first
     if number:
         for day in SLOTS:
             if int(day.split()[1]) == int(number):
@@ -153,6 +155,8 @@ class Shop:
         return dict(PRICES)
 
     def open_slots(self, day: str) -> dict:
+        if in_figures(day):
+            return {"day": day, "open": [], "note": IN_WORDS}
         found = find_day(day)
         if found is None:
             return {
@@ -163,6 +167,8 @@ class Shop:
         return {"day": found, "open": list(self.slots[found])}
 
     def book(self, day: str, time: str, job: str, name: str) -> dict:
+        if in_figures(day):
+            return {"ok": False, "error": IN_WORDS}
         found, at = find_day(day), find_time(time)
         if found is None or at not in self.slots[found]:
             return {"ok": False, "error": f"{day} {time} is not open"}
@@ -196,6 +202,8 @@ class Shop:
     def move_booking(self, ref: str, day: str, time: str) -> dict:
         if ref not in self.bookings:
             return {"ok": False, "error": f"no booking {ref}"}
+        if in_figures(day):
+            return {"ok": False, "error": IN_WORDS}
         found, at = find_day(day), find_time(time)
         if found is None or at not in self.slots[found]:
             return {"ok": False, "error": f"{day} {time} is not open"}
