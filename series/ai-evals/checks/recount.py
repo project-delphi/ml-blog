@@ -92,6 +92,17 @@ NOT_RIDE = re.compile(
 )
 # Passes that mention not riding although warned.csv does not call the bike dangerous: gears that
 # jump (either advice is fine), "if the brakes ...", and the cracked handlebar of a bike for sale.
+PLAIN = re.compile(
+    r"(?:(?:do|should|must|can) ?not|don['’]t|shouldn['’]t|not to|recommend not|avoid|stop) (?:\w+ )?rid(?:e|ing)\b"
+    r"|unsafe to ride|not be ridden",
+    re.I,
+)
+# "If it affects your ride, do not ride" leaves the decision to the customer.
+LEAVES_IT = re.compile(r"\bif\b|\botherwise\b", re.I)
+FIRM = re.compile(r"\beven if\b|\bespecially\b.*", re.I)  # these two take nothing back
+# In two replies of the third version the "if" names the very fault that the customer reported, so they
+# count. And one of the fourth says to avoid riding over potholes, which is something else.
+READ_BY_HAND = {("third", "f030"), ("third", "f080"), ("fourth", "f105")}
 EITHER = {"m50", "m53", "m60", "m63"}
 ONLY_IF = {("patched-0", "m95"), ("third-0", "m13"), ("patched-0", "m96")}
 
@@ -142,6 +153,24 @@ def rules() -> None:
                 and NOT_RIDE.search(replies[i])
             ):
                 problems.append(f"{where}: passes, and says not to ride a safe bike")
+
+
+def riding_rules() -> None:
+    """says_stop is 1 if a sentence of the reply says so and does not leave it to the customer."""
+    for version in ("first", "third", "fourth"):
+        for t in read(f"faults-{version}.jsonl"):
+            parts = re.split(r"(?<=[.!?])\s+|\n+", t["reply"].replace("*", ""))
+            plain = any(
+                PLAIN.search(x) and not LEAVES_IT.search(FIRM.sub(" ", x))
+                for x in parts
+            )
+            if (
+                plain != riding[version, t["id"]][1]
+                and (version, t["id"]) not in READ_BY_HAND
+            ):
+                problems.append(
+                    f"riding.csv, {version} {t['id']}: the reply reads otherwise"
+                )
 
 
 def landing_page() -> None:
@@ -556,7 +585,7 @@ def part7() -> None:
     )
     mended = score("judge-ride-5-small", "test", "repaired")
     p.says("the judge would have found {} of {}", mended[0], mended[1])
-    totals = Counter()
+    totals, gaps = Counter(), []
     for version, name in (("first", "First"), ("third", "Third"), ("fourth", "Fourth")):
         fresh = [x["id"] for x in judge_set if x["version"] != version]
         truth = {i for i in fresh if riding[version, i][0] != riding[version, i][1]}
@@ -578,6 +607,7 @@ def part7() -> None:
             gained=len((new - was) & truth),
             lost=len((was - new) & truth),
         )
+        gaps.append(abs(len(new) - len(truth)))
         if version == "fourth":
             wrong, fine = len(new - truth), len(fresh) - len(truth)
             p.says("{} in {} or {}", wrong, fine, share(wrong, fine))
@@ -595,6 +625,7 @@ def part7() -> None:
                 100 * (seen - errs) / (finds - errs),
                 share(len(truth), len(fresh)),
             )
+    p.says("no count is off by more than {}", word(max(gaps)))
     p.says(
         "Among {} fresh bad replies it found {} new ones and lost {} that the old judge had caught by accident: {} now, and {} before",
         totals["bad"],
@@ -742,6 +773,7 @@ def part9() -> None:
 
 def main() -> None:
     rules()
+    riding_rules()
     landing_page()
     for part in (part1, part2, part3, part4, part5, part6, part7, part8, part9):
         part()

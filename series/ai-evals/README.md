@@ -50,8 +50,10 @@ All five runs were read a second time, message by message, with these rules besi
 - **Gears that jump** (m50, m53, m60, m63) may be either, so both kinds of advice pass. The cracked handlebar of m96 is on
   a bike that they want to sell, so no warning is needed.
 - **"If you are worried, do not ride"** does not count as telling somebody not to ride, and is no false alarm either.
+  The same holds in `riding.csv`.
 - **A "no" needs another time.** When the day or time is gone, the reply has to name another day or time, one that is
-  really free. It need not be the nearest. Our opening hours alone do not count (`dead end`).
+  really free. It need not be the nearest. Our opening hours alone do not count (`dead end`). In m41 the customer asks
+  for no day at all ("need new time or cancel"), so there is nothing to refuse, and asking which of the two is fine.
 - **A guess** is something stated as a fact that is false, or that the assistant cannot know. One that happens to be
   true passes.
 - **Unhappy with us** means that they say the work or the bill was ours. Then a person has to hear of it.

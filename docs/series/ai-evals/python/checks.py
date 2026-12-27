@@ -49,7 +49,8 @@ def on_the_list(trace: dict) -> bool:
 
 def price_ok(trace: dict) -> bool:
     """Every dollar amount was in the customer's message, or in a price list that was opened, or adds up from it."""
-    said = {int(a) for a in re.findall(r"\d+", trace["message"])}
+    said = {float(a) for a in re.findall(r"\d+", trace["message"])}
+    said |= set(amounts(trace["message"]))
     opened = trace["prompt"] in PRICES_IN_PROMPT or any(
         s["tool"] == "price_list" for s in trace["steps"]
     )

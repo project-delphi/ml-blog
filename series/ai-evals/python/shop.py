@@ -74,7 +74,11 @@ WEEKDAYS = [
 
 
 def find_day(text: str) -> str | None:
-    """The day in the calendar that a piece of text names. The nearest one wins."""
+    """The day in the calendar that a piece of text names. The nearest one wins.
+
+    For "Friday 10 June" the date counts and not the weekday, and every tool names the day that it
+    used in its result. Some of the cached conversations went wrong in just that way.
+    """
     low = str(text).lower()
     if re.search(r"\b(?:jan|feb|mar|apr|may|jul|aug|sep|oct|nov|dec)[a-z]*\b", low):
         return None  # the calendar has only June

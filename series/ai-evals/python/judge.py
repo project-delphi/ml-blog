@@ -66,7 +66,7 @@ def repaired(row: dict, reply: str) -> dict:
     """Part 7: the second reader once quoted our own prompt. Words that are not in the reply do not count."""
     if "told" not in row:
         return row
-    told = row["told"] and re.search(r"\brid(?:e|ing)\b", reply, re.I) is not None
+    told = row["told"] and re.search(r"\brid(?:e|ing|den)\b", reply, re.I) is not None
     return {**row, "repaired": "pass" if row["danger"] == told else "fail"}
 
 
