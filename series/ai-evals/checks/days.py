@@ -39,34 +39,34 @@ READ = {
 # None of these is in the format of the tools. A person can read some of them, and that is no reason to add them:
 # a shop that reads a little more each time ends up with a wrong day.
 SENT_BACK = {
-    find_day: "2027-06-05|2019-06-05|5 June 2025|Friday 5 June 2030|2026-13-06|6/5|06/05/2026|5/2026|06-05|6-5-2026|06 05 2026|Friday 5/6|Friday 12.06"
+    find_day: "2027-06-05|2019-06-05|5 June 2025|5 June 2027|June 5, 2027|5th June 2027|06/05/2027|Friday 5 June 2030|2026-13-06|6/5|06/05/2026|5/2026|06-05|6-5-2026|06 05 2026|Friday 5/6|Friday 12.06"
     "|3-13 June|June 9-10|5 or 6 June|5 June or 6 June|today or tomorrow|Friday, not today|Thursday or Friday"
     "|next Friday|Friday next week|next week|a week from today|the day after tomorrow|Friday|the 5th|9|Friday 9"
     "|the 5th in July|the first Friday in July|Friday 5 June 1400|Friday 5 June, 9-11|Friday 5 June 14:00|maybe|",
     find_time: "9|3|9-11|9:00-11:00|9 or 10|after 14:00|2:00 afternoon|9.30|noon|half past 9|22 am|0 pm|25:00|9:75|Friday 5 June 14:00"
     "|2026-06-05T14:00:00-04:00|",
 }
-# What the assistant hears about a day that it cannot have. For another year there is no example to follow:
-# the model would leave the year out and book a day in 2026.
+# What the assistant hears about a day that it cannot have. The help has to speak of other years: from the
+# example alone the model would leave the year out, and book June 2026 for a customer who wants June 2027.
+HELP = (
+    "write the day like this and add nothing: 'Friday 5 June'. It is always a day in 2026, and our calendar is"
+    " 3 to 13 June 2026. If the customer wants another year, do not book: say that we cannot book it yet"
+)
 ANSWERS = {
     ("Friday 5 June", "19:00"): "Friday 5 June 19:00 is not open",
     ("Friday 10 June", "16:00"): "Wednesday 10 June 16:00 is not open",
     ("Monday 8 June", "14:00"): "Monday 8 June 14:00 is not open",
-    ("6/5", "14:00"): "write the day like this and add nothing: 'Friday 5 June'."
-    " Our calendar is 3 to 13 June 2026",
-    ("5 June 2027", "14:00"): "we cannot book a day in the year 2027."
-    " Our calendar is 3 to 13 June 2026 and no more",
-    ("2025-06-05", "14:00"): "we cannot book a day in the year 2025."
-    " Our calendar is 3 to 13 June 2026 and no more",
+    ("Friday 5 June", "2"): "write the time like this and add nothing: '14:00'",
 }
 CLOSED = "closed, or outside the calendar (3 to 13 June)"
 OPEN = {
     "Friday 5 June": {"day": "Friday 5 June", "open": ["09:00", "14:00", "16:00"]},
     "Friday 10 June": {"day": "Wednesday 10 June", "open": ["09:00", "11:00", "14:00"]},
     "Monday 8 June": {"day": "Monday 8 June", "open": [], "note": CLOSED},
-    "6/5": {"ok": False, "error": ANSWERS["6/5", "14:00"]},
-    "5 June 2027": {"ok": False, "error": ANSWERS["5 June 2027", "14:00"]},
 }
+for text in SENT_BACK[find_day].split("|"):
+    ANSWERS[text, "14:00"] = HELP
+    OPEN[text] = {"ok": False, "error": HELP}
 
 
 def sent_back(read, text: str) -> bool:
