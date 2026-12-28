@@ -82,7 +82,7 @@ Walk from 0 to 9\ km and watch the last shop's feature (@fig-walk). Without ReLU
 ```{python}
 #| label: fig-walk
 #| fig-cap: "The last shop's feature along the road."
-#| fig-alt: "Six small charts of the last shop's feature from 0 to 9 km. Without ReLU it climbs from minus 4.5 at 0 km through minus 3 at 3 km and 0 at 6 km to 4.5 at 9 km. With ReLU it is 0 up to 6 km, then climbs to 4.5. Wobble: a reading half a km off moves it by 0.25 at 2 km and by 0.75 at 8 km without ReLU, and by 0 and 0.75 with ReLU. Spread: 0, 3, 6 and 9 km give four heights without ReLU and two with ReLU. Bend: the best straight line misses 4 percent without ReLU and 40 percent with ReLU."
+#| fig-alt: "Six small charts of the last shop's feature from 0 to 9 km, one column for each word. Without ReLU the feature climbs from minus 4.5 to 4.5. With ReLU it is 0 up to 6 km, then climbs to 4.5. Wobble, which ReLU cuts only on the flat stretch: a reading up to 1 km off moves the feature by up to 0.5 at 2 km and 1.5 at 8 km without ReLU, and by 0 and 1.5 with ReLU. Spread, which ReLU cuts: minus 4.5 to 4.5 without ReLU, 0 to 4.5 with ReLU. Bend, which ReLU raises: without ReLU the best straight line stays close to the feature and misses 4 percent; with ReLU it follows neither the flat stretch nor the climb and misses 40 percent."
 #| code-summary: "Walk the road and draw the three words"
 import matplotlib.pyplot as plt
 
@@ -109,49 +109,62 @@ def last(at, cut):
     return np.maximum(0, a) if cut else a
 
 
+def span(ax, x, low, high):
+    """A bar from low to high with a tick at each end: one flat tick when nothing varies."""
+    ax.plot([x, x], [low, high], color=PURPLE, lw=2.4, marker="_", ms=10, mew=2.4, clip_on=False)
+
+
 road = (np.arange(900) + 0.5) / 100  # every 10 m from 0 to 9 km
-fig, axes = plt.subplots(2, 3, figsize=(8.4, 3.8), sharex=True, height_ratios=[11, 7])
+fig, axes = plt.subplots(2, 3, figsize=(8.4, 4.2), sharex=True)
 for (wobble, spread, bends), cut in zip(axes, [False, True]):
     feature = last(road, cut)
-    for ax in (wobble, spread, bends):
-        ax.axhline(0, color=RULE, lw=0.9)
-        ax.plot(road, feature, color=PURPLE, lw=1.8)
-        ax.set(xlim=(-0.2, 9.2), ylim=(-2 if cut else -6, 5), yticks=[])  # one scale for both rows
-        ax.set_xticks([0, 3, 6, 9], ["0", "3", "6", "9 km"])
-        ax.tick_params(length=0, labelcolor=INK)
     wobble.set_ylabel("With ReLU" if cut else "Without ReLU", color=INK, fontweight="bold")
+    for ax in (wobble, spread):
+        ax.axhline(0, color=RULE, lw=0.8)
+        ax.plot(road, feature, color=PURPLE, lw=1.4, alpha=0.35)
+        ax.set_ylim(-5.2, 6.2)
 
-    for at in (2, 8):  # stand still, and read your position up to half a km wrong
-        reading = np.array([at - 0.5, at + 0.5])
-        low, high = last(reading, cut)
-        wobble.axvspan(*reading, color=RULE, alpha=0.45, lw=0)
-        wobble.plot(reading, [low, high], color=PURPLE, lw=5, solid_capstyle="butt")
-        wobble.text(at, high + 0.45, f"±{(high - low) / 2:g}", ha="center" if at == 2 else "right", color=INK)
+    for at in (2, 8):  # stand still, with a reading up to 1 km off
+        low, high = last([at - 1, at + 1], cut)
+        span(wobble, at, low, high)
+        wobble.text(at, high + 0.45, f"±{(high - low) / 2:g}", ha="center", color=INK)
 
-    places = np.array([0, 3, 6, 9])  # walk, and compare places
-    heights = last(places, cut)
-    spread.plot(places, heights, "o", ms=5.5, color=PURPLE, mec="white", mew=1, clip_on=False)
-    for height in np.unique(heights):
-        first = places[heights == height].min()
-        spread.plot([first, 9.5], [height, height], color=MUTED, lw=0.7, ls=":", zorder=1, clip_on=False)
-        spread.text(9.65, height, f"{height:g}".replace("-", "−"), va="center", color=INK)
+    low, high = last([0, 9], cut)  # walk from one end to the other
+    span(spread, 10, low, high)
+    for v in (low, high):
+        spread.text(10.6, v, f"{v:g}".replace("-", "−"), va="center", color=INK)
 
     line = np.polyval(np.polyfit(road, feature, 1), road)
     missed = ((feature - line) ** 2).mean() / feature.var()
-    bends.plot(road, line, color=MUTED, lw=1.2, ls=(0, (4, 3)))
-    bends.fill_between(road, feature, line, color=PURPLE, alpha=0.22, lw=0)
-    bends.text(0, 3.4, f"misses {missed:.0%}", color=INK)
+    curve, straight = ((v - feature.mean()) / feature.std() for v in (feature, line))  # bend is a share
+    bends.fill_between(road, curve, straight, color=PURPLE, alpha=0.25, lw=0)
+    bends.plot(road, straight, color=MUTED, lw=1.2, ls=(0, (4, 3)))
+    bends.plot(road, curve, color=PURPLE, lw=1.8)
+    bends.text(0, 2.1, f"{missed:.0%}", color=INK, fontsize=12, fontweight="bold")
+    bends.set_ylim(-2.1, 3.1)
 
-glosses = ["varies while you stand still", "varies as you walk", "what a straight line misses"]
-for ax, word, gloss in zip(axes[0], ["Wobble", "Spread", "Bend"], glosses):
-    ax.set_title(word, color=INK, fontsize=10, fontweight="bold", loc="left", pad=17)
-    ax.text(0, 1.04, gloss, transform=ax.transAxes, color=MUTED)
-axes[0, 0].text(3.6, -5.4, "grey: readings\nup to 0.5 km off", color=MUTED, fontsize=7.5)
+heads = {
+    "Wobble: ReLU cuts it": "how much it varies while you stand still",
+    "Spread: ReLU cuts it": "how much it varies as you walk",
+    "Bend: ReLU raises it": "the share a straight line misses",
+}
+for ax, (head, gloss) in zip(axes[0], heads.items()):
+    ax.set_title(head, color=INK, fontsize=10, fontweight="bold", loc="left", pad=17)
+    ax.text(0, 1.05, gloss, transform=ax.transAxes, color=MUTED)
+for ax in axes.flat:
+    ax.set(xlim=(-0.2, 9.2), yticks=[])
+    ax.set_xticks([0, 3, 6, 9], ["0", "3", "6", "9 km"])
+    ax.tick_params(length=0, labelcolor=INK)
+note = {"color": MUTED, "fontsize": 7.5}
+axes[0, 0].text(0, 3.4, "when a reading is\nup to 1 km off", **note)
+axes[1, 0].text(0, 3.4, "cut only on\nthe flat stretch", **note)
+axes[0, 2].text(4.4, 0.4, "best straight line", ha="right", **note)
+axes[1, 2].text(9.1, -1.75, "both scaled to equal variance", ha="right", **note)
 fig.supxlabel("where you stand", color=MUTED, fontsize=9)
-fig.tight_layout(w_pad=2, h_pad=0.8)
+fig.tight_layout(w_pad=2.4, h_pad=0.6)
 ```
 
-On the flat stretch a wrong reading changes nothing, and neither does walking: ReLU cuts both wobble and spread. The corner at 6\ km adds bend.
+On the flat stretch a wrong reading changes nothing, and neither does walking: ReLU cuts both wobble and spread. It raises bend, because a straight line follows a climb better than flat-then-climb.
 
 ## Noise and scale
 
@@ -277,7 +290,7 @@ for shop in ([3], [0, 1, 2, 3]):  # the last shop's feature, then the whole code
     (wobble_off, spread_off, bend_off), (wobble_on, spread_on, bend_on) = three
     assert wobble_on < 0.9 * wobble_off and spread_on < 0.9 * spread_off  # "cuts both wobble and spread"
     assert spread_on / spread_off < wobble_on / wobble_off  # as on the datasets, spread more than wobble
-    assert bend_on > 3 * bend_off  # "adds bend"
+    assert bend_on > 3 * bend_off  # "raises bend"
 wide = digits.pivot(index="seed", columns="Features")
 on, off = "Triangle code", "Triangle code without ReLU"
 sq, sq_off = "Squared version", "Squared version without ReLU"
