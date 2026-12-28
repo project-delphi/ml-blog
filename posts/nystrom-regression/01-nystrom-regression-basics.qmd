@@ -1,0 +1,288 @@
+---
+title: "Nyström Regression: 200 Landmarks for 8,000 Sensors"
+subtitle: "Part 1 of 3: basics and scaling"
+description: "Kernel ridge regression compares every pair of data points. Nyström regression compares every point with a few landmarks. On 8,000 simulated sensors we measure time, memory and error for both, and then break the method in three ways."
+date: "2026-12-27"
+categories: [Machine Learning, Numerical Methods, Linear Algebra]
+tags: [nystrom, kernel-ridge-regression, low-rank, landmarks, scaling, numpy]
+image: "figs/01-cover.png"
+jupyter: nystrom-blog
+---
+
+![Nyström Regression: 200 Landmarks for 8,000 Sensors](figs/01-cover.png){fig-alt="Two maps of the same square city, coloured from purple (cooler than the airport) to orange (warmer). The left one is drawn from 8,000 sensors, shown as tiny dots, and the right one from 200 landmarks. The two maps look the same."}
+
+{{< meta series-nav >}}
+
+**How can we fit a smooth curve through thousands of measurements without comparing every pair of them?**
+
+To guess the temperature on your street, you would look at the nearest thermometers and trust the closest ones most. A kernel method does this with arithmetic, but it scores *every pair* of thermometers. With 8,000 of them, that is 64 million scores, and most of them tell us little new. The Nyström method scores each thermometer against a few chosen ones, and draws nearly the same map.
+
+## Every sensor meets every other
+
+Our data are synthetic, so we know the right answer. Picture a square city, 10 km on a side, with $n = 8{,}000$ cheap sensors at random places $x_1, \dots, x_n$. Sensor $i$ reports $y_i$: how much warmer its street is than the airport, plus a random error of about 1 °C. We want the true warmth everywhere, to decide where to open cooling centres. A wrong map opens them on the wrong streets.
+
+```{python}
+import numpy as np
+from scipy.spatial.distance import cdist
+
+rng = np.random.default_rng(0)
+
+def warmth(X):  # the truth, in °C above the airport
+    return 3 * np.sin(X[:, 0]) + 2 * np.cos(1.5 * X[:, 1])
+
+def city(n):  # n sensors and their readings
+    X = rng.uniform(0, 10, (n, 2))
+    return X, warmth(X) + rng.normal(0, 1, n)
+
+def kernel(A, B, ell=1.0):  # rows: places in A, columns: places in B
+    D = cdist(A, B, "sqeuclidean")
+    D *= -0.5 / ell**2
+    return np.exp(D, out=D)
+
+X, y = city(8000)  # X is 8000 x 2, y has 8000 entries
+X_new = rng.uniform(0, 10, (2000, 2))  # where we check the maps
+```
+
+A **kernel** scores how alike two places are. Ours is $k(x, x') = \exp\!\big(-\|x - x'\|^2 / 2\ell^2\big)$ with length scale $\ell = 1$ km. It gives 1 for the same place, 0.61 at 1 km and 0.01 at 3 km.
+
+**Kernel ridge regression** (KRR) predicts with a weighted sum of scores, $f(x) = \sum_{i=1}^{n} \alpha_i\, k(x, x_i)$. The weights solve one linear system:
+
+$$
+(K + \lambda I)\,\alpha = y, \qquad K_{ij} = k(x_i, x_j).
+$$
+
+Here $K$ is $n \times n$, $I$ is the identity matrix, and $\alpha$ and $y$ have $n$ entries. The penalty $\lambda > 0$ stops the map from chasing random errors. We use $\lambda = 1$.
+
+Storing $K$ takes $O(n^2)$ memory, and solving takes $O(n^3)$ time. Double $n$, and you need 4 times the memory and, for large $n$, about 8 times the time. For 8,000 sensors, $K$ fills 512 MB. For 100,000, it would fill 80 GB.
+
+## A few landmarks stand in for the crowd
+
+Pick $m$ sensors at random and call them **landmarks**, $\tilde x_1, \dots, \tilde x_m$. Now compute only two blocks of scores. $K_{nm}$ is $n \times m$: every sensor against every landmark. $K_{mm}$ is $m \times m$: the landmarks against each other. With $K_{mn} = K_{nm}^\top$, the Nyström approximation is
+
+$$
+\tilde K = K_{nm}\, K_{mm}^{-1}\, K_{mn}.
+$$
+
+Read it as a route: from a sensor to the landmarks, and from the landmarks to the other sensor. The inverse in the middle is a correction. Two landmarks side by side say the same thing, and it stops us from counting that twice.
+
+```{python}
+#| code-fold: true
+#| code-summary: "Code for the figure"
+import matplotlib.pyplot as plt
+
+PURPLE, ORANGE, TEAL = "#4A3AA7", "#C77700", "#1D9A8A"
+INK, MUTED = "#1F2430", "#5F6672"
+plt.rcParams.update({
+    "font.size": 10, "text.color": INK, "axes.labelcolor": INK,
+    "axes.edgecolor": "#D8DBE2", "xtick.color": MUTED, "ytick.color": MUTED,
+    "axes.spines.top": False, "axes.spines.right": False,
+    "axes.grid": True, "grid.color": "#ECEEF2", "axes.axisbelow": True})
+SIZE = dict(figsize=(8.4, 4.41), dpi=1200 / 8.4)  # 1200 x 630 pixels
+
+fig, ax = plt.subplots(**SIZE)
+blocks = [(0, 3, 3, PURPLE, r"$K$", "8,000 × 8,000\n512 MB"),
+          (4.1, .55, 3, ORANGE, r"$K_{nm}$", "8,000 × 200\n12.8 MB"),
+          (5.35, .55, .55, TEAL, r"$K_{mm}^{-1}$", "200 × 200\n0.3 MB"),
+          (6.6, 3, .55, ORANGE, r"$K_{mn}$", "200 × 8,000\n(the same scores)")]
+for x0, w, h, color, name, size in blocks:
+    ax.add_patch(plt.Rectangle((x0, 3 - h), w, h, color=color))
+    ax.text(x0 + w / 2, 3.14, name, ha="center", va="bottom", fontsize=15)
+    ax.text(x0 + w / 2, 3 - h - .14, size, ha="center", va="top", color=MUTED)
+ax.text(3.55, 1.5, "≈", fontsize=26, ha="center", va="center")
+ax.set(xlim=(-.1, 9.8), ylim=(-.75, 3.7), aspect="equal")
+ax.axis("off")
+fig.tight_layout()
+fig.savefig("figs/01-shapes.png")
+plt.close(fig)
+```
+
+![The full matrix and its three small stand-ins, with $n = 8{,}000$ and $m = 200$. The small blocks are drawn wider than to scale.](figs/01-shapes.png){#fig-shapes fig-alt="A large purple square, K, 8,000 by 8,000 and 512 MB, is approximately equal to the product of a tall thin orange block K_nm (8,000 by 200, 12.8 MB), a small teal square, the inverse of K_mm (200 by 200, 0.3 MB), and a wide flat orange block K_mn (200 by 8,000)."}
+
+Try it on a road with sensors at 0, 1 and 2 km, where the middle one is the only landmark. Then $K_{mm} = 1$, and the approximate score of two sensors is the product of their scores with the landmark.
+
+- Sensors at 0 and 1 km: $0.61 \times 1 = 0.61$. That is exact, because one of them is the landmark.
+- Sensors at 0 and 2 km: $0.61 \times 0.61 = 0.37$. The true score is 0.14.
+
+Scores with a landmark come out exactly. All others pass through the landmarks, so both sensors need landmarks nearby.
+
+We never build $\tilde K$, which is as big as $K$. Used in KRR, it leaves one weight per landmark, $f(x) = \sum_{j=1}^{m} \beta_j\, k(x, \tilde x_j)$, and a small $m \times m$ system ([Part 3](03-nystrom-and-rkhs.qmd) shows where it comes from):
+
+$$
+(K_{mn} K_{nm} + \lambda K_{mm})\,\beta = K_{mn}\, y.
+$$ {#eq-small}
+
+The product $K_{mn}K_{nm}$ takes $O(nm^2)$ time, and $K_{nm}$ takes $O(nm)$ memory. Both grow in step with $n$.
+
+```{python}
+from scipy.linalg import cho_factor, cho_solve
+
+def krr(X, y, lam=1.0, ell=1.0):
+    K = kernel(X, X, ell)  # n x n
+    K[np.diag_indices_from(K)] += lam
+    alpha = cho_solve(cho_factor(K.T, overwrite_a=True), y)  # n weights
+    return lambda Z: kernel(Z, X, ell) @ alpha
+
+def nystrom(X, y, landmarks, lam=1.0, ell=1.0, jitter=1e-8):
+    K_nm = kernel(X, landmarks, ell)  # n x m
+    K_mm = kernel(landmarks, landmarks, ell) + jitter * np.eye(len(landmarks))
+    beta = cho_solve(cho_factor(K_nm.T @ K_nm + lam * K_mm), K_nm.T @ y)  # m weights
+    return lambda Z: kernel(Z, landmarks, ell) @ beta
+```
+
+## 200 landmarks do the work
+
+On a laptop (Apple M1 Pro), we record the fastest of three fits, the peak memory of the arrays, and the **RMSE** (root mean squared error): the typical distance from the true warmth, in °C, at 2,000 new places.
+
+```{python}
+#| label: tbl-tradeoff
+#| tbl-cap: "The same 8,000 readings, fitted both ways. Lower is better in the last three columns."
+import time
+import tracemalloc
+from IPython.display import Markdown
+
+def table(header, rows):
+    line = lambda cells: "| " + " | ".join(cells) + " |"
+    rule = "|:--" + "|--:" * (len(header) - 1) + "|"
+    return Markdown("\n".join([line(header), rule, *map(line, rows)]))
+
+def rmse(f):
+    return float(np.sqrt(np.mean((f(X_new) - warmth(X_new)) ** 2)))
+
+def measure(fit):
+    seconds = []
+    for _ in range(3):
+        start = time.perf_counter()
+        f = fit()
+        seconds.append(time.perf_counter() - start)
+    tracemalloc.start()
+    fit()
+    peak = tracemalloc.get_traced_memory()[1] / 1e6
+    tracemalloc.stop()
+    return min(seconds), peak, rmse(f)
+
+order = rng.permutation(len(X))  # the sensors in random order
+runs = {"Exact KRR": measure(lambda: krr(X, y))}
+for m in (50, 100, 200, 400, 800):
+    runs[m] = measure(lambda: nystrom(X, y, X[order[:m]]))
+
+rows = []
+for name, (seconds, megabytes, error) in runs.items():
+    label = "**Exact KRR**" if name == "Exact KRR" else f"Nyström, {name} landmarks"
+    rows.append([label, f"{1000 * seconds:,.0f}", f"{megabytes:,.0f}", f"{error:.3f}"])
+table(["Model", "Fit (ms)", "Peak memory (MB)", "RMSE (°C)"], rows)
+```
+
+With 200 landmarks the fit is `{python} f"{runs['Exact KRR'][0] / runs[200][0]:.0f}"` times faster, and its error is `{python} f"{runs[200][2]:.3f}"` °C against `{python} f"{runs['Exact KRR'][2]:.3f}"`. Going to 800 changes the error by less than 0.01 °C. Going down to 50 leaves holes in the map.
+
+```{python}
+#| code-fold: true
+#| code-summary: "Code for the figure, and for the two maps at the top of the page"
+from matplotlib.colors import LinearSegmentedColormap
+from PIL import Image
+
+exact_n, nys_n = (1000, 2000, 4000, 8000), (1000, 2000, 4000, 8000, 32000, 128000)
+exact_s = [measure(lambda: krr(X[:n], y[:n]))[0] for n in exact_n]
+nys_s = []
+for n in nys_n:
+    A, b = city(n)
+    nys_s.append(measure(lambda: nystrom(A, b, A[:200]))[0])
+
+ms = (25, 50, 100, 200, 400)
+draws = np.empty((20, len(ms)))
+for d in range(20):
+    for k, m in enumerate(ms):
+        chosen = rng.choice(len(X), m, replace=False)
+        draws[d, k] = rmse(nystrom(X, y, X[chosen]))
+
+fig, (left, right) = plt.subplots(1, 2, **SIZE)
+left.loglog(exact_n, exact_s, "o-", color=PURPLE, lw=2, ms=7)
+left.loglog(nys_n, nys_s, "o-", color=ORANGE, lw=2, ms=7)
+left.text(6300, exact_s[-1], "exact KRR", ha="right", va="center")
+left.text(128000, nys_s[-1] * 1.7, "Nyström, m = 200", ha="right")
+left.set(xlabel="Sensors, n", title="Seconds to fit")
+left.set_xticks([1e3, 1e4, 1e5], ["1,000", "10,000", "100,000"])
+left.set_yticks([.001, .01, .1, 1], ["0.001", "0.01", "0.1", "1"])
+
+right.fill_between(ms, draws.min(0), draws.max(0), color=ORANGE, alpha=.18, lw=0)
+right.loglog(ms, np.median(draws, 0), "o-", color=ORANGE, lw=2, ms=7)
+floor = runs["Exact KRR"][2]
+right.axhline(floor, color=MUTED, lw=1.5, ls=(0, (6, 4)))
+right.text(25, floor * .96, f"exact KRR, {floor:.2f}", va="top")
+right.text(62, 1.0, "Nyström: median and\nrange of 20 random draws", va="center")
+right.set(xlabel="Landmarks, m", ylim=(.085, 2.6), title="RMSE in °C (8,000 sensors)")
+right.set_xticks(ms, ms)
+right.set_yticks([.1, .2, .5, 1, 2], ["0.1", "0.2", "0.5", "1", "2"])
+right.minorticks_off()
+fig.tight_layout(w_pad=2)
+fig.savefig("figs/01-scaling.png")
+plt.close(fig)
+
+axis = np.linspace(0, 10, 200)
+grid = np.stack(np.meshgrid(axis, axis), -1).reshape(-1, 2)
+chosen = X[order[:200]]
+colors = LinearSegmentedColormap.from_list("warmth", [PURPLE, "#F4F5F7", ORANGE])
+fig, axes = plt.subplots(1, 2, **SIZE)
+for ax, f, points, size, title in [
+        (axes[0], krr(X, y), X, .6, "Exact KRR: 8,000 sensors"),
+        (axes[1], nystrom(X, y, chosen), chosen, 14, "Nyström: 200 landmarks")]:
+    ax.imshow(f(grid).reshape(200, 200), origin="lower", extent=(0, 10, 0, 10),
+              cmap=colors, vmin=-5, vmax=5)
+    ax.scatter(*points.T, s=size, color=INK, lw=0)
+    ax.set(title=title, xticks=[], yticks=[], xlim=(0, 10), ylim=(0, 10))
+fig.tight_layout()
+fig.savefig("figs/01-cover.png")
+plt.close(fig)
+small = Image.open("figs/01-cover.png").convert("RGB").quantize(256)  # a smaller file
+small.save("figs/01-cover.png", optimize=True)
+```
+
+![Left: time to fit as sensors are added. Right: error as landmarks are added.](figs/01-scaling.png){#fig-scaling fig-alt="Two log-log charts. Left: seconds to fit against the number of sensors. Exact KRR climbs steeply from about 0.01 to over 1 second at 8,000 sensors; Nyström with 200 landmarks climbs slowly and stays below about 0.2 seconds at 128,000. Right: RMSE against the number of landmarks. The Nyström error falls from above 1 degree at 25 landmarks to the exact KRR line at about 200, and the spread between random draws shrinks."}
+
+@fig-scaling shows the reason to care. Nyström fits 128,000 sensors in `{python} f"{nys_s[-1]:.2f}"` seconds. The full $K$ for them would fill 131 GB.
+
+## Three ways to break it
+
+We change one thing at a time and keep $m = 200$.
+
+```{python}
+#| label: tbl-failures
+#| tbl-cap: "RMSE in °C. Always answering with the average reading scores about 2.4."
+corner = X[order][(X[order] < 5).all(axis=1)][:200]  # one quarter of the city
+usual = X[order[:200]]
+errors = {
+    "Random landmarks, $\\ell = 1$ km": (krr(X, y), nystrom(X, y, usual)),
+    "Landmarks from one quarter only": (krr(X, y), nystrom(X, y, corner)),
+    "Short length scale, $\\ell = 0.25$ km": (krr(X, y, ell=.25),
+                                             nystrom(X, y, usual, ell=.25))}
+table(["Setting", "Exact KRR", "Nyström"],
+      [[name, *(f"{rmse(f):.2f}" for f in pair)] for name, pair in errors.items()])
+```
+
+```{python}
+S = X[:2000]  # a sample is enough here
+top = {}
+for ell in (1.0, 0.25):
+    eigenvalues = np.linalg.eigvalsh(kernel(S, S, ell))
+    top[ell] = eigenvalues[-200:].sum() / eigenvalues.sum()
+
+L = X[order[:800]]
+K_inv = np.linalg.inv(kernel(L, L))  # don't do this
+diagonal = np.einsum("ij,jk,ik->i", kernel(S, L), K_inv, kernel(S, L))
+print(f"share of the 200 largest eigenvalues: {top[1.0]:.3%} and {top[0.25]:.0%}")
+print(f"diagonal of K-tilde: from {diagonal.min():.0f} to {diagonal.max():.0f}")
+```
+
+- **Bad landmarks.** Far from every landmark, all scores are near 0, and so is the prediction. More than about 3 km outside that quarter, the map just says "as warm as the airport".
+- **Slow spectral decay.** The eigenvalues of $K$ show how many independent patterns it holds. At $\ell = 1$ km, the 200 largest carry nearly all of their sum. At 0.25 km they carry `{python} f"{top[0.25]:.0%}"`. Sensors a few streets apart no longer resemble each other, so 200 cannot speak for the rest.
+- **Ill-conditioned $K_{mm}$.** Two landmarks close together give nearly equal rows, and inverting $K_{mm}$ magnifies rounding errors. On the diagonal, $K$ is 1, and $\tilde K$ can only fall short of it, down to 0. With 800 landmarks and a literal inverse, that diagonal ran from `{python} f"{diagonal.min():.0f}".replace("-", "−")` to `{python} f"{diagonal.max():.0f}"`. So solve @eq-small instead of inverting, and add a little **jitter**, here $10^{-8}$, to the diagonal of $K_{mm}$. The last row of @tbl-tradeoff did so with the same 800 landmarks.
+
+Nyström works when landmarks cover the data and the kernel changes little between neighbouring landmarks. In [Part 2](02-nystrom-and-svms.qmd), the same landmarks turn a kernel classifier into a linear one.
+
+{{< meta series-nav >}}
+
+Pairs. Cost. Cubes. Landmarks. Cost. Lines. Cover. The. City. First.
+
+## References
+
+- Christopher Williams and Matthias Seeger (2000). [Using the Nyström Method to Speed Up Kernel Machines](https://papers.nips.cc/paper_files/paper/2000/hash/19de10adbaa1b2ee13f77f679fa1483a-Abstract.html). *Advances in Neural Information Processing Systems* 13.
+- Petros Drineas and Michael W. Mahoney (2005). [On the Nyström Method for Approximating a Gram Matrix for Improved Kernel-Based Learning](https://jmlr.org/papers/v6/drineas05a.html). *Journal of Machine Learning Research* 6, 2153–2175.
