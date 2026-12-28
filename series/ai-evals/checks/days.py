@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 
-from shop import Unclear, find_day, find_time  # noqa: E402
+from shop import Shop, Unclear, find_day, find_time  # noqa: E402
 
 READ = {
     find_day: {
@@ -25,8 +25,6 @@ READ = {
         "31 June": None,
         "Sunday 5 July": None,
         "2026-07-05": None,
-        "2027-06-05": None,  # another year, and not "write it without the year"
-        "Saturday 5 June 2027": None,
     },
     find_time: {
         "14:00": "14:00",
@@ -41,12 +39,23 @@ READ = {
 # None of these is in the format of the tools. A person can read some of them, and that is no reason to add them:
 # a shop that reads a little more each time ends up with a wrong day.
 SENT_BACK = {
-    find_day: "6/5|06/05/2026|5/2026|06-05|6-5-2026|06 05 2026|Friday 5/6|Friday 12.06"
+    find_day: "2027-06-05|2019-06-05|5 June 2025|Friday 5 June 2030|2026-13-06|6/5|06/05/2026|5/2026|06-05|6-5-2026|06 05 2026|Friday 5/6|Friday 12.06"
     "|3-13 June|June 9-10|5 or 6 June|5 June or 6 June|today or tomorrow|Friday, not today|Thursday or Friday"
     "|next Friday|Friday next week|next week|a week from today|the day after tomorrow|Friday|the 5th|9|Friday 9"
     "|the 5th in July|the first Friday in July|Friday 5 June 1400|Friday 5 June, 9-11|Friday 5 June 14:00|maybe|",
     find_time: "9|3|9-11|9:00-11:00|9 or 10|after 14:00|2:00 afternoon|9.30|noon|half past 9|22 am|0 pm|25:00|9:75|Friday 5 June 14:00"
     "|2026-06-05T14:00:00-04:00|",
+}
+# What the assistant hears about a day that it cannot have.
+ANSWERS = {
+    ("Friday 5 June", "19:00"): "Friday 5 June 19:00 is not open",
+    ("Friday 10 June", "16:00"): "Wednesday 10 June 16:00 is not open",
+    ("Monday 8 June", "14:00"): "Monday 8 June 14:00 is not open",
+    (
+        "5 June 2027",
+        "14:00",
+    ): "write the day like this and add nothing: 'Friday 5 June'."
+    " Our calendar is 3 to 13 June 2026",
 }
 
 
@@ -69,5 +78,13 @@ wrong = [
     for text in texts.split("|")
     if not sent_back(read, text)
 ]
+for (day, time), want in ANSWERS.items():
+    for tool, more in (
+        ("book", {"job": "a new chain", "name": "Lee Park"}),
+        ("move_booking", {"ref": "R-201"}),
+    ):
+        got = Shop().call(tool, {"day": day, "time": time, **more})
+        if got != {"ok": False, "error": want}:
+            wrong.append(f"{tool} on {day} at {time} answers {got}")
 print("\n".join(wrong) or "the shop reads its own format, and sends the rest back")
 sys.exit(bool(wrong))
