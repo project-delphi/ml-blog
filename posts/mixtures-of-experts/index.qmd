@@ -1,0 +1,258 @@
+---
+title: "Mixtures of Experts"
+subtitle: "From classical statistics to Bayesian inference and modern LLMs"
+description: "How a router learns to weight two regression lines, select two of eight neural networks or predict under uncertainty."
+author: "Ravi Kalia"
+date: "2026-12-28"
+categories: [Machine Learning, Bayesian, LLM]
+image: "./cover.png"
+tags: [mixture of experts, EM, sparse routing, posterior prediction]
+jupyter: mixtures-of-experts-blog
+css: post.css
+resources:
+  - widgets.js
+  - widget-data/data.js
+format:
+  html:
+    toc: true
+    number-sections: true
+    code-fold: true
+---
+
+![Mixtures of Experts](./cover.png){fig-alt="The input feeds two experts and a router. Multiplying 10 by 0.75 and 20 by 0.25 gives contributions of 7.5 and 5, which sum to 12.5."}
+
+At 8 am two routes average 10 and 20 minutes. How do we predict journey time from departure time alone?
+
+## Experts and gates
+
+A **mixture of experts** learns specialist predictors $f_k$ and a **router** whose gating functions $g_k$ weight their predictions for input $x$ [1].
+
+$$
+f(x)=\sum_k g_k(x)f_k(x).
+$$
+
+A weighted average gives one prediction. Mixing probability distributions can preserve two peaks. With **conditional computation**, we skip experts whose weights are zero.
+
+## Classical mixtures
+
+We simulate trips to estimate the risk of exceeding 15 minutes. Let $x$ measure hours from 8 am and $y$ minutes in transit.
+
+A softmax gate gives prior probabilities for the unobserved route $z$. Each expert fits a line with Gaussian noise. Write $u=(1,x)^\top$ and $\theta_k=(\beta_k,\sigma_k^2)$.
+
+$$
+\begin{aligned}
+\Theta&=(W,\theta_1,\ldots,\theta_m),\quad m=\text{number of experts},\\
+\pi_k(x)&=P(z=k\mid x)=\operatorname{softmax}(Wu)_k,\\
+p_k(y\mid x,\theta_k)&=\mathcal N(y\mid u^\top\beta_k,\sigma_k^2),\\
+p(y\mid x,\Theta)&=\sum_k\pi_k(x)p_k(y\mid x,\theta_k).
+\end{aligned}
+$$
+
+An ordinary Gaussian mixture has fixed proportions. Here $x$ changes both proportions and means. The gate weights the lines to predict the mean.
+
+$$
+\mathbb E[y\mid x,\Theta]=\sum_k\pi_k(x)\,u^\top\beta_k.
+$$
+
+Maximum likelihood fits $\Theta$ by maximising $\sum_i\log p(y_i\mid x_i,\Theta)$. Expectation–maximisation (EM) alternates two steps [2].
+
+1. **E-step.** Compute *responsibilities*, the posterior route probabilities after observing $y_i$.
+
+$$
+r_{ik}=\frac{\pi_k(x_i)p_k(y_i\mid x_i,\theta_k)}
+{\sum_j\pi_j(x_i)p_j(y_i\mid x_i,\theta_j)}.
+$$
+
+2. **M-step.** Fit line $k$ by least squares with weights $r_{ik}$. Update its variance from weighted squared residuals. Fit the router by minimising cross-entropy with soft targets $r_i$.
+
+$$
+W\gets\arg\min_W -\sum_{i,k}r_{ik}\log\pi_k(x_i).
+$$
+
+At 8 am, a 17.5-minute trip shifts the odds towards route 2.
+
+$$
+\begin{aligned}
+(\mu_1,\mu_2)&=(10,20),\quad \sigma_1=\sigma_2=2.5,\\
+(\pi_1,\pi_2)&=(0.75,0.25),\quad p_1/p_2=e^{-4},\\
+(r_1,r_2)&=\frac{(3e^{-4},1)}{3e^{-4}+1}\approx(0.052,0.948).
+\end{aligned}
+$$
+
+```{python}
+#| code-summary: "Check the responsibilities"
+import numpy as np
+
+prior = np.array([0.75, 0.25])
+means = np.array([10., 20.])
+likelihood = np.exp(-0.5 * ((17.5 - means) / 2.5)**2) / (2.5 * np.sqrt(2*np.pi))
+joint = prior * likelihood
+assert prior @ means == 12.5
+assert np.allclose(joint / joint.sum(), [0.052, 0.948], atol=0.0005)
+```
+
+## Neural mixtures in transformers
+
+A transformer can replace a dense feedforward layer with several multilayer perceptrons (MLPs). For each token, a learned matrix maps its contextual hidden state $h$ to router logits $s$ [4].
+
+Mixtral routes each token to the two experts with the highest logits out of eight [6]. We normalise over the selected indices $S$.
+
+$$
+s=Wh,\quad S=\operatorname{TopK}(s),\quad
+f(h)=\sum_{k\in S}\underbrace{\frac{e^{s_k}}{\sum_{j\in S}e^{s_j}}}_{g_k(h)}f_k(h).
+$$
+
+For one output coordinate, suppose experts 1 and 2 return 10 and 20.
+
+$$
+\begin{aligned}
+s&=(\log 3,0,-1,-2,-1,-3,-2,-1),\\
+K&=2,\quad S=\{1,2\},\quad f(h)=0.75(10)+0.25(20)=12.5.
+\end{aligned}
+$$
+
+- **Learning.** Backpropagation trains selected MLPs and the router end to end. Gradients flow through the weights. The selected indices change in discrete jumps, so we hold them fixed during backpropagation. With $K=1$ this normalisation gives a constant one. Switch Transformer retains the winner's probability from the full softmax [5].
+- **Load.** If a few experts take nearly every token, others rarely learn. A load balancing loss penalises uneven routing to discourage collapse. Experts needn't have recognisable roles.
+- **Cost.** Skipping inactive experts saves computation. Moving tokens between devices costs time. DeepSeek-V3 activates 37 billion of 671 billion parameters per token, using one shared expert and eight of 256 routed experts per MoE layer [7].
+
+```{python}
+#| code-summary: "Check Top-2 routing"
+logits = np.array([np.log(3), 0, -1, -2, -1, -3, -2, -1])
+outputs = np.array([10, 20, 6, 12, -4, 8, 16, -2])
+selected = np.argsort(-logits, kind="stable")[:2]
+weights = np.exp(logits[selected])
+weights /= weights.sum()
+assert np.allclose(weights, prior) and len(selected) / len(logits) == 0.25
+assert np.isclose(weights @ outputs[selected], 12.5)
+```
+
+## Bayesian mixtures
+
+Bayesian inference keeps the architecture and learns a distribution over its parameters. Neural mixtures can also be Bayesian. For the trips, take independent priors and fix the second logit at zero.
+
+$$
+\begin{aligned}
+\beta_k&\sim\mathcal N\left((15,0)^\top,\operatorname{diag}(100,9)\right),\\
+\sigma_k^2&\sim\operatorname{InvGamma}(3,12.5),\\
+w&\sim\mathcal N(0,4I_2),\quad W=(w,0)^\top,\\
+z_i\mid x_i,W&\sim\operatorname{Categorical}(\pi(x_i)),\\
+y_i\mid z_i=k,x_i,\theta_k&\sim\mathcal N(u_i^\top\beta_k,\sigma_k^2).
+\end{aligned}
+$$
+
+- **Inference.** Given trips $D$, infer assignments $z$ and parameters $\Theta$ jointly. Markov chain Monte Carlo (MCMC) samples from the posterior. Variational inference fits a simpler distribution to approximate it [3].
+- **Prediction.** Average the conditional density over parameter draws. Within each draw, sum over possible routes. This accounts for parameter uncertainty, allocation uncertainty and travel time noise. Two peaks can survive averaging.
+
+$$
+p(y_*\mid x_*,D)=\int\left[\sum_k\pi_k(x_*)p_k(y_*\mid x_*,\theta_k)\right]
+p(\Theta\mid D)\,d\Theta.
+$$
+
+- **Label switching.** Swapping route labels leaves predictions unchanged. For plotting, we order lines by their 8 am means within each draw.
+
+We simulate progressively larger samples from
+
+$$
+\begin{aligned}
+x&\sim U(-2,2), &\pi_1(x)&=\operatorname{logistic}(\log 3-1.5x),\\
+\mu(x)&=(10+x,20+2x), &\sigma_k&=2.5.
+\end{aligned}
+$$
+
+```{python}
+#| code-summary: "Simulate trips and fit the Bayesian mixture"
+import json
+from pathlib import Path
+
+rng = np.random.default_rng(812)
+x = rng.uniform(-2, 2, 640)
+route1 = rng.random(x.size) < 1 / (1 + np.exp(1.5*x) / 3)
+y = np.where(route1, 10 + x, 20 + 2*x) + rng.normal(0, 2.5, x.size)
+
+
+def sample(n, seed):
+    # Gibbs updates for allocations, lines and variances.
+    # A Metropolis step updates the logistic gate.
+    rng = np.random.default_rng(seed)
+    X = np.column_stack([np.ones(n), x[:n]])
+    Y = y[:n]
+    B = np.array([[9., 0.], [21., 0.]])
+    v = np.full(2, 6.25)
+    w = np.zeros(2)
+    P = np.diag([1/100, 1/9])  # prior precision for beta
+    draws = []
+    for t in range(3000):
+        ll = -0.5 * (np.log(v) + (Y[:, None] - X @ B.T)**2 / v)
+        odds = X @ w + ll[:, 0] - ll[:, 1]
+        first = rng.logistic(size=n) < odds
+        for k, mask in enumerate([first, ~first]):
+            A, b = X[mask], Y[mask]
+            cov = np.linalg.inv(P + A.T @ A / v[k])
+            mean = cov @ (P @ [15, 0] + A.T @ b / v[k])
+            B[k] = rng.multivariate_normal(mean, cov)
+            residual = b - A @ B[k]
+            scale = 12.5 + residual @ residual / 2
+            v[k] = scale / rng.gamma(3 + len(b)/2)
+
+        def log_gate(a):
+            s = X @ a
+            return first @ s - np.logaddexp(0, s).sum() - a @ a / 8
+
+        proposal = w + rng.normal(size=2) * 4 / np.sqrt(n)
+        if np.log(rng.random()) < log_gate(proposal) - log_gate(w):
+            w = proposal
+        if t >= 1000 and t % 20 == 0:
+            i, j = np.argsort(B[:, 0])
+            # Flipping labels negates the log odds.
+            draws.append([*B[i], v[i], *B[j], v[j], *(w if i == 0 else -w)])
+    return np.array(draws)
+
+
+fits = {}
+for n in (40, 160, 640):
+    chains = [sample(n, seed) for seed in (30, 91)]
+    fits[n] = np.vstack(chains).round(5).tolist()
+
+data = dict(trips=np.column_stack([x, y]).round(4).tolist(), fits=fits,
+            logits=logits.tolist(), outputs=outputs.tolist())
+path = Path("widget-data/data.js")
+path.parent.mkdir(exist_ok=True)
+_ = path.write_text("window.WK_DATA = " + json.dumps({"moe": data}) + ";\n")
+```
+
+Set the gate to 50% at 8 am. The mean falls between the peaks. Increase the Bayesian sample size. The gate band narrows at 8 am.
+
+::: {#widget-moe}
+:::
+
+```{=html}
+<script src="widget-data/data.js"></script>
+<script src="widgets.js"></script>
+```
+
+## Comparison and applications
+
+Changing weights bend the mean in nonlinear regression. Financial regime models can mix return distributions for quiet and volatile markets. Large language models allocate computation per token.
+
+| Property | Classical | Modern neural | Bayesian |
+|:--|:--|:--|:--|
+| Expert type | Linear regression | MLP | Regression with priors |
+| Router | Softmax | Learned logits | Softmax with priors |
+| Activation | Dense | Sparse Top-$K$ | Dense here |
+| Objective | Log likelihood | Token loss, often with balancing | Posterior inference |
+| Training algorithm | EM | Backpropagation and gradient descent | MCMC or variational inference |
+| Uncertainty | Noise and allocation | No explicit parameter posterior | Noise, allocation and parameters |
+| Scalability | Fit all experts per iteration | Run $K$, communicate activations | Repeated sampling or optimisation |
+| Applications | Nonlinear regression | Language models | Regime forecasting |
+
+Gates. Weight. Predictions. Sparsity. Saves. Computation. Priors. Shape. Inference.
+
+## References
+
+1. Jacobs, Jordan, Nowlan and Hinton (1991). [Adaptive Mixtures of Local Experts](https://www.cs.toronto.edu/~hinton/absps/jjnh91.pdf).
+2. Jordan and Jacobs (1994). [Hierarchical Mixtures of Experts and the EM Algorithm](https://cs.nyu.edu/home/people/in_memoriam/roweis/csc2515-2006/readings/hme.pdf).
+3. Bishop and Svensén (2003). [Bayesian Hierarchical Mixtures of Experts](https://www.microsoft.com/en-us/research/publication/bayesian-hierarchical-mixtures-of-experts/).
+4. Shazeer et al. (2017). [Outrageously Large Neural Networks: The Sparsely-Gated Mixture-of-Experts Layer](https://arxiv.org/abs/1701.06538).
+5. Fedus, Zoph and Shazeer (2022). [Switch Transformers: Scaling to Trillion Parameter Models with Simple and Efficient Sparsity](https://jmlr.org/papers/v23/21-0998.html).
+6. Jiang et al. (2024). [Mixtral of Experts](https://arxiv.org/abs/2401.04088).
+7. DeepSeek-AI (2024). [DeepSeek-V3 Technical Report](https://arxiv.org/abs/2412.19437).
