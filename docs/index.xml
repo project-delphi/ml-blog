@@ -1355,6 +1355,115 @@ Kalia, Ravi. 2026. <span>“Clustering Features Without Clustering: Classificati
   <media:content url="https://project-delphi.github.io/ml-blog/posts/relu-in-triangle-codes/cover.png" medium="image" type="image/png" height="76" width="144"/>
 </item>
 <item>
+  <title>Nyström Regression</title>
+  <dc:creator>Ravi Kalia</dc:creator>
+  <link>https://project-delphi.github.io/ml-blog/series/nystrom-regression/</link>
+  <description><![CDATA[ 
+
+
+
+
+
+<p><strong>The goal of this series is to fit a kernel method to far more data than it can normally hold, and to know when the shortcut fails.</strong> The running example is a simulated city full of cheap temperature sensors. Every number and figure comes from code on the page.</p>
+<ol type="1">
+<li><a href="../../posts/nystrom-regression/01-nystrom-regression-basics.html"><strong>Basics and scaling.</strong></a> Kernel ridge regression compares all pairs of sensors. Let 200 landmarks stand in for 8,000 sensors, measure time, memory and error, and then break the method in three ways.</li>
+<li><a href="../../posts/nystrom-regression/02-nystrom-and-svms.html"><strong>SVMs and feature maps.</strong></a> Landmarks are not support vectors. They give every place a short list of features, and a linear classifier on them matches a kernel SVM.</li>
+<li><a href="../../posts/nystrom-regression/03-nystrom-and-rkhs.html"><strong>RKHS and sampling.</strong></a> Nyström solves the same problem in a smaller space of functions. That shows what a landmark is worth, and how to choose one when the data crowd together.</li>
+</ol>
+<p>You need matrix multiplication, eigenvectors and a little Python. The parts share one set of symbols:</p>
+<div id="tbl-symbols" class="striped quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-symbols-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;1: The symbols of all three parts.
+</figcaption>
+<div aria-describedby="tbl-symbols-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="table-striped caption-top table">
+<colgroup>
+<col style="width: 17%">
+<col style="width: 17%">
+<col style="width: 65%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Symbol</th>
+<th style="text-align: left;">Shape</th>
+<th style="text-align: left;">Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?n">, <img src="https://latex.codecogs.com/png.latex?m"></td>
+<td style="text-align: left;">numbers</td>
+<td style="text-align: left;">how many sensors, and how many landmarks</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?x_i">, <img src="https://latex.codecogs.com/png.latex?%5Ctilde%20x_j"></td>
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?2"></td>
+<td style="text-align: left;">the place of sensor <img src="https://latex.codecogs.com/png.latex?i">, and of landmark <img src="https://latex.codecogs.com/png.latex?j"></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?y"></td>
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?n"></td>
+<td style="text-align: left;">the readings (Parts 1 and 3) or the labels <img src="https://latex.codecogs.com/png.latex?%5Cpm%201"> (Part 2)</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?k(x,%20x')"></td>
+<td style="text-align: left;">number</td>
+<td style="text-align: left;">the kernel: how alike two places are, from 0 to 1</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?K"></td>
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?n%20%5Ctimes%20n"></td>
+<td style="text-align: left;">scores of all pairs of sensors</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?K_%7Bnm%7D">, <img src="https://latex.codecogs.com/png.latex?K_%7Bmn%7D%20=%20K_%7Bnm%7D%5E%5Ctop"></td>
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?n%20%5Ctimes%20m">, <img src="https://latex.codecogs.com/png.latex?m%20%5Ctimes%20n"></td>
+<td style="text-align: left;">scores of sensors with landmarks</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?K_%7Bmm%7D"></td>
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?m%20%5Ctimes%20m"></td>
+<td style="text-align: left;">scores of landmarks with each other</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?%5Ctilde%20K%20=%20K_%7Bnm%7D%20K_%7Bmm%7D%5E%7B-1%7D%20K_%7Bmn%7D"></td>
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?n%20%5Ctimes%20n"></td>
+<td style="text-align: left;">the Nyström approximation of <img src="https://latex.codecogs.com/png.latex?K"></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?%5Clambda"></td>
+<td style="text-align: left;">number</td>
+<td style="text-align: left;">the penalty on wiggly functions</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?%5Calpha">, <img src="https://latex.codecogs.com/png.latex?%5Cbeta"></td>
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?n">, <img src="https://latex.codecogs.com/png.latex?m"></td>
+<td style="text-align: left;">weights of the sensors, and of the landmarks</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?%5Cphi(x)"></td>
+<td style="text-align: left;"><img src="https://latex.codecogs.com/png.latex?m"></td>
+<td style="text-align: left;">the Nyström features of place <img src="https://latex.codecogs.com/png.latex?x"></td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+
+
+
+ ]]></description>
+  <category>Series</category>
+  <category>Machine Learning</category>
+  <category>Numerical Methods</category>
+  <category>Linear Algebra</category>
+  <guid>https://project-delphi.github.io/ml-blog/series/nystrom-regression/</guid>
+  <pubDate>Sun, 27 Dec 2026 05:00:00 GMT</pubDate>
+  <media:content url="https://project-delphi.github.io/ml-blog/posts/nystrom-regression/figs/03-cover.png" medium="image" type="image/png" height="76" width="144"/>
+</item>
+<item>
   <title>ROC Curves and AUC, From the Threshold Up</title>
   <dc:creator>Ravi Kalia</dc:creator>
   <link>https://project-delphi.github.io/ml-blog/posts/roc-and-auc/</link>
@@ -28644,59 +28753,6 @@ Table&nbsp;8: The metrics, what they grade, and when they fit.
   <guid>https://project-delphi.github.io/ml-blog/posts/evaluating-binary-classifiers/</guid>
   <pubDate>Wed, 09 Dec 2026 05:00:00 GMT</pubDate>
   <media:content url="https://project-delphi.github.io/ml-blog/posts/evaluating-binary-classifiers/cover.png" medium="image" type="image/png" height="76" width="144"/>
-</item>
-<item>
-  <title>Statistics for Categorical Data</title>
-  <dc:creator>Ravi Kalia</dc:creator>
-  <link>https://project-delphi.github.io/ml-blog/series/categorical-data/</link>
-  <description><![CDATA[ 
-
-
-
-
-
-<p>A category stored as a number invites arithmetic the category does not support. Four short parts set out what to compute instead, for ordered and unordered categories, from one variable to many. Every part works on the same 1,681 tenants from a 1970s Copenhagen housing survey, and every number comes from code that runs in the post.</p>
-
-
-
-
-<div class="quarto-listing quarto-listing-container-custom" id="listing-listing">
-<ol class="series-parts list-unstyled">
-
-<li data-index="0" class="mb-3">
-<div><span class="text-muted">Part 1.</span>
-<a href="../../posts/categorical-data-one-variable/"><strong>One Variable</strong></a></div>
-<div class="listing-description">Cumulative percentages and quantiles for ordered categories; proportions, the mode and a diversity index for unordered ones.</div>
-</li>
-
-<li data-index="1" class="mb-3">
-<div><span class="text-muted">Part 2.</span>
-<a href="../../posts/categorical-data-ordered-pairs/"><strong>Two Ordered Variables</strong></a></div>
-<div class="listing-description">Goodman-Kruskal's gamma, Kendall's tau, Mann-Whitney and Cliff's delta all count the same thing: pairs that agree against pairs that disagree.</div>
-</li>
-
-<li data-index="2" class="mb-3">
-<div><span class="text-muted">Part 3.</span>
-<a href="../../posts/categorical-data-unordered-pairs/"><strong>Two Unordered Variables</strong></a></div>
-<div class="listing-description">The chi-square test against Cramér's V, and the three scales of a 2 x 2 table: risk difference, relative risk and odds ratio.</div>
-</li>
-
-<li data-index="3" class="mb-3">
-<div><span class="text-muted">Part 4.</span>
-<a href="../../posts/categorical-data-many-variables/"><strong>Many Variables</strong></a></div>
-<div class="listing-description">The proportional odds model against multinomial logistic regression, and multiple correspondence analysis when no variable is the outcome.</div>
-</li>
-
-</ol>
-<div class="listing-no-matching d-none">
-No matching items
-</div>
-</div> ]]></description>
-  <category>Series</category>
-  <category>Statistics</category>
-  <guid>https://project-delphi.github.io/ml-blog/series/categorical-data/</guid>
-  <pubDate>Mon, 07 Dec 2026 05:00:00 GMT</pubDate>
-  <media:content url="https://project-delphi.github.io/ml-blog/posts/categorical-data-one-variable/cover.png" medium="image" type="image/png" height="76" width="144"/>
 </item>
 </channel>
 </rss>
