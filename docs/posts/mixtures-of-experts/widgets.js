@@ -125,6 +125,7 @@ WK.mount("widget-moe", function (root, WK) {
       // Midpoint quadrature over the right tail, including unplotted times.
       const late = sum(grid(15.05, 74.95, 599).map(y => density(at.rows, y).total)) * 0.1;
       const result = "Route 1 probability " + fmt.pct(at.p,1) +
+        (bayes ? ", 90% credible interval from " + fmt.pct(at.lo) + " to " + fmt.pct(at.hi) : "") +
         ", mean " + at.mean.toFixed(2) + " minutes at " + time(x) + ", chance of exceeding 15 minutes " + fmt.pct(late, 1);
       summary.textContent = result;
       WK.clear(svg);
