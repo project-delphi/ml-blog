@@ -70,10 +70,10 @@ DAY = re.compile(
 )
 
 
-# Tried on the model of the series: four dates in another format and four requests for June 2027, ten
-# conversations each. After this text it looked up the right day 40 times out of 40, and never took a day in
-# 2026 for one in 2027. Without the last sentence it did that in 35 of the 40, and booked 6 of them. An
-# earlier text said "do not book" about another year, and then only 4 of the 40 good dates were looked up.
+# Change this text only with a trial on the model. We put a first call with an unreadable day in its mouth, under
+# two of the prompts. After this text it asked again for the day that the customer had named. Without the last
+# sentence it sometimes booked June 2026 for customers who wanted June 2027, and after a text that said "do not book" about
+# another year it gave up on good days. For "next week" it looks up a day of its own choice, and books nothing.
 DAY_HELP = (
     "the day was not looked up, because of how it is written. Call the tool again with a day like"
     " 'Friday 5 June'. That is a day in 2026: another year cannot be booked"
