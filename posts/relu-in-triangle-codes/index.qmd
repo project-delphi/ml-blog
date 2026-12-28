@@ -1,12 +1,12 @@
 ---
 title: "Why ReLU Turns Up in Triangle Codes"
-subtitle: "Far centres score zero, near ones in proportion"
-description: "A triangle code turns distances to cluster centres into features, and its last step is ReLU. What ReLU does there to noise, variance and linearity, and what is left when you take it out."
+subtitle: "It makes the code sparse and nonlinear, and lets scale pass through"
+description: "A triangle code is ReLU applied to a vector of distances from cluster centroids. Why the activation has to be ReLU, what it adds to the code, and where it does all the work."
 author: "Ravi Kalia"
 date: "2026-12-27"
 categories: [Clustering, Deep Learning]
 image: "./cover.png"
-tags: [triangle code, ReLU, k-means, clustering features, scale invariance, noise, activation functions, nonlinearity, R-squared, random features, digits]
+tags: [triangle code, ReLU, k-means, activation functions, hidden layer, sparsity, nonlinearity, scale equivariance, noise, R-squared, clustering features, digits]
 jupyter: replearn-blog
 bibliography: references.bib
 link-citations: true
@@ -21,7 +21,7 @@ execute:
   warning: false
 ---
 
-![A triangle code in three steps. You are at 2 km.](./cover.png){#fig-steps fig-alt="Three bar charts for shops at 0, 3, 6 and 9 km. First, distance: 2, 1, 4 and 7, with a dashed line at the average, 3.5. Second, nearer than average by: plus 1.5, plus 2.5, minus 0.5 and minus 3.5. Third, after ReLU, the code: 1.5, 2.5, 0 and 0."}
+![From an input vector to its triangle code, with four centroids.](./cover.png){#fig-steps fig-alt="Four panels. First, an input x and four centroids in the plane, joined by lines: c1 and c2 are near, c3 and c4 are far. Second, the vector of distances: 2, 1, 5 and 8, with a dashed line at their mean, 4. Third, the pre-activations, the mean minus each distance: plus 2, plus 3, minus 1 and minus 4. Fourth, the triangle code after ReLU: 2, 3, 0 and 0."}
 
 ```{python}
 #| label: numbers
@@ -30,63 +30,81 @@ execute:
 import pandas as pd
 
 runs = pd.read_csv("cache/ablation.csv")  # written by src/ablate_relu.py
-values = ["score", "nonlinearity", "noise_mse", "variance", "noise_0.1"]
-means = runs.groupby(["centres", "dataset", "relu"])[values].mean().unstack()
-by, km = means.loc["random"], means.loc["k-means"]
-inputs = means.loc["none"].score["none"]  # the linear model on the inputs
-times = by.nonlinearity["with"] / by.nonlinearity["without"]
-adds, km_adds = (100 * (m.score["with"] - m.score["without"]) for m in (by, km))
-# By how many percent ReLU cuts the squared error in the code, and the code's variance.
-error_cut, variance_cut = (100 * (1 - by[v]["with"] / by[v]["without"]) for v in ("noise_mse", "variance"))
+values = ["score", "nonlinearity", "noise_mse", "variance", "zeros", "noise_0.1"]
+means = runs.groupby(["centroids", "power", "dataset", "relu"])[values].mean().unstack()
+plain, squared = means.loc[("random", 1)], means.loc[("random", 2)]
+inputs = means.loc[("none", 1)].score["none"]  # the linear model on the inputs
+
+
+def adds(m):
+    """Points of score that ReLU adds on each dataset."""
+    return 100 * (m.score["with"] - m.score["without"])
+
+
+def cut(v):
+    """By how many percent ReLU cuts a measurement of the plain code, on each dataset."""
+    return 100 * (1 - plain[v]["with"] / plain[v]["without"])
 
 
 def signed(points):
     """The smallest and largest value, with typographic signs."""
     return [f"{v:+.1f}".replace("-", "−") for v in (points.min(), points.max())]
+
+
+zeros = 100 * plain.zeros["with"]
+seven = adds(squared).drop("cas_reserving")
+times = plain.nonlinearity["with"] / plain.nonlinearity["without"]
 ```
 
-A triangle code turns distances to cluster centres into features, and its last step is ReLU, the function inside many neural networks. ReLU silences far centres, works in any unit and makes the features nonlinear, yet a linear model can often do without it.
+A triangle code turns an input vector into a new feature vector for a linear model, and ReLU is its activation function. That one function makes the code sparse and nonlinear, lets scale pass through, and can turn centroids into the hidden layer of a neural network.
 
-Four shops stand at 0, 3, 6 and 9 km along a road, and you are at 2 km. They are 2, 1, 4 and 7 km away, 3.5 on average, so nearer than average by 1.5, 2.5, −0.5 and −3.5. Zero the negative numbers, and you have a [triangle code](../kmeans-triangle-codes/index.qmd): 1.5, 2.5, 0, 0 (@fig-steps). That step is ${\mathrm{ReLU}(a) = \max(0, a)}$.
+## The code in vector form
+
+Take an input $\mathbf{x} \in \mathbb{R}^d$ with $d$ features, such as the 64 pixels of a digit, and $K$ centroids $\mathbf{c}_1, \dots, \mathbf{c}_K \in \mathbb{R}^d$, from k-means or [drawn at random from the data](https://project-delphi.github.io/classification-by-clustering/). Three steps give the code (@fig-steps):
+
+1. **Distances:** $\mathbf{z} \in \mathbb{R}^K$, with entries ${z_k = \lVert \mathbf{x} - \mathbf{c}_k \rVert}$ and mean $\bar z$.
+2. **Pre-activations:** ${\mathbf{a} = \bar z\,\mathbf{1} - \mathbf{z}}$, where $\mathbf{1}$ is a vector of ones. Entry $a_k$ is positive when centroid $k$ is nearer than average.
+3. **Activation:** ${\mathbf{f}(\mathbf{x}) = \mathrm{ReLU}(\mathbf{a}) = \max(\mathbf{0}, \mathbf{a})}$, entry by entry.
+
+The output ${\mathbf{f}(\mathbf{x}) \in \mathbb{R}^K}$ is the [triangle code](../kmeans-triangle-codes/index.qmd) [@coates2011analysis]: $K$ new features, one for each centroid. A linear model reads them in place of the $d$ input features.
 
 ```{python}
-#| label: shops
+#| label: steps
 #| code-fold: show
 import numpy as np
-from scipy.spatial.distance import cdist
 
-you, shops = np.array([[2]]), np.array([[0], [3], [6], [9]])
-z = cdist(you, shops)
-np.maximum(0, z.mean(axis=1, keepdims=True) - z)
+x = np.array([2, 8])
+C = np.array([[2, 10], [1, 8], [6, 5], [2, 0]])  # one centroid per row
+
+z = np.linalg.norm(x - C, axis=1)  # distances: 2, 1, 5, 8
+a = z.mean() - z  # pre-activations: 2, 3, -1, -4
+np.maximum(0, a)  # ReLU gives the triangle code
 ```
 
-In general, shops are cluster centres, from k-means or [drawn at random from the data](https://project-delphi.github.io/classification-by-clustering/). With ${z_k = \lVert x - c_k \rVert}$ the distance from a point $x$ to centre $c_k$, and $\bar z$ the average distance, feature $k$ is ${\mathrm{ReLU}(\bar z - z_k)}$ [@coates2011analysis]. A linear model reads these features instead of the raw data, so that it can follow curves.
+## Why ReLU
 
-## Two demands
+Put any activation $g$ in place of ReLU, and ask two things of it:
 
-A feature should say how near its centre is. That makes two demands:
+1. **Sparsity.** Centroids farther than average get zero: ${g(a) = 0}$ for ${a \le 0}$.
+2. **Scale.** Multiply the data by ${s > 0}$, and the code is multiplied by $s$: ${g(sa) = s\,g(a)}$. A linear model then divides its weights by $s$, retunes any penalty and predicts as before. A Gaussian kernel would need a new bandwidth.
 
-1. **Far centres score zero.** They still move the average.
-2. **Near centres score in proportion.** Nearer than average by 2\ km scores twice as much as by 1\ km.
+For ${a > 0}$ the second gives ${g(a) = a\,g(1)}$. So $g$ must be ReLU, up to a constant factor.
 
-Only ReLU, or a multiple of it, meets both. It turns up wherever something counts for nothing up to a threshold and in proportion beyond it: overtime pay, option payoffs, the SVM's hinge loss.
+ReLU turns up wherever something counts for nothing up to a threshold and in proportion beyond it: the SVM's hinge loss, option payoffs, overtime pay.
 
-## Noise, variance and nonlinearity
+## What ReLU adds
 
-Walk from 0 to 9\ km and plot the last shop's feature against your position (@fig-walk). Without ReLU the graph has slope 0.5, then 1, then 1.5. With ReLU the slope is 0 for 6\ km, then 1.5. Three standard measurements show what changed:
-
-- **Noise** is the error in the feature when your position is measured wrongly. If the reading is 1\ km off, the feature is off by 1\ km times the slope. Where ReLU makes the slope 0, the error disappears.
-- **Variance** is the feature's mean squared distance from its own mean as you walk. This is the signal: a feature that never varied would say nothing about where you are. ReLU turns the negative values into zeros, and the variance falls from 7.0 to 1.7.
-- **Nonlinearity** is how far the graph is from a straight line. Fit a line by least squares: $R^2$ is the share of the variance it explains, and $1 - R^2$ the share it leaves unexplained, in the residuals. ReLU raises $1 - R^2$ from 4% to 40%, because the slope now jumps from 0 to 1.5. Only this share is new to a linear model, which can fit the line itself.
+@fig-entries plots each entry of the code against a one-dimensional input. An entry peaks at its own centroid, and ReLU sets it to zero wherever that centroid is farther than average.
 
 ```{python}
-#| label: fig-walk
-#| fig-cap: "The last shop's feature along the road, measured three ways."
-#| fig-alt: "Six small charts of the last shop's feature against your position from 0 to 9 km, one column for each measurement. Without ReLU the feature climbs from minus 4.5 to 4.5. With ReLU it is 0 up to 6 km, then climbs to 4.5. Noise, which ReLU cuts only where the graph is flat: triangles show the slope, 0.5 at 2 km and 1.5 at 8 km without ReLU, 0 and 1.5 with ReLU, so a reading 1 km off moves the feature by 0.5 and 1.5, or by 0 and 1.5. Variance, which ReLU cuts: a band one standard deviation either side of the mean is wide without ReLU, variance 7.0, and narrow with it, variance 1.7. Nonlinearity, which ReLU raises: without ReLU the least-squares line stays close to the feature and 1 minus R squared is 4 percent; with ReLU the line follows neither the flat stretch nor the climb and it is 40 percent."
-#| code-summary: "Walk the road and draw the three measurements"
+#| label: fig-entries
+#| fig-cap: "The four entries of the code for a one-dimensional input, with centroids at 0, 3, 6 and 9 (dots)."
+#| fig-alt: "Eight small charts, one column for each centroid, over inputs from 0 to 9. Top row, the pre-activations: each peaks at its own centroid, marked by a dot, and falls below zero far from it; the part below zero is grey. Bottom row, the code after ReLU: the part above zero is unchanged and the rest is flat at zero. The first entry is zero beyond 3, the second beyond 6, the third below 3 and the fourth below 6, so that two of the four are active at any input."
+#| code-summary: "Draw each entry before and after ReLU"
 import matplotlib.pyplot as plt
+from scipy.spatial.distance import cdist
 
-INK, MUTED, RULE, PURPLE = "#1F2430", "#5F6672", "#C9CDD4", "#4A3AA7"
+INK, MUTED, RULE, PURPLE, GREY = "#1F2430", "#5F6672", "#C9CDD4", "#4A3AA7", "#A9AEB8"
 plt.rcParams.update(
     {
         "figure.dpi": 200,
@@ -94,6 +112,7 @@ plt.rcParams.update(
         "figure.facecolor": "white",
         "axes.facecolor": "white",
         "font.size": 9,
+        "mathtext.fontset": "stix",
         "axes.spines.top": False,
         "axes.spines.right": False,
         "axes.spines.left": False,
@@ -102,79 +121,59 @@ plt.rcParams.update(
 )
 
 
-def last(at, cut):
-    """How much nearer than average the last shop is, seen from each place in `at`."""
-    z = cdist(np.reshape(at, (-1, 1)), shops)
-    a = z.mean(axis=1) - z[:, -1]
-    return np.maximum(0, a) if cut else a
+def relu(a):
+    return np.maximum(0, a)
 
 
-def fit_line(feature):
-    """The least-squares line through the feature, and the share of the variance it misses."""
-    line = np.polyval(np.polyfit(road, feature, 1), road)
-    return line, ((feature - line) ** 2).mean() / feature.var()  # 1 - R^2
+def pre_activations(X, C, power=1):
+    """The mean of z minus z, with a row for each input; power=2 squares the distances."""
+    z = cdist(X, C) ** power
+    return z.mean(axis=1, keepdims=True) - z
 
 
-road = (np.arange(900) + 0.5) / 100  # every 10 m from 0 to 9 km
-note = {"color": MUTED, "fontsize": 7.5}
-big = {"color": INK, "fontsize": 12, "fontweight": "bold"}
-fig, axes = plt.subplots(2, 3, figsize=(8.4, 4.4), sharex=True, sharey=True)
-for (noise, variance, nonlinear), cut in zip(axes, [False, True]):
-    feature = last(road, cut)
-    mean, sd = feature.mean(), feature.std()
-    line, missed = fit_line(feature)
-    noise.set_ylabel("With ReLU" if cut else "Without ReLU", color=INK, fontweight="bold")
-
-    for at in (2, 8):  # a reading 1 km too low, and one 1 km too high
-        low, high = last([at - 1, at + 1], cut)
-        noise.plot([at - 1, at + 1], [low, low], color=MUTED, lw=1.2)  # the run, 2 km
-        noise.plot([at + 1, at + 1], [low, high], color=PURPLE, lw=3, solid_capstyle="butt")  # the rise
-        noise.text(at, high + 0.5, f"slope {(high - low) / 2:g}", ha="center", color=INK)
-
-    variance.axhspan(mean - sd, mean + sd, color=PURPLE, alpha=0.16, lw=0)
-    variance.axhline(mean, color=MUTED, lw=1.2, ls=(0, (4, 3)))
-    variance.text(0, 4.7, f"{sd**2:.1f}", **big)
-
-    nonlinear.fill_between(road, feature, line, color=PURPLE, alpha=0.3, lw=0)
-    nonlinear.plot(road, line, color=MUTED, lw=1.2, ls=(0, (4, 3)))
-    nonlinear.text(0, 4.7, f"{missed:.0%}", **big)
-    for ax in (noise, variance, nonlinear):
-        ax.plot(road, feature, color=PURPLE, lw=1.6, alpha=0.4 if ax is noise else 1)
-
-heads = {
-    "Noise: ReLU cuts it": "error in your position × slope",
-    "Variance: ReLU cuts it": "mean squared distance from the mean",
-    "Nonlinearity: ReLU raises it": "$1 - R^2$, the share a line misses",
-}
-for ax, (head, gloss) in zip(axes[0], heads.items()):
-    ax.set_title(head, color=INK, fontsize=10, fontweight="bold", loc="left", pad=17)
-    ax.text(0, 1.05, gloss, transform=ax.transAxes, color=MUTED)
-for ax in axes.flat:
-    ax.set(xlim=(-0.2, 9.2), ylim=(-5.8, 6.2))
-    ax.axhline(0, color=RULE, lw=0.8, zorder=0)
-    ax.set_yticks([0], ["0"])
-    ax.set_xticks([0, 3, 6, 9], ["0", "3", "6", "9 km"])
-    ax.tick_params(length=0, labelcolor=INK)
-axes[1, 0].text(0, 3.4, "cut only where\nthe graph is flat", **note)
-axes[0, 1].text(9.1, -1.2, "mean", ha="right", va="top", **note)
-axes[0, 1].text(9.1, -3.5, "± 1 SD", ha="right", va="bottom", **note)
-axes[0, 2].text(3.9, -1.1, "least-squares line", ha="right", **note)
-fig.supxlabel("your position", color=MUTED, fontsize=9)
-fig.tight_layout(w_pad=2.4, h_pad=0.6)
+line = np.linspace(0, 9, 901)[:, None]  # inputs with d = 1
+centroids = np.array([[0], [3], [6], [9]])
+before = pre_activations(line, centroids)
+fig, axes = plt.subplots(2, 4, figsize=(8.4, 3.7), sharex=True, sharey=True)
+for row, entries, name in zip(axes, [before, relu(before)], ["Pre-activations", "After ReLU"]):
+    row[0].set_ylabel(name, color=INK, fontweight="bold")
+    for k, ax in enumerate(row):
+        entry, x1 = entries[:, k], line[:, 0]
+        ax.fill_between(x1, 0, entry, where=entry >= 0, color=PURPLE, alpha=0.22, lw=0)
+        ax.fill_between(x1, 0, entry, where=entry <= 0, color=GREY, alpha=0.35, lw=0)
+        ax.axhline(0, color=RULE, lw=0.8, zorder=0)
+        ax.plot(x1, np.where(entry > 0, entry, np.nan), color=PURPLE, lw=2)
+        ax.plot(x1, np.where(entry <= 0, entry, np.nan), color=GREY, lw=2)
+        ax.plot(centroids[k], entry.max(), "o", ms=5.5, color=PURPLE, clip_on=False)
+        ax.set_xticks([0, 3, 6, 9])
+        ax.set_yticks([0], ["0"])
+        ax.tick_params(length=0, labelcolor=INK)
+for k, (top, bottom) in enumerate(axes.T, 1):
+    top.set_title(rf"$a_{k}$", color=INK, fontsize=13)
+    bottom.set_title(rf"$f_{k}=\mathrm{{ReLU}}(a_{k})$", color=INK, fontsize=12)
+fig.supxlabel("input $x$", color=MUTED, fontsize=10)
+fig.tight_layout(w_pad=1.6, h_pad=0.8)
 ```
 
-## Noise and scale
+- **Sparsity.** Only the nearer centroids are active: two of four in @fig-entries. On eight public datasets from @kalia2026clustering, with random centroids, ReLU sets `{python} f"{zeros.min():.0f}"`% to `{python} f"{zeros.max():.0f}"`% of the code to zero.
+- **Noise.** Where an entry is flat at zero, a small error in $\mathbf{x}$ changes nothing, and elsewhere ReLU passes it on unchanged. With noise of a tenth of a standard deviation in the inputs, ReLU typically removes `{python} f"{cut('noise_mse').median():.0f}"`% of the mean squared error in the code. It removes `{python} f"{cut('variance').median():.0f}"`% of the variance, the signal, as well, so predictions do not reliably gain.
+- **Nonlinearity.** Regress the code on $\mathbf{x}$, and $1 - R^2$ is the share of its variance that no linear function of $\mathbf{x}$ explains. Only this share is new to a linear model, and ReLU makes it `{python} f"{times.min():.0f}"` to `{python} f"{times.max():.0f}"` times larger.
 
-- **Noise falls, but variance falls further.** On the eight datasets of @fig-ablation, with inputs off by a tenth of a standard deviation, ReLU typically cuts the mean squared error in the code by `{python} f"{error_cut.median():.0f}"`% and the variance by `{python} f"{variance_cut.median():.0f}"`%. The signal-to-noise ratio, variance over error, usually gets worse, and predictions do not reliably gain.
-- **Scale passes straight through.** Multiply all the data by $c$, and every feature is multiplied by $c$. A linear model divides its weights by $c$ and predicts the same, once any penalty is tuned again.
+## A hidden layer from centroids
 
-## Nonlinearity and accuracy
+Square the distances, and ReLU does all the work. In ${\lVert \mathbf{x} - \mathbf{c}_k \rVert^2 = \lVert \mathbf{x} \rVert^2 - 2\,\mathbf{c}_k \cdot \mathbf{x} + \lVert \mathbf{c}_k \rVert^2}$, all centroids share $\lVert \mathbf{x} \rVert^2$, so subtracting from the mean cancels it. What is left is linear in $\mathbf{x}$, and the code is the hidden layer of a neural network:
 
-On digits the input is 64 pixels, not one position, so the straight line becomes a linear regression on all of them (@tbl-digits).
+$$
+\mathbf{f}(\mathbf{x}) = \mathrm{ReLU}(\mathbf{W}\mathbf{x} + \mathbf{b}).
+$$
+
+Row $k$ of $\mathbf{W}$ is ${2(\mathbf{c}_k - \bar{\mathbf{c}})}$, where $\bar{\mathbf{c}}$ is the mean centroid. The centroids give the weights, with no gradient descent.
+
+Take ReLU out, and a linear model gains nothing over the raw inputs. Put it back, and ridge regression on digits goes from 94.1% to 98.3% (@tbl-digits). On seven of the eight datasets it adds `{python} f"{seven.min():.0f}"` to `{python} f"{seven.max():.0f}"` points (@fig-ablation). On insurance losses it loses `{python} f"{-adds(squared)['cas_reserving']:.0f}"`, nearly all on the 1% of inputs farthest from the mean. K-means centroids give the same picture.
 
 ```{python}
 #| label: tbl-digits
-#| tbl-cap: "Nonlinearity of the features and test accuracy of two linear models, in percent, on scikit-learn's handwritten digits [@alpaydin1998digits]. Ten splits, 400 random images as centres."
+#| tbl-cap: "Nonlinearity of the features and test accuracy of two linear models, in percent, on scikit-learn's handwritten digits [@alpaydin1998digits]. Ten splits, 400 random images as centroids."
 #| code-summary: "Build the codes, measure the nonlinearity, score two linear models"
 from IPython.display import Markdown
 from sklearn.datasets import load_digits
@@ -183,28 +182,18 @@ from sklearn.metrics import r2_score
 from sklearn.model_selection import train_test_split
 
 
-def relu(a):
-    return np.maximum(0, a)
-
-
-def nearer(X, C, power=1):
-    """How much nearer than average each centre is, in distance ** power."""
-    z = cdist(X, C) ** power
-    return z.mean(axis=1, keepdims=True) - z
-
-
 def nonlinearity(A, F, B, G):
-    """1 - R^2 on test rows of a linear regression of the code on the inputs, pooled over its features."""
-    line = LinearRegression().fit(A, F).predict(B)
-    return 1 - r2_score(G, line, multioutput="variance_weighted")
+    """1 - R^2 on test rows of a linear regression of the code on the inputs, pooled over its entries."""
+    fitted = LinearRegression().fit(A, F).predict(B)
+    return 1 - r2_score(G, fitted, multioutput="variance_weighted")
 
 
 codes = {
-    "Pixels": lambda X, C: X,
-    "Triangle code without ReLU": lambda X, C: nearer(X, C),
-    "Triangle code": lambda X, C: relu(nearer(X, C)),
-    "Squared version without ReLU": lambda X, C: nearer(X, C, 2),
-    "Squared version": lambda X, C: relu(nearer(X, C, 2)),
+    "Inputs (pixels)": lambda X, C: X,
+    "Squared distances, without ReLU": lambda X, C: pre_activations(X, C, 2),
+    "Squared distances, with ReLU": lambda X, C: relu(pre_activations(X, C, 2)),
+    "Distances, without ReLU": lambda X, C: pre_activations(X, C),
+    "Distances, with ReLU": lambda X, C: relu(pre_activations(X, C)),
 }
 
 X, y = load_digits(return_X_y=True)
@@ -212,7 +201,7 @@ rows = []
 for seed in range(10):
     A, B, a, b = train_test_split(X / 16, y, test_size=0.3, stratify=y, random_state=seed)
     rng = np.random.default_rng(seed)
-    C = A[rng.choice(len(A), 400, replace=False)]  # random images as centres
+    C = A[rng.choice(len(A), 400, replace=False)]  # random images as centroids
     for name, code in codes.items():
         F, G = code(A, C), code(B, C)
         ridge = RidgeClassifierCV(np.logspace(-4, 4, 17)).fit(F, a)
@@ -226,14 +215,10 @@ shown = table.map("{:.1f}".format).rename(columns=heads).reset_index()
 Markdown(shown.to_markdown(index=False, disable_numparse=True))
 ```
 
-ReLU supplies most of the nonlinearity. The little that distances have on their own is enough for ridge regression; logistic regression gains a point from ReLU.
-
-Square the distances, and even that little goes. In ${\lVert x - c_k \rVert^2 = \lVert x \rVert^2 - 2\,c_k \cdot x + \lVert c_k \rVert^2}$ only $\lVert x \rVert^2$ is nonlinear in $x$. All centres share it, so subtracting from the average cancels it. Then all the nonlinearity comes from ReLU, and the code is a neural-network layer whose weights come from the centres.
-
 ```{python}
 #| label: fig-ablation
-#| fig-cap: "Eight public datasets, random centres, three splits."
-#| fig-alt: "Two dot charts with one row per dataset. Left, nonlinearity: without ReLU between 2 and 9 percent; with ReLU between 5 and 29 percent. Right, score gained over a linear model on the inputs: the marks with and without ReLU lie close together on every dataset."
+#| fig-cap: "Score of a linear model on each code, in points (0.01) over the same model on the inputs. Eight datasets, random centroids, three splits."
+#| fig-alt: "Two dot charts with one row per dataset. Left, squared distances: without ReLU every dataset sits at zero, level with the linear model on the inputs; with ReLU seven datasets move to the right, by up to 46 points, and insurance losses move 36 points to the left. Right, plain distances: the marks with and without ReLU lie close together, both to the right of zero."
 #| code-summary: "Draw the eight datasets"
 NAMES = {
     "phoneme": "Spoken vowels, accuracy",
@@ -245,78 +230,74 @@ NAMES = {
     "credit_default": "Credit default, AUC",
     "cas_reserving": "Insurance losses, $R^2$",
 }
-gain = 100 * by.score.sub(inputs, axis=0)
-order = gain["with"].sort_values().index
+gains = {title: 100 * m.score.sub(inputs, axis=0) for title, m in [("Squared distances", squared), ("Distances", plain)]}
+order = gains["Squared distances"]["with"].sort_values().index
 at = range(len(order))
-fig, axes = plt.subplots(1, 2, figsize=(8.4, 3.7), sharey=True)
-panels = [
-    (100 * by.nonlinearity, "Nonlinearity", "$1 - R^2$, percent of the code's variance"),
-    (gain, "Score", "points (0.01) over a linear model on the inputs"),
-]
-for ax, (values, title, label) in zip(axes, panels):
-    off, on = values["without"][order], values["with"][order]
+fig, axes = plt.subplots(1, 2, figsize=(8.4, 3.9), sharex=True, sharey=True)
+for ax, (title, gain) in zip(axes, gains.items()):
+    off, on = gain["without"][order], gain["with"][order]
     ax.axvline(0, color=MUTED, lw=0.9, ls=":")
     ax.hlines(at, off, on, color=PURPLE, lw=2, alpha=0.35)
     ax.plot(off, at, "o", ms=9.5, mfc="white", mec=PURPLE, mew=1.4, label="without ReLU")
     ax.plot(on, at, "o", ms=4.8, color=PURPLE, label="with ReLU")
     ax.set_title(title, color=INK, fontsize=10, fontweight="bold", loc="left")
-    ax.set_xlabel(label, color=MUTED)
+    ax.set_xlabel("points over the inputs", color=MUTED)
     ax.set_yticks(at, [NAMES[d] for d in order])
     ax.grid(axis="y", color=RULE, lw=0.5)
     ax.set_axisbelow(True)
     ax.tick_params(length=0, labelcolor=INK)
-axes[1].legend(frameon=False, loc="lower right", labelcolor=INK)
-fig.tight_layout(w_pad=2)
+fig.tight_layout(w_pad=2, rect=(0, 0, 1, 0.94))
+fig.legend(*axes[0].get_legend_handles_labels(), ncols=2, frameon=False, loc="upper center", labelcolor=INK)
 ```
 
-On eight public datasets from @kalia2026clustering, ReLU makes the nonlinearity `{python} f"{times.min():.0f}"` to `{python} f"{times.max():.0f}"` times larger and moves the score either way, by `{python} signed(adds)[0]` to `{python} signed(adds)[1]` points (@fig-ablation), or `{python} signed(km_adds)[0]` to `{python} signed(km_adds)[1]` around k-means centres.
+Plain distances are already slightly nonlinear, and a well-tuned linear model can often make do with that. There ReLU still makes the code sparse, and moves the score either way: by `{python} signed(adds(plain))[0]` to `{python} signed(adds(plain))[1]` points, or `{python} signed(adds(means.loc[("k-means", 1)]))[0]` to `{python} signed(adds(means.loc[("k-means", 1)]))[1]` around k-means centroids.
 
 ```{python}
 #| label: claims
 #| include: false
 # Every comparison in the prose, tested on the numbers behind it.
-for cut, slopes, var, missed in [(False, [0.5, 1, 1.5], 7.0, 4), (True, [0, 0, 1.5], 1.7, 40)]:
-    rise = np.diff(last([0, 3, 6, 9], cut)) / 3
-    middles = np.diff(last([1, 2, 4, 5, 7, 8], cut))[::2]  # and the graph is straight in between
-    assert np.allclose(rise, slopes) and np.allclose(middles, slopes)
-    feature = last(road, cut)
-    assert round(feature.var(), 1) == var and round(100 * fit_line(feature)[1]) == missed  # "7.0 to 1.7", "4% to 40%"
-walk = road[:, None]
-reading = walk + np.random.default_rng(0).normal(0, walk.std() / 10, walk.shape)  # slightly wrong
-for shop in ([3], [0, 1, 2, 3]):  # the last shop's feature, then the whole code
-    three = []
-    for f in (lambda a: a, relu):  # without ReLU, with ReLU
-        still, moved = (f(nearer(x, shops))[:, shop] for x in (walk, reading))
-        three.append(
-            [((moved - still) ** 2).sum(axis=1).mean(), still.var(axis=0).sum(), nonlinearity(walk, still, walk, still)]
-        )
-    (error_off, variance_off, bent_off), (error_on, variance_on, bent_on) = three
-    assert error_on < 0.8 * error_off and variance_on < 0.8 * variance_off  # ReLU cuts noise and variance
-    assert variance_on / variance_off < error_on / error_off  # as on the datasets, variance more than noise
-    assert bent_on > 3 * bent_off  # and raises nonlinearity
+assert (z == [2, 1, 5, 8]).all() and (pre_activations(x[None], np.array([[2, 10], [1, 8], [6, 5], [2, 0]])) == [2, 3, -1, -4]).all()
+
+# "Why ReLU" and "What ReLU adds", on the one-dimensional example and on digits
+inside = before[(line[:, 0] % 3) > 0]
+assert ((inside > 0).sum(axis=1) == 2).all()  # "two of four"
+assert (line[before.argmax(axis=0)] == centroids).all()  # "peaks at its own centroid"
+A = load_digits().data / 16
+C = A[:50]
+for power in (1, 2):  # squared distances scale with s ** 2
+    assert np.allclose(relu(pre_activations(3 * A, 3 * C, power)), 3**power * relu(pre_activations(A, C, power)))
+W, b = 2 * (C - C.mean(axis=0)), (C**2).sum(axis=1).mean() - (C**2).sum(axis=1)
+assert np.allclose(pre_activations(A, C, 2), A @ W.T + b)  # "What is left is linear in x", with those rows
+assert cut("noise_mse").between(40, 46).all() and (cut("variance") > cut("noise_mse")).sum() == 7
+for how in ("random", "k-means"):  # "predictions do not reliably gain"
+    noisy = means.loc[(how, 1)]["noise_0.1"]
+    assert (noisy["with"] > noisy["without"]).sum() <= 4
+assert len(times) == 8 and times.min() > 1.5
+
+# "A hidden layer from centroids"
 wide = digits.pivot(index="seed", columns="Features")
-on, off = "Triangle code", "Triangle code without ReLU"
-sq, sq_off = "Squared version", "Squared version without ReLU"
-assert table.Nonlinearity[on] > 10 * table.Nonlinearity[off] > 0  # "supplies most of the nonlinearity"
-assert table.Nonlinearity[sq_off] < 1e-6  # "even that little goes"
-assert abs(table.Ridge[on] - table.Ridge[off]) < 0.3  # "enough for ridge regression"
-assert table.Ridge[off] - table.Ridge["Pixels"] > 4
-assert 0.8 < table.Logistic[on] - table.Logistic[off] < 1.2  # "gains a point"
-assert (wide["Logistic"][on] > wide["Logistic"][off]).sum() >= 9
-assert abs(table.Ridge[sq_off] - table.Ridge["Pixels"]) < 0.3  # "Then all the nonlinearity comes from ReLU"
-assert table.Logistic[sq_off] < table.Logistic["Pixels"]
-assert (table.loc[sq, ["Ridge", "Logistic"]] - table.loc["Pixels", ["Ridge", "Logistic"]] > 1).all()
-assert len(times) == len(km_adds.dropna()) == 8 and times.min() > 1.5
-assert (by.nonlinearity["with"] > by.nonlinearity["without"]).all()
-assert error_cut.between(40, 46).all() and (variance_cut > error_cut).sum() == 7  # "usually gets worse"
-for m in (by, km):  # "predictions do not reliably gain", around either kind of centre
-    assert (m["noise_0.1"]["with"] > m["noise_0.1"]["without"]).sum() <= 4
-assert adds.min() < 0 < adds.max() and km_adds.min() < 0 < km_adds.max()  # "either way"
-both = pd.concat([adds, km_adds])
-assert (both < 0.5).sum() >= 12  # "a linear model can often do without it", 16 cases
+pixels, sq_off, sq_on, off, on = codes
+assert [round(table.Ridge[c], 1) for c in (sq_off, sq_on)] == [94.1, 98.3]  # quoted before the table is built
+assert table.Nonlinearity[sq_off] < 1e-6 < 1 < table.Nonlinearity[off] < 2  # "already slightly nonlinear"
+assert table.Nonlinearity[on] > 10 * table.Nonlinearity[off]
+for model in ("Ridge", "Logistic"):  # "gains nothing over the raw inputs", then "Put it back"
+    assert table[model][sq_off] - table[model][pixels] < 0.3
+    assert (wide[model][sq_on] > wide[model][sq_off]).all()
+for how in ("random", "k-means"):
+    gain = 100 * means.loc[(how, 2)].score.sub(inputs, axis=0)
+    assert len(gain) == 8 and (gain["without"] < 0.5).all()
+    seven_up = adds(means.loc[(how, 2)])  # "the same picture"
+    assert (seven_up.drop("cas_reserving") > 0.5).all() and seven_up["cas_reserving"] < -35
+    either = adds(means.loc[(how, 1)])
+    assert len(either.dropna()) == 8 and either.min() < 0 < either.max()  # "either way"
+# Seven up, one down. `src/ablate_relu.py --far cas_reserving` scores that one again without the farthest 1%:
+# the mean loss shrinks from 36.1 points to 2.9.
+assert len(seven) == 7 and seven.min() > 1 and -37 < adds(squared)["cas_reserving"] < -35
+both = pd.concat([adds(plain), adds(means.loc[("k-means", 1)])])
+assert (both < 0.5).sum() >= 12  # "can often make do", 16 cases
 ```
 
-Far. Centres. Score. Zero. Nonlinearity. Rises. Little. Often. Suffices.
+Centroids. Measure. ReLU. Selects. Far. Vanishes. Near. Counts. Linear. Models. Learn. Curves.
 
 ## References
 

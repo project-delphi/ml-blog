@@ -322,7 +322,7 @@ widget's numbers come from `model.js`; run
 
 `relu-in-triangle-codes` scores its codes on digits in the render, in about a minute, and
 reads the other eight datasets from `cache/ablation.csv`. `src/ablate_relu.py` writes that
-file in about two hours, in an environment of its own: it needs the PyPI package
+file in about three hours, in an environment of its own: it needs the PyPI package
 `classification-by-clustering` at a pinned version, and its docstring has the command.
 `src/draw_steps.py` draws the cover, which is also the post's Figure 1.
 
