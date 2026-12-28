@@ -119,8 +119,8 @@ ln -s "$PWD/.venv" ../ml-blog-wt-<name>/.venv    # the make targets need it
 Start in a [worktree](#worktrees).
 
 1. `posts/<slug>/index.qmd` with the frontmatter in `.claude/rules/posts.md`; the body
-   opens with `![Title](./cover.png)`. The byline is names only: no affiliation, employer
-   or job title, for the author or a co-author.
+   opens with `![Title](./cover.png)`. The byline is names only: no degree, affiliation,
+   employer or job title, for the author or a co-author.
 2. Write it to `STYLE.md` — Register B for a new technical post.
 3. Add `cover.png` (`.claude/rules/covers.md`).
 4. If it runs code, build its venv and kernel, commit `requirements.txt`, and add the
