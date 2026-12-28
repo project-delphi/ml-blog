@@ -234,13 +234,16 @@ def collect():
         return
     rows = [json.loads(p.read_text()) for p in parts]
     OUT.parent.mkdir(exist_ok=True)
-    with open(OUT, "w", newline="") as f:
+    # Written aside and renamed, so that a fit with other fields stops the script and leaves the old table whole.
+    aside = OUT.with_suffix(".tmp")
+    with open(aside, "w", newline="") as f:
         w = csv.DictWriter(f, FIELDS, lineterminator="\n")
         w.writeheader()
         w.writerows(
             {k: f"{v:.6g}" if isinstance(v, float) else v for k, v in r.items()}
             for r in rows
         )
+    os.replace(aside, OUT)
     print(f"{len(rows)} fits -> {OUT}")
 
 
@@ -267,24 +270,33 @@ def check(study):
 
 def far(name):
     """The squared code with and without ReLU, on all test rows and without the 1% of inputs farthest from the mean."""
-    for seed in SEEDS:
-        _, split, A, B, centroids, _ = setting(name, seed, "random")
-        norms = np.linalg.norm(
-            B, axis=1
-        )  # the inputs are standardized, so their mean is 0
-        near = norms <= np.quantile(norms, 0.99)
-        for relu in ("with", "without"):
-            scales = {}
-            F, G = (encode(relu, 2, X, centroids, scales) for X in (A, B))
-            grid = default_grid(split.task, "l2", True)
-            model = select_ridge_path(F, split.y_train, grid, seed).model
-            both = [
-                primary_score(split.task, split.y_test[rows], model, G[rows], split.metric)
-                for rows in (near | True, near)
-            ]  # fmt: skip
+    if data.load(name).task != "regression":
+        raise SystemExit(
+            f"--far fits a ridge regression, and {name} is a classification task"
+        )
+    for how in CODES:
+        losses = []
+        for seed in SEEDS:
+            _, split, A, B, centroids, _ = setting(name, seed, how)
+            # The inputs are standardized, so their mean is 0.
+            norms = np.linalg.norm(B, axis=1)
+            near = norms <= np.quantile(norms, 0.99)
+            scores = {}
+            for relu in ("with", "without"):
+                scales = {}
+                F, G = (encode(relu, 2, X, centroids, scales) for X in (A, B))
+                grid = default_grid(split.task, "l2", True)
+                model = select_ridge_path(F, split.y_train, grid, seed).model
+                scores[relu] = np.array([
+                    primary_score(split.task, split.y_test[rows], model, G[rows], split.metric)
+                    for rows in (near | True, near)
+                ])  # fmt: skip
+            losses.append(100 * (scores["without"] - scores["with"]))
             print(
-                f"{name} {seed} {relu:8s} all {both[0]:.3f}  without the farthest 1% {both[1]:.3f}"
+                f"{name} {how:8s} {seed}  points lost to ReLU: {losses[-1][0]:6.1f} on all test inputs,"
+                f" {losses[-1][1]:6.1f} without the farthest 1%"
             )
+        print(f"{name} {how:8s} mean {np.mean(losses, axis=0).round(1)}")
 
 
 if __name__ == "__main__":
@@ -301,7 +313,7 @@ if __name__ == "__main__":
     ap.add_argument(
         "--far",
         metavar="DATASET",
-        help="score one dataset without its farthest test inputs and stop",
+        help="score one regression dataset without its farthest test inputs and stop",
     )
     args = ap.parse_args()
     if args.check:

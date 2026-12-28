@@ -41,6 +41,13 @@ def adds(m):
     return 100 * (m.score["with"] - m.score["without"])
 
 
+def split_gains(how):
+    """Points that ReLU adds to the squared code: a row for each dataset, a column for each split."""
+    fits = runs[(runs.centroids == how) & (runs.power == 2)]
+    by_split = fits.pivot(index=["dataset", "seed"], columns="relu", values="score")
+    return 100 * (by_split["with"] - by_split["without"]).unstack()
+
+
 def cut(v):
     """By how many percent ReLU cuts a measurement of the plain code, on each dataset."""
     return 100 * (1 - plain[v]["with"] / plain[v]["without"])
@@ -53,6 +60,7 @@ def signed(points):
 
 zeros = 100 * plain.zeros["with"]
 seven = adds(squared).drop("cas_reserving")
+insurance = [f"{-v:.0f}" for v in split_gains("random").loc["cas_reserving"]]  # points lost on each split
 times = plain.nonlinearity["with"] / plain.nonlinearity["without"]
 ```
 
@@ -99,7 +107,7 @@ ReLU turns up wherever something counts for nothing up to a threshold and in pro
 ```{python}
 #| label: fig-entries
 #| fig-cap: "The four entries of the code for a one-dimensional input, with centroids at 0, 3, 6 and 9 (dots)."
-#| fig-alt: "Eight small charts, one column for each centroid, over inputs from 0 to 9. Top row, the pre-activations: each peaks at its own centroid, marked by a dot, and falls below zero far from it; the part below zero is grey. Bottom row, the code after ReLU: the part above zero is unchanged and the rest is flat at zero. The first entry is zero beyond 3, the second beyond 6, the third below 3 and the fourth below 6, so that two of the four are active at any input."
+#| fig-alt: "Eight small charts, one column for each centroid, over inputs from 0 to 9. Top row, the pre-activations: each peaks at its own centroid, marked by a dot, and falls below zero far from it; the part below zero is grey. Bottom row, the code after ReLU: the part above zero is unchanged and the rest is flat at zero. The first entry is zero beyond 3, the second beyond 6, the third below 3 and the fourth below 6, so that at most two of the four are active at any input."
 #| code-summary: "Draw each entry before and after ReLU"
 import matplotlib.pyplot as plt
 from scipy.spatial.distance import cdist
@@ -155,7 +163,7 @@ fig.supxlabel("input $x$", color=MUTED, fontsize=10)
 fig.tight_layout(w_pad=1.6, h_pad=0.8)
 ```
 
-- **Sparsity.** Only the nearer centroids are active: two of four in @fig-entries. On eight public datasets from @kalia2026clustering, with random centroids, ReLU sets `{python} f"{zeros.min():.0f}"`% to `{python} f"{zeros.max():.0f}"`% of the code to zero.
+- **Sparsity.** Only the nearer centroids are active: at most two of four in @fig-entries. On eight public datasets from @kalia2026clustering, with random centroids, ReLU sets `{python} f"{zeros.min():.0f}"`% to `{python} f"{zeros.max():.0f}"`% of the code to zero.
 - **Noise.** Where an entry is flat at zero, a small error in $\mathbf{x}$ changes nothing, and elsewhere ReLU passes it on unchanged. With noise of a tenth of a standard deviation in the inputs, ReLU typically removes `{python} f"{cut('noise_mse').median():.0f}"`% of the mean squared error in the code. It removes `{python} f"{cut('variance').median():.0f}"`% of the variance, the signal, as well, so predictions do not reliably gain.
 - **Nonlinearity.** Regress the code on $\mathbf{x}$, and $1 - R^2$ is the share of its variance that no linear function of $\mathbf{x}$ explains. Only this share is new to a linear model, and ReLU makes it `{python} f"{times.min():.0f}"` to `{python} f"{times.max():.0f}"` times larger.
 
@@ -169,7 +177,7 @@ $$
 
 Row $k$ of $\mathbf{W}$ is ${2(\mathbf{c}_k - \bar{\mathbf{c}})}$, where $\bar{\mathbf{c}}$ is the mean centroid. The centroids give the weights, with no gradient descent.
 
-Take ReLU out, and a linear model gains nothing over the raw inputs. Put it back, and ridge regression on digits goes from 94.1% to 98.3% (@tbl-digits). On seven of the eight datasets it adds `{python} f"{seven.min():.0f}"` to `{python} f"{seven.max():.0f}"` points (@fig-ablation). On insurance losses it loses `{python} f"{-adds(squared)['cas_reserving']:.0f}"`, nearly all on the 1% of inputs farthest from the mean. K-means centroids give the same picture.
+Take ReLU out, and a linear model gains nothing over the raw inputs. Put it back, and ridge regression on digits goes from 94.1% to 98.3% (@tbl-digits). On seven of the eight datasets it helps on every split, by `{python} f"{seven.min():.0f}"` to `{python} f"{seven.max():.0f}"` points on average (@fig-ablation). On insurance losses it costs `{python} insurance[0]`, `{python} insurance[1]` and `{python} insurance[2]` points on the three splits, but the average cost falls from `{python} f"{-adds(squared)['cas_reserving']:.0f}"` to 3 without the 1% of test inputs farthest from the mean. K-means centroids give the same signs, with mostly smaller gains.
 
 ```{python}
 #| label: tbl-digits
@@ -217,7 +225,7 @@ Markdown(shown.to_markdown(index=False, disable_numparse=True))
 
 ```{python}
 #| label: fig-ablation
-#| fig-cap: "Score of a linear model on each code, in points (0.01) over the same model on the inputs. Eight datasets, random centroids, three splits."
+#| fig-cap: "Score of a linear model on each code, in points (0.01) over the same model on the inputs. Eight datasets, random centroids, mean of three splits."
 #| fig-alt: "Two dot charts with one row per dataset. Left, squared distances: without ReLU every dataset sits at zero, level with the linear model on the inputs; with ReLU seven datasets move to the right, by up to 46 points, and insurance losses move 36 points to the left. Right, plain distances: the marks with and without ReLU lie close together, both to the right of zero."
 #| code-summary: "Draw the eight datasets"
 NAMES = {
@@ -260,7 +268,7 @@ assert (z == [2, 1, 5, 8]).all() and (pre_activations(x[None], np.array([[2, 10]
 
 # "Why ReLU" and "What ReLU adds", on the one-dimensional example and on digits
 inside = before[(line[:, 0] % 3) > 0]
-assert ((inside > 0).sum(axis=1) == 2).all()  # "two of four"
+assert ((inside > 0).sum(axis=1) == 2).all() and (before > 0).sum(axis=1).max() == 2  # "at most two of four"
 assert (line[before.argmax(axis=0)] == centroids).all()  # "peaks at its own centroid"
 A = load_digits().data / 16
 C = A[:50]
@@ -286,13 +294,16 @@ for model in ("Ridge", "Logistic"):  # "gains nothing over the raw inputs", then
 for how in ("random", "k-means"):
     gain = 100 * means.loc[(how, 2)].score.sub(inputs, axis=0)
     assert len(gain) == 8 and (gain["without"] < 0.5).all()
-    seven_up = adds(means.loc[(how, 2)])  # "the same picture"
-    assert (seven_up.drop("cas_reserving") > 0.5).all() and seven_up["cas_reserving"] < -35
+    splits = split_gains(how)  # "on every split", and "the same signs" around k-means centroids
+    assert splits.shape == (8, 3)
+    assert (splits.drop("cas_reserving") > 0).all(axis=None) and (splits.loc["cas_reserving"] < 0).all()
     either = adds(means.loc[(how, 1)])
     assert len(either.dropna()) == 8 and either.min() < 0 < either.max()  # "either way"
-# Seven up, one down. `src/ablate_relu.py --far cas_reserving` scores that one again without the farthest 1%:
-# the mean loss shrinks from 36.1 points to 2.9.
-assert len(seven) == 7 and seven.min() > 1 and -37 < adds(squared)["cas_reserving"] < -35
+assert len(seven) == 7 and insurance == ["96", "11", "1"]
+assert (adds(means.loc[("k-means", 2)]).drop("cas_reserving") < seven).sum() == 6  # "mostly smaller gains"
+# "falls from 36 to 3": `src/ablate_relu.py --far cas_reserving` scores the same fits without the farthest 1%.
+# The mean loss shrinks from 36.1 points to 2.9, and around k-means centroids from 37.2 to 0.3.
+assert round(-adds(squared)["cas_reserving"], 1) == 36.1
 both = pd.concat([adds(plain), adds(means.loc[("k-means", 1)])])
 assert (both < 0.5).sum() >= 12  # "can often make do", 16 cases
 ```
