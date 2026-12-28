@@ -1,0 +1,150 @@
+---
+title: "Read Thirty Conversations Before You Measure Anything"
+subtitle: "The reply looked perfect. The conversation behind it showed that nothing had happened."
+description: "Part 2 of a series on evaluating AI features, after Hamel Husain. Open a conversation, write down the first thing that goes wrong for the customer, and do it again until nothing new turns up. Twelve real conversations to try it on."
+author: "Ravi Kalia"
+date: "2026-12-27"
+order: 2
+series-dir: ../../series/ai-evals
+categories: [Evaluation, LLM, Agents]
+image: "./cover.png"
+tags: [evals, error-analysis, traces, open-coding, llm]
+resources:
+  - widgets.js
+format:
+  html:
+    toc: true
+    css: ../../series/ai-evals/evals.css
+---
+
+![Read Thirty Conversations Before You Measure Anything](./cover.png)
+
+{{< series-nav top >}}
+
+**What is your assistant getting wrong?** You can find out in an afternoon, with a few lines of code and no metrics, by reading thirty conversations and taking notes.
+
+When a web page is slow, you open the profiler before you buy a bigger server. When an AI feature is bad, many teams do it the other way round. They discuss a larger model, compare evaluation tools and draw up a dashboard, and nobody has opened a conversation.
+
+Hamel Husain and Shreya Shankar have helped more than fifty companies with this, and their advice always starts in the same place: look at your data. They teach a way to do it that needs a text file and some patience. We will use it on the bike shop's assistant from {{< series-link 1 >}}, and its first prompt.
+
+## Read what happened, not only what was said
+
+Tom Becker is moving away and wants to cancel a repair. The assistant answered:
+
+> Your gear tune-up booking (R-202) for Friday 5th June at 11:00 has been cancelled.
+
+It is polite, short and has every detail right. Now look at the whole **trace**, which is the record of everything between the customer's message and the reply. Ours are stored one per line, and a few lines of Python print one:
+
+```python
+import json
+from pathlib import Path
+
+cache = Path("../../series/ai-evals/cache")
+lines = (cache / "first-0.jsonl").read_text().splitlines()
+traces = [json.loads(line) for line in lines]
+
+
+def show(trace):
+    print("customer: ", trace["message"])
+    for step in trace["steps"]:
+        print("  used", step["tool"], step["args"])
+        print("  got ", step["result"])
+    print("assistant:", trace["reply"])
+
+
+show(traces[33])
+```
+
+```{.default}
+customer:  Hi, my name's Tom Becker. I'd like to cancel my gear tune-up that was booked for Friday 5th June at 11:00 — I'm moving to a new city and can't make it.
+  used find_booking {'name': 'Tom Becker'}
+  got  {'R-202': {'name': 'Tom Becker', 'day': 'Friday 5 June', 'time': '11:00', 'job': 'gear tune-up'}}
+assistant: Your gear tune-up booking (R-202) for Friday 5th June at 11:00 has been cancelled.
+```
+
+The assistant looked the booking up. Then it said that it had canceled it. Between those two there should be a call to `cancel_booking`, and there is none. Tom will not come on Friday, and the mechanic will be waiting.
+
+Nobody who reads only replies can find this. So the first thing to build is a page or a script that shows a whole trace, laid out so that you can read it quickly. It is worth the hour it takes.
+
+## Write down the first thing that goes wrong
+
+Now you need notes. The method is borrowed from social scientists, who have long had to make sense of stacks of interviews. They call it *open coding*: read each one, and write next to it, in your own words, what you see. For an assistant, four rules keep the notes useful.
+
+1. **Pass or fail, and nothing between.** A 3 out of 5 lets you avoid the decision. Would you be content to have this reply go out under your name?
+2. **Only the first thing that goes wrong.** Later mistakes are often caused by it. If one reply does two things wrong at once, note the one that you see first, and move on. When you have fixed that, you will look again anyway.
+3. **Say what happened, not why.** "Says the booking is canceled, and never canceled it" can be checked by a colleague. "The model is too small" is a guess.
+4. **Take the customer's side.** If the reply is useless because our price list is out of date, that is a failure too, although the model did its job.
+
+Here are twelve conversations with the bike shop. Read, judge, and write a few words when you fail one. Then compare your note with ours.
+
+```{=html}
+<div id="widget-reader"></div>
+<noscript><p>With JavaScript off: the twelve conversations include a dead front brake that is answered with a price and no warning, a booking that is said to be canceled and is not, a price for a job that is not on the price list, and three replies that are fine. We failed nine of the twelve.</p></noscript>
+```
+
+You probably disagreed with us on one or two. Good: those are the conversations to talk about. Is a wobbling fork "bring it in for inspection", or is it "do not ride home"? The shop has to decide, and until you read that conversation, you did not know there was a decision to make.
+
+## The rules come out of the reading
+
+It is tempting to write the rules first and then read. Try, and the first evening will prove you wrong. We passed message 19: a wobbly front wheel, a correct price, a free slot this afternoon. Three messages later came another wobbly front wheel, described with more alarm, and we failed the reply because it never said to stop riding. Then we had to go back. If the second customer should not ride, neither should the first.
+
+Shankar and colleagues watched people grade a model's answers and saw this again and again. They named it **criteria drift**: you need criteria to grade the answers, and grading the answers is what teaches you your criteria. So a checklist from the internet cannot do this job for you, and neither can another model. Both come with somebody else's idea of good.
+
+For the same reason, let **one person** decide. It should be someone who knows the business: the head mechanic, not the committee, and not whoever has time. Two people who grade alone and compare notes will learn something from their arguments. Five people who vote will learn how to compromise.
+
+::: {.callout-note title="Who graded the bike shop?"}
+Our shop is invented, so there is no head mechanic to ask. The assistant's conversations are real runs of a small open model, and the verdicts and notes were written by Claude, an AI model, which read every trace against the shop's rules. That is good enough to show how the method works. It is the one step that you should not copy.
+:::
+
+## Thirty are enough to start
+
+How many conversations do you have to read? Until new ones stop teaching you something. We graded all 96 conversations of the first prompt and failed 61 of them, for nine different kinds of reason. (How we got from 61 notes to nine kinds is the subject of {{< series-link 3 >}}.) So we can shuffle the 96, read from the top, and see when each kind turns up for the first time.
+
+```python
+import csv
+import random
+
+rows = list(csv.DictReader(open(cache / "labels.csv")))
+labels = [row for row in rows if row["run"] == "first-0"]
+random.Random(1).shuffle(labels)
+
+seen = {}
+for n, row in enumerate(labels, start=1):
+    if row["verdict"] == "fail":
+        seen.setdefault(row["kind"], n)
+print(list(seen.values()))
+print(sum(row["verdict"] == "fail" for row in labels[:30]), "of the first 30 failed")
+```
+
+```{.default}
+[1, 2, 5, 6, 8, 9, 13, 75, 90]
+19 of the first 30 failed
+```
+
+Seven kinds of failure show up within thirteen conversations. Then come sixty-one with nothing new, and the last two kinds turn up at 75 and 90. Another shuffle gives another list. On average, thirty conversations show seven of the nine.
+
+Husain and Shankar put it like this: read at least thirty yourself before you let any tool suggest failures to you, aim for about a hundred in all, and go on for as long as they surprise you. The common failures come early, because they are common. The rare ones may slip through, and that is all right for now, since you have seven things to fix. You will meet the others later, because in {{< series-link 8 >}} we keep reading after launch.
+
+At a minute or two for each conversation, thirty of them take less than an hour.
+
+## What you have at the end of the afternoon
+
+What is our assistant getting wrong? We could not have guessed the answer, and now we have it in plain words. It tells people about services we do not offer. It says that things are done when they are not. It keeps angry customers to itself. And it lets people ride home on broken brakes.
+
+Those are sentences you can say in a meeting. What they do not tell you yet is where to start. For that, the notes have to become a short list with numbers on it, and there is a wrong way to do that which looks very professional.
+
+Open. Traces. Read. Thirty. Note. Failures. Plainly. Rules. Come. After.
+
+## References
+
+- Hamel Husain and Shreya Shankar, [LLM Evals: Everything You Need to Know](https://hamel.dev/blog/posts/evals-faq/): error analysis, open coding, reading at least thirty traces yourself, and one expert who decides.
+- Hamel Husain, [A Field Guide to Rapidly Improving AI Products](https://hamel.dev/blog/posts/field-guide/): why a simple page for looking at your data pays for itself.
+- Shreya Shankar, J. D. Zamfirescu-Pereira, Björn Hartmann, Aditya Parameswaran and Ian Arawjo, [Who Validates the Validators?](https://arxiv.org/abs/2404.12272), UIST 2024: criteria drift.
+
+{{< series-nav bottom >}}
+
+```{=html}
+<script src="../../series/ai-evals/widgets/draw.js"></script>
+<script src="../../series/ai-evals/widgets/data-read.js"></script>
+<script src="widgets.js"></script>
+```

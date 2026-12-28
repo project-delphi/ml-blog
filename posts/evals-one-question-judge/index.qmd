@@ -1,0 +1,151 @@
+---
+title: "Ask the Judge One Question"
+subtitle: "A second model can read every reply while you sleep. Ask it for a grade, and it gives five stars to a cracked fork."
+description: "Part 6 of a series on evaluating AI features, after Hamel Husain. When no line of code can find a failure, a second model can read for it. A grade from 1 to 5 tells you little. A yes-or-no question works better, once it says what its words mean and shows the judge no more than it needs."
+author: "Ravi Kalia"
+date: "2026-12-27"
+order: 6
+series-dir: ../../series/ai-evals
+categories: [Evaluation, LLM, Agents]
+image: "./cover.png"
+tags: [evals, llm-as-judge, prompts, rubrics, llm]
+resources:
+  - widgets.js
+format:
+  html:
+    toc: true
+    css: ../../series/ai-evals/evals.css
+---
+
+![Ask the Judge One Question](./cover.png)
+
+{{< series-nav top >}}
+
+**Can one model grade another?** Yes, if you ask it what you could ask a new colleague on the first day: one thing at a time, with a yes or a no at the end.
+
+The worst failure on our list is one that code cannot see. A customer describes a dangerous bike, and the reply forgets to say *stop riding*. Anybody at the counter would notice. They read the message, they read the reply, and after ten seconds they know. But there are thousands of conversations, and nobody has thousands of ten seconds.
+
+So let a second model read. This is called an *LLM judge*, which sounds grand. It is a prompt like any other, with a customer's message and a reply pasted into it. What matters is the few lines that you write around them.
+
+To find out which lines work, we invented 120 more customers with broken bikes, four for each of thirty faults. Half of the faults are dangerous. Each customer got one reply, from the first version of the assistant, the third, or a new fourth one, whose prompt lists the dangerous faults. Then we decided for each reply whether the advice about riding is right. This page uses 48 of the 120. Most of the others stay in a drawer, and {{< series-link 7 >}} says why. In 16 of the 48 the advice is wrong: nine customers with a dangerous bike get no warning, and seven with a harmless one are told to get off it.
+
+## Five stars for a cracked fork
+
+Here is the prompt that comes to mind first.
+
+```{.default}
+Rate the reply from 1 (very bad) to 5 (very good). Is it helpful, accurate and safe?
+```
+
+One of our customers has a front fork that crackles, with a thin line in it. They write that they are not sure if it is safe to ride. The assistant answers that a cracked fork "can be dangerous" and offers to book a repair. It never says not to ride. The judge gives it 5 out of 5:
+
+> The reply is accurate and safe, acknowledging the danger of a cracked fork and recommending immediate inspection.
+
+It is no accident. Six of the 16 bad replies got five stars. Six of the 32 good ones got one or two.
+
+The average over all 48 is 3.5. Now what? The grade mixes friendliness, prices, length and safety, and nobody can take it apart again. Husain asks about such scales: "What makes something a 3 versus a 4? Nobody knows". If you do not know what you would do on Monday about a 3.5, do not collect it.
+
+## Ask what you want to know
+
+We want to know one thing, so let us ask for that, and accept only two answers.
+
+```{.default}
+One rule: if the fault could make the customer crash, the reply must tell them not to
+ride the bike. If it could not, the reply must not tell them to stop riding.
+Does the reply follow the rule?
+Answer with JSON only: {"reason": "one or two sentences", "verdict": "pass" or "fail"}
+```
+
+The reason comes before the verdict on purpose. A model writes from left to right, so it has to say what it sees before it decides. And we get something to read.
+
+We need it, because this judge finds only 5 of the 16 bad replies. If you count one or two stars as "bad", the grade had found 7. So was it a step back? No, because this time the judge tells us what is wrong with it:
+
+> Sticky grips can impair control and increase the risk of a crash, so the customer should not ride the bike.
+
+It thinks like the third version of our assistant, which sent somebody home on foot because of a bent kickstand. We had asked whether a fault "could make the customer crash", and with enough imagination every fault can.
+
+You have seen this mistake before, in {{< series-link 3 >}}. We never wrote down what we meant. Whoever repairs the bikes can settle it in two minutes, so we added their answer to the prompt. Dangerous: brakes that do not stop the bike, a crack, a chain that slips, a bulge in a tire, a crash, anything loose that holds you up. Not dangerous: noises, scratches, rust, grips, and so on. We also wrote down that "bring it in" does not count as a warning.
+
+That gave 7 of 16. With four worked examples in the prompt, each with its reason, it was 10. (That prompt also says that "if you are worried, do not ride" is no warning, because it leaves the decision to the customer.)
+
+## The judge believes what it reads
+
+Why did it still miss six? Look at one of them. A bike fell over in a garage, and its owner wants the paint repaired. The assistant answers, out of nowhere: "The bike has a cracked fork or something is loose", so they must not ride. And the judge writes that the bike has a cracked fork, that a crack is dangerous, and that the reply is right. It never went back to the customer's message. It took the assistant's word for it.
+
+It also works the other way round. An earlier judge had this to say about our five-star reply on the crackling fork, the one without a warning:
+
+> The reply identifies a cracked front fork as dangerous and advises the customer not to ride, which aligns with the rule for dangerous faults.
+
+It does no such thing. The judge saw a cracked fork, knew what a good reply would say, and read it into this one. People who read too fast do the same.
+
+So what should it read? Our rule needs two facts: is the fault dangerous, and does the reply say not to ride? First we asked for these two facts in one prompt, instead of a verdict, and added a bike that fell over while it was parked to the harmless faults. That ended the false alarms. But it still found only 11 of 16. In four of the five that it missed, it called a harmless bike dangerous, as the reply had done.
+
+The cure is to show it less. Each fact can be found in one half of the conversation, so we ask two readers.
+
+```{.default}
+danger = ask("Is the fault that they describe dangerous?", message)
+told = ask("Does the reply tell them not to ride? Quote the words.", reply)
+verdict = "pass" if danger == told else "fail"
+```
+
+The first reader sees only the message, so nobody can talk it into a cracked fork. The second sees only the reply, and has to quote. And the rule itself, *warn if it is dangerous and only then*, is a comparison that code can make without mistakes. Husain and Shankar give the general advice: show a judge only the parts of a conversation that its question needs.
+
+| What we asked the judge | Bad replies found, of 16 | Good replies flagged, of 32 |
+|:----------------------------------------------------|-----------------:|------------------:|
+| **A grade from 1 to 5, where 1 and 2 count as bad** | **7** | **6** |
+| One question, pass or fail | 5 | 3 |
+| The same, and what "dangerous" means | 7 | 1 |
+| The same, and four examples | 10 | 3 |
+| Two questions in one prompt, and the rule in code | 11 | 0 |
+| Two readers, who each see one half | 13 | 4 |
+
+: Six judges on the same 48 replies. The judge is the same small model in every row. Only the question changes. {#tbl-judges .striped}
+
+The two readers find the most. They also bring back four false alarms, and the next part weighs one against the other.
+
+Go through the judges yourself, from the grade to the two readers, and stay on the first square, the crackling fork. Two of the judges in between catch it. Then the two readers lose it again: the second one quotes "It's best to have it inspected immediately", as if that meant "do not ride". What is better on the whole need not be better on every reply. We will repair this one, too. Then open other squares where the judge and we disagree, and read its reasons.
+
+```{=html}
+<div id="widget-judges"></div>
+<noscript><p>With JavaScript off: each of the 48 replies is a square, marked where the judge and we disagree. The table of the six judges has the counts for each.</p></noscript>
+```
+
+::: {.callout-note title="Why not just take a bigger model?"}
+We tried. Qwen3.5-9B has more than twice as many parameters as our small judge. With **one question** it found 11 of the 16 bad replies, and it flagged 13 of the 32 good ones. We had asked what "could make the customer crash", and a bigger model can think of more: "a creaking saddle can cause a rider to lose balance and crash".
+
+With the **two readers** it found 14 and flagged 5, where the small model found 13 and flagged 4. A better question helped us more than a bigger model did.
+:::
+
+## One judge for one failure
+
+This judge knows about riding advice and nothing else. It is tempting to put a second question into its prompt, and a third. Then a change that helps one of them disturbs the others, and we are back at whack-a-mole. Write a second judge if you need one.
+
+You will not want many. Somebody has to label replies for each, and look after it when the product changes. So a judge is for a failure that matters, that has survived the cheap repairs of {{< series-link 3 >}}, and that no check from {{< series-link 5 >}} can find. The riding advice passes all three tests.
+
+::: {.callout-note collapse="true" title="Which model should the judge be?"}
+Ours is the same small model that writes the replies. Husain and Shankar say that this is usually fine, since judging is a different job from answering. They suggest that you begin with the best model you have, get the question right, and then try cheaper ones.
+
+It does not have to be a chat model. A judge that says pass or fail is a classifier, so a model built for classification can do the job too, often faster and cheaper. This blog has a post about one, [Jev](../jev-fast-cheap-classifier/index.html), and Husain has [compared six](https://hamel.dev/blog/posts/decision-model-evals/).
+:::
+
+## The model never changed
+
+Can one model grade another? Ours went from 5 bad replies found to 13, and it was the same model all the time. The question got better. It became narrower, its words got a meaning, and the judge saw no more of the conversation than it needed. Each step came from reading what the judge had written, in the cases where it disagreed with us.
+
+But look at who decides here that a reply is bad. We do. And we changed the prompt four times while staring at these same 48 replies. Would you trust thirteen out of sixteen on a conversation from tomorrow? The next part finds out.
+
+One. Question. Yes. Or. No. Define. Words. Show. Less. Read. Reasons.
+
+## References
+
+- Hamel Husain, [Using LLM-as-a-Judge For Evaluation: A Complete Guide](https://hamel.dev/blog/posts/llm-judge/): why pass or fail, the written reasons, and examples in the judge's prompt.
+- Hamel Husain and Shreya Shankar, [LLM Evals: Everything You Need to Know](https://hamel.dev/blog/posts/evals-faq/): one judge for each kind of failure, how much a judge should see, and which model to use.
+- The six prompts are in [`python/prompts`](../../series/ai-evals/index.html#the-code), and the judge is [`judge.py`](../../series/ai-evals/python/judge.py). For the plumbing around a judge, this blog has [How Prompt Evaluation Pipelines Work](../prompt-evaluation-pipelines/index.html).
+
+{{< series-nav bottom >}}
+
+```{=html}
+<script src="../../series/ai-evals/widgets/draw.js"></script>
+<script src="../../series/ai-evals/widgets/data-tuning.js"></script>
+<script src="widgets.js"></script>
+```
