@@ -66,7 +66,7 @@ MONTHS = "january february march april may june july august september october no
 DAY = re.compile(
     r"(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day,? )?(\d{1,2}) ("
     + MONTHS.replace(" ", "|")
-    + r")(?: 2026)?"
+    + r")(?: (20[2-9]\d))?"  # not \d{4}: "5 June 1400" is an hour
 )
 
 
@@ -77,7 +77,7 @@ class Unclear(ValueError):
 def find_day(text: str) -> str | None:
     """The day of the calendar that is meant, or None if we are closed then or it is outside.
 
-    Only the format in the tools' own descriptions is read, "Friday 5 June", and three that leave no
+    Only the format that open_slots and book ask for is read, "Friday 5 June", and three that leave no
     doubt: "2026-06-05", "today" and "tomorrow". Anything else goes back to the model with an example.
     A shop that makes sense of "6/5", "next Friday" or "5 or 6 June" books a wrong day sooner or later.
 
@@ -86,15 +86,18 @@ def find_day(text: str) -> str | None:
     """
     low = " ".join(str(text).lower().split())
     low = {"today": "3 june", "tomorrow": "4 june"}.get(low, low)
-    if iso := re.fullmatch(r"2026-(0[1-9]|1[0-2])-(\d{2})", low):
-        month, number = int(iso[1]), int(iso[2])
+    if iso := re.fullmatch(r"(20[2-9]\d)-(\d{2})-(\d{2})", low):
+        year, month, number = map(int, iso.groups())
     elif day := DAY.fullmatch(low):
+        year = int(day[3] or 2026)
         month, number = MONTHS.split().index(day[2]) + 1, int(day[1])
     else:
-        raise Unclear("write the day like this and add nothing: 'Friday 5 June'")
-    return next(
-        (day for day in SLOTS if month == 6 and int(day.split()[1]) == number), None
-    )
+        raise Unclear(
+            "write the day like this and add nothing: 'Friday 5 June'. Our calendar is 3 to 13 June 2026"
+        )
+    if (year, month) != (2026, 6):
+        return None
+    return next((day for day in SLOTS if int(day.split()[1]) == number), None)
 
 
 def find_time(text: str) -> str:
@@ -102,7 +105,8 @@ def find_time(text: str) -> str:
     m = re.fullmatch(
         r"(\d{1,2})(?::(\d{2}))? ?([ap]m)?", " ".join(str(text).lower().split())
     )
-    if not m or not (m[2] or m[3]):
+    hours = range(1, 13) if m and m[3] else range(24)
+    if not m or not (m[2] or m[3]) or int(m[1]) not in hours or int(m[2] or 0) > 59:
         raise Unclear("write the time like this and add nothing: '14:00'")
     hour = int(m[1])
     if m[3]:
@@ -134,7 +138,7 @@ class Shop:
     def book(self, day: str, time: str, job: str, name: str) -> dict:
         found, at = find_day(day), find_time(time)
         if found is None or at not in self.slots[found]:
-            return {"ok": False, "error": f"{day} {time} is not open"}
+            return self._not_open(day, found, time)
         if not str(name).strip():
             return {"ok": False, "error": "a name is needed"}
         self.slots[found].remove(at)
@@ -147,6 +151,11 @@ class Shop:
             "job": str(job),
         }
         return {"ok": True, "ref": ref, "day": found, "time": at}
+
+    def _not_open(self, day: str, found: str | None, time: str) -> dict:
+        """For "Friday 10 June" it was Wednesday that was looked at, so the answer says Wednesday."""
+        used = day if found is None or found in str(day) else found
+        return {"ok": False, "error": f"{used} {time} is not open"}
 
     def _free(self, booking: dict) -> None:
         """The time that a customer gives up is open again."""
@@ -167,7 +176,7 @@ class Shop:
             return {"ok": False, "error": f"no booking {ref}"}
         found, at = find_day(day), find_time(time)
         if found is None or at not in self.slots[found]:
-            return {"ok": False, "error": f"{day} {time} is not open"}
+            return self._not_open(day, found, time)
         self.slots[found].remove(at)
         self._free(self.bookings[ref])
         self.bookings[ref].update(day=found, time=at)
