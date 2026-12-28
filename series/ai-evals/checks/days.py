@@ -46,11 +46,10 @@ SENT_BACK = {
     find_time: "9|3|9-11|9:00-11:00|9 or 10|after 14:00|2:00 afternoon|9.30|noon|half past 9|22 am|0 pm|25:00|9:75|Friday 5 June 14:00"
     "|2026-06-05T14:00:00-04:00|",
 }
-# What the assistant hears about a day that it cannot have. The help has to speak of other years: from the
-# example alone the model would leave the year out, and book June 2026 for a customer who wants June 2027.
+# What the assistant hears about a day that it cannot have. Every word of the help counts, see shop.py.
 HELP = (
-    "write the day like this and add nothing: 'Friday 5 June'. It is always a day in 2026, and our calendar is"
-    " 3 to 13 June 2026. If the customer wants another year, do not book: say that we cannot book it yet"
+    "the day was not looked up, because of how it is written. Call the tool again with a day like"
+    " 'Friday 5 June'. That is a day in 2026: another year cannot be booked"
 )
 ANSWERS = {
     ("Friday 5 June", "19:00"): "Friday 5 June 19:00 is not open",
