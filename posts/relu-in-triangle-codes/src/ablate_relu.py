@@ -8,10 +8,10 @@ For centres c_1..c_K and distances z_k = |x - c_k|, the two codes are
 and a linear model on the inputs themselves is the yardstick. Each code gets four measurements on test rows:
 
     score           of the linear model that reads it (accuracy, AUC or R^2)
-    bend            the share of the code's variance that no straight-line function of the inputs reproduces: 1 - R^2 of
-                    a least-squares fit of the code on the inputs, fitted on training rows
-    wobble          the mean squared change of the code when the inputs get noise of 0.1 standard deviations
-    spread          the code's variance, summed over its columns: what the wobble has to be compared with
+    nonlinearity    the share of the code's variance that no linear function of the inputs explains: 1 - R^2 of a
+                    least-squares fit of the code on the inputs, fitted on training rows
+    noise_mse       the mean squared error in the code when the inputs get noise of 0.1 standard deviations
+    variance        the code's variance, summed over its columns; over noise_mse, it is the signal-to-noise ratio
     noise_0.1, _0.3 the score when the test inputs get noise of 0.1 and 0.3 standard deviations
 
 The set-up is the one of "Clustering Features Without Clustering" (Kalia, 2026), whose package does the loading, the
@@ -72,7 +72,7 @@ DRAWS = 4
 CODES = {"random": ["with", "without", "inputs"], "k-means": ["with", "without"]}
 FIELDS = [
     "dataset", "metric", "rows", "inputs", "seed", "centres", "relu",
-    "score", "noise_0.1", "noise_0.3", "bend", "wobble", "spread", "zeros", "penalty",
+    "score", "noise_0.1", "noise_0.3", "nonlinearity", "noise_mse", "variance", "zeros", "penalty",
 ]  # fmt: skip
 
 
@@ -98,8 +98,8 @@ def encode(relu, X, centres, scales):
     return np.hstack(blocks)
 
 
-def bend(A, F, B, G):
-    """Share of the test code G's variance that no straight-line function explains."""
+def nonlinearity(A, F, B, G):
+    """1 - R^2 on test rows of a linear regression of the code on the inputs."""
     A1 = np.c_[A, np.ones(len(A))].astype(np.float64)
     B1 = np.c_[B, np.ones(len(B))].astype(np.float64)
     W = np.linalg.lstsq(A1, F.astype(np.float64), rcond=None)[0]
@@ -147,13 +147,13 @@ def setting(name, seed, how):
 
 
 def shape(relu, A, B, centres, noise, scales):
-    """The code itself, whoever reads it: bend, wobble, spread and share of zeros."""
+    """The code itself, whoever reads it: nonlinearity, noise, variance and share of zeros."""
     F, G = encode(relu, A, centres, scales), encode(relu, B, centres, scales)
     shaken = encode(relu, B + 0.1 * noise, centres, scales)
     return {
-        "bend": 0.0 if relu == "inputs" else bend(A, F, B, G),
-        "wobble": float(((shaken - G) ** 2).sum(axis=1).mean()),
-        "spread": float(((G - G.mean(axis=0)) ** 2).sum(axis=1).mean()),
+        "nonlinearity": 0.0 if relu == "inputs" else nonlinearity(A, F, B, G),
+        "noise_mse": float(((shaken - G) ** 2).sum(axis=1).mean()),
+        "variance": float(((G - G.mean(axis=0)) ** 2).sum(axis=1).mean()),
         "zeros": float((F == 0).mean()),
     }
 
@@ -203,7 +203,7 @@ def run(name, seed, how, threads):
             aside.write_text(json.dumps(row))
             os.replace(aside, done)
             print(
-                f"{name:15s} {seed} {how:8s} {relu:8s} {clean:.4f}  bend {row['bend']:.3f}  {time.perf_counter() - t0:.0f}s",
+                f"{name:15s} {seed} {how:8s} {relu:8s} {clean:.4f}  nonlinearity {row['nonlinearity']:.3f}  {time.perf_counter() - t0:.0f}s",
                 flush=True,
             )
 
