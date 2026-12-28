@@ -66,34 +66,39 @@ MONTHS = "january february march april may june july august september october no
 DAY = re.compile(
     r"(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day,? )?(\d{1,2}) ("
     + MONTHS.replace(" ", "|")
-    + r")(?: 2026)?"
+    + r")(?: (\d{4}))?"
 )
 
 
 class Unclear(ValueError):
-    """Not in the format that the tool asks for. The message says which one that is."""
+    """A tool cannot look this up. The message says why, and it goes back to the model."""
 
 
 def find_day(text: str) -> str | None:
-    """The day of the calendar that is meant, or None if we are closed then or it is outside.
+    """The day of the calendar that is meant, or None if we are closed then or it is outside, as 31 June is.
 
     Only the format that open_slots and book ask for is read, "Friday 5 June", and three that leave no
     doubt: "2026-06-05", "today" and "tomorrow". Anything else goes back to the model with an example.
     A shop that makes sense of "6/5", "next Friday" or "5 or 6 June" books a wrong day sooner or later.
-    Another year is sent back as well, and the answer says which year our calendar is for.
+    A day in another year is sent back too. That answer shows no example: the model would follow it by
+    leaving the year out, and the customer who asked for June 2027 would get a day in June 2026.
 
     For "Friday 10 June" the date counts and not the weekday, and a tool that looked at an
     open day names it in its result. Some of the cached conversations went wrong in just that way.
     """
     low = " ".join(str(text).lower().split())
     low = {"today": "3 june", "tomorrow": "4 june"}.get(low, low)
-    if iso := re.fullmatch(r"2026-(0[1-9]|1[0-2])-(\d{2})", low):
-        month, number = int(iso[1]), int(iso[2])
+    if iso := re.fullmatch(r"(\d{4})-(0[1-9]|1[0-2])-(\d{2})", low):
+        year, month, number = iso[1], int(iso[2]), int(iso[3])
     elif day := DAY.fullmatch(low):
-        month, number = MONTHS.split().index(day[2]) + 1, int(day[1])
+        year, month, number = day[3], MONTHS.split().index(day[2]) + 1, int(day[1])
     else:
         raise Unclear(
             "write the day like this and add nothing: 'Friday 5 June'. Our calendar is 3 to 13 June 2026"
+        )
+    if year not in (None, "2026"):
+        raise Unclear(
+            f"we cannot book a day in the year {year}. Our calendar is 3 to 13 June 2026 and no more"
         )
     if month != 6:
         return None

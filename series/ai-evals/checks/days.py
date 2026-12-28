@@ -46,16 +46,26 @@ SENT_BACK = {
     find_time: "9|3|9-11|9:00-11:00|9 or 10|after 14:00|2:00 afternoon|9.30|noon|half past 9|22 am|0 pm|25:00|9:75|Friday 5 June 14:00"
     "|2026-06-05T14:00:00-04:00|",
 }
-# What the assistant hears about a day that it cannot have.
+# What the assistant hears about a day that it cannot have. For another year there is no example to follow:
+# the model would leave the year out and book a day in 2026.
 ANSWERS = {
     ("Friday 5 June", "19:00"): "Friday 5 June 19:00 is not open",
     ("Friday 10 June", "16:00"): "Wednesday 10 June 16:00 is not open",
     ("Monday 8 June", "14:00"): "Monday 8 June 14:00 is not open",
-    (
-        "5 June 2027",
-        "14:00",
-    ): "write the day like this and add nothing: 'Friday 5 June'."
+    ("6/5", "14:00"): "write the day like this and add nothing: 'Friday 5 June'."
     " Our calendar is 3 to 13 June 2026",
+    ("5 June 2027", "14:00"): "we cannot book a day in the year 2027."
+    " Our calendar is 3 to 13 June 2026 and no more",
+    ("2025-06-05", "14:00"): "we cannot book a day in the year 2025."
+    " Our calendar is 3 to 13 June 2026 and no more",
+}
+CLOSED = "closed, or outside the calendar (3 to 13 June)"
+OPEN = {
+    "Friday 5 June": {"day": "Friday 5 June", "open": ["09:00", "14:00", "16:00"]},
+    "Friday 10 June": {"day": "Wednesday 10 June", "open": ["09:00", "11:00", "14:00"]},
+    "Monday 8 June": {"day": "Monday 8 June", "open": [], "note": CLOSED},
+    "6/5": {"ok": False, "error": ANSWERS["6/5", "14:00"]},
+    "5 June 2027": {"ok": False, "error": ANSWERS["5 June 2027", "14:00"]},
 }
 
 
@@ -86,5 +96,8 @@ for (day, time), want in ANSWERS.items():
         got = Shop().call(tool, {"day": day, "time": time, **more})
         if got != {"ok": False, "error": want}:
             wrong.append(f"{tool} on {day} at {time} answers {got}")
+for day, want in OPEN.items():
+    if (got := Shop().call("open_slots", {"day": day})) != want:
+        wrong.append(f"open_slots on {day} answers {got}")
 print("\n".join(wrong) or "the shop reads its own format, and sends the rest back")
 sys.exit(bool(wrong))
