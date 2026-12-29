@@ -9,6 +9,7 @@ import numpy as np
 import torch
 from sklearn import (
     cluster,
+    dummy,
     ensemble,
     linear_model,
     metrics,
@@ -130,9 +131,9 @@ def neural(name, binary, target):
     return predict
 
 
-def measure(fit):
+def measure(train_model, *args):
     start = perf_counter()
-    predict = fit()
+    predict = train_model(*args)
     ms = (perf_counter() - start) * 1000
     result = predict(n)
     predict(-1)
@@ -147,6 +148,10 @@ def measure(fit):
 def classical(model, target):
     model.fit(x[:n], target)
     return lambda i: model.predict(x[i:])
+
+
+def mape_percent(y_true, y_pred):
+    return 100 * metrics.mean_absolute_percentage_error(y_true, y_pred)
 
 
 def ward():
@@ -171,6 +176,7 @@ def density():
     return predict
 
 
+print("Method", "train_ms", "inference_us", "assigned", "group_sizes", "silhouette")
 for method, run in [
     ("k-means", lambda: classical(cluster.KMeans(4, n_init=10, random_state=7), None)),
     (
@@ -199,7 +205,9 @@ torch.optim.Adam(nn.Linear(1, 1).parameters())
 for binary in (False, True):
     target = (y > 0) if binary else y
     models = {
-        "Constant": None,
+        "Dummy": dummy.DummyClassifier(strategy="most_frequent")
+        if binary
+        else dummy.DummyRegressor(strategy="mean"),
         "Linear": linear_model.LogisticRegression()
         if binary
         else linear_model.LinearRegression(),
@@ -221,6 +229,23 @@ for binary in (False, True):
         )(n_estimators=50, random_state=7),
         "SVM": svm.SVC() if binary else svm.SVR(),
     }
+    scores = (
+        (
+            metrics.accuracy_score,
+            metrics.balanced_accuracy_score,
+            metrics.precision_score,
+            metrics.recall_score,
+            metrics.f1_score,
+        )
+        if binary
+        else (
+            metrics.mean_absolute_error,
+            metrics.root_mean_squared_error,
+            mape_percent,
+            metrics.r2_score,
+        )
+    )
+    print("Model", *(score.__name__ for score in scores), "train_ms", "inference_us")
     for name in [
         *models,
         "MLP",
@@ -231,34 +256,8 @@ for binary in (False, True):
         "SSM",
         "Linear attention",
     ]:
-        if name == "Constant":
-            pred = np.full(240, True if binary else target[:n].mean())
-            ms = us = 0
+        if name in models:
+            pred, ms, us = measure(classical, models[name], target[:n])
         else:
-
-            def fit():
-                return (
-                    classical(models[name], target[:n])
-                    if name in models
-                    else neural(name, binary, target[:n])
-                )
-
-            pred, ms, us = measure(fit)
-        scores = (
-            (
-                metrics.accuracy_score,
-                metrics.balanced_accuracy_score,
-                metrics.precision_score,
-                metrics.recall_score,
-                metrics.f1_score,
-            )
-            if binary
-            else (
-                metrics.root_mean_squared_error,
-                metrics.r2_score,
-                metrics.mean_absolute_error,
-            )
-        )
-        if name == "Constant":
-            print("Model", *(score.__name__ for score in scores), "fit_ms", "query_us")
+            pred, ms, us = measure(neural, name, binary, target[:n])
         print(name, *(round(score(target[n:], pred), 4) for score in scores), ms, us)
