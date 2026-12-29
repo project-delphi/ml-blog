@@ -1,6 +1,6 @@
 ---
 title: "Why do distances look alike?"
-description: "Compare a random pair with the nearest and farthest candidates for one query. A short calculation shows where the number of candidates enters."
+description: "Count mismatches in two strings of bits. Use the count to distinguish the spread of random distances from the gap between the nearest and farthest matches."
 author: "Ravi Kalia"
 date: "2026-12-29"
 series-dir: ../../series/curse-of-dimensionality
@@ -25,42 +25,65 @@ format:
 
 *Made with OpenAI Codex, which drafted the text and ran the code.*
 
-Two bit strings differ in two places. If we make the strings longer, how much can one pair's distance differ from another's?
+If we always take the closest match, how much closer is it than the farthest one?
 
-Take $(1,0,1,1)$ and $(0,0,1,0)$. The coordinate differences are $1,0,0,1$. Squaring and adding gives the squared Euclidean distance $D^2=2$. The distance itself is $D=\sqrt2$.
+In {{< series-link 1 >}} we could run out of matches by setting a tolerance on every measurement. Given at least five candidates, we can always sort by distance and take the closest five.
 
-## Mismatch counts
+## One distance per row
 
-We simulate unrelated binary records by tossing independent fair coins for every bit of both strings. This gives a reference for how much variation a search can find even when no records are related.
+Suppose the errors on two measurements are 3 and 4. The box rule uses the larger error, 4. If we draw the two errors as the sides of a right triangle, the straight line from the query to the point has length $\sqrt{3^2+4^2}=5$.
 
-At one position, 01 and 10 disagree, while 00 and 11 agree. Each mismatch adds one to $D^2$. The count in $d$ positions therefore has a binomial distribution.
-
-$$
-D^2\sim\mathrm{Binomial}(d,1/2),\quad
-E[D^2]=d/2,\quad \mathrm{Var}(D^2)=d/4.
-$$
-
-The **coefficient of variation** (CV) divides the standard deviation by the mean. For $D^2$ it is $\sqrt{d/4}/(d/2)=1/\sqrt d$. Quadruple the length and the standard deviation doubles, but the mean quadruples.
-
-For example, at 100 bits the mean count is 50 with standard deviation 5. At 400 bits the corresponding numbers are 200 and 10. A difference of ten mismatches has gone from two standard deviations to one.
-
-Sorting by $D^2$ or by $D$ gives the same order. Their CVs differ. We do the algebra for $D^2$ because the contributions from different positions add.
-
-## Gaussian coordinates
-
-For continuous readings take two independent rows of independent standard normal variables. One difference has mean zero and variance two. Write it as $\sqrt{2}Z$ for a standard normal $Z$.
-
-- $Z^2$ has mean one and variance $E[Z^4]-1=3-1=2$.
-- The sum of $d$ independent standard normal squares has the chi-square distribution with $d$ degrees of freedom.
-- Multiplication by two multiplies the variance by four.
+This straight-line distance is **Euclidean distance**. In $d$ dimensions we add the squared differences on all $d$ measurements before taking the square root.
 
 $$
-\begin{aligned}
-D^2 &\sim 2\chi^2_d,\\
-E[D^2]&=2d,\qquad \mathrm{Var}(D^2)=8d,\\
-\mathrm{CV}(D^2)&=\sqrt{2/d}.
-\end{aligned}
+D^2=\sum_{j=1}^d (X_j-Y_j)^2,\qquad D=\sqrt{D^2}.
 $$
+
+A square root preserves order, so we can sort by either quantity. We use $D^2$ to study the spread because we can see what each column adds.
+
+## Counting mismatches
+
+Consider two strings of bits, $(1,0,1,1)$ and $(0,0,1,0)$. A match adds zero and a mismatch adds one. There are two mismatches, so $D^2=2$ and $D=\sqrt{2}$.
+
+How much would this count vary for unrelated records? Simulate every bit of both strings by an independent fair coin toss. At any position two of the four equally likely outcomes, 01 and 10, disagree.
+
+The mismatch count is the number of successes in $d$ independent trials with probability $1/2$. This is a binomial random variable with mean $d/2$ and variance $d/4$.
+
+| Bits | Mean count | Standard deviation | Standard deviation as a share of the mean |
+|--:|--:|--:|--:|
+| 4 | 2 | 1 | 50% |
+| 100 | 50 | 5 | 10% |
+| 400 | 200 | 10 | 5% |
+
+From 100 to 400 bits, the standard deviation doubles while the mean quadruples. Their ratio halves. This ratio is the **coefficient of variation** (CV).
+
+$$
+\mathrm{CV}(D^2)=\frac{\sqrt{d/4}}{d/2}=\frac{1}{\sqrt d}.
+$$
+
+This is the sense in which distances **concentrate**. The fraction of mismatches settles near a half as the strings get longer. The counts themselves can still differ by dozens.
+
+## Continuous measurements
+
+Replace the bits with independent standard normal readings, each with mean zero and variance one. These simulate continuous measurements unrelated to one another. A difference of two readings has variance two, so its square contributes two on average.
+
+::: {.callout-note collapse="true" title="The Gaussian variance calculation"}
+Write one difference as $\sqrt{2}Z$ with $Z$ standard normal. Its square is $2Z^2$. Write $E$ for the average over repeated draws. For a standard normal, $E[Z^2]=1$ and $E[Z^4]=3$, so
+
+$$
+\mathrm{Var}(2Z^2)=4(3-1^2)=8.
+$$
+
+Independent contributions add their variances. The sum of $d$ independent standard normal squares is called a chi-square variable with $d$ degrees of freedom. Hence $D^2$ has distribution $2\chi^2_d$.
+:::
+
+The mean of $D^2$ is $2d$ and its variance is $8d$. We get the familiar $1/\sqrt d$ pattern with a different multiplier.
+
+$$
+\mathrm{CV}(D^2)=\frac{\sqrt{8d}}{2d}=\sqrt{2/d}.
+$$
+
+For 4,096 independent pairs the code prints the measured CV first and the formula second.
 
 ```{python}
 import numpy as np
@@ -76,27 +99,19 @@ for d in (4, 64, 256):
     print(d, np.round(spread(d), 3))
 ```
 
-Both examples average independent squared differences. The law of large numbers makes $D^2/d$ approach their mean, a half or two respectively. Dividing by that mean gives $D^2/E[D^2]\to1$. Taking square roots gives $D/\sqrt{E[D^2]}\to1$ too.
+At 64 dimensions both round to 0.177. That describes a random pair. A search gives us many chances to find an unusually close pair.
 
-## One query
+## The nearest and farthest candidates
 
-A search keeps the two extremes. Do they concentrate as well? Fix a finite number $n$ of candidates from the same model, independent of the query.
-
-Let $p_d$ be the probability that one normalised distance differs from one by more than a fixed $\epsilon>0$. A union bound gives
+For one query, suppose the nearest distance is 8 and the farthest is 10. The nearest is 20% closer, measured relative to the farthest. We call this the **relative gap**.
 
 $$
-P(\text{any of the }n\text{ distances misses the band})\leq n p_d.
+\text{gap}=\frac{D_{\max}-D_{\min}}{D_{\max}}.
 $$
 
-The right side tends to zero. With probability tending to one, both extremes lie inside the band. For $\epsilon<1$, their nearest-to-farthest ratio then lies between $(1-\epsilon)/(1+\epsilon)$ and one.
+The histogram uses a fresh sample of 4,096 independent pairs. The line underneath spans the distances from one query to a separate set of candidates. Both show $D$. The CV uses $D^2$.
 
-For a numerical bound, work on the squared scale. Chebyshev's inequality bounds the chance of a deviation of at least a fraction $\delta$ of the mean by $\mathrm{CV}^2(D^2)/\delta^2$. For Gaussian rows the bound for any miss is therefore $2n/(d\delta^2)$. It can exceed one at ordinary sample sizes, in which case it tells us nothing useful there.
-
-## Constraints
-
-All candidates share the query. Their distances can be dependent, and the bound needs no independence between them. If $n$ grows with $d$, the product $np_d$ needs its own check.
-
-Compare raw and normalised Gaussian distances. Only the units change. Then increase the candidate count. The histogram uses separate simulated pairs, so only the query range can widen.
+With **Gaussian** and 64 dimensions, change **Candidates** from 8 to 2,048. Which changes, the gap or the CV?
 
 ```{=html}
 <div id="dimension"></div>
@@ -105,13 +120,25 @@ Compare raw and normalised Gaussian distances. Only the units change. Then incre
 <script src="widgets.js"></script>
 ```
 
-**Exercise.** Choose four bits and 2,048 candidates. Why does the relative gap reach 100%?
+::: {.callout-note collapse="true" title="Check the gap and the CV"}
+The gap widens from 23.1% to 40.7%. We keep the original eight candidates, so extra candidates can only extend the range or leave it unchanged. The independent pairs stay fixed at a CV of 0.174.
 
-**Answer.** A duplicate has distance zero. The farthest distance is positive. Dividing the difference by the farthest distance keeps the calculation defined. We set the gap to zero if all candidates coincide.
+**Normalised** divides distances by $\sqrt{E[D^2]}$, which is $\sqrt{128}$ here. Switching to **Raw** changes the units and leaves the gap unchanged.
 
-## Handwriting
+With **Bits**, four dimensions and 2,048 candidates, an exact match gives a gap of 100%. If every distance is zero we define the gap as zero.
+:::
 
-Alpaydin and Kaynak's Digits records ink counts in 64 blocks for recognising a handwritten numeral. A poor match misreads the digit. Scikit-learn supplies the UCI test file. Splitting by image lets us check retrieval, though writers may overlap.
+::: {.callout-note collapse="true" title="When does concentration apply to the extremes?"}
+For both models the law of large numbers says that $D^2/d$ approaches the mean contribution per coordinate. Consequently $D/\sqrt{E[D^2]}$ approaches one in probability.
+
+Let $p_d$ be the chance that one normalised distance is outside $[1-\epsilon,1+\epsilon]$ for fixed $0<\epsilon<1$. Adding the chances for $n$ candidates gives an upper bound of $np_d$ on the chance that any miss the interval. This union bound holds even though the distances share a query.
+
+For fixed $n$ the bound tends to zero. When all distances lie inside, the nearest divided by the farthest is at least $(1-\epsilon)/(1+\epsilon)$. We can make this as close to one as we like. If $n$ grows too, we must check the bound again.
+:::
+
+## The handwriting comparison
+
+Alpaydin and Kaynak's Digits records ink in 64 blocks for numeral recognition. We can check whether the independent Gaussian model describes the images before trusting its prediction for a search.
 
 ```{python}
 #| include: false
@@ -122,9 +149,11 @@ raw = Path("widget-data/data.js").read_text()
 lab = json.loads(raw.split("=", 1)[1].strip()[:-1])["lab"]
 ```
 
-For validation image `{python} lab["digits"]["query"]`, dividing counts by four gives distances from `{python} round(lab["digits"]["lo"], 2)` to `{python} round(lab["digits"]["hi"], 2)`. The measured CV of $D^2$ over distinct training pairs is `{python} round(lab["digits"]["cv"], 3)`. Independent Gaussian coordinates would give 0.177. How many directions carry appreciable variation in the images? {{< series-link 3 >}} counts them.
+For validation image `{python} lab["digits"]["query"]` in scikit-learn's UCI subset, distances range from `{python} round(lab["digits"]["lo"], 2)` to `{python} round(lab["digits"]["hi"], 2)`. We divide the counts by four, so one unit represents four ink pixels. The relative gap is about 79%.
 
-Means. Grow. Relative. Spread. Shrinks. Extremes. Depend. On. Sample. Size.
+Over distinct training pairs the CV of $D^2$ is `{python} round(lab["digits"]["cv"], 3)`. The model gave 0.177. How much of the variation comes from blocks that change together? {{< series-link 3 >}} measures this. To check the votes directly, go to {{< series-link 6 >}}.
+
+Relative. Spread. Shrinks. More. Candidates. Can. Widen. Gaps.
 
 ## References
 

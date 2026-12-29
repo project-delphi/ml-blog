@@ -1,6 +1,6 @@
 ---
-title: "Is it worth moving the centres?"
-description: "Start from the same centres twice. Measure what Lloyd updates buy a linear classifier trained on triangle codes."
+title: "Do better cluster centres improve predictions?"
+description: "Move two centres on a number line, then try the calculation on handwriting. Compare the fit to training points with the accuracy on new images."
 author: "Ravi Kalia"
 date: "2026-12-29"
 series-dir: ../../series/curse-of-dimensionality
@@ -19,37 +19,44 @@ format:
     css: ../../series/curse-of-dimensionality/lab.css
 ---
 
-![Is it worth moving the centres?](./cover.png){fig-alt="Eight paired starts on Digits. All eight fitted sets of centres lower training distortion. The highlighted seed loses validation accuracy."}
+![Do better cluster centres improve predictions?](./cover.png){fig-alt="Eight paired starts on Digits. All eight fitted sets of centres lower training distortion. The highlighted seed loses validation accuracy."}
 
 {{< series-nav top >}}
 
 *Made with OpenAI Codex, which drafted the text and ran the code.*
 
-If moving cluster centres makes them closer to the training rows, does a classifier built from those centres get more answers right?
+If we describe a thousand images by their distances to eight reference points, where should we put those points?
 
-Take four synthetic readings $0,2,8,10$ on a line. We want to represent four observations by two typical values. Start the centres at 0 and 8.
+In {{< series-link 7 >}} we compared examples in pairs. With just eight reference points, or **centres**, we could describe a new image by eight distances. That would give a classifier a short description even if the original image had hundreds of measurements.
 
-## One Lloyd update
+We have two ways to judge the centres. How well do they represent the training points? And how often does a classifier using them read a new digit correctly?
 
-1. Assign every reading to its nearest centre. The groups are $\{0,2\}$ and $\{8,10\}$.
-2. Measure **distortion**, the mean squared distance to the nearest centre. We get $(0+4+0+4)/4=2$.
-3. Move each centre to the mean of its assigned readings, 1 and 9. Assignments stay fixed. Distortion falls to $(1+1+1+1)/4=1$.
+## Two centres on a line
 
-The mean minimises the sum of squared deviations within a group. Reassigning to the nearest centre cannot increase that sum either. Fitted k-means repeats these two steps. Neither step sees a class label.
+Take four synthetic readings $0,2,8,10$ on a line. We want two typical values to represent them. Start the centres at 0 and 8.
 
-## Starting positions
+Assign every reading to its nearest centre. The groups are $\{0,2\}$ and $\{8,10\}$. To measure the error we square the distance from each point to its assigned centre and take the average. This average is called **distortion**.
 
-- **Uniform.** Sample distinct training row indices without replacement.
-- **Vanilla k-means++.** Arthur and Vassilvitskii start with a uniform draw. For each further centre, sample a row with probability proportional to its squared distance from the closest centre already chosen.
-- **Greedy k-means++.** Scikit-learn tries several candidates at each subsequent draw. It keeps the one giving the lowest distortion. With `n_local_trials=None` it tries $2+\lfloor\log k\rfloor$ candidates for $k$ centres.
+| Centres | Squared errors for $0,2,8,10$ | Distortion |
+|:--|:--|--:|
+| Starting positions 0 and 8 | $0,4,0,4$ | $8/4=2$ |
+| Group means 1 and 9 | $1,1,1,1$ | $4/4=1$ |
 
-Both versions of k-means++ initialise the centres. We can use those positions immediately or run Lloyd updates from them.
+Moving the centres made the fit worse for 0 and 8. The improvements for 2 and 10 more than compensated.
 
-## Triangle features
+This is one **Lloyd update** in $k$-means clustering. Assign points to their nearest centres, then move the centres to their group means. Repeat until the groups settle or a stopping rule applies.
 
-Kalia's [classification-by-clustering implementation](https://github.com/project-delphi/classification-by-clustering) includes random training points as landmarks. We isolate one set of centres and use the [triangle code](../kmeans-triangle-codes/index.qmd) without further scaling. This is a paired comparison, with a different design from the project's stacked codes.
+Neither step can increase distortion. Assignment picks the shortest distance available, and the mean minimises the sum of squared errors within a group. Neither step uses class labels.
 
-For one row compute its Euclidean distances $D_j$ to all centres. Subtract each distance from their mean and keep the positive part. A centre closer than average supplies a positive feature.
+## Two numbers for the classifier
+
+We still need to turn the centres into inputs for prediction. Consider the reading 2. Its nearest centre stays in the first group. How can we record the change in how close it is?
+
+1. Measure the ordinary distances to both centres. Initially they are 2 and 6.
+2. Average the distances for this reading. The mean is 4.
+3. Subtract each distance from 4 and replace negative answers by zero. We get $(2,0)$.
+
+This is a [triangle code](../kmeans-triangle-codes/index.qmd). A positive entry measures how much closer a centre is than the average centre for this row. With eight centres we get eight entries, several of which can be positive.
 
 ```{python}
 import numpy as np
@@ -65,14 +72,18 @@ for c in ([[0], [8]], [[1], [9]]):
     print(triangle(x, np.array(c)))
 ```
 
-Reading 2 has distances 2 and 6 at the start, giving features $(2,0)$. After fitting, its distances are 1 and 7, giving $(3,0)$. A linear classifier can use this change in magnitude even though its nearest centre has the same index.
+The second row of the output is the reading 2. After moving the centres to 1 and 9, its distances become 1 and 7. Their average is still 4, but the code is now $(3,0)$.
 
-## Paired fits
+A linear classifier learns a weight for every entry in a class score. A change from 2 to 3 can change that score even when the nearest centre stays in the first group.
 
-We use two small scikit-learn datasets with known targets. A poorer code can turn a correct identification into a wrong one.
+## A paired comparison
 
-- **Digits.** Alpaydin and Kaynak's optical recognition data give 64 block counts per handwritten numeral. We split the UCI test file by image, allowing repeated writers.
-- **Wine.** Aeberhard and Forina's UCI data give 13 chemical measurements per wine for identifying three cultivars from one region.
+We use two scikit-learn datasets where we can check the predicted labels.
+
+- **Digits** contains Alpaydin and Kaynak's 64 ink counts per handwritten numeral. We split by image, so writers can recur.
+- **Wine** contains Aeberhard and Forina's 13 chemical measurements per wine. A wrong prediction assigns the wrong grape variety.
+
+We reserve a fifth, split the remaining rows into training and validation groups by class, and standardise the original measurements using training rows. The **Noise** setting adds independent standard normal columns unrelated to the labels.
 
 ```{python}
 #| include: false
@@ -83,11 +94,23 @@ raw = Path("widget-data/data.js").read_text()
 lab = json.loads(raw.split("=", 1)[1].strip()[:-1])["lab"]
 ```
 
-Hold the stratified training and validation rows fixed, leaving a fifth unused. Standardise on training rows. Optionally append 128 independent standard normal columns to simulate irrelevant readings.
+A random seed fixes a set of starting centres. We keep one copy at its starting positions and apply Lloyd updates to a second copy.
 
-For each of eight seeds compare the original array of centres with the result of passing a copy as `init` to scikit-learn `{python} lab["version"]`. Use `algorithm="lloyd"`, `n_init=1`, `tol=0.0001` and at most 300 iterations.
+For each copy we form triangle codes, fit a linear classifier called logistic regression on the training labels and measure accuracy on the same validation rows.
 
-Refit L2-penalised logistic regression on each training code with `alpha=1` and the Newton-CG solver. Accuracy is the fraction of correct validation labels. The lines vary the initialisation only.
+::: {.callout-note collapse="true" title="Starting positions and fit settings"}
+**Uniform** draws distinct training rows at random. **Greedy ++** spreads out the starting points. In [k-means++](https://theory.stanford.edu/~sergei/papers/kMeansPP-soda.pdf) a row twice as far from its nearest current centre is four times as likely to be chosen next. The first draw is uniform.
+
+Scikit-learn `{python} lab["version"]` tries $2+\lfloor\log k\rfloor$ candidates per subsequent draw and keeps the one giving the lowest distortion. We run Lloyd updates with `n_init=1`, `tol=0.0001` and a limit of 300 iterations.
+
+We use one unscaled code per row, a simpler design than Kalia's [stacked codes](https://github.com/project-delphi/classification-by-clustering). Logistic regression uses an L2 penalty of strength one and the Newton-CG solver.
+:::
+
+## Reading the paired lines
+
+Each line connects a starting set of centres to its fitted version. A downward line means **less training error** on the left plot and **fewer correct predictions** on the right.
+
+Choose **Digits**, eight centres, zero noise and **Uniform**. Does the heavy line for seed zero agree with the average change in accuracy over all eight starts?
 
 ```{=html}
 <div id="dimension"></div>
@@ -96,8 +119,6 @@ Refit L2-penalised logistic regression on each training code with `alpha=1` and 
 <script src="widgets.js"></script>
 ```
 
-**Exercise.** Take eight uniform centres on clean Digits. Does seed zero follow the average change in accuracy?
-
 ```{python}
 #| include: false
 runs = lab["grid"]["Digits/8/0/Uniform"]
@@ -105,13 +126,17 @@ start, end = runs[0]
 gain = 100 * np.mean([b["accuracy"] - a["accuracy"] for a, b in runs])
 ```
 
-**Answer.** Distortion falls from `{python} round(start["distortion"], 2)` to `{python} round(end["distortion"], 2)`. Accuracy slips from `{python} f"{start['accuracy']:.1%}"` to `{python} f"{end['accuracy']:.1%}"`, despite a mean gain of `{python} f"{gain:.2f}"` percentage points.
+::: {.callout-note collapse="true" title="Check seed zero against the eight starts"}
+Distortion falls from `{python} round(start["distortion"], 2)` to `{python} round(end["distortion"], 2)`. Accuracy falls from `{python} f"{start['accuracy']:.1%}"` to `{python} f"{end['accuracy']:.1%}"`. That is two fewer correct images out of 360.
 
-Switch to Wine, 32 centres and 128 noise columns. Leave the start uniform and compare seeds zero and one. The distortion lines slope down in both cases. The first accuracy line slopes down and the second slopes up. The split has not changed.
+The other seven starts improve accuracy. The average gain over all eight is `{python} f"{gain:.2f}"` percentage points. The eight lines tell us about starting positions on one split.
+:::
+
+Now add 128 noise columns. All eight starts improve accuracy after fitting. The mean gain rises from 3.92 to 31.42 points.
 
 ## Constraints
 
-A frequent class can dominate distortion. Moving a centre towards its typical members can erase a distinction useful to a rarer class. The paired results establish possible disagreement, without identifying its cause. {{< series-link 9 >}} compares representations on several splits.
+The split is fixed. To check whether a change helps on different sets of images, we need to repeat the comparison with different training and validation rows. {{< series-link 9 >}} does this for six ways of choosing or transforming the measurements.
 
 Centres. Move. Distortion. Falls. Labels. Decide. Whether. Prediction. Improves.
 
@@ -119,7 +144,7 @@ Centres. Move. Distortion. Falls. Labels. Decide. Whether. Prediction. Improves.
 
 - Alpaydin and Kaynak (1998). [Optical Recognition of Handwritten Digits](https://doi.org/10.24432/C50P49). UCI, CC BY 4.0. [Scikit-learn subset](https://scikit-learn.org/stable/modules/generated/sklearn.datasets.load_digits.html).
 - Aeberhard and Forina (1992). [Wine](https://doi.org/10.24432/C5PC7J). UCI, CC BY 4.0.
-- Arthur and Vassilvitskii (2007). [k-means++](https://theory.stanford.edu/`sergei/papers/kMeansPP-soda.pdf), §2.
+- Arthur and Vassilvitskii (2007). [k-means++](https://theory.stanford.edu/~sergei/papers/kMeansPP-soda.pdf), §2.
 - Scikit-learn. [Seeding trials](https://scikit-learn.org/stable/modules/generated/sklearn.cluster.kmeans_plusplus.html) and [KMeans](https://scikit-learn.org/stable/modules/generated/sklearn.cluster.KMeans.html).
 - Kalia. [Triangle Codes](../kmeans-triangle-codes/index.qmd) and [the random landmark encoder](https://github.com/project-delphi/classification-by-clustering/blob/main/src/cbc/encoders.py).
 

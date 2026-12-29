@@ -1,6 +1,6 @@
 ---
 title: "How much space does a neighbour need?"
-description: "A square containing one point in a hundred becomes a box almost as wide as the data. Count the points a projection gets wrong."
+description: "Ask for five matches among 500 rows. Count how many survive when a match has to pass two tests, then a hundred."
 author: "Ravi Kalia"
 date: "2026-12-29"
 series-dir: ../../series/curse-of-dimensionality
@@ -25,41 +25,71 @@ format:
 
 *Made with OpenAI Codex, which drafted the text and ran the code.*
 
-How wide a square do we need around $(0.5,0.5)$ to catch one point in a hundred, on average?
+If we need five neighbours to read a handwritten digit, how similar can we require them to be?
 
-Take two independent readings, both uniform between zero and one. We simulate these readings to stand for two features with known ranges and no preferred values. We want to average nearby observations without including points that differ appreciably on either feature.
+Suppose we hide the answer on one digit and ask the five most similar labelled images to vote. We call the image with the hidden answer the **query**.
 
-## Two coordinates
+We could compare the amount of ink in one corner. Two quite different digits might agree there, so we also check the middle.
 
-Draw a square of side 0.1 around the query, with its sides parallel to the axes.
+Every extra check can rule out a poor match. It can also leave us with fewer than five examples.
 
-1. The first reading must lie between 0.45 and 0.55. The interval covers a tenth of its range.
-2. The second reading must pass the same test. Independence lets us multiply the chances.
-3. The chance of passing both tests is $0.1 \times 0.1=0.01$.
+## A match on two measurements
 
-With a third independent reading the chance falls to one in a thousand. Keeping a fixed tolerance on every measurement can leave us with too few observations to average.
+To count how fast we lose matches, we simulate a simpler problem. We give each of 500 rows two measurements, drawn independently and uniformly between zero and one. These stand in for two readings with known ranges and no preferred values.
 
-## A box in more dimensions
+One row is one point in a square. Each column records one feature and gives the point one coordinate. With two columns we have two dimensions, horizontal and vertical.
 
-Let $q$ have $d$ coordinates, all equal to a half. A row $X$ lies in the box of side $s$ if its largest absolute difference from $q$ is at most $s/2$.
+Put the query at the centre, $(0.50,0.50)$.
+
+Allow an error of at most $0.05$ on **each** measurement. The acceptable interval runs from $0.45$ to $0.55$, a width of $0.10$. The two intervals together make the small square on the cover.
+
+- The row $(0.47,0.54)$ passes both checks.
+- The row $(0.47,0.58)$ passes the first and fails the second.
+
+A tenth of the rows pass the first check on average. Because the measurements are independent, a tenth of those also pass the second.
+
+We expect $500 \times 0.1 \times 0.1 = 5$ matches.
+
+## A fixed tolerance
+
+A third measurement adds a third check. The five expected matches become half a match on average. In any one sample the count has to be a whole number, often zero.
+
+| Measurements | Chance a row passes | Rows needed for five matches on average |
+|--:|--:|--:|
+| 1 | $0.1$ | 50 |
+| 2 | $0.01$ | 500 |
+| 3 | $0.001$ | 5,000 |
+| 6 | $0.000001$ | 5,000,000 |
+
+This tenfold increase per extra measurement is an example of the **curse of dimensionality**. The number of rows we need grows exponentially if we keep this definition of close.
+
+For $d$ dimensions, let $s$ be the fraction of the range we accept on each axis. We multiply $d$ copies of $s$ to get the chance of a match.
 
 $$
-\|X-q\|_\infty=\max_j |X_j-q_j|\leq s/2.
+P(\text{match})=s^d,\qquad \text{expected count among }n\text{ rows}=ns^d.
 $$
 
-This maximum defines the $L^\infty$ distance. For $0\leq s\leq1$ the box fits inside the unit cube. No face cuts off part of an interval.
+::: {.callout-note collapse="true" title="The distance behind the box"}
+A row passes if even its largest error is small enough. For row $X$ and query $q$, the largest absolute coordinate difference is called the maximum or $L^\infty$ distance.
 
-Draw $n$ independent rows with independent uniform coordinates. Write $H$ for the number in the box.
+$$
+\|X-q\|_\infty = \max_{1\le j\le d}|X_j-q_j| \le s/2.
+$$
 
-- **One row.** All $d$ tests must pass, with probability $p=s^d$.
-- **Mean count.** Add the expectations of the $n$ hit indicators to get $E[H]=ns^d$.
-- **At least one.** All $n$ rows miss with probability $(1-p)^n$. The complementary probability is $1-(1-s^d)^n$.
+The factor of two comes from allowing half the width on either side of the query.
+:::
 
-An expected count of one leaves room for no hits. With 100 rows and $p=0.01$, the chance of an empty box is $0.99^{100}$, about 37%.
+## A fixed number of rows
 
-## A fixed fraction
+Suppose we only have 500 rows. To get five matches on average we need to admit a fraction $f=5/500=0.01$. How wide must the box be?
 
-Hastie, Tibshirani and Friedman ask how far a neighbourhood must extend to cover a given fraction of the population. Set $E[H]/n=f$ and solve for the side, $s=f^{1/d}$.
+Hastie, Tibshirani and Friedman turn the calculation around. Solve $s^d=f$ by taking the $d$th root.
+
+$$
+s=f^{1/d}.
+$$
+
+In two dimensions we recover $\sqrt{0.01}=0.1$. The code also calculates the chance of finding at least one match. A row misses with probability $1-f$, so all $n$ independent rows miss with probability $(1-f)^n$.
 
 ```{python}
 from math import expm1, log1p
@@ -73,11 +103,15 @@ for d in (2, 10, 100):
     print(f"{d:3d}   side {s:.4f}   mean {count:g}   P(hit) {chance:.4f}")
 ```
 
-The sides are 0.1000, 0.6310 and 0.9550. We allow a difference of nearly half the range in any one of 100 coordinates. The functions `log1p` and `expm1` preserve small differences from one when the probability is tiny.
+The code uses `log1p` and `expm1` to calculate $1-(1-f)^n$ accurately even for tiny $f$. The chance of at least one hit stays at about 99.3%.
 
-## Projection
+The width grows to $0.6310$ in ten dimensions and $0.9550$ in a hundred. The last interval extends from about 0.023 to 0.977. Even 0.97 now counts as close to 0.50.
 
-The picture shows only the first two coordinates. Keep 500 rows and 1%, then change the dimension from 2 to 100. The square expands, but the extra coordinates can reject a point inside it.
+## The view in two dimensions
+
+The plot shows just two of the measurements. Showing just those coordinates is a **projection**. A point inside the outline has passed the two visible checks.
+
+Keep **Rows** at 500 and **Expected share** at 1%. Set **Dimensions** to 2, then 100. How many points inside the larger square fail a check we cannot see?
 
 ```{=html}
 <div id="dimension"></div>
@@ -86,18 +120,19 @@ The picture shows only the first two coordinates. Keep 500 rows and 1%, then cha
 <script src="widgets.js"></script>
 ```
 
-**Exercise.** How many apparent hits fail a hidden test at 100 dimensions?
+::: {.callout-note collapse="true" title="Check the counts"}
+In two dimensions all three points inside pass. In a hundred dimensions 461 appear inside, but only six pass every check. The other $461-6=455$ fail on at least one of the 98 hidden coordinates.
 
-**Answer.** Of 461 projected hits, six pass all 100 tests. The projection admits 455 extra points. Five is the expected count over repeated samples.
+Five is an average over repeated samples. Even an expected count of one can leave the box empty. At 100 rows and 1% the probability of no matches is $0.99^{100}\approx 37\%$.
+:::
 
-## Constraints
+## From a box to a search
 
-- Near a face of the cube the interval can be shorter. A Euclidean ball also has a different volume, since its radius bounds the sum of squared differences after taking a square root.
-- Correlated readings need a joint probability. These uniform boxes give no universal rule for how many examples a classifier needs.
+Real ink counts can move together. The multiplication rule also assumes the box fits inside the data range. We cannot use the table to decide how many images we need.
 
-## A handwritten query
+We can still ask for the five closest images, however far away they are.
 
-Alpaydin and Kaynak collected handwritten numerals for optical recognition. Scikit-learn's Digits contains the 1,797 images from UCI's test file. A row counts ink in 64 blocks. The target is the digit, so a bad match can substitute one numeral for another.
+Alpaydin and Kaynak collected handwritten numerals for optical recognition. Scikit-learn's Digits gives us 1,797 labelled images from the UCI test file, each with 64 counts of ink.
 
 ```{python}
 #| include: false
@@ -108,11 +143,11 @@ raw = Path("widget-data/data.js").read_text()
 lab = json.loads(raw.split("=", 1)[1].strip()[:-1])["lab"]
 ```
 
-We split images by class into training, validation and reserved test rows. Writers can recur. Divide the counts by four to keep the units comparable with the noise in {{< series-link 6 >}}.
+We keep 1,077 images as candidates, 360 as practice queries for validation and 360 for a final test. The split preserves the proportions of the digits. A writer can occur in more than one group.
 
-Validation row `{python} lab["query"]` is a one. Its nearest training image is row `{python} lab["nearest"]`. How far apart are its nearest and farthest **Euclidean** distances? {{< series-link 2 >}} compares them.
+Validation image `{python} lab["query"]` is a one. Its closest candidate is image `{python} lab["nearest"]` when we add up the squared differences in ink counts. {{< series-link 2 >}} asks how much closer it is than the farthest image.
 
-Boxes. Widen. Projections. Admit. Points. Hidden. Coordinates. Reject.
+More. Checks. Fewer. Matches. Fixed. Samples. Require. Wider. Boxes.
 
 ## References
 
