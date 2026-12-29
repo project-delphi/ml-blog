@@ -1,0 +1,133 @@
+---
+title: "Why do distances look alike?"
+description: "Compare a random pair with the nearest and farthest candidates for one query. A short calculation shows where the number of candidates enters."
+author: "Ravi Kalia"
+date: "2026-12-29"
+series-dir: ../../series/curse-of-dimensionality
+categories: [Statistics, Mathematics]
+image: "./cover.png"
+jupyter: dimension-blog
+resources:
+  - requirements.txt
+  - widgets.js
+  - widget-data/data.js
+format:
+  html:
+    toc: true
+    number-sections: true
+    code-fold: false
+    css: ../../series/curse-of-dimensionality/lab.css
+---
+
+![Why do distances look alike?](./cover.png){fig-alt="Gaussian pair distances divided by the square root of their mean square, with the extremes for one query marked by dashed lines."}
+
+{{< series-nav top >}}
+
+*Made with OpenAI Codex, which drafted the text and ran the code.*
+
+Two bit strings differ in two places. If we make the strings longer, how much can one pair's distance differ from another's?
+
+Take $(1,0,1,1)$ and $(0,0,1,0)$. The coordinate differences are $1,0,0,1$. Squaring and adding gives the squared Euclidean distance $D^2=2$. The distance itself is $D=\sqrt2$.
+
+## Mismatch counts
+
+We simulate unrelated binary records by tossing independent fair coins for every bit of both strings. This gives a reference for how much variation a search can find even when no records are related.
+
+At one position, 01 and 10 disagree, while 00 and 11 agree. Each mismatch adds one to $D^2$. The count in $d$ positions therefore has a binomial distribution.
+
+$$
+D^2\sim\mathrm{Binomial}(d,1/2),\quad
+E[D^2]=d/2,\quad \mathrm{Var}(D^2)=d/4.
+$$
+
+The **coefficient of variation** (CV) divides the standard deviation by the mean. For $D^2$ it is $\sqrt{d/4}/(d/2)=1/\sqrt d$. Quadruple the length and the standard deviation doubles, but the mean quadruples.
+
+For example, at 100 bits the mean count is 50 with standard deviation 5. At 400 bits the corresponding numbers are 200 and 10. A difference of ten mismatches has gone from two standard deviations to one.
+
+Sorting by $D^2$ or by $D$ gives the same order. Their CVs differ. We do the algebra for $D^2$ because the contributions from different positions add.
+
+## Gaussian coordinates
+
+For continuous readings take two independent rows of independent standard normal variables. One difference has mean zero and variance two. Write it as $\sqrt{2}Z$ for a standard normal $Z$.
+
+- $Z^2$ has mean one and variance $E[Z^4]-1=3-1=2$.
+- The sum of $d$ independent standard normal squares has the chi-square distribution with $d$ degrees of freedom.
+- Multiplication by two multiplies the variance by four.
+
+$$
+\begin{aligned}
+D^2 &\sim 2\chi^2_d,\\
+E[D^2]&=2d,\qquad \mathrm{Var}(D^2)=8d,\\
+\mathrm{CV}(D^2)&=\sqrt{2/d}.
+\end{aligned}
+$$
+
+```{python}
+import numpy as np
+
+def spread(d: int, n: int = 4096) -> tuple[float, float]:
+    """Compare independent Gaussian pairs with their population CV."""
+    rng = np.random.default_rng(37)
+    x, y = rng.normal(size=(2, n, d))
+    squared = ((x - y) ** 2).sum(axis=1)
+    return squared.std() / squared.mean(), np.sqrt(2 / d)
+
+for d in (4, 64, 256):
+    print(d, np.round(spread(d), 3))
+```
+
+Both examples average independent squared differences. The law of large numbers makes $D^2/d$ approach their mean, a half or two respectively. Dividing by that mean gives $D^2/E[D^2]\to1$. Taking square roots gives $D/\sqrt{E[D^2]}\to1$ too.
+
+## One query
+
+A search keeps the two extremes. Do they concentrate as well? Fix a finite number $n$ of candidates from the same model, independent of the query.
+
+Let $p_d$ be the probability that one normalised distance differs from one by more than a fixed $\epsilon>0$. A union bound gives
+
+$$
+P(\text{any of the }n\text{ distances misses the band})\leq n p_d.
+$$
+
+The right side tends to zero. With probability tending to one, both extremes lie inside the band. For $\epsilon<1$, their nearest-to-farthest ratio then lies between $(1-\epsilon)/(1+\epsilon)$ and one.
+
+For a numerical bound, work on the squared scale. Chebyshev's inequality bounds the chance of a deviation of at least a fraction $\delta$ of the mean by $\mathrm{CV}^2(D^2)/\delta^2$. For Gaussian rows the bound for any miss is therefore $2n/(d\delta^2)$. It can exceed one at ordinary sample sizes, in which case it tells us nothing useful there.
+
+## Constraints
+
+All candidates share the query. Their distances can be dependent, and the bound needs no independence between them. If $n$ grows with $d$, the product $np_d$ needs its own check.
+
+Compare raw and normalised Gaussian distances. Only the units change. Then increase the candidate count. The histogram uses separate simulated pairs, so only the query range can widen.
+
+```{=html}
+<div id="dimension"></div>
+<script src="widget-data/data.js"></script>
+<script src="../../series/curse-of-dimensionality/draw.js"></script>
+<script src="widgets.js"></script>
+```
+
+**Exercise.** Choose four bits and 2,048 candidates. Why does the relative gap reach 100%?
+
+**Answer.** A duplicate has distance zero. The farthest distance is positive. Dividing the difference by the farthest distance keeps the calculation defined. We set the gap to zero if all candidates coincide.
+
+## Handwriting
+
+Alpaydin and Kaynak's Digits records ink counts in 64 blocks for recognising a handwritten numeral. A poor match misreads the digit. Scikit-learn supplies the UCI test file. Splitting by image lets us check retrieval, though writers may overlap.
+
+```{python}
+#| include: false
+import json
+from pathlib import Path
+
+raw = Path("widget-data/data.js").read_text()
+lab = json.loads(raw.split("=", 1)[1].strip()[:-1])["lab"]
+```
+
+For validation image `{python} lab["digits"]["query"]`, dividing counts by four gives distances from `{python} round(lab["digits"]["lo"], 2)` to `{python} round(lab["digits"]["hi"], 2)`. The measured CV of $D^2$ over distinct training pairs is `{python} round(lab["digits"]["cv"], 3)`. Independent Gaussian coordinates would give 0.177. How many directions carry appreciable variation in the images? {{< series-link 3 >}} counts them.
+
+Means. Grow. Relative. Spread. Shrinks. Extremes. Depend. On. Sample. Size.
+
+## References
+
+- Alpaydin and Kaynak (1998). [Optical Recognition of Handwritten Digits](https://doi.org/10.24432/C50P49). UCI, CC BY 4.0. [Scikit-learn subset](https://scikit-learn.org/stable/modules/generated/sklearn.datasets.load_digits.html).
+
+{{< series-nav bottom >}}

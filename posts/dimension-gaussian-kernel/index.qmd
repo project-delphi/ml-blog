@@ -1,0 +1,124 @@
+---
+title: "What happens to a Gaussian kernel?"
+description: "Read a similarity matrix by class and adjust its bandwidth. Check whether a support vector machine recovers the lost accuracy."
+author: "Ravi Kalia"
+date: "2026-12-29"
+series-dir: ../../series/curse-of-dimensionality
+categories: [Machine Learning, Linear Algebra]
+image: "./cover.png"
+jupyter: dimension-blog
+resources:
+  - requirements.txt
+  - widgets.js
+  - widget-data/data.js
+format:
+  html:
+    toc: true
+    number-sections: true
+    code-fold: false
+    css: ../../series/curse-of-dimensionality/lab.css
+---
+
+![What happens to a Gaussian kernel?](./cover.png){fig-alt="Training similarities for Wine at the reciprocal median squared distance. Class blocks are clearer without added noise than with 1,024 noise columns."}
+
+{{< series-nav top >}}
+
+*Made with OpenAI Codex, which drafted the text and ran the code.*
+
+A Gaussian kernel gives nearby points more weight. If distances grow together, can a change of bandwidth keep useful differences between the weights?
+
+Take two squared Euclidean distances, 1 and 4. With $\gamma=\log 2$, the similarities are $e^{-\log 2}=1/2$ and $e^{-4\log 2}=1/16$. Four times the squared distance cuts this weight by a factor of eight.
+
+## Two bandwidths
+
+The Gaussian radial basis function (RBF) kernel uses
+
+$$
+K(x,y)=\exp(-\gamma D^2),\qquad D=\|x-y\|_2.
+$$
+
+A larger $\gamma$ gives a narrower range of appreciable weights. Written in terms of bandwidth $\ell$, the coefficient is $\gamma=1/(2\ell^2)$.
+
+Use independent rows of independent standard normal coordinates as a model of unrelated measurements. Each squared difference has mean two, so $D^2/d\to2$ in probability by the law of large numbers.
+
+- **Fixed $\gamma>0$.** The exponent tends to minus infinity. Similarity between different rows tends to zero.
+- **$\gamma=c/d$ with fixed $c>0$.** The exponent tends to $-2c$. By continuity the similarity tends to $e^{-2c}$.
+- **Self-comparison.** Every point has distance zero from itself. Its similarity stays one in both calculations.
+
+```{python}
+import numpy as np
+
+def weights(d: int, pairs: int = 5000) -> np.ndarray:
+    """Average similarities for fixed and shrinking coefficients."""
+    rng = np.random.default_rng(23)
+    squared = 2 * rng.chisquare(d, pairs)
+    return np.array([np.exp(-g * squared).mean() for g in (.1, 1/d)])
+
+for d in (4, 64, 256):
+    print(d, np.round(weights(d), 5))
+```
+
+The simulation draws squared distances directly. A difference of two independent standard normals has variance two. Its square is twice a standard normal square, hence twice a chi-square draw after summing over coordinates. The second mean approaches $e^{-2}\approx0.1353$.
+
+## The similarity matrix
+
+A **Gram matrix** stores the kernel for every pair of training rows. Suppose all off-diagonal entries equal $b$. Then
+
+$$
+K=(1-b)I+b\mathbf1\mathbf1^\top.
+$$
+
+For $b<1$ the diagonal still differs. Centring subtracts row and column means and adds the grand mean. The common term disappears and the identity term becomes $(1-b)(I-\mathbf1\mathbf1^\top/n)$.
+
+A new row has no self-entry in its comparisons with training rows. If every new row has an identical vector of similarities, a predictor relying only on that vector cannot distinguish them.
+
+Small residual differences can still line up with labels. Regularisation limits the weights a fit can give those differences. With more rows many small contributions can add up. El Karoui studies the matrix spectrum when row and column counts grow together. Our calculation concerns individual entries.
+
+## A validation experiment
+
+Aeberhard and Forina's UCI Wine contains 13 chemical measurements per wine for identifying three cultivars from one Italian region. A wrong answer assigns the wrong cultivar. Different units make this a useful test after standardising on training rows.
+
+We reserve a fifth of the 178 wines, stratifying by class. The remaining split gives 106 training wines and 36 validation wines. Add independent standard normal columns to stand for irrelevant measurements.
+
+Set $\gamma$ to a multiplier divided by the median $D^2$ over distinct training pairs. Refit a support vector machine (SVM) at $C=10$, its penalty for margin violations. Accuracy is the fraction of validation labels correct.
+
+```{python}
+#| include: false
+import json
+from pathlib import Path
+
+raw = Path("widget-data/data.js").read_text()
+lab = json.loads(raw.split("=", 1)[1].strip()[:-1])["lab"]
+```
+
+```{=html}
+<div id="dimension"></div>
+<script src="widget-data/data.js"></script>
+<script src="../../series/curse-of-dimensionality/draw.js"></script>
+<script src="widgets.js"></script>
+```
+
+**Exercise.** At multiplier one change the noise count from zero to 1,024. Can any available multiplier recover the original accuracy?
+
+**Answer.** The original gives `{python} f"{lab['grid']['0']['scores']['1']['accuracy']:.1%}"`. The best noisy result is `{python} f"{max(r['accuracy'] for r in lab['grid']['1024']['scores'].values()):.1%}"`. Off-diagonal SD measures the standard deviation of similarities, excluding the diagonal. Changing the width restores some variation without restoring the original classification rate.
+
+Check the diagonal against the off-diagonal mean. If the mean is near zero, most rows resemble only themselves. If it is near one, even unrelated wines look similar. The fixed colour scale lets us compare the two cases without stretching small differences to fill the palette.
+
+## Constraints
+
+This small validation set resolves changes of one wine in 36. Searching five widths favours the highest observed score.
+
+An RBF-SVM uses similarities to support vectors. [Kernel ridge regression](../../series/nystrom-regression/) uses them in penalised least squares. A Gaussian process can use them as covariances between function values. The fits differ even when the similarity calculation agrees.
+
+{{< series-link 8 >}} uses distances to a smaller set of centres. Should we move those centres to fit the data?
+
+Width. Sets. Similarity. Diagonals. Stay. Fixed. Validate. The. Classifier.
+
+## References
+
+- Aeberhard and Forina (1992). [Wine](https://doi.org/10.24432/C5PC7J). UCI, CC BY 4.0.
+- El Karoui (2010). [The spectrum of kernel random matrices](https://arxiv.org/abs/1001.0492).
+- Scikit-learn. [RBF kernel](https://scikit-learn.org/stable/modules/metrics.html#rbf-kernel) and [Gaussian process covariance](https://scikit-learn.org/stable/modules/generated/sklearn.gaussian_process.kernels.RBF.html).
+- Kalia. [Nyström Regression](../../series/nystrom-regression/).
+
+{{< series-nav bottom >}}

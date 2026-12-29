@@ -1,0 +1,142 @@
+---
+title: "Which remedy should we try?"
+description: "Compare six representations and four classifiers on matched splits. Check a decision on unseen handwriting."
+author: "Ravi Kalia"
+date: "2026-12-29"
+series-dir: ../../series/curse-of-dimensionality
+categories: [Dimension Reduction, Evaluation]
+image: "./cover.png"
+jupyter: dimension-blog
+resources:
+  - requirements.txt
+  - widgets.js
+  - widget-data/data.js
+format:
+  html:
+    toc: true
+    number-sections: true
+    code-fold: false
+    css: ../../series/curse-of-dimensionality/lab.css
+---
+
+![Which remedy should we try?](./cover.png){fig-alt="Three matched validation splits for five-neighbour classification on Digits with 128 added noise columns. Selection gives the highest accuracy of these six representations."}
+
+{{< series-nav top >}}
+
+*Made with OpenAI Codex, which drafted the text and ran the code.*
+
+If we add 128 useless measurements to a handwritten digit, should we keep all the columns or select just 24?
+
+Alpaydin and Kaynak collected images for recognising handwritten numerals. Scikit-learn's Digits contains the 1,797 rows of UCI's test file. Each row counts ink in 64 blocks. A wrong classification misreads the numeral. We split by image, so this experiment cannot tell us how well we will read a new writer.
+
+Divide counts by four. Add independent standard normal columns to stand for irrelevant measurements. We know which columns we added. The classifier has to decide what helps without that information.
+
+## A diagnostic without labels
+
+Use the training rows to measure two properties of the representation.
+
+- **Effective dimension.** The trace of a covariance matrix adds its diagonal variances. Square the trace and divide by the sum of squared entries to count equally variable directions with the same balance of variance.
+- **Distance spread.** The coefficient of variation (CV) of squared Euclidean distances $D^2$ divides their standard deviation by their mean over distinct pairs.
+
+```{python}
+import numpy as np
+from scipy.spatial.distance import pdist
+
+def geometry(x: np.ndarray) -> tuple[float, float]:
+    """Report effective dimension and squared-distance CV."""
+    z = x - x.mean(0)
+    cov = z.T @ z / len(x)
+    if np.trace(cov) == 0:
+        raise ValueError("The rows are identical")
+    ds = pdist(z, "sqeuclidean")
+    return np.trace(cov)**2 / np.sum(cov**2), ds.std() / ds.mean()
+
+print(geometry(np.array([[0, 0], [0, 1], [1, 0], [1, 1]])))
+```
+
+The four corners give two equal directions. Four squared distances are one and two are two. Their CV is about 0.354. For a large table, take a random sample of rows before forming every pair.
+
+## Representations
+
+Compare each change separately with the original columns, including any noise. Fit on training rows only.
+
+| Choice | Operation and possible cost |
+|:--|:--|
+| Original | Keep the units. Large numerical ranges can dominate distance. |
+| Standardise | Centre and divide by training standard deviations. A rare mark can acquire a large weight. |
+| PCA | Keep the first [principal components](../six-views-of-pca/index.qmd) accounting for 90% of variance. Small useful differences can disappear. |
+| Whiten | Divide component scores by $\sqrt{\lambda_j+0.1\bar\lambda}$. An eigenvalue $\lambda_j$ is the variance along axis $j$. The added mean-variance term limits amplification of weak directions. |
+| Unit rows | Divide by row length, leaving zeros alone. This loses magnitude. |
+| Select | Rank columns by the ANOVA F ratio of between-class to within-class variation. Keep half, rounded down, capped at 24. Chance differences can rank highly. |
+
+Remove training constants before standardisation, PCA, whitening and selection.
+
+## Validation
+
+Reserve a stratified fifth. Make three stratified training and validation splits of the remainder. Compare methods on identical rows within each split. Accuracy is the fraction correct. Its standard deviation describes split variability. The splits overlap.
+
+**Retention** measures how many of the original five nearest training rows still appear for a validation query, averaged as a fraction over queries. The reference uses clean original features.
+
+| Model | How it uses the columns |
+|:--|:--|
+| Five neighbours | Vote by Euclidean distance. Noise can change the voters. |
+| RBF-SVM | Weight comparisons by a Gaussian kernel, with $C=10$ and $\gamma$ the reciprocal median training pair $D^2$. Noise changes similarities. |
+| Logistic | Fit linear scores with an L2 penalty of strength one. Estimating extra weights adds error. |
+| Forest | Average 100 randomised trees. Irrelevant splits can separate otherwise similar cases. |
+
+Aeberhard and Forina's UCI Wine gives a second check on units. Each wine has 13 chemical readings for identifying one of three cultivars from a single Italian region.
+
+For **Weak signal**, generate eight independent standard normals and a fair binary label. The ninth column is $-0.03$ or $+0.03$ according to that label. Its sign predicts perfectly, despite its small variance.
+
+```{python}
+#| include: false
+import json
+from pathlib import Path
+
+raw = Path("widget-data/data.js").read_text()
+lab = json.loads(raw.split("=", 1)[1].strip()[:-1])["lab"]
+```
+
+```{=html}
+<div id="dimension"></div>
+<script src="widget-data/data.js"></script>
+<script src="../../series/curse-of-dimensionality/draw.js"></script>
+<script src="widgets.js"></script>
+```
+
+**Exercise.** Pick Weak signal, zero added noise and logistic regression. Predict the effect of PCA, reveal it, then compare standardisation.
+
+```{python}
+#| include: false
+def score(method: str) -> float:
+    """Average the three validation scores for the logistic model."""
+    rows = lab["grid"][f"Weak signal/0/{method}"]
+    return np.mean([r["accuracy"][lab["models"].index("Logistic")] for r in rows])
+```
+
+::: {.callout-note collapse="true" title="Answer"}
+PCA gives `{python} f"{score('PCA'):.1%}"` against `{python} f"{score('Standardise'):.1%}"` after standardisation. The high-variance coordinates alone can meet the 90% threshold. A sample rotation may retain a small trace of the label.
+:::
+
+## Decision
+
+```{python}
+#| include: false
+final = json.loads(Path("holdout.json").read_text())
+```
+
+1. Fix the comparison and reserve test rows before inspecting validation scores.
+2. Check paired changes in accuracy. Use the geometry to explain possible failures. A stable neighbour list can preserve mistakes.
+3. Refit the prespecified alternatives on all development rows. Score once on the reserved fifth.
+
+On noisy Digits five neighbours got `{python} final["correct"]["Original"]` of `{python} final["n"]` right with all columns and `{python} final["correct"]["Select"]` with selection. We would keep the smaller representation here. The additional `{python} final['correct']['Select'] - final['correct']['Original']` correct readings on one split give little evidence about another collection.
+
+Measure. Geometry. Check. Votes. Reserve. Data. Test. The. Decision.
+
+## References
+
+- Alpaydin and Kaynak (1998). [Optical Recognition of Handwritten Digits](https://doi.org/10.24432/C50P49). UCI, CC BY 4.0. [Scikit-learn subset](https://scikit-learn.org/stable/modules/generated/sklearn.datasets.load_digits.html).
+- Aeberhard and Forina (1992). [Wine](https://doi.org/10.24432/C5PC7J). UCI, CC BY 4.0.
+- Kalia. [Six Views of PCA](../six-views-of-pca/index.qmd).
+
+{{< series-nav bottom >}}

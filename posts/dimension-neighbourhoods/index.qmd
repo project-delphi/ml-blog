@@ -1,0 +1,122 @@
+---
+title: "How much space does a neighbour need?"
+description: "A square containing one point in a hundred becomes a box almost as wide as the data. Count the points a projection gets wrong."
+author: "Ravi Kalia"
+date: "2026-12-29"
+series-dir: ../../series/curse-of-dimensionality
+categories: [Statistics, Machine Learning]
+image: "./cover.png"
+jupyter: dimension-blog
+resources:
+  - requirements.txt
+  - widgets.js
+  - widget-data/data.js
+format:
+  html:
+    toc: true
+    number-sections: true
+    code-fold: false
+    css: ../../series/curse-of-dimensionality/lab.css
+---
+
+![How much space does a neighbour need?](./cover.png){fig-alt="A box for one per cent of 500 points. In two dimensions three pass. In a hundred dimensions six pass despite 461 apparent hits."}
+
+{{< series-nav top >}}
+
+*Made with OpenAI Codex, which drafted the text and ran the code.*
+
+How wide a square do we need around $(0.5,0.5)$ to catch one point in a hundred, on average?
+
+Take two independent readings, both uniform between zero and one. We simulate these readings to stand for two features with known ranges and no preferred values. We want to average nearby observations without including points that differ appreciably on either feature.
+
+## Two coordinates
+
+Draw a square of side 0.1 around the query, with its sides parallel to the axes.
+
+1. The first reading must lie between 0.45 and 0.55. The interval covers a tenth of its range.
+2. The second reading must pass the same test. Independence lets us multiply the chances.
+3. The chance of passing both tests is $0.1 \times 0.1=0.01$.
+
+With a third independent reading the chance falls to one in a thousand. Keeping a fixed tolerance on every measurement can leave us with too few observations to average.
+
+## A box in more dimensions
+
+Let $q$ have $d$ coordinates, all equal to a half. A row $X$ lies in the box of side $s$ if its largest absolute difference from $q$ is at most $s/2$.
+
+$$
+\|X-q\|_\infty=\max_j |X_j-q_j|\leq s/2.
+$$
+
+This maximum defines the $L^\infty$ distance. For $0\leq s\leq1$ the box fits inside the unit cube. No face cuts off part of an interval.
+
+Draw $n$ independent rows with independent uniform coordinates. Write $H$ for the number in the box.
+
+- **One row.** All $d$ tests must pass, with probability $p=s^d$.
+- **Mean count.** Add the expectations of the $n$ hit indicators to get $E[H]=ns^d$.
+- **At least one.** All $n$ rows miss with probability $(1-p)^n$. The complementary probability is $1-(1-s^d)^n$.
+
+An expected count of one leaves room for no hits. With 100 rows and $p=0.01$, the chance of an empty box is $0.99^{100}$, about 37%.
+
+## A fixed fraction
+
+Hastie, Tibshirani and Friedman ask how far a neighbourhood must extend to cover a given fraction of the population. Set $E[H]/n=f$ and solve for the side, $s=f^{1/d}$.
+
+```{python}
+from math import expm1, log1p
+
+def box(n: int, d: int, f: float) -> tuple[float, float, float]:
+    """Return side, expected count and hit probability for 0 < f < 1."""
+    return f ** (1 / d), n * f, -expm1(n * log1p(-f))
+
+for d in (2, 10, 100):
+    s, count, chance = box(500, d, .01)
+    print(f"{d:3d}   side {s:.4f}   mean {count:g}   P(hit) {chance:.4f}")
+```
+
+The sides are 0.1000, 0.6310 and 0.9550. We allow a difference of nearly half the range in any one of 100 coordinates. The functions `log1p` and `expm1` preserve small differences from one when the probability is tiny.
+
+## Projection
+
+The picture shows only the first two coordinates. Keep 500 rows and 1%, then change the dimension from 2 to 100. The square expands, but the extra coordinates can reject a point inside it.
+
+```{=html}
+<div id="dimension"></div>
+<script src="widget-data/data.js"></script>
+<script src="../../series/curse-of-dimensionality/draw.js"></script>
+<script src="widgets.js"></script>
+```
+
+**Exercise.** How many apparent hits fail a hidden test at 100 dimensions?
+
+**Answer.** Of 461 projected hits, six pass all 100 tests. The projection admits 455 extra points. Five is the expected count over repeated samples.
+
+## Constraints
+
+- Near a face of the cube the interval can be shorter. A Euclidean ball also has a different volume, since its radius bounds the sum of squared differences after taking a square root.
+- Correlated readings need a joint probability. These uniform boxes give no universal rule for how many examples a classifier needs.
+
+## A handwritten query
+
+Alpaydin and Kaynak collected handwritten numerals for optical recognition. Scikit-learn's Digits contains the 1,797 images from UCI's test file. A row counts ink in 64 blocks. The target is the digit, so a bad match can substitute one numeral for another.
+
+```{python}
+#| include: false
+import json
+from pathlib import Path
+
+raw = Path("widget-data/data.js").read_text()
+lab = json.loads(raw.split("=", 1)[1].strip()[:-1])["lab"]
+```
+
+We split images by class into training, validation and reserved test rows. Writers can recur. Divide the counts by four to keep the units comparable with the noise in {{< series-link 6 >}}.
+
+Validation row `{python} lab["query"]` is a one. Its nearest training image is row `{python} lab["nearest"]`. How far apart are its nearest and farthest **Euclidean** distances? {{< series-link 2 >}} compares them.
+
+Boxes. Widen. Projections. Admit. Points. Hidden. Coordinates. Reject.
+
+## References
+
+- Hastie, Tibshirani and Friedman (2009). [The Elements of Statistical Learning](https://doi.org/10.1007/978-0-387-84858-7), §2.5, figure 2.6.
+- Alpaydin and Kaynak (1998). [Optical Recognition of Handwritten Digits](https://doi.org/10.24432/C50P49). UCI, CC BY 4.0. [Scikit-learn subset](https://scikit-learn.org/stable/modules/generated/sklearn.datasets.load_digits.html).
+
+{{< series-nav bottom >}}

@@ -1,0 +1,129 @@
+---
+title: "Can identical marginal distributions and covariance hide different geometry?"
+description: "Two ways of drawing a scale give identical individual features. Only one leaves three peaks in the distance histogram."
+author: "Ravi Kalia"
+date: "2026-12-29"
+series-dir: ../../series/curse-of-dimensionality
+categories: [Statistics, Mathematics]
+image: "./cover.png"
+jupyter: dimension-blog
+resources:
+  - requirements.txt
+  - widgets.js
+  - widget-data/data.js
+format:
+  html:
+    toc: true
+    number-sections: true
+    code-fold: false
+    css: ../../series/curse-of-dimensionality/lab.css
+---
+
+![Can identical marginal distributions and covariance hide different geometry?](./cover.png){fig-alt="At 512 dimensions and a scale change of 0.6 the shared law has three peaks. The separate law has one near unity."}
+
+{{< series-nav top >}}
+
+*Made with OpenAI Codex, which drafted the text and ran the code.*
+
+If every feature has the same distribution in two tables and both covariance matrices are the identity, can their distances still behave differently?
+
+Take a row of independent standard normal readings $Z_j$. Toss a fair coin. On heads give the reading variance 0.4, on tails 1.6, by multiplying it by the square root of that number. The average variance is one.
+
+It matters **when** we toss the next coin. The simulation represents a change in gain that can affect an entire recording or one sensor at a time. Mistaking one mechanism for the other gives the wrong prediction for distances.
+
+## Two sampling rules
+
+For $0\leq a<1$ let $W$ equal $1-a$ or $1+a$ with equal chances, independently of the normal readings. Give different rows independent draws.
+
+1. **Shared scale.** Toss once for the row. Put $X_j=\sqrt W Z_j$ for every coordinate.
+2. **Separate scales.** Toss afresh for every feature. Put $X_j=\sqrt{W_j} Z_j$ with independent $W_j$.
+
+One coordinate has the same mixture of two normal laws under either rule. Its mean is zero and its variance is $E[W]=1$. Conditioning on the scales leaves different coordinates with zero expected product. Both covariance matrices are therefore $I_d$.
+
+The squares tell the two rules apart. For $i\ne j$ the shared rule gives $E[X_i^2X_j^2]=E[W^2]=1+a^2$. With separate scales that expectation is one.
+
+## Squared lengths
+
+Write $D$ for Euclidean distance between independent rows. The coefficient of variation (CV) divides standard deviation by mean. Both tables have $d$ equally variable directions and expected squared length $d$. The identity in {{< series-link 4 >}} reduces to
+
+$$
+\mathrm{CV}^2(D^2)=\frac1d+
+\frac{\mathrm{Var}(\|X\|^2)}{2d^2}.
+$$
+
+- **Shared.** Given $W$, squared length has mean $dW$ and variance $2dW^2$. Average that variance and add the variance of the conditional mean. We get $2d(1+a^2)+d^2a^2$.
+- **Separate.** Each squared reading has second moment $3E[W^2]$ and mean one. The squares are independent, so their sum has variance $d(2+3a^2)$.
+
+Substitute the two expressions.
+
+$$
+\begin{aligned}
+\text{Shared}\quad \mathrm{CV}^2(D^2)&=\frac2d+\frac{a^2}{2}(1+2/d),\\
+\text{Separate}\quad \mathrm{CV}^2(D^2)&=\frac{4+3a^2}{2d}.
+\end{aligned}
+$$
+
+Both have effective dimension $d$. For fixed $a>0$ only the second CV tends to zero.
+
+For a check at $d=1$ there is only one toss per row under either rule. Substitution gives $2+3a^2/2$ in both cases. At $a=0$ both formulas reduce to the ordinary Gaussian result in every dimension.
+
+For fixed positive $a$ the shared squared length has a term proportional to $d^2$. More coordinates give a better estimate of that row's scale. They give no extra independent draws of the scale itself.
+
+## Three peaks
+
+Condition on the two shared scales. Each difference is normal with variance $W_X+W_Y$. The conditional law of large numbers gives
+
+$$
+\frac{D^2}{2d}\longrightarrow\frac{W_X+W_Y}{2}.
+$$
+
+Two low draws give $1-a$, a mixed pair gives one and two high draws give $1+a$. The mixed pair can occur in either order. The limiting masses are therefore one quarter, one half and one quarter.
+
+```{python}
+import numpy as np
+
+def peaks(a: float, d: int, pairs: int) -> np.ndarray:
+    """Count shared-scale pairs in the three nearest peak regions."""
+    rng = np.random.default_rng(11)
+    w = 1 + a * rng.choice([-1, 1], size=(2, pairs))
+    ratio = w.mean(0) * rng.chisquare(d, pairs) / d
+    return np.histogram(ratio, [0, 1 - a/2, 1 + a/2, np.inf])[0]
+
+print(peaks(.6, 512, 6000) / 6000)
+```
+
+At finite $d$ a pair can fall in the adjacent region. Raise the dimension from 8 to 512 at $a=0.6$. Compare the measured spreads as the peaks separate.
+
+```{=html}
+<div id="dimension"></div>
+<script src="widget-data/data.js"></script>
+<script src="../../series/curse-of-dimensionality/draw.js"></script>
+<script src="widgets.js"></script>
+```
+
+**Exercise.** Set both row lengths to $\sqrt d$. Where do the outer peaks go?
+
+**Answer.** Dividing by the original length cancels the common multiplier. Both normalised rows have fixed length. Their symmetry still gives identity covariance, so the squared-distance CV is $1/\sqrt d$ under either rule. Only the central peak remains in the limit.
+
+## Constraints
+
+```{python}
+#| include: false
+import json
+from pathlib import Path
+
+raw = Path("widget-data/data.js").read_text()
+lab = json.loads(raw.split("=", 1)[1].strip()[:-1])["lab"]
+```
+
+Alpaydin and Kaynak's Digits uses ink counts in 64 blocks to recognise handwritten numerals. The sum gives total ink. Among training images from scikit-learn's UCI subset, its 10th and 90th percentiles are `{python} int(lab["ink"][0])` and `{python} int(lab["ink"][2])`.
+
+Unit length removes overall magnitude. If stroke strength helps distinguish digits, removing it can cost correct readings. The simulation makes no claim about how people write. {{< series-link 6 >}} checks the votes directly.
+
+Marginals. Match. Covariances. Match. Shared. Scales. Keep. Distances. Apart.
+
+## References
+
+- Alpaydin and Kaynak (1998). [Optical Recognition of Handwritten Digits](https://doi.org/10.24432/C50P49). UCI, CC BY 4.0. [Scikit-learn subset](https://scikit-learn.org/stable/modules/generated/sklearn.datasets.load_digits.html).
+
+{{< series-nav bottom >}}

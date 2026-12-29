@@ -1,0 +1,115 @@
+---
+title: "Does a small distance gap mean k-NN is useless?"
+description: "Follow a handwritten digit through a changing set of neighbours. Track who stays, how they vote and how often the classifier is right."
+author: "Ravi Kalia"
+date: "2026-12-29"
+series-dir: ../../series/curse-of-dimensionality
+categories: [Machine Learning, Evaluation]
+image: "./cover.png"
+jupyter: dimension-blog
+resources:
+  - requirements.txt
+  - widgets.js
+  - widget-data/data.js
+format:
+  html:
+    toc: true
+    number-sections: true
+    code-fold: false
+    css: ../../series/curse-of-dimensionality/lab.css
+---
+
+![Does a small distance gap mean k-NN is useless?](./cover.png){fig-alt="Two validation images of ones with 2,048 noise columns. Query 42 still gets three votes for one. Query 1 gets two votes for six."}
+
+{{< series-nav top >}}
+
+*Made with OpenAI Codex, which drafted the text and ran the code.*
+
+Can five neighbours give the correct digit when the nearest and farthest images differ in distance by less than a tenth?
+
+Alpaydin and Kaynak collected handwritten numerals for optical recognition. Scikit-learn's Digits gives the 1,797 images in UCI's test file. Each row counts the ink in 64 blocks of one image. A wrong vote replaces one numeral with another.
+
+We use the labels to check a search because we can inspect the images as well as score the answers. A stratified split keeps class proportions similar in 1,077 training, 360 validation and 360 reserved images. Writers can occur on both sides. This measures performance on held-out images from this collection.
+
+## One vote
+
+```{python}
+#| code-fold: true
+#| code-summary: "Read the two query records"
+import json
+from pathlib import Path
+
+raw = Path("widget-data/data.js").read_text()
+lab = json.loads(raw.split("=", 1)[1].strip()[:-1])["lab"]
+noisy = lab["grid"]["2048/5"]
+case = noisy["cases"]["42"]
+other = noisy["cases"]["1"]
+```
+
+Take validation row 42, a one. Divide counts by four and add 2,048 independent standard Gaussian readings to every image, including the query. These simulated columns stand for measurements unrelated to the label.
+
+The first five training labels in order of increasing Euclidean distance $D$ are **`{python} ", ".join(map(str, case["labels"]))`**. One gets three votes. The other two digits get one apiece.
+
+```{python}
+import numpy as np
+
+def vote(labels: list[int]) -> int:
+    """Choose the most frequent digit, taking the smallest on ties."""
+    return int(np.bincount(labels).argmax())
+
+print(vote(case["labels"]))
+```
+
+This is the $k$-nearest neighbours rule with $k=5$. We break distance ties by smaller original row number before taking the first $k$. The query can never retrieve itself.
+
+## Three measurements
+
+1. **Overall spread.** The coefficient of variation (CV) of $D^2$ divides its standard deviation by its mean over distinct training pairs. Many pairs share a row. We use this as a description, without treating the pairs as independent observations.
+2. **Query contrast.** For one validation image take the nearest and farthest distances over the training set. Use the gap $(D_{\max}-D_{\min})/D_{\max}$, defined as zero if both vanish. A duplicate at distance zero causes no division by zero when another row differs.
+3. **Accuracy.** Count correct votes and divide by the number of validation images. A narrow gap tells us little about which labels occupy the first few places.
+
+Two more counts explain a vote. **Retention** is the fraction of the original $k$ neighbours still present. **Purity** is the fraction of current neighbours carrying the query's true label. We need a label to check purity only after the search.
+
+## Noise and repetition
+
+The menu contains the first 20 validation rows by original ID. Increase the noise count in steps. The earlier noise columns stay fixed. Only the original blocks appear in the thumbnails.
+
+```{=html}
+<div id="dimension"></div>
+<script src="widget-data/data.js"></script>
+<script src="../../series/curse-of-dimensionality/draw.js"></script>
+<script src="widgets.js"></script>
+```
+
+**Exercise.** At 2,048 noise columns and five neighbours compare queries 42 and 1. Which has the smaller gap? Which vote fails?
+
+**Answer.** Query 42 has the smaller gap (`{python} f"{case['contrast']:.1%}"` against `{python} f"{other['contrast']:.1%}"`). It keeps none of its original five neighbours but still reads as one. Query 1, also a one, reads as `{python} other["pred"]`.
+
+Over all validation images five-neighbour accuracy falls from `{python} f"{lab['grid']['0/5']['accuracy']:.1%}"` to `{python} f"{noisy['accuracy']:.1%}"`. Neither example alone estimates that fall.
+
+Now choose Repeat. Making $r$ copies in total of every original column gives
+
+$$
+D_{\rm new}^2=rD^2,\qquad D_{\rm new}=\sqrt r\,D.
+$$
+
+The common factor cancels from the CV and the gap. The ranking, including ties, stays fixed. At the same column count the independent noise adds a different squared difference to every pair and can reorder the neighbours.
+
+## Other uses of neighbours
+
+- **Local outlier factor** compares a point's local density with those of its neighbours. **DBSCAN** counts points within a chosen radius. Even repetition can change that count unless we rescale the radius too.
+- **UMAP** rescales distances locally. **t-SNE** adjusts its Gaussian width per point. Neither adjustment guarantees recovery of [neighbours lost to noise](../when-umap-lies-dimension/index.qmd).
+
+A classifier can also weight every training row by a smooth function of distance. {{< series-link 7 >}} checks what happens when we change the width of that function.
+
+Ranks. Change. Labels. Can. Survive. Count. The. Correct. Votes.
+
+## References
+
+- Alpaydin and Kaynak (1998). [Optical Recognition of Handwritten Digits](https://doi.org/10.24432/C50P49). UCI, CC BY 4.0. [Scikit-learn subset](https://scikit-learn.org/stable/modules/generated/sklearn.datasets.load_digits.html).
+- Scikit-learn. [Local outlier factor](https://scikit-learn.org/stable/modules/generated/sklearn.neighbors.LocalOutlierFactor.html) and [DBSCAN](https://scikit-learn.org/stable/modules/generated/sklearn.cluster.DBSCAN.html).
+- McInnes, Healy and Melville (2018). [UMAP](https://arxiv.org/abs/1802.03426), §3.
+- Van der Maaten and Hinton (2008). [Visualizing Data using t-SNE](https://www.jmlr.org/papers/v9/vandermaaten08a.html), §2.
+- Kalia. [Ambient and Intrinsic Dimension](../when-umap-lies-dimension/index.qmd).
+
+{{< series-nav bottom >}}
