@@ -245,8 +245,20 @@ for binary in (False, True):
 
             pred, ms, us = measure(fit)
         scores = (
-            (metrics.accuracy_score, metrics.balanced_accuracy_score)
+            (
+                metrics.accuracy_score,
+                metrics.balanced_accuracy_score,
+                metrics.precision_score,
+                metrics.recall_score,
+                metrics.f1_score,
+            )
             if binary
-            else (metrics.root_mean_squared_error, metrics.r2_score)
+            else (
+                metrics.root_mean_squared_error,
+                metrics.r2_score,
+                metrics.mean_absolute_error,
+            )
         )
+        if name == "Constant":
+            print("Model", *(score.__name__ for score in scores), "fit_ms", "query_us")
         print(name, *(round(score(target[n:], pred), 4) for score in scores), ms, us)
