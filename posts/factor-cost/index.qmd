@@ -1,6 +1,6 @@
 ---
 title: "Benchmarking major machine learning models on Fama–French data"
-description: "Training time, query latency and test errors for 13 model families on 25 US stock portfolios, plus four clustering methods."
+description: "Training time, inference latency and test errors for 13 model families and a scikit-learn dummy baseline on 25 US stock portfolios, plus four clustering methods."
 author: "Ravi Kalia"
 date: "2026-12-29"
 categories: [Evaluation, Finance, Clustering]
@@ -12,9 +12,9 @@ format:
     number-sections: true
 ---
 
-![Benchmarking major machine learning models on Fama–French data](./cover.png)
+![Test RMSE and wrong signs for 13 model families and a dummy baseline over 240 months](./cover.png)
 
-Which of 13 machine learning models best explains portfolio returns and their signs at the lowest cost? Four clustering methods test whether the inputs form distinct groups.
+Which of 13 model families beat a dummy baseline on portfolio returns and their signs, and at what cost in training and inference time? Four clustering methods test whether the inputs form distinct groups.
 
 ## Data and tasks
 
@@ -26,38 +26,49 @@ Kenneth French groups US stocks by size and book-to-market to study shared retur
 | Market excess return, small minus big, high minus low | Use the current month and 11 prior months, standardized with training means and standard deviations |
 | July 1926 to December 2025 | 1,194 months yield 943 training windows through 2005 and 240 test windows from 2006 to 2025 |
 
-We fit once. All models receive the same 36 values. Current factors explain current returns, so the scores measure attribution, not forecasting.
+We train each model once on windows of 36 factor values. The two scikit-learn dummy baselines ignore those values and use only the training targets.
+
+We use the current month’s factors to explain that month’s return. A forecast would require inputs available before the month began.
 
 ## Regression
 
-We measure monthly errors in percentage points. The baseline predicts the training mean every month.
+`DummyRegressor(strategy="mean")` predicts the training mean of 0.9065% every month. Lower values are better for all three error measures.
 
-- **Mean absolute error (MAE)** gives every point of error equal weight.
-- **Root mean squared error (RMSE)** gives larger misses more weight. Lower is better for both errors.
+- **Mean absolute error (MAE)** gives every percentage point of error equal weight.
+- **Root mean squared error (RMSE)** also uses percentage points but gives larger misses more weight.
+- **Mean absolute percentage error (MAPE)** divides each absolute error by the absolute excess return for that month. We multiply scikit-learn’s average ratio by 100 to report a percentage.
 - **$R^2$** measures the fraction of test variation explained. Higher is better.
 
-| Model | MAE | RMSE | $R^2$ |
-|:--|--:|--:|--:|
-| Training mean | 4.0940 | 5.4810 | -0.0005 |
-| Least squares | 0.5107 | **0.6534** | **0.9858** |
-| k-NN | 3.1352 | 4.1844 | 0.4169 |
-| Decision tree | 1.5889 | 2.0789 | 0.8561 |
-| GBDT | 0.6672 | 0.9083 | 0.9725 |
-| Random forest | 0.7553 | 1.0879 | 0.9606 |
-| Kernel SVM | 1.5014 | 2.5816 | 0.7780 |
-| MLP | 0.6909 | 0.9167 | 0.9720 |
-| CNN | 0.6636 | 0.8902 | 0.9736 |
-| RNN | **0.5072** | 0.7050 | 0.9834 |
-| LSTM | 0.6142 | 0.7861 | 0.9794 |
-| Transformer | 0.6451 | 0.7924 | 0.9791 |
-| SSM | 0.9066 | 1.1802 | 0.9536 |
-| Linear attention | 2.5140 | 3.4708 | 0.5988 |
+| Model | MAE | RMSE | MAPE (%) | $R^2$ |
+|:--|--:|--:|--:|--:|
+| Dummy (mean) | 4.0940 | 5.4810 | 123.37 | -0.0005 |
+| Least squares | 0.5107 | **0.6534** | 32.39 | **0.9858** |
+| k-NN | 3.1352 | 4.1844 | 131.50 | 0.4169 |
+| Decision tree | 1.5889 | 2.0789 | 116.58 | 0.8561 |
+| GBDT | 0.6672 | 0.9083 | 42.51 | 0.9725 |
+| Random forest | 0.7553 | 1.0879 | 53.05 | 0.9606 |
+| Kernel SVM | 1.5014 | 2.5816 | 38.49 | 0.7780 |
+| MLP | 0.6909 | 0.9167 | 39.79 | 0.9720 |
+| CNN | 0.6636 | 0.8902 | 37.61 | 0.9736 |
+| RNN | **0.5072** | 0.7050 | **29.42** | 0.9834 |
+| LSTM | 0.6142 | 0.7861 | 42.98 | 0.9794 |
+| Transformer | 0.6451 | 0.7924 | 45.11 | 0.9791 |
+| SSM | 0.9066 | 1.1802 | 49.12 | 0.9536 |
+| Linear attention | 2.5140 | 3.4708 | 89.18 | 0.5988 |
 
-The RNN wins on MAE by 0.0035 percentage points, less than half a basis point. Least squares wins on RMSE and $R^2$. Its advantage appears when large misses cost more. The basket shares holdings with the factors, so a weighted sum fits closely.
+The dummy’s $R^2$ is slightly negative because the training mean differs from the test mean of 0.7815%. A constant prediction at the test mean would score zero.
+
+The RNN has the lowest MAPE and beats least squares on MAE by 0.0035 percentage points, less than half a basis point.
+
+Least squares leads on RMSE and $R^2$. The basket shares holdings with the factors, so a weighted sum fits closely.
+
+**Returns near zero.** The June 2015 excess return was −0.034084%, the closest to zero in 240 test months. The k-NN prediction of +1.7036% gave an absolute percentage error of 5,098%, contributing 21.24 percentage points to its MAPE.
+
+With all 240 months, k-NN beats the dummy on MAE and RMSE but loses on MAPE. Omitting just June 2015 reverses the MAPE ranking, with 110.72% for k-NN and 112.34% for the dummy.
 
 ## Classification
 
-Excess returns were positive in 153 of 240 test months. Calling every month positive catches all 153 and misses all 87 other months.
+Excess returns were positive in 564 of 943 training months, so `DummyClassifier(strategy="most_frequent")` always predicts a positive return. It gets 153 of 240 test months right and misses all 87 negative months.
 
 - **Accuracy** counts the fraction of correct calls. **Balanced accuracy** gives both classes equal weight.
 - **Precision** asks how often a positive call was right. **Recall** asks how many positive months the model caught.
@@ -65,7 +76,7 @@ Excess returns were positive in 153 of 240 test months. Calling every month posi
 
 | Model | Accuracy | Balanced accuracy | Precision | Recall | F1 |
 |:--|--:|--:|--:|--:|--:|
-| Always positive | 0.6375 | 0.5000 | 0.6375 | **1.0000** | 0.7786 |
+| Dummy (majority) | 0.6375 | 0.5000 | 0.6375 | **1.0000** | 0.7786 |
 | Logistic regression | 0.9667 | 0.9639 | 0.9739 | 0.9739 | 0.9739 |
 | k-NN | 0.8000 | 0.7365 | 0.7749 | 0.9673 | 0.8605 |
 | Decision tree | 0.9250 | 0.9213 | 0.9470 | 0.9346 | 0.9408 |
@@ -100,12 +111,12 @@ We cannot rank these models by trading profit. The target is a basket, and the c
 
 ## Clustering
 
-| Method | Test group sizes | Noise | Silhouette | Fit (ms) | Query (µs) |
-|:--|--:|--:|--:|--:|--:|
-| k-means | 120/74/46/0 | 0 | 0.017 | 29.11 | 47.3 |
-| Diagonal Gaussian mixture | 120/120/0/0 | 0 | 0.048 | 47.25 | 47.5 |
-| Ward hierarchical | 240/0/0/0 | 0 | — | 1326.77 | 2.7 |
-| DBSCAN | 133 | 107 | — | 6.19 | 20.7 |
+| Method | Test group sizes | Noise | Silhouette | Train<br>([ms]{.text-lowercase}) | Inference<br>([µs]{.text-lowercase}) |
+|:----|---:|--:|---:|--:|---:|
+| k-means | 120/74/46/0 | 0 | 0.017 | 30.77 | 50.7 |
+| Diagonal Gaussian mixture | 120/120/0/0 | 0 | 0.048 | 86.54 | 47.4 |
+| Ward hierarchical | 240/0/0/0 | 0 | — | 32.53 | 2.8 |
+| DBSCAN | 133 | 107 | — | 6.99 | 20.1 |
 
 We cluster factor windows without return labels. We request four groups except for DBSCAN. New windows use Ward’s nearest centroid or DBSCAN’s nearest core point within the median training fifth-neighbour distance (including self).
 
@@ -113,41 +124,51 @@ A silhouette near one indicates well-separated groups. The mixture leads, but bo
 
 ## CPU timings
 
-Apple M1 Pro, one thread, seed 7. We use 15 neighbours, 50 gradient boosting rounds (GBDT) and radial kernels for support vector machines (SVM). Neural networks train for 25 epochs. The 2D CNN filters three months by three factors. SSM denotes a diagonal state-space model. We retain the original timings because the scoring rerun reproduced all previous supervised scores. Fits include first-call overhead. Queries report medians over 101 warm calls per model.
+We timed all models in one run on an Apple M1 Pro with one thread and seed 7. We excluded data preparation and scoring.
 
-| Model | Regression fit (ms) | Query (µs) | Classifier fit (ms) | Query (µs) |
-|:--|--:|--:|--:|--:|
-| Linear / logistic | 1.45 | 32.8 | 3.02 | 51.7 |
-| k-NN | 0.15 | 130.2 | 0.29 | 178.8 |
-| Decision tree | 6.54 | 35.0 | 6.29 | 36.6 |
-| GBDT | 168.08 | 72.0 | 187.12 | 90.0 |
-| Random forest | 405.6 | 1394.2 | 93.28 | 1484.4 |
-| Kernel SVM | 23.06 | 74.5 | 11.96 | 71.2 |
-| MLP | 98.05 | 14.7 | 72.52 | 15.3 |
-| CNN | 90.83 | 18.1 | 97.56 | 18.6 |
-| RNN | 232.18 | 49.3 | 249.16 | 53.3 |
-| LSTM | 595.78 | 93.4 | 491.54 | 93.4 |
-| Transformer | 490.54 | 66.8 | 421.75 | 64.6 |
-| SSM | 174.77 | 41.2 | 134.83 | 42.1 |
-| Linear attention | 217.46 | 39.0 | 209.85 | 39.6 |
+- **Train** measures one training run on 943 windows, including first-call overhead.
+- **Inference** measures one prediction on the final test window. We report the median of 101 calls after warm-up.
 
-k-NN fits fastest by deferring distance calculations. The small feedforward network (MLP) answers fastest. Random forests combine 50 tree outputs per query.
+We use 15 neighbours, 50 gradient boosting rounds (GBDT) and radial kernels for support vector machines (SVM). Random forests combine 50 tree predictions per window.
+
+Neural networks train for 25 epochs. The 2D CNN filters three months by three factors. SSM denotes a diagonal state-space model.
+
+| Model | Regression<br>Train ([ms]{.text-lowercase}) | Regression<br>Inference ([µs]{.text-lowercase}) | Classification<br>Train ([ms]{.text-lowercase}) | Classification<br>Inference ([µs]{.text-lowercase}) |
+|:-----|----:|-----:|-----:|-----:|
+| Dummy | 0.27 | 4.2 | 0.13 | 5.4 |
+| Linear / logistic | 1.39 | 29.9 | 2.34 | 48.1 |
+| k-NN | 0.15 | 128.7 | 0.24 | 171.3 |
+| Decision tree | 7.22 | 34.2 | 6.47 | 35.4 |
+| GBDT | 173.24 | 71.7 | 172.55 | 81.6 |
+| Random forest | 396.93 | 1378.8 | 82.34 | 1302.5 |
+| Kernel SVM | 23.34 | 73.5 | 10.98 | 65.9 |
+| MLP | 93.88 | 13.7 | 63.27 | 14.7 |
+| CNN | 88.84 | 16.7 | 87.10 | 17.5 |
+| RNN | 221.88 | 48.5 | 219.08 | 52.8 |
+| LSTM | 433.49 | 86.8 | 433.41 | 87.1 |
+| Transformer | 378.38 | 60.3 | 371.32 | 60.7 |
+| SSM | 120.59 | 38.1 | 122.53 | 38.7 |
+| Linear attention | 193.62 | 37.1 | 189.67 | 37.8 |
+
+The dummy models have the lowest inference latency on both tasks. Among models that use the factors, k-NN trains fastest because it defers distance calculations until inference. The small feedforward network (MLP) makes the fastest predictions in that group.
 
 [Benchmark](./benchmark.py) and [dependencies](./requirements.txt). Revised downloads can change results.
 
 ## Big-O complexity
 
-Read $nd$ as $O(nd)$. Queries process full windows. Memory includes classical inputs or neural batches.
+Read $nd$ as $O(nd)$. We count training over $n$ windows and inference for one window. Memory includes the inputs a method uses or one neural batch.
 
-| Model | Fit | Query | Memory | Main cost |
+| Model | Train | Inference | Memory | Main cost |
 |:--|:--|:--|:--|:--|
+| Dummy (mean) | $n$ | $1$ | $n$ | Average returns |
+| Dummy (majority) | $n \log n$ | $1$ | $n$ | Sort and count labels |
 | Least squares | $nd^2+d^3$ | $d$ | $nd+d^2$ | Dense solve |
 | Logistic, gradient passes | $tnd$ | $d$ | $nd$ | Convergence |
 | Brute k-NN | $nd$ | $nd$ | $nd$ | Scan stored rows |
 | Decision tree | $ndh$ | $h$ | $nd+S$ | Split search |
 | Boosted trees | $tndh$ | $th$ | $nd+tS$ | Serial rounds |
 | Random forest | $Bndh$ | $Bh$ | $nd+BS$ | Tree storage |
-| Kernel SVM | $n^2d+n^3$¹ | $md$ | $n^2+nd$¹ | Kernel evaluations |
+| Kernel SVM¹ | $n^2d+n^3$ | $md$ | $n^2+nd$ | Kernel evaluations |
 | k-means | $tnkd$ | $kd$ | $nd+kd+n$ | Distances |
 | Diagonal mixture | $tnkd$ | $kd$ | $nd+nk+kd$ | Responsibilities |
 | Ward | $n^2d$ | $kd$ | $n^2+nd$ | Merges |
@@ -159,6 +180,10 @@ Read $nd$ as $O(nd)$. Queries process full windows. Memory includes classical in
 | Diagonal state space | $tnLd$ | $Ld$ | $d+bLd$ | State updates |
 | Linear attention | $tnLd^2$ | $Ld^2$ | $d^2+b(Ld+d^2)$ | Key–value products |
 
+The dummy rows count $O(n)$ memory for the training targets. Both models keep $O(1)$ state after training and take $O(1)$ time per prediction.
+
+The mean and a direct count of positive months each take $O(n)$ time. For the majority class, scikit-learn 1.10 calls NumPy 2.6’s `unique` with `return_inverse=True`, which sorts the labels and gives the $O(n \log n)$ training bound.
+
 - $n$ windows, $d$ features or hidden units, $L$ months, $t$ passes or rounds, $b$ batch size, $P$ dense weights.
 - $h$ depth, $S$ nodes per tree, $B$ trees, $m$ support vectors, $k$ groups. Trees assume ordered features.
 - $HW$ output area, $Q=K^2C_iC_o$ filter weights for width $K$ and channel counts $C_i,C_o$. Explicit attention costs $A=L^2d+Ld^2$.
@@ -167,10 +192,12 @@ Read $nd$ as $O(nd)$. Queries process full windows. Memory includes classical in
 
 Hardware and memory traffic affect timings. Poor conditioning can increase $t$. Cached Transformer decoding costs $O(Ld+d^2)$ per token with $O(Ld)$ cache per layer. Fused kernels can avoid materializing attention scores. Sparse experts add routing costs. One split cannot establish lasting superiority.
 
-Least. Squares. Fits. Magnitudes. Four. Calls. Separate. Logistic. From. LSTM.
+Small. Returns. Magnify. Percentage. Errors. Four. Calls. Separate. Logistic. From. LSTM.
 
 ## References
 
 - Kenneth French, [Fama–French factors](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/Data_Library/f-f_factors.html)
 - Kenneth French, [25 portfolios formed on size and book-to-market](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/Data_Library/tw_5_ports.html)
+- scikit-learn, [DummyRegressor](https://scikit-learn.org/stable/modules/generated/sklearn.dummy.DummyRegressor.html), [DummyClassifier](https://scikit-learn.org/stable/modules/generated/sklearn.dummy.DummyClassifier.html) and [mean absolute percentage error](https://scikit-learn.org/stable/modules/generated/sklearn.metrics.mean_absolute_percentage_error.html)
+- [Class counts in scikit-learn 1.10](https://github.com/scikit-learn/scikit-learn/blob/1.10.0/sklearn/utils/multiclass.py#L530-L535) and [label sorting in NumPy 2.6](https://github.com/numpy/numpy/blob/v2.6.0/numpy/lib/_arraysetops_impl.py#L363-L399)
 - CFA Institute, [Backtesting & Simulation](https://www.cfainstitute.org/insights/professional-learning/refresher-readings/2026/backtesting-and-simulation)
