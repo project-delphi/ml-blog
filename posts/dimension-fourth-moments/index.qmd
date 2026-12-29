@@ -1,0 +1,179 @@
+---
+title: "Why do row lengths matter?"
+description: "Two sets of readings have the same variance. Compare their distances to see where fourth powers enter the calculation."
+author: "Ravi Kalia"
+date: "2026-12-29"
+series-dir: ../../series/curse-of-dimensionality
+categories: [Statistics, Mathematics]
+image: "./cover.png"
+jupyter: dimension-blog
+resources:
+  - requirements.txt
+  - widgets.js
+  - widget-data/data.js
+format:
+  html:
+    toc: true
+    number-sections: true
+    code-fold: false
+    css: ../../series/curse-of-dimensionality/lab.css
+---
+
+![Why do row lengths matter?](./cover.png){fig-alt="Sixteen runs for each coordinate law. The orange population markers stop at t with five degrees of freedom."}
+
+{{< series-nav top >}}
+
+*Made with OpenAI Codex, which drafted the text and ran the code.*
+
+Why did the distances between handwritten digits spread out when we gave every varying column the same variance?
+
+In {{< series-link 3 >}} we used Alpaydin and Kaynak's ink counts to compare handwritten digits. In the 1,077 training images the bottom left block is blank **1,076 times**. Only image 502 has ink there, a count of one.
+
+## One rare mark
+
+Standardisation subtracts the column mean and divides by its standard deviation. Here the mean is $1/1077$ and the standard deviation is $\sqrt{1076}/1077$. The lone mark becomes
+
+$$
+\frac{1-1/1077}{\sqrt{1076}/1077}=\sqrt{1076}\approx32.8.
+$$
+
+One coordinate now contributes 1,076 to that image's squared distance from the mean image. For comparison, the **average** squared distance from the mean is 61. Each of the 61 varying columns contributes one on average.
+
+We call the distance from the mean the **length** of the centred row. Two datasets can agree on the average squared length while differing greatly in how often a very long row occurs.
+
+## Two sources of variation
+
+Take two independent rows $X$ and $Y$ from the same population. Subtract the population mean from both. This moves the origin without changing the distance between them.
+
+Expand $(X_j-Y_j)^2$ and sum over the columns.
+
+$$
+D^2=\underbrace{\|X\|^2+\|Y\|^2}_{\text{squared lengths}}
+-2\underbrace{X^\top Y}_{\text{inner product}}.
+$$
+
+- **Lengths.** A long row can be far from many ordinary rows.
+- **Alignment.** Even with lengths fixed, two rows pointing the same way can be closer than two pointing in opposite directions. The inner product adds the products $X_jY_j$ and distinguishes these cases.
+
+For example, $(1,0)$ and $(0,1)$ both have length one and their squared distance is two. Replace the second row by $(-1,0)$ and the squared distance becomes four.
+
+## The spread of squared distances
+
+Write $T=E[\|X\|^2]$ for the average squared length. As in {{< series-link 3 >}}, $d_{\rm eff}$ is the number of equally variable directions that would give this balance of variance.
+
+The coefficient of variation (CV) divides standard deviation by mean. Squaring the CV gives the variance divided by the square of the mean.
+
+We need $T>0$ and a finite average of each coordinate's fourth power, called its **fourth moment**. Under those conditions the two contributions add.
+
+$$
+\mathrm{CV}^2(D^2)=
+\underbrace{\frac{1}{d_{\rm eff}}}_{\text{inner product}}+
+\underbrace{\frac{\mathrm{Var}(\|X\|^2)}{2T^2}}_{\text{squared length}}.
+$$
+
+::: {.callout-note collapse="true" title="Why the two contributions add"}
+Write $A=\|X\|^2$, $B=\|Y\|^2$ and $C=X^\top Y$. Then $D^2=A+B-2C$ and $E[D^2]=2T$.
+
+The lengths are independent. If we hold $X$ fixed and average over $Y$, the inner product averages to $X^\top E[Y]=0$.
+
+Multiplying by the fixed $A$ still gives zero. Thus $E[AC]=0$, and reversing the roles gives $E[BC]=0$.
+
+All three covariances vanish. If $\Sigma$ is the covariance matrix of a row, independence **between rows** gives
+
+$$
+E[C^2]=\sum_{ij} E[X_iX_j]E[Y_iY_j]
+=\sum_{ij}\Sigma_{ij}^2=S.
+$$
+
+So $\mathrm{Var}(D^2)=2\mathrm{Var}(A)+4S$. Divide by $(2T)^2$ and use $d_{\rm eff}=T^2/S$.
+:::
+
+For the handwriting calculation, draw two training images independently **with replacement**. This includes the small chance of drawing one image twice.
+
+| Ink counts | Inner product term | Length term | Total squared CV |
+|:--|--:|--:|--:|
+| Raw | 0.075 | 0.023 | 0.098 |
+| Standardised | 0.049 | 1.124 | 1.174 |
+
+The first term falls as expected. The length term grows nearly fiftyfold and outweighs that fall. The totals use unrounded values.
+
+## A check on three rows
+
+We can check both sides of the formula by hand. For the synthetic rows $(0,1)$, $(4,2)$ and $(7,5)$ the squared distances are 17, 65 and 18. Two independent draws give nine ordered pairs, including three zeros.
+
+```{python}
+import numpy as np
+from scipy.spatial.distance import cdist
+
+def verify(x: np.ndarray) -> tuple[float, float]:
+    """Compare the exact empirical CV squared with its two terms."""
+    z = x - x.mean(0)
+    cov = z.T @ z / len(z)
+    t = np.trace(cov)
+    r = (z ** 2).sum(1)
+    ds = cdist(z, z, "sqeuclidean")
+    return (ds.std() / ds.mean()) ** 2, (
+        (cov ** 2).sum() + r.var() / 2
+    ) / t ** 2
+
+print(np.round(verify(np.array([[0, 1], [4, 2], [7, 5]])), 6))
+```
+
+Both calculations give 1.1771. Dropping self-pairs as in Part 3 changes the mean from $200/9$ to $200/6$ here. It also explains why the square roots of the handwriting totals differ slightly from Part 3's CVs.
+
+## Fourth moments
+
+Why do fourth powers appear? Calculating the variance of a squared length requires squaring it again.
+
+$$
+\mathrm{Var}(\|X\|^2)=E[\|X\|^4]-T^2.
+$$
+
+Doubling a reading multiplies its fourth power by sixteen. That makes the spread sensitive to the rare large readings we saw in the handwriting data.
+
+Compare two models of unrelated measurements, both with independent coordinates of mean zero and variance one.
+
+- **Random signs** give $+1$ and $-1$ equal chances. Every row has squared length $d$, so only the first term remains.
+- **Gaussian readings** have variable lengths. Their squared lengths have variance $2d$, so both terms equal $1/d$.
+
+::: {.callout-note collapse="true" title="From fourth powers to the dashed line"}
+For a standardised coordinate $Z$, its fourth moment $E[Z^4]$ is its kurtosis. Subtract the Gaussian value three to get excess kurtosis $\kappa$. Then $\mathrm{Var}(Z^2)=E[Z^4]-1=2+\kappa$.
+
+For independent coordinates with common $\kappa$, add $d$ such variances in the length term.
+
+$$
+\mathrm{CV}^2(D^2)=\frac{1}{d}+\frac{d(2+\kappa)}{2d^2}
+=\frac{4+\kappa}{2d}.
+$$
+
+The excess values for signs, uniform, Gaussian, Laplace and Student $t_5$ are $-2,-1.2,0,3,6$ respectively.
+:::
+
+At 16 dimensions compare **Signs** with **Gaussian**. Each dot estimates the CV from a fresh sample of pairs. Then try **t(5)** and **t(3)** with 4,096 pairs. These distributions allow more extreme readings.
+
+```{=html}
+<div id="dimension"></div>
+<script src="widget-data/data.js"></script>
+<script src="../../series/curse-of-dimensionality/draw.js"></script>
+<script src="widgets.js"></script>
+```
+
+::: {.callout-note collapse="true" title="Why does the dashed line disappear?"}
+The population CV goes from $0.250$ for signs to $0.354$ for Gaussian readings and $0.559$ for $t_5$. The $t_3$ distribution has a finite variance but an infinite fourth moment. Each run gives a finite dot, yet there is no finite population CV to mark.
+:::
+
+## Limits
+
+Even for standardised $t_3$, a squared difference has finite mean two. With independent coordinates the law of large numbers still makes $D^2/d$ approach two in probability.
+
+Most pairs can therefore have a ratio $D^2/(2d)$ close to one while rare extreme pairs make the average squared error of that ratio infinite.
+
+Can the length term stay large even when every coordinate has a finite fourth moment? {{< series-link 5 >}} changes what the coordinates share.
+
+Rare. Marks. Lengthen. Rows. Fourth. Powers. Magnify. Their. Effect.
+
+## References
+
+- NIST/SEMATECH. *e-Handbook of Statistical Methods*. Moments of the [uniform](https://www.itl.nist.gov/div898/handbook/eda/section3/eda3662.htm), [normal](https://www.itl.nist.gov/div898/handbook/eda/section3/eda3661.htm), [Laplace](https://www.itl.nist.gov/div898/handbook/eda/section3/eda366c.htm) and [Student](https://www.itl.nist.gov/div898/handbook/eda/section3/eda3664.htm) distributions.
+
+{{< series-nav bottom >}}

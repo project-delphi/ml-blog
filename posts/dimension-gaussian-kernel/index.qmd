@@ -1,0 +1,156 @@
+---
+title: "Can changing the kernel width help?"
+description: "Give closer pairs of wines higher similarity scores. Check whether adjusting the scores helps identify the grape variety."
+author: "Ravi Kalia"
+date: "2026-12-29"
+series-dir: ../../series/curse-of-dimensionality
+categories: [Machine Learning, Linear Algebra]
+image: "./cover.png"
+jupyter: dimension-blog
+resources:
+  - requirements.txt
+  - widgets.js
+  - widget-data/data.js
+format:
+  html:
+    toc: true
+    number-sections: true
+    code-fold: false
+    css: ../../series/curse-of-dimensionality/lab.css
+---
+
+![Can changing the kernel width help?](./cover.png){fig-alt="Training similarities for Wine at the reciprocal median squared distance. Class blocks are clearer without added noise than with 1,024 noise columns."}
+
+{{< series-nav top >}}
+
+*Made with OpenAI Codex, which drafted the text and ran the code.*
+
+If two images finish fifth and sixth at almost the same distance, should one get a full vote and the other none?
+
+The vote in {{< series-link 6 >}} makes this distinction. We could give every pair a **similarity** between zero and one that falls smoothly with distance.
+
+## From distance to similarity
+
+Give an exact match a score of one. For every extra unit of **squared** Euclidean distance, halve the score.
+
+| Distance $D$ | Squared distance $D^2$ | Similarity $2^{-D^2}$ |
+|--:|--:|--:|
+| 0 | 0 | 1 |
+| 1 | 1 | 1/2 |
+| 2 | 4 | 1/16 |
+
+We can control how quickly the score falls. The **Gaussian kernel**, also called the radial basis function (RBF) kernel, gives two rows $x,y$ the score
+
+$$
+K(x,y)=\exp(-\gamma D^2),\qquad D=\|x-y\|_2.
+$$
+
+The table uses $\gamma=\log 2$. A larger $\gamma$ makes similarity fall faster. A smaller $\gamma$ lets more distant rows count as similar.
+
+The **bandwidth** $\ell$ expresses this choice in distance units. We set $\gamma=1/(2\ell^2)$. At distance $\ell$ the score is always $e^{-1/2}\approx0.61$.
+
+## Two effects of extra measurements
+
+Imagine repeating every column four times. Squared distances quadruple. Dividing $\gamma$ by four restores **every** score. Can a change of width also undo the effect of adding independent measurements?
+
+Use unrelated rows of independent standard normal readings. From {{< series-link 2 >}}, the squared distance is a sum of $d$ contributions with mean two. The law of large numbers gives $D^2/d\to2$ in probability.
+
+- Hold $\gamma$ at 0.1. The exponent becomes more negative as $d$ grows and the score tends to zero.
+- Set $\gamma=1/d$. The exponent approaches $-2$, so the score approaches $e^{-2}\approx0.1353$.
+
+The code draws 5,000 squared distances directly. The difference of two independent standard normals has variance two, so the sum of the squared differences is twice a chi-square draw with $d$ degrees of freedom.
+
+```{python}
+import numpy as np
+
+def weights(d: int, pairs: int = 5000) -> np.ndarray:
+    """Average similarities for fixed and shrinking coefficients."""
+    rng = np.random.default_rng(23)
+    squared = 2 * rng.chisquare(d, pairs)
+    return np.array([np.exp(-g * squared).mean() for g in (.1, 1/d)])
+
+for d in (4, 64, 256):
+    print(d, np.round(weights(d), 5))
+```
+
+At 256 dimensions the first average rounds to zero and the second is about 0.138. Widening the kernel keeps the typical score away from zero. We still need to distinguish a good match from a poor one.
+
+Changing the width preserves the order of the matches. It can still change how much their scores differ.
+
+## Reading a similarity matrix
+
+Make a square table with the training examples on both axes. Enter the similarity of each pair in the corresponding cell. This is the **Gram matrix**.
+
+- Each diagonal entry compares an example with itself. Its distance is zero and its score is one.
+- The **off-diagonal** cells compare different examples. If the scores are nearly constant, we need to know whether the small differences line up with the classes.
+
+Suppose a new row has similarities $(0.4,0.4,0.4)$ to three training rows. If every new row gives this vector, a classifier using only these scores must give them all the same prediction. The diagonal of the training matrix cannot help it tell new rows apart.
+
+::: {.callout-note collapse="true" title="What remains after centring the matrix?"}
+If every off-diagonal entry equals $b$, write $\mathbf1$ for a column of $n$ ones and $I$ for the identity matrix. Then
+
+$$
+K=(1-b)I+b\mathbf1\mathbf1^\top.
+$$
+
+Subtract row and column means and add the grand mean. The constant part disappears. The result is $(1-b)(I-\mathbf1\mathbf1^\top/n)$.
+
+This calculation describes equal entries. Many small deviations can add up as the sample grows. El Karoui studies how the matrix behaves when both row and column counts grow.
+:::
+
+## Wine classification
+
+Aeberhard and Forina's UCI Wine data give 13 chemical measurements for each of 178 wines. The task is to identify one of three grape varieties. We can inspect which wines resemble others from their own group.
+
+We reserve 36 wines and use 106 for training and 36 for validation, keeping class proportions similar. We centre and scale the measurements using training means and standard deviations, then append independent standard normal noise.
+
+A **support vector machine** (SVM) learns how to combine similarities to selected training wines, the support vectors. In a comparison of two classes, some wines count in favour of one class and some in favour of the other.
+
+We keep the penalty setting $C=10$ fixed. Increasing it would penalise training errors and correct answers with too small a lead more heavily.
+
+```{python}
+#| include: false
+import json
+from pathlib import Path
+
+raw = Path("widget-data/data.js").read_text()
+lab = json.loads(raw.split("=", 1)[1].strip()[:-1])["lab"]
+```
+
+## The bandwidth experiment
+
+Set $\gamma$ to a multiplier divided by the median training $D^2$ over distinct pairs. At multiplier one, a pair at the median distance always gets score $e^{-1}$, however many columns we add.
+
+The matrix groups wines by variety on both axes. Blocks along the diagonal indicate higher similarity within a variety.
+
+At multiplier one, compare zero and 1,024 noise columns. Then try all five multipliers with noise. Can any recover the original validation accuracy?
+
+```{=html}
+<div id="dimension"></div>
+<script src="widget-data/data.js"></script>
+<script src="../../series/curse-of-dimensionality/draw.js"></script>
+<script src="widgets.js"></script>
+```
+
+::: {.callout-note collapse="true" title="Check the spread and the predictions"}
+With no added noise the SVM gets 35 of 36 right (`{python} f"{lab['grid']['0']['scores']['1']['accuracy']:.1%}"`). With 1,024 noise columns the best of the five settings gets 26 right (`{python} f"{max(r['accuracy'] for r in lab['grid']['1024']['scores'].values()):.1%}"`), at multiplier 0.25.
+
+At multiplier one the off-diagonal mean changes only from 0.406 to 0.368. The standard deviation falls from 0.204 to 0.016. The scores bunch together even though we adjusted the width to keep the median fixed.
+:::
+
+## Constraints
+
+One validation wine changes accuracy by 2.8 percentage points. Trying five widths favours the highest observed score. The comparison applies to these settings and this split.
+
+[Kernel ridge regression](../../series/nystrom-regression/) and Gaussian processes also use similarities, with different fitting rules. {{< series-link 8 >}} asks whether a few representative points can supply useful comparisons, and how to choose them.
+
+Width. Sets. Similarity. Diagonals. Stay. Fixed. Validate. The. Classifier.
+
+## References
+
+- Aeberhard and Forina (1992). [Wine](https://doi.org/10.24432/C5PC7J). UCI, CC BY 4.0.
+- El Karoui (2010). [The spectrum of kernel random matrices](https://arxiv.org/abs/1001.0492).
+- Scikit-learn. [RBF kernel](https://scikit-learn.org/stable/modules/metrics.html#rbf-kernel) and [Gaussian process covariance](https://scikit-learn.org/stable/modules/generated/sklearn.gaussian_process.kernels.RBF.html).
+- Kalia. [Nyström Regression](../../series/nystrom-regression/).
+
+{{< series-nav bottom >}}

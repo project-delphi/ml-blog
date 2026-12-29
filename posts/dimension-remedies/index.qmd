@@ -1,0 +1,176 @@
+---
+title: "Which measurements should we keep?"
+description: "Compare 192 columns with a selection of 24. Use three validation splits to assess the choice and a separate test set to check it."
+author: "Ravi Kalia"
+date: "2026-12-29"
+series-dir: ../../series/curse-of-dimensionality
+categories: [Dimension Reduction, Evaluation]
+image: "./cover.png"
+jupyter: dimension-blog
+resources:
+  - requirements.txt
+  - widgets.js
+  - widget-data/data.js
+format:
+  html:
+    toc: true
+    number-sections: true
+    code-fold: false
+    css: ../../series/curse-of-dimensionality/lab.css
+---
+
+![Which measurements should we keep?](./cover.png){fig-alt="Three matched validation splits for five-neighbour classification on Digits with 128 added noise columns. Selection gives the highest accuracy of these six representations."}
+
+{{< series-nav top >}}
+
+*Made with OpenAI Codex, which drafted the text and ran the code.*
+
+To find five neighbours for a handwritten digit, should we compare all 192 measurements or keep just 24?
+
+Noise changed the voters in {{< series-link 6 >}}. Moving cluster centres in {{< series-link 8 >}} improved the fit to the training points but sometimes cost us correct answers. We can also change which measurements enter the distance calculation.
+
+## The decision
+
+Alpaydin and Kaynak collected handwritten digits for optical recognition. Scikit-learn's UCI subset contains 1,797 images. We split by image, so a writer can appear in several groups.
+
+Divide the 64 ink counts by four. This time we add **128** independent standard normal columns to simulate irrelevant measurements. We know which ones we added. The selection rule gets no such information.
+
+- **Original** uses all $64+128=192$ columns. Find the five nearest training images by Euclidean distance and predict the most common digit among them.
+- **Select** ranks columns using the training labels. Keep the top 24 and apply the same vote.
+
+Suppose one block often has ink in eights and is usually blank in ones. A difference between average counts is more convincing if counts vary little within each digit.
+
+The **ANOVA F statistic** compares variation between class means with variation within classes, allowing for group sizes. We rank higher ratios first. Noise can score well by chance, so we need fresh images to judge the choice.
+
+## Three jobs for the images
+
+Reserve 360 **test** images for the final comparison of all columns against 24. Fix this choice before inspecting validation results.
+
+Split the remaining 1,437 images three times, preserving class proportions in each split.
+
+1. **Train** on 1,077 images. Recalculate the ranking from these images alone.
+2. **Validate** on 360 other images. Give both methods the same queries so that a difficult set affects both.
+3. **Compare** correct answers within the split. The standard deviation (SD) of the three scores describes variation across overlapping splits.
+
+## Reading the experiment
+
+Start with **Digits**, **128** noise columns, **Select** and **5-NN**. Three measurements are visible before we reveal the accuracy.
+
+- **Retained** compares the five neighbours with those found using ink alone. Keeping three gives $3/5$.
+- **Effective d** measures how evenly training variance is shared among directions ({{< series-link 3 >}}).
+- **CV of $D^2$** divides the standard deviation of squared distances by their mean over distinct training pairs ({{< series-link 2 >}}).
+
+Check the last two calculations on the four corners of a unit square. Two directions share the variance equally. Four sides have squared length one and two diagonals have squared length two.
+
+```{python}
+import numpy as np
+from scipy.spatial.distance import pdist
+
+def geometry(x: np.ndarray) -> tuple[float, float]:
+    """Report effective dimension and squared-distance CV."""
+    z = x - x.mean(0)
+    cov = z.T @ z / len(x)
+    if np.trace(cov) == 0:
+        raise ValueError("The rows are identical")
+    ds = pdist(z, "sqeuclidean")
+    return np.trace(cov)**2 / np.sum(cov**2), ds.std() / ds.mean()
+
+dim, cv = geometry(np.array([[0, 0], [0, 1], [1, 0], [1, 1]]))
+print(f"Effective dimension {dim:g}, CV {cv:.3f}")
+```
+
+The effective dimension is two and the CV is 0.354. Both stay fixed if we change the labels at the corners. We need the labels to check a vote.
+
+```{python}
+#| include: false
+import json
+from pathlib import Path
+
+raw = Path("widget-data/data.js").read_text()
+lab = json.loads(raw.split("=", 1)[1].strip()[:-1])["lab"]
+```
+
+Predict which representation wins on Digits. Reveal the accuracy and compare the bars within each split.
+
+```{=html}
+<div id="dimension"></div>
+<script src="widget-data/data.js"></script>
+<script src="../../series/curse-of-dimensionality/draw.js"></script>
+<script src="widgets.js"></script>
+```
+
+::: {.callout-note collapse="true" title="Check the three validation splits"}
+| Correct out of 360 | Split 1 | Split 2 | Split 3 |
+|:--|--:|--:|--:|
+| Original | 341 | 340 | 339 |
+| Select | 349 | 350 | 349 |
+
+Selection gains 8, 10 and 10 correct answers. Mean accuracy rises from 94.4% to 97.0%. Retention rises from 31.4% to 62.6%.
+
+Try **Unit rows** to check the equal-length idea from {{< series-link 5 >}}. Mean accuracy falls to 92.2%. Removing magnitude did not help this vote.
+:::
+
+## Other choices
+
+Each alternative starts from **Original**, including any added noise. Fit on training rows and apply the transformation unchanged to validation rows.
+
+| Choice | Operation |
+|:--|:--|
+| Standardise | Centre columns and divide by training standard deviations. |
+| PCA | Keep the first [principal components](../six-views-of-pca/index.qmd) explaining 90% of variance together. |
+| Whiten | Keep all components. Divide scores by $\sqrt{\lambda_j+0.1\bar\lambda}$. Adding a tenth of the mean axis variance limits the boost to small variances $\lambda_j$. |
+| Unit rows | Divide by row length, leaving zeros alone. |
+| Select | Keep the highest scoring half of the varying columns, rounded down and capped at 24. |
+
+Remove training constants before standardisation, PCA, whitening and selection.
+
+::: {.callout-note collapse="true" title="Other classifiers and the Wine comparison"}
+- **RBF-SVM** uses the kernel from {{< series-link 7 >}} with multiplier one and $C=10$.
+- **Logistic** fits linear class scores with an L2 penalty of strength one.
+- **Forest** averages 100 randomised decision trees.
+
+Aeberhard and Forina's UCI Wine has 13 chemical measurements in different units for identifying three grape varieties. With no added noise and five neighbours, standardisation raises mean accuracy from 75.0% to 99.1% despite retaining only 15.2% of the neighbours.
+:::
+
+## A small but decisive measurement
+
+For **Weak signal** we generate 800 rows. Toss a fair coin for the class and draw eight independent standard normal readings. The ninth reading is $-0.03$ or $+0.03$ according to the class.
+
+Its sign predicts the label perfectly. Its variance is only $0.0009$. Can we keep 90% of the variance and lose the answer?
+
+Choose **Weak signal**, zero added noise and **Logistic**. Reveal **PCA**, then **Standardise**.
+
+```{python}
+#| include: false
+def score(method: str) -> float:
+    """Average the three validation scores for the logistic model."""
+    rows = lab["grid"][f"Weak signal/0/{method}"]
+    return np.mean([r["accuracy"][lab["models"].index("Logistic")] for r in rows])
+```
+
+::: {.callout-note collapse="true" title="Check the low-variance signal"}
+PCA gives `{python} f"{score('PCA'):.1%}"` against `{python} f"{score('Standardise'):.1%}"` after standardisation. The eight noise readings account for over 99% of the population variance. Sample components can still retain a trace of the signal.
+:::
+
+## The reserved test
+
+```{python}
+#| include: false
+final = json.loads(Path("holdout.json").read_text())
+```
+
+We refit both Digits methods on the 1,437 training and validation images together, selecting 24 columns afresh. We score both votes once on the reserved fifth.
+
+The original vote reads `{python} final["correct"]["Original"]` of `{python} final["n"]` digits correctly. Selection reads `{python} final["correct"]["Select"]`. We would keep the 24 columns here.
+
+The gain of `{python} final['correct']['Select'] - final['correct']['Original']` correct readings is smaller than in any validation split. We still need images from new writers to check whether that advantage carries over.
+
+Measure. Geometry. Check. Votes. Reserve. Data. Test. The. Decision.
+
+## References
+
+- Alpaydin and Kaynak (1998). [Optical Recognition of Handwritten Digits](https://doi.org/10.24432/C50P49). UCI, CC BY 4.0. [Scikit-learn subset](https://scikit-learn.org/stable/modules/generated/sklearn.datasets.load_digits.html).
+- Aeberhard and Forina (1992). [Wine](https://doi.org/10.24432/C5PC7J). UCI, CC BY 4.0.
+- Kalia. [Six Views of PCA](../six-views-of-pca/index.qmd).
+
+{{< series-nav bottom >}}

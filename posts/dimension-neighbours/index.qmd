@@ -1,0 +1,153 @@
+---
+title: "Can five neighbours still read the digit?"
+description: "Follow two handwritten ones as noise replaces all five neighbours. Work out each vote, then check all 360 images."
+author: "Ravi Kalia"
+date: "2026-12-29"
+series-dir: ../../series/curse-of-dimensionality
+categories: [Machine Learning, Evaluation]
+image: "./cover.png"
+jupyter: dimension-blog
+resources:
+  - requirements.txt
+  - widgets.js
+  - widget-data/data.js
+format:
+  html:
+    toc: true
+    number-sections: true
+    code-fold: false
+    css: ../../series/curse-of-dimensionality/lab.css
+---
+
+![Can five neighbours still read the digit?](./cover.png){fig-alt="Two validation images of ones with 2,048 noise columns. Query 42 still gets three votes for one. Query 1 gets two votes for six."}
+
+{{< series-nav top >}}
+
+*Made with OpenAI Codex, which drafted the text and ran the code.*
+
+If the five nearest images of a handwritten digit all change, must the prediction change too?
+
+In {{< series-link 5 >}} we could explain the peaks in a distance histogram without knowing a single label. To read a digit we need to know which labels occupy the first five places.
+
+## A vote for one image
+
+Alpaydin and Kaynak collected handwritten numerals for optical recognition. Scikit-learn's Digits contains the 1,797 images in UCI's test file. One row holds the ink counts in 64 blocks of an image. Its **label** is the digit the writer intended.
+
+We hide the label on an image, the **query**, and try to recover it from the training images. We can then inspect a wrong answer and see which digits received the votes.
+
+1. Compute the Euclidean distance from the query to every training image. A difference in any block adds to the squared distance.
+2. Sort from smallest distance to largest. Take the first $k$ images.
+3. Count their labels. Predict the most frequent digit.
+
+This is **$k$-nearest neighbours** ($k$-NN). We use $k=5$. Equal distances go in order of original row ID. Equal vote counts go to the smaller digit.
+
+We keep the class proportions similar in 1,077 training images, 360 validation queries and 360 reserved test images. A query cannot retrieve itself. A writer can appear in several groups.
+
+## A change of nearest neighbour
+
+Query 1 is the handwritten one from {{< series-link 1 >}}. Using the ink counts alone, its closest match is image 93, another one. All five neighbours vote for one.
+
+We divide ink counts by four so one unit means four ink pixels. Scaling every count alike preserves the order of the matches.
+
+We then append 2,048 independent standard normal draws to every image, including the query. These extra columns simulate measurements unrelated to the label.
+
+Here is the squared distance to two candidates, split into the contributions from ink and noise.
+
+| Candidate | Label | Ink | Noise | Total $D^2$ |
+|:--|--:|--:|--:|--:|
+| 93 | 1 | 12.7 | 4,061.5 | 4,074.2 |
+| 840 | 4 | 130.9 | 3,756.8 | 3,887.7 |
+
+Image 93 has an advantage of about 118 on ink. Image 840 gains about 305 on noise alone. That is enough to reverse the order. The square root of 3,887.7 gives 62.35, the new nearest distance.
+
+Image 840 votes for four. Whether four wins depends on the other four votes.
+
+## Two handwritten ones
+
+Query 42 also had five ones as neighbours before we added noise. The saved records give us the labels in order of increasing distance after adding noise.
+
+```{python}
+#| code-fold: true
+#| code-summary: "Read the two query records"
+import json
+from pathlib import Path
+
+raw = Path("widget-data/data.js").read_text()
+lab = json.loads(raw.split("=", 1)[1].strip()[:-1])["lab"]
+noisy = lab["grid"]["2048/5"]
+case = noisy["cases"]["42"]
+other = noisy["cases"]["1"]
+```
+
+Query 42 now has **`{python} ", ".join(map(str, case["labels"]))`**. The counts for one, six and four are three, one and one. The following function counts the occurrences of each digit and returns the first digit with the largest count.
+
+```{python}
+import numpy as np
+
+def vote(labels: list[int]) -> int:
+    """Choose the most frequent digit, taking the smallest on ties."""
+    return int(np.bincount(labels).argmax())
+
+print(vote(case["labels"]))
+```
+
+The prediction is still one. To see how much changed underneath that correct answer, compare three readings for a query.
+
+- **Retained** counts how many of its original neighbours remain in the first five.
+- **Purity** is the fraction of the five that carry the true label. For query 42 it is $3/5=60\%$.
+- **Query gap** is the difference between farthest and nearest distances divided by the farthest, as in {{< series-link 2 >}}. It uses no labels.
+
+Choose **Noise**, 2,048 added columns and five neighbours. Switch **Query ID** from 42 to 1. Count the votes for query 1. Does the larger gap identify the correct vote?
+
+```{=html}
+<div id="dimension"></div>
+<script src="widget-data/data.js"></script>
+<script src="../../series/curse-of-dimensionality/draw.js"></script>
+<script src="widgets.js"></script>
+```
+
+::: {.callout-note collapse="true" title="Check both votes"}
+Query 42 has the smaller gap (`{python} f"{case['contrast']:.1%}"` against `{python} f"{other['contrast']:.1%}"`). Both images lose all five original neighbours.
+
+For query 1 the labels are **4, 6, 5, 6, 9**. The prediction is **`{python} other["pred"]`**. Two votes suffice because every other digit gets at most one. The closest match votes for four. The true digit gets no votes.
+
+The gap uses just two distances. It cannot tell us whether the first five labels agree.
+:::
+
+## Accuracy over many queries
+
+The menu shows the first 20 validation images by ID. **Accuracy** uses all 360. It counts how often the winning label is correct. **Pair CV** measures the standard deviation of squared distances divided by their mean over distinct training pairs.
+
+Switching queries changes neither of these numbers. Changing the noise count can change both.
+
+At five neighbours the accuracy falls from `{python} f"{lab['grid']['0/5']['accuracy']:.1%}"` with no noise to `{python} f"{noisy['accuracy']:.1%}"` with 2,048 noise columns. That is 352 correct readings down to 187.
+
+## A control with just as many columns
+
+Choose **Repeat** with 2,048 added columns. We now have 33 copies of the 64 original measurements in total. Every pair gets the same multiplier.
+
+$$
+D_{\rm new}^2=33D^2,\qquad D_{\rm new}=\sqrt{33}\,D.
+$$
+
+The order stays fixed. We recover all five original neighbours and the original accuracy of 97.8%. Multiplying every distance by the same number also leaves the gap and CV unchanged.
+
+::: {.callout-note collapse="true" title="Which other methods depend on the neighbours?"}
+Local outlier factor compares a point's local density with those of its neighbours. DBSCAN counts points within a radius. Repeating columns can change that count unless we rescale the radius too.
+
+UMAP and t-SNE adjust distance scales locally. Rescaling alone cannot guarantee recovery of [neighbours lost to noise](../when-umap-lies-dimension/index.qmd).
+:::
+
+In this rule five neighbours get one vote apiece and the sixth gets none. {{< series-link 7 >}} replaces this abrupt cut with a similarity that fades with distance. {{< series-link 9 >}} keeps the vote and changes which measurements enter it.
+
+Neighbours. Change. Votes. Can. Survive. Count. The. Correct. Answers.
+
+## References
+
+- Alpaydin and Kaynak (1998). [Optical Recognition of Handwritten Digits](https://doi.org/10.24432/C50P49). UCI, CC BY 4.0. [Scikit-learn subset](https://scikit-learn.org/stable/modules/generated/sklearn.datasets.load_digits.html).
+- Scikit-learn. [Local outlier factor](https://scikit-learn.org/stable/modules/generated/sklearn.neighbors.LocalOutlierFactor.html) and [DBSCAN](https://scikit-learn.org/stable/modules/generated/sklearn.cluster.DBSCAN.html).
+- McInnes, Healy and Melville (2018). [UMAP](https://arxiv.org/abs/1802.03426), §3.
+- Van der Maaten and Hinton (2008). [Visualizing Data using t-SNE](https://www.jmlr.org/papers/v9/vandermaaten08a.html), §2.
+- Kalia. [Ambient and Intrinsic Dimension](../when-umap-lies-dimension/index.qmd).
+
+{{< series-nav bottom >}}
