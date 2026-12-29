@@ -96,6 +96,93 @@
   const data = WK.data("lab");
   const pct = (v) => (100 * v).toFixed(1) + "%";
   const fixed = (v, d = 3) => v.toFixed(d);
+  // Exercise all available combinations, skipping disabled model controls.
+  let settings = 0;
+  function sweep() {
+    const fields = Array.from(root.querySelectorAll("select"));
+
+    function visit(pos) {
+      if (pos < fields.length) {
+        let e = fields[pos];
+        if (e.disabled) return visit(pos + 1);
+        for (let option of e.options) {
+          if (e.value !== option.value) {
+            e.value = option.value;
+            e.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+          visit(pos + 1);
+        }
+        return;
+      }
+      settings++;
+      inspect();
+      const a = Object.fromEntries(fields.map((e) => [e.id.slice(4), e.value]));
+      const u = values(),
+        key = (...ids) => ids.map((k) => a[k]).join("/");
+      const close = (x, y) => Math.abs(Number(x) - y) < 0.000501;
+      if (part === 1) {
+        const threshold = Math.pow(a.f, 1 / a.d);
+        const hits = data.radii[a.d].slice(0, a.n).filter((r) => r <= threshold).length;
+        check(Number(u[0]) === hits && u[2] === pct(1 - (1 - a.f) ** a.n), "box");
+      } else if (part === 2) {
+        const row = data.grid[key("law", "d")];
+        check(
+          row.extremes[a.n].every((v, i) => close(u[i], a.units === "Raw" ? v : v / row.scale)),
+          "extreme",
+        );
+      } else if (part === 3) {
+        const key =
+          a.source === "Equal"
+            ? a.d + "/0"
+            : a.source === "Correlated"
+              ? a.d + "/" + a.rho
+              : a.source + "/" + a.units;
+        const row = data.grid[key];
+        check(close(u[2], row.cv) && close(u[1], Math.sqrt(2 / row.dim)), "spectrum");
+      } else if (part === 4) {
+        const r = data.grid[key("law", "d", "n")];
+        check(close(u[2], Math.min(...r)) && close(u[3], Math.max(...r)), "CV range");
+      } else if (part === 5) {
+        const rows = data.grid[key("a", "d", "unit")];
+        check(
+          rows.every((r) => seen().includes(r.cv.toFixed(3))),
+          "scale",
+        );
+      } else if (part === 6) {
+        const row = data.grid[(a.mode === "Repeat" ? "0" : a.m) + "/" + a.k];
+        const q = row.cases[a.q];
+        check(
+          u[0] == q.pred && u[1] === pct(q.contrast) && u[5] === pct(row.accuracy),
+          "predictions",
+        );
+        check(root.querySelectorAll(".digits svg").length === +a.k + 1, "thumbnail count");
+        check(
+          q.ids.every((id) => word().includes("#" + id)),
+          "wrong image",
+        );
+      } else if (part === 7) {
+        const r = data.grid[a.m].scores[a.factor];
+        check(close(u[1], r.mean) && close(u[2], r.sd) && u[3] === pct(r.accuracy), "kernel score");
+        const total = [...root.querySelectorAll(".matrix path")]
+          .map((p) => p.getAttribute("d").split("M").length - 1)
+          .reduce((x, y) => x + y, 0);
+        check(total === 106 * 106, "Gram size");
+      } else if (part === 8) {
+        const r = data.grid[key("name", "k", "m", "init")][a.seed];
+        check(u[1] === r.map((v) => pct(v.accuracy)).join(" → "), "paired scores");
+      } else if (part === 9) {
+        if (a.method !== "Original") reveal();
+        const r = data.grid[key("name", "m", "method")];
+        check(
+          r.every((row) => seen().includes(pct(row.accuracy[data.models.indexOf(a.model)]))),
+          "validation comparison",
+        );
+      }
+    }
+    visit(0);
+    reset();
+  }
+  sweep();
   switch (part) {
     case 1:
       set({ d: 2 });
@@ -246,6 +333,7 @@
     theme: document.body.className.includes("quarto-dark") ? "dark" : "light",
     width: innerWidth,
     count,
+    settings,
     maxHeight,
     math: math.length,
     nav,

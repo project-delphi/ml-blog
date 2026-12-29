@@ -61,7 +61,7 @@ done
 
 ## Browser checks
 
-Serve the built site locally with `make serve`. Open the series landing page and check the nine destinations against `parts.yml`. On any part, evaluate [check-page.js](check-page.js) in the browser console and await the result. It operates the native controls, exercises the worked examples, checks the output and restores the defaults. Run in both themes at laptop and desktop widths. Inspect the cover and the controls together with the results. The check script is for a development browser and is never loaded by a reader's page.
+Serve the built site locally with `make serve`. Open the series landing page and check the nine destinations against `parts.yml`. On any part, evaluate [check-page.js](check-page.js) in the browser console and await the result. It visits all 1,315 discrete settings over the nine labs, exercises the worked examples, checks the output and restores the defaults. The returned `settings` counts distinct combinations on that page. Run in both themes at laptop and desktop widths. Inspect the cover and the controls together with the results. The check script is for a development browser and is never loaded by a reader's page.
 
 ## Data credit
 
