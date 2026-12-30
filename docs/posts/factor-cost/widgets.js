@@ -4,9 +4,9 @@
  * Formulas in different letters have no order of their own, so a cost sorts by the value
  * of its formula at SIZES, the numbers that the post prints beside its symbols. The
  * formulas are read from the table, so an edited one needs no change here while it keeps
- * to sums, products, powers such as d^2, brackets, \log and letters that have a size. Any
- * other formula throws an error, as does a renamed row that OWN still lists by its old
- * name. The table then stays in the post's order.
+ * to sums, products, powers such as d^2, brackets, logs such as \log n or \log(nd), and
+ * letters that have a size. Any other formula throws an error, as does a renamed row that
+ * OWN still lists by its old name. The table then stays in the post's order.
  *
  * The post loads this file straight after the table, and it runs at once rather than in
  * WK.mount, because MathJax replaces the TeX as soon as the page is ready.
@@ -60,14 +60,20 @@
       }
       return total;
     };
+    const ends = () => !tokens.length || tokens[0] === "+" || tokens[0] === ")";
     const product = () => {
       let total = factor();
-      while (tokens.length && tokens[0] !== "+" && tokens[0] !== ")") total *= factor();
+      while (!ends()) total *= factor();
       return total;
     };
     const factor = () => {
       const token = tokens.shift();
-      if (token === "\\log") return Math.log2(factor());
+      if (token === "\\log") {
+        // \log nd could mean log(nd) or d log n, so it is refused without brackets.
+        const bracketed = tokens[0] === "(";
+        const log = Math.log2(factor());
+        return bracketed || ends() ? log : NaN;
+      }
       let value = token in size ? size[token] : Number(token);
       if (token === "(") {
         value = sum();
@@ -85,8 +91,14 @@
     return value;
   }
 
-  const show = (v) =>
-    v < 1e6 ? Math.round(v).toLocaleString("en-US") : (v / 1e6).toPrecision(3) + " million";
+  // 33,948 in full, but 127 million or 1.71 billion
+  const words = new Intl.NumberFormat("en-US", {
+    notation: "compact",
+    compactDisplay: "long",
+    minimumSignificantDigits: 3,
+    maximumSignificantDigits: 3,
+  });
+  const show = (v) => (v < 1e6 ? Math.round(v).toLocaleString("en-US") : words.format(v));
 
   const table = document.querySelector("#big-o table");
   const heads = [...table.tHead.rows[0].cells];
