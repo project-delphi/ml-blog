@@ -3,6 +3,13 @@
 
 export const INK = "var(--w-ink)", MUTED = "var(--w-muted)", RULE = "var(--w-rule)";
 
+/** Lay charts side by side where there is room; say whether there is, and how wide the box is. */
+export function room(box) {
+  const full = Math.max(320, box.clientWidth || 700), wide = full >= 560;
+  box.classList.toggle("fs-wide", wide);
+  return {full, wide};
+}
+
 export const finite = (v) => v !== null && Number.isFinite(v);
 
 /** Three significant digits, without exponents. */

@@ -7,7 +7,7 @@
 // scale * (true log-odds) + noise * (standard normal) + shift. Every number is an average
 // over the whole distribution, not over a sample, so nothing here is luck.
 
-import {element, panel, reliability, show, split, tile, toggle} from "./parts.js";
+import {element, panel, reliability, room, show, split, tile, toggle} from "./parts.js";
 
 const SPREAD = Math.sqrt(1.8);
 const OPTIMAL = {scale: 1, noise: 0, shift: 0};
@@ -113,11 +113,15 @@ export function lab({Plot, start = "optimal", title = "Which metrics move?"}) {
   const presets = element("div", {class: "fs-presets"});
   const tiles = element("div", {class: "widget-stats fs-tiles"});
   const spots = {reliability: element("div"), split: element("div")};
-  const row = element(
+  const charts = element(
     "div",
-    {class: "fs-row fs-two"},
-    panel("Reliability", "dashed line: calibrated", spots.reliability, "reliability"),
-    panel("Brier score, split", "resolution is skill, reliability is miscalibration", spots.split, "split"),
+    {},
+    element(
+      "div",
+      {class: "fs-row fs-two"},
+      panel("Reliability", "dashed line: calibrated", spots.reliability, "reliability"),
+      panel("Brier score, split", "resolution is skill, reliability is miscalibration", spots.split, "split"),
+    ),
   );
   const sliders = {
     scale: slider("scale", "Scale of the log-odds", 0.3, 3, 0.05),
@@ -135,7 +139,7 @@ export function lab({Plot, start = "optimal", title = "Which metrics move?"}) {
     ),
     element("div", {class: "fs-controls"}, presets, ...Object.values(sliders).map((s) => s.node)),
     tiles,
-    row,
+    charts,
     element(
       "p",
       {class: "widget-note"},
@@ -196,9 +200,9 @@ export function lab({Plot, start = "optimal", title = "Which metrics move?"}) {
         return node;
       }),
     );
-    const full = row.clientWidth || 700;
+    const {full, wide} = room(charts);
     drawnAt = full;
-    const width = full >= 620 ? Math.floor((full - 16) / 2) : full;
+    const width = wide ? Math.floor((full - 16) / 2) : full;
     spots.reliability.replaceChildren(
       reliability(Plot, {bins: now.bins, domain: [0, 1], labels: ["forecast", "share of yes"], width}),
     );
@@ -214,7 +218,7 @@ export function lab({Plot, start = "optimal", title = "Which metrics move?"}) {
     );
   }
   new ResizeObserver(() => {
-    if (row.clientWidth && Math.abs(row.clientWidth - drawnAt) > 4) refresh();
+    if (charts.clientWidth && Math.abs(charts.clientWidth - drawnAt) > 4) refresh();
   }).observe(root);
   refresh();
   return root;

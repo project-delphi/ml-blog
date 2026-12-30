@@ -10,7 +10,7 @@
 // so the reader's light or dark choice repaints the charts without a redraw.
 
 import {
-  INK, MUTED, RULE, element, finite, panel, quiet, reliability, roundTicks, select, show, split, tick, tile, toggle,
+  INK, MUTED, RULE, element, finite, panel, quiet, reliability, room, roundTicks, select, show, split, tick, tile, toggle,
 } from "./parts.js";
 
 // The name of each model for a yes-or-no outcome, and for a number.
@@ -57,11 +57,18 @@ const KINDS = {
   walk: "slow-moving noise",
 };
 
+const OUTCOMES = {real: "", twin: ", known truth", shuffled: ", shuffled outcomes"};
+
 /** What tells one sweep from the others with the same path. */
 function variant(sweep) {
-  const labels = {real: "", twin: ", known truth", shuffled: ", shuffled outcomes"}[sweep.labels];
   const columns = sweep.path === "signal" ? ORDERS[sweep.order] : KINDS[sweep.kind];
-  return columns[0].toUpperCase() + columns.slice(1) + labels;
+  return columns[0].toUpperCase() + columns.slice(1) + OUTCOMES[sweep.labels];
+}
+
+/** Where a sweep stands in the menu: the lists above begin with the main one. */
+function place(sweep) {
+  const at = (list, name) => Object.keys(list).indexOf(name);
+  return 100 * at(OUTCOMES, sweep.labels) + 10 * at(ORDERS, sweep.order) + at(KINDS, sweep.kind);
 }
 
 /** The size at which a list of values is smallest. */
@@ -74,7 +81,7 @@ export function pick(p, values) {
 }
 
 /** Lines over p, with a cursor that can move without drawing the chart again. */
-function linesOverP(Plot, {p, lines, rules = [], y, width, height, picks = [], marks = []}) {
+function linesOverP(Plot, {p, lines, rules = [], y, width, height, right = 78, picks = [], marks = []}) {
   const points = lines.flatMap((line) =>
     line.values.map((v, i) => ({p: p[i], v: finite(v) ? v : NaN, name: line.name})),
   );
@@ -86,7 +93,7 @@ function linesOverP(Plot, {p, lines, rules = [], y, width, height, picks = [], m
       return i < 0 ? null : {name: line.name, p: p[i], v: line.values[i]};
     })
     .filter(Boolean);
-  const [left, right, top, bottom] = [36, 78, picks.length || marks.length ? 26 : 10, 32];
+  const [left, top, bottom] = [36, picks.length || marks.length ? 26 : 10, 32];
   const domain = [p[0], p[p.length - 1]];
   const yTicks = y.type === "log" ? roundTicks(y.domain, height - top - bottom, 16) : 4;
   const stroke = (line) => ({
@@ -308,6 +315,7 @@ function slopeChart(Plot, view, width) {
     y: {domain},
     width,
     height: 204,
+    right: 24,
   });
 }
 
@@ -358,9 +366,9 @@ function table(view) {
     ["noise", view.sweep.noise],
     ["log loss", regression ? held.log_score : held.log_loss],
     regression ? ["RMSE", held.rmse] : ["Brier", held.brier],
+    ...(regression ? [["R²", held.r2]] : [["accuracy", held.accuracy], ["AUC", held.auc]]),
     ["α", held.alpha],
     ["β", held.beta],
-    regression ? ["R²", held.r2] : ["AUC", held.auc],
     ...Object.entries(CHARGES).filter(([k]) => charges[k]).map(([k, c]) => [c.name, charges[k]]),
   ];
   const head = element("tr", {}, ...columns.map(([name]) => element("th", {}, name)));
@@ -400,7 +408,7 @@ export function explorer({Plot, files, start = {}, title = "Sweep explorer"}) {
   const scrub = element(
     "div",
     {class: "widget-control fs-scrub"},
-    element("div", {class: "widget-control-head"}, element("span", {}, "Number of features p"), reading),
+    element("div", {class: "widget-control-head"}, element("span", {}, "Features p"), reading),
     slider,
   );
   const paths = element("div", {class: "fs-paths"});
@@ -424,7 +432,7 @@ export function explorer({Plot, files, start = {}, title = "Sweep explorer"}) {
     }
     const paths = Object.keys(PATHS).filter((path) => data.sweeps.some((s) => s.path === path));
     if (!paths.includes(state.path)) state.path = paths[0];
-    const sweeps = data.sweeps.filter((s) => s.path === state.path);
+    const sweeps = data.sweeps.filter((s) => s.path === state.path).sort((a, b) => place(a) - place(b));
     const options = Object.fromEntries(sweeps.map((s) => [variant(s), variant(s)]));
     if (!(state.variant in options)) state.variant = Object.keys(options)[0];
     const sweep = sweeps.find((s) => variant(s) === state.variant);
@@ -460,7 +468,7 @@ export function explorer({Plot, files, start = {}, title = "Sweep explorer"}) {
     if (names.length > 1) row.push(select("Data set", datasets, state.dataset, set("dataset")));
     row.push(
       select("Model", families, state.family, set("family")),
-      select("Forecasts scored on", data.splits, state.split, set("split")),
+      select("Scored on", data.splits, state.split, set("split")),
     );
     if (Object.keys(options).length > 1) {
       const what = state.path === "signal" ? "Order of the features" : "Noise columns";
@@ -474,7 +482,7 @@ export function explorer({Plot, files, start = {}, title = "Sweep explorer"}) {
 
   function redraw() {
     const {p, regression, sweep, data, charges} = view;
-    const full = Math.max(320, charts.clientWidth || 700), wide = full >= 620;
+    const {full, wide} = room(charts);
     drawnAt = full;
     const half = wide ? Math.floor((full - 16) / 2) : full;
     const third = wide ? Math.floor((full - 32) / 3) : full;
@@ -525,7 +533,11 @@ export function explorer({Plot, files, start = {}, title = "Sweep explorer"}) {
       tiles.replaceChildren(
         ...(regression
           ? [tile(show(held.rmse[index]), "RMSE"), tile(show(held.r2[index]), "R²")]
-          : [tile(show(held.log_loss[index]), "log loss"), tile(show(held.auc[index]), "AUC")]),
+          : [
+              tile(show(held.log_loss[index]), "log loss"),
+              tile(show(held.accuracy[index]), "accuracy"),
+              tile(show(held.auc[index]), "AUC"),
+            ]),
         tile(show(gap), "gap to training rows"),
         tile(show(held.alpha[index]), "α"),
         tile(show(held.beta[index]), "β"),
