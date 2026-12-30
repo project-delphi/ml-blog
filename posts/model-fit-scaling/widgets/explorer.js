@@ -194,24 +194,31 @@ function namePicks(chart, picks, top) {
 
 /** Write the names of the lines where these end, pushed apart until none overlap. */
 function nameEnds(chart, ends, taken) {
-  const x = chart.scale("x"), y = chart.scale("y"), edge = Math.max(...x.range);
+  const x = chart.scale("x"), y = chart.scale("y"), edge = Math.max(...x.range), floor = Math.max(...y.range) - 4;
   const labels = ends.map((d) => {
     // A line that stops halfway, or leaves the chart, is named where it stops.
     const at = x.apply(d.p), inside = at < edge - 30;
     return {name: d.name, inside, x: (inside ? at : edge) + 7, y: y.apply(d.v), width: 6.2 * d.name.length};
   });
+  // `boxes` holds the labels themselves, so that pushing a box moves its label.
   const boxes = [...labels, ...taken.map((box) => ({...box, fixed: true}))];
   for (let round = 0, moved = true; moved && round < 80; round++) {
     moved = false;
     boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => {
       const overlap = 12 - Math.abs(b.y - a.y);
       if (overlap < 0.1 || a.x > b.x + b.width || b.x > a.x + a.width) return;
-      const [above, below] = a.y <= b.y ? [a, b] : [b, a];
-      const share = above.fixed ? 0 : below.fixed ? 1 : 0.5;
-      above.y -= share * overlap;
-      below.y += (1 - share) * overlap;
+      if (b.fixed) {
+        // The words above the chart stay, and a name that meets them moves below.
+        if (a.fixed) return;
+        a.y = b.y + 12;
+      } else {
+        const [above, below] = a.y <= b.y ? [a, b] : [b, a];
+        above.y -= overlap / 2;
+        below.y += overlap / 2;
+      }
       moved = true;
     }));
+    for (const label of labels) label.y = Math.min(label.y, floor); // clear of the numbers on the axis
   }
   for (const label of labels) {
     const node = write(chart, label.x, label.y, label.name);
@@ -228,10 +235,12 @@ function turns({perfect, held: {peak}}) {
   return marks;
 }
 
-/** A range that shows the held-out curve whole and cuts what runs away above it. */
-function lossRange(held, best, regression) {
-  const seen = [...held, ...best].filter(finite);
+/** A range that shows the chosen curve whole and cuts what runs away above it. */
+function lossRange({split, held, best, regression}, key) {
+  const seen = [...held[key], ...(best[key] ?? [])].filter(finite);
   const low = Math.min(...seen), high = Math.max(...seen);
+  // On training rows the loss of a perfect fit has no end, so the range hangs from the top.
+  if (split === "train") return regression ? [high - 2, high + 1] : [high / 40, 2.5 * high];
   if (regression) return [low - 0.35 * (Math.min(high, low + 2) - low) - 0.1, Math.min(high, low + 2) + 0.1];
   return [low * 0.5, Math.max(low * 2, Math.min(high, low * 16)) * 1.15];
 }
@@ -254,7 +263,7 @@ function notes(charges) {
 function lossChart(Plot, view, width) {
   const {p, held, best, charges, regression} = view;
   const key = regression ? "log_score" : "log_loss";
-  const domain = lossRange(held[key], best[key] ?? [], regression);
+  const domain = lossRange(view, key);
   const lines = [
     ...scored(view, key),
     // On top, because a good criterion runs along the line it estimates.
@@ -271,7 +280,8 @@ function secondChart(Plot, view, width) {
   const {p, held, best, charges, regression} = view;
   const key = regression ? "rmse" : "brier";
   const seen = [...held[key], ...(best[key] ?? [])].filter(finite);
-  const domain = [0, 1.08 * Math.min(Math.max(...seen), 4 * Math.min(...seen))];
+  const high = Math.max(...seen);
+  const domain = [0, 1.08 * (view.split === "train" ? high : Math.min(high, 4 * Math.min(...seen)))];
   const picks = Object.entries(CHARGES)
     .filter(([name]) => charges[name])
     .map(([name, {name: label, color}]) => ({name: label, color, p: pick(p, charges[name])}));
