@@ -1,7 +1,7 @@
 ---
 title: "Why ReLU Turns Up in Triangle Codes"
 subtitle: "It makes the code sparse and nonlinear, and lets scale pass through"
-description: "A triangle code is ReLU applied to a vector of distances from cluster centroids. Why the activation has to be ReLU, what it adds to the code, and where it does all the work."
+description: "A triangle code is ReLU applied to how much nearer than average each cluster centroid is. Why the activation has to be ReLU, what it adds to the code, and where it does all the work."
 author: "Ravi Kalia"
 date: "2026-12-27"
 categories: [Clustering, Deep Learning]
@@ -68,7 +68,7 @@ A triangle code turns an input vector into a new feature vector for a linear mod
 
 ## The code in matrix form
 
-Let $\mathbf{X} \in \mathbb{R}^{n \times d}$ hold $n$ inputs as rows, $\mathbf{C} \in \mathbb{R}^{K \times d}$ hold $K$ centroids as rows (from k-means, or [drawn at random from the data](https://project-delphi.github.io/classification-by-clustering/)), and $\mathbf{Z} \in \mathbb{R}^{n \times K}$ hold the distances between them. The [triangle code](../kmeans-triangle-codes/index.qmd) [@coates2011analysis] is
+Let $\mathbf{X} \in \mathbb{R}^{n \times d}$ hold $n$ inputs as rows, $\mathbf{C} \in \mathbb{R}^{K \times d}$ hold $K$ centroids as rows (from k-means, or [drawn at random from the data](https://project-delphi.github.io/classification-by-clustering/)), and $\mathbf{Z} \in \mathbb{R}^{n \times K}$ hold the Euclidean distances between them. The [triangle code](../kmeans-triangle-codes/index.qmd) [@coates2011analysis] is $\mathbf{F} \in \mathbb{R}^{n \times K}$, with one column for each centroid:
 
 $$
 \begin{aligned}
@@ -93,7 +93,7 @@ C = np.array([[2, 10], [1, 8], [6, 5], [2, 0]])  # K = 4 centroids
 K = len(C)
 
 ZZ = np.diag(X @ X.T)[:, None] - 2 * X @ C.T + np.diag(C @ C.T)
-Z = np.sqrt(ZZ)  # distances: 2, 1, 5, 8
+Z = np.sqrt(ZZ.clip(0))  # distances: 2, 1, 5, 8 (the clip catches rounding errors)
 H = np.eye(K) - np.ones((K, K)) / K
 np.maximum(0, -Z @ H)  # ReLU of 2, 3, -1, -4 is the triangle code
 ```
@@ -111,12 +111,12 @@ ReLU turns up wherever something counts for nothing up to a threshold and in pro
 
 ## What ReLU adds
 
-@fig-entries plots the columns of the code, one for each centroid, against a one-dimensional input. A column peaks at its own centroid, and ReLU sets it to zero wherever that centroid is farther than average.
+@fig-entries plots each column of the code against a one-dimensional input. A column peaks at its own centroid, and ReLU sets it to zero wherever that centroid is farther than average.
 
 ```{python}
 #| label: fig-entries
 #| fig-cap: "The four columns of the code for a one-dimensional input, with centroids at 0, 3, 6 and 9 (dots)."
-#| fig-alt: "Eight small charts, one column for each centroid, over inputs from 0 to 9. Top row, the pre-activations: each peaks at its own centroid, marked by a dot, and falls below zero far from it; the part below zero is grey. Bottom row, the code after ReLU: the part above zero is unchanged and the rest is flat at zero. The first column is zero beyond 3, the second beyond 6, the third below 3 and the fourth below 6, so that at most two of the four are active at any input."
+#| fig-alt: "Eight small charts, one column for each centroid, over inputs from 0 to 9. Top row, the pre-activations: each peaks at its own centroid, marked by a dot, and falls below zero far from it; the part below zero is grey. Bottom row, the code after ReLU: the part above zero is unchanged and the rest is flat at zero. The code for the first centroid is zero beyond 3, for the second beyond 6, for the third below 3 and for the fourth below 6, so that at most two of the four are active at any input."
 #| code-summary: "Draw each column before and after ReLU"
 import matplotlib.pyplot as plt
 from scipy.spatial.distance import cdist
@@ -292,7 +292,7 @@ for power in (1, 2):  # squared distances scale with s ** 2
 # The matrix form and the hidden layer, on all 1,797 digits
 ZZ = np.diag(A @ A.T)[:, None] - 2 * A @ C.T + np.diag(C @ C.T)
 H = np.eye(50) - np.ones((50, 50)) / 50
-assert np.allclose(ZZ, cdist(A, C) ** 2) and np.allclose(-cdist(A, C) @ H, pre_activations(A, C))
+assert np.allclose(ZZ, cdist(A, C) ** 2) and np.allclose(-np.sqrt(ZZ.clip(0)) @ H, pre_activations(A, C), atol=1e-6)
 W, b = 2 * C.T @ H, -H @ np.diag(C @ C.T)
 assert np.allclose(-ZZ @ H, A @ W + b)  # "What is left is linear in X"
 assert np.allclose(H.sum(axis=0), 0) and np.allclose(W.T, 2 * (C - C.mean(axis=0)))  # "centered and doubled"
