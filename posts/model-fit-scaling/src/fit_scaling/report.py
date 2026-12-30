@@ -1,0 +1,122 @@
+"""What the pages share: the look of the figures, averages over seeds, and tables."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from IPython.display import Markdown
+from matplotlib.axes import Axes
+from matplotlib.ticker import FixedLocator, FuncFormatter, NullLocator
+
+from . import artifacts
+
+INK, MUTED, RULE = "#1F2430", "#5F6672", "#D8DBE2"
+# One colour per meaning, the same in every figure and in the widget.
+SIGNAL, NOISE, OTHER, HOLD = "#0072B2", "#9A5B00", "#A8437A", "#009E73"
+
+
+def style() -> None:
+    """Set the look of every figure on a page."""
+    plt.rcParams.update(
+        {
+            "figure.dpi": 200,
+            "savefig.dpi": 200,
+            "figure.facecolor": "white",
+            "axes.facecolor": "white",
+            "font.size": 10,
+            "text.color": INK,
+            "axes.titlesize": 10.5,
+            "axes.titlecolor": INK,
+            "axes.titlelocation": "left",
+            "axes.labelcolor": MUTED,
+            "axes.edgecolor": RULE,
+            "axes.spines.top": False,
+            "axes.spines.right": False,
+            "axes.grid": True,
+            "axes.axisbelow": True,
+            "grid.color": RULE,
+            "grid.linewidth": 0.6,
+            "xtick.color": MUTED,
+            "ytick.color": MUTED,
+            "lines.linewidth": 2,
+            "lines.solid_capstyle": "round",
+            "legend.frameon": False,
+        }
+    )
+
+
+def over_seeds(frame: pd.DataFrame, value: str, by: str = "p") -> pd.DataFrame:
+    """Mean, lowest and highest value over the seeds, at every size."""
+    return frame.groupby(by)[value].agg(["mean", "min", "max"])
+
+
+def line(
+    ax: Axes, frame: pd.DataFrame, value: str, color: str, **style: object
+) -> pd.Series:
+    """Draw the mean over the seeds, on a band from the lowest seed to the highest."""
+    table = over_seeds(frame, value)
+    ax.fill_between(
+        table.index, table["min"], table["max"], color=color, alpha=0.15, lw=0
+    )
+    ax.plot(table.index, table["mean"], color=color, **style)
+    return table["mean"]
+
+
+def reference(
+    ax: Axes, x: Sequence[float], y: Sequence[float], **style: object
+) -> None:
+    """Draw a dashed line that is known rather than measured."""
+    ax.plot(x, y, **{"color": MUTED, "lw": 1.5, "ls": (0, (5, 3)), **style})
+
+
+def features_axis(ax: Axes, ticks: Sequence[int], label: str = "features p") -> None:
+    """A logarithmic axis for the number of features, with plain numbers on it."""
+    ax.set_xscale("log")
+    ax.xaxis.set_major_locator(FixedLocator(ticks))
+    ax.xaxis.set_minor_locator(NullLocator())
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:,.0f}"))
+    ax.set_xlabel(label)
+
+
+def name(ax: Axes, x: float, y: float, text: str, **style: object) -> None:
+    """Write the name of a line next to it, in ink."""
+    ax.annotate(
+        text,
+        (x, y),
+        **{
+            "xytext": (6, 0),
+            "textcoords": "offset points",
+            "va": "center",
+            "color": INK,
+            "fontsize": 9,
+            "annotation_clip": False,
+            **style,
+        },
+    )
+
+
+def table(frame: pd.DataFrame) -> Markdown:
+    """A data frame as a Markdown table, with its text left alone."""
+    return Markdown(frame.to_markdown(index=False, disable_numparse=True))
+
+
+def notice(*datasets: str) -> Markdown:
+    """A warning when the page shows a smoke run or results that the code has outgrown."""
+    states = artifacts.state(list(datasets))
+    wrong = [
+        f"{name}: {state}" for name, state in states.items() if state != "full run"
+    ]
+    if not wrong:
+        return Markdown("")
+    text = "These numbers are not results. " + "; ".join(wrong) + "."
+    return Markdown(f"::: {{.callout-warning}}\n{text}\n:::")
+
+
+def rounded(value: float, digits: int = 3) -> str:
+    """A number with a fixed count of decimals and a true minus sign."""
+    if not np.isfinite(value):
+        return "∞" if value > 0 else "none"
+    return f"{value:.{digits}f}".replace("-", "−")
