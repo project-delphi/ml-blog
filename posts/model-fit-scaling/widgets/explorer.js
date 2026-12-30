@@ -48,7 +48,7 @@ const KINDS = {
 
 /** What tells one sweep from the others with the same path. */
 function variant(sweep) {
-  const labels = {real: "", twin: ", semi-synthetic outcomes", shuffled: ", shuffled outcomes"}[sweep.labels];
+  const labels = {real: "", twin: ", known truth", shuffled: ", shuffled outcomes"}[sweep.labels];
   const columns = sweep.path === "signal" ? ORDERS[sweep.order] : KINDS[sweep.kind];
   return columns[0].toUpperCase() + columns.slice(1) + labels;
 }

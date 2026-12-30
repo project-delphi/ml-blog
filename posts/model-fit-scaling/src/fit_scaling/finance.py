@@ -19,7 +19,6 @@ from scipy.stats import norm
 
 from . import data, glm, metrics
 from .features import Prepare
-from .oracle import best_linear, entropy
 from .splits import folds, purged_folds, walk_forward
 from .sweeps import Draw, Piece, generator
 
@@ -136,6 +135,31 @@ def _twin(
     return mean + sd * rng.standard_normal(len(y)), mean, sd
 
 
+def _true_forecast(
+    truth: np.ndarray, gains: np.ndarray, sd: float | None
+) -> dict[str, float]:
+    """What the true chances, or the true means, score on the redrawn returns.
+
+    The score is taken on the months that the models are scored on, not averaged over what
+    might have happened. Luck in 500 months would otherwise put some models ahead of it.
+    """
+    if sd is None:
+        rose = (gains > 0).astype(int)
+        return {
+            "log_loss": metrics.log_loss(truth, rose),
+            "brier": metrics.brier(truth, rose),
+        }
+    squared = float(np.mean((gains - truth) ** 2))
+    return {
+        "mse": squared,
+        "rmse": float(np.sqrt(squared)),
+        "mae": float(np.mean(np.abs(gains - truth))),
+        "crps": metrics.crps_gaussian(truth, sd, gains),
+        "log_score": metrics.gaussian_log_score(truth, sd, gains),
+        "r2": metrics.skill(squared, float(gains.var())),
+    }
+
+
 def make_draw(piece: Piece, first: int = FIRST, step: int = STEP) -> Draw:
     """The rows and the splits of one piece, scored on the months after ``first``."""
     x, y, _ = _rows(piece)
@@ -146,14 +170,7 @@ def make_draw(piece: Piece, first: int = FIRST, step: int = STEP) -> Draw:
         rng = generator(piece.dataset, piece.seed, "twin")
         y, mean, sd = _twin(x[:, :base], y, rng)
         truth = norm.cdf(mean / sd) if direction else mean
-        scored = truth[first:]
-        if direction:
-            scores = {
-                "log_loss": float(entropy(scored).mean()),
-                "brier": float((scored * (1 - scored)).mean()),
-            }
-        else:
-            scores = best_linear(float(scored.var()), sd**2)
+        scores = _true_forecast(truth[first:], y[first:], None if direction else sd)
 
         def best(k: int) -> dict[str, float]:
             return scores if k >= base else {}

@@ -70,8 +70,8 @@ after a sweep.
 | Factors and 49 industries | Kenneth R. French Data Library | copyright Fama and French |
 | Treasury, bill and corporate bond yields | FRED, St. Louis Fed | the bond yields are Moody's |
 
-The stored results are averages over hundreds of rows or more, so no source can be rebuilt
-from them.
+The stored results are scores, and averages over groups of rows. They hold no row numbers
+and no dates, so no source can be rebuilt from them.
 
 French and FRED revise their files. When a download no longer matches the manifest,
 `make data` stops and says so. `python -m fit_scaling.data --accept` takes the new version,

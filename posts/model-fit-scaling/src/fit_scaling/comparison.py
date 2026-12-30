@@ -52,6 +52,7 @@ CLASSIFICATION = (
 REGRESSION = (
     Metric("Proper score", "Log loss", "log_score", LOW),
     Metric("Proper score", "CRPS", "crps", LOW),
+    Metric("Proper score", "RPS, nine thresholds", "rps", LOW),
     Metric("Calibration", "Intercept, size of α", "alpha", 0.0),
     Metric("Calibration", "Slope β", "beta", 1.0),
     Metric("Distance", "RMSE", "rmse", LOW),

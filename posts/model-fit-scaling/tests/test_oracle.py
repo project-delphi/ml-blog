@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 from fit_scaling import glm, metrics, oracle, theory
+from fit_scaling.sweeps import Piece
 
 
 @pytest.mark.parametrize("p", [1, 5, 40])
@@ -62,6 +63,29 @@ def test_twin_outcomes_follow_their_teacher(rng):
     y, truth = three.outcomes(base, rng)
     np.testing.assert_allclose(np.bincount(y) / len(y), [0.2, 0.5, 0.3], atol=0.01)
     assert three.best(truth)["accuracy"] == pytest.approx(0.5)
+
+
+@pytest.mark.parametrize("dataset", ["ff-direction", "ff-forecast"])
+def test_redrawn_returns_know_their_best_forecast(returns, dataset):
+    """The reference line is the true forecast, scored on the months the models get."""
+    piece = Piece(
+        dataset,
+        0,
+        (6, 20),
+        path="noise",
+        labels="twin",
+        schemes=("expanding",),
+    )
+    draw = returns.make_draw(piece)
+    truth, y = draw.truth[0][draw.scored], draw.y[0][draw.scored]
+    best = draw.best(6)
+    if dataset == "ff-direction":
+        assert best["log_loss"] == pytest.approx(metrics.log_loss(truth, y))
+    else:
+        assert best["mse"] == pytest.approx(np.mean((truth - y) ** 2))
+        assert truth.var() / y.var() == pytest.approx(0.01, abs=0.005)
+    # Without all six predictors nobody can state the truth.
+    assert draw.best(5) == {}
 
 
 # ---- useless columns ---------------------------------------------------------------------------
