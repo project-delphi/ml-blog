@@ -49,6 +49,16 @@ The purpose sentence and one-word closer below have been applied to the posts wi
   ```
 
   It must be true to *this* post's argument. A closer that merely restates the title is worse than none.
+- **`## Takeaway` above the closer, where it adds something.** One paragraph of 60 to
+  120 words, for a reader who knows statistics and may have skipped the post: why the
+  result holds, from first principles, then what the post found, then where it stops
+  holding. Use textbook terms, and name the data set or model behind each result.
+  - Check every sentence against the post, since a summary is where claims grow. The
+    usual faults are a condition left out, an "every" or "only" that a table
+    contradicts, one data set told as a general rule, and a cause nobody tested.
+  - Write numbers out: no inline `{python}`, so that a prose edit never needs a kernel.
+  - Leave it out of a post whose last section already does this job, one with no
+    statistical question, and personal essays.
 - **Two or three concepts per post, at most.** One main idea, plus one or two that
   support it. Name them in a sentence each before writing; if you cannot, the post has
   no spine yet. A fourth idea that needs its own definition, figure, or worked example
@@ -102,7 +112,7 @@ Apply this register to what you are already writing in that voice. It is not a m
 **Give every post a spine.** A post is one argument, not a pile of sections. Name the core idea in a sentence before writing; every section advances it.
 
 - **Open on the core idea and the stakes** — the question, why it's non-obvious, what changes once the reader knows. The purpose sentence (see Shared rules) carries this and comes first; it is still not a "in this post we will…" preamble, and in an essay it stays in the essay's voice rather than sliding into guide voice.
-- **Headings state claims, not topics** — `## Efron's bootstrap is a weighted bootstrap in disguise`, not `## Background`, so the ToC reconstructs the argument.
+- **Headings state claims, not topics** — `## Efron's bootstrap is a weighted bootstrap in disguise`, not `## Background`, so the ToC reconstructs the argument. `## Takeaway` (see Shared rules) and `## References` are the exceptions.
 - **Each section earns the next.** If two could swap without damage, merge or cut one. `###` is for steps within one idea, not new ideas.
 - **Stitch every seam.** A section's first sentence links back to the previous result or the core idea; its last names the unresolved thing the next section answers — the gap, not the mechanics ("next, some code"). Same for code blocks and figures: a sentence before saying what it will show, one after saying what actually happened, quoting the numbers it produced. If an opening sentence reads identically with the previous section deleted, the seam isn't stitched.
 - **Close by returning to the core idea** — restate the opening claim now that it's earned, what it buys, where it stops holding. Not a summary of sections. The one-word closer (see Shared rules) is the line after that close; if the post has sources, `## References` follows both.
@@ -172,7 +182,7 @@ format:
 - Default to bulleted or numbered lists whenever presenting multiple concepts, pros/cons, or sequential steps.
 - Remaining paragraphs: one or two sentences.
 - Isolate code, commands, and display math in fenced blocks.
-- End when the information is delivered. No *paragraph* closer that restates an opening claim — the one-word closer (see Shared rules) is the single exception, and it is required. The last section is `## References` when the post has sources, with the closer immediately above that heading.
+- End when the information is delivered. No *paragraph* closer that restates an opening claim. The two exceptions are under Shared rules: the one-word closer, which is required, and `## Takeaway`, where it adds something. The last section is `## References` when the post has sources, with the closer immediately above that heading.
 - Caveats go in a labelled section (`## Constraints`, `## Guarantees`) where they belong, not as a narrative return.
 
 ### Calibration fragment
