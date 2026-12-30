@@ -1,7 +1,7 @@
 ---
 title: "Random Numbers in a Backtest"
 subtitle: "Part 3 of 5: stock returns"
-description: "Forecasts of the US stock market are made from columns of random numbers and tested on 42 years of returns. Some of them earn a respectable Sharpe ratio. Proper scores see through them, and two leaks make them look clever."
+description: "Forecasts of the US stock market are made from columns of random numbers and tested on 42 years of returns. Some of them earn a respectable Sharpe ratio. Proper scores see through most of them, and two leaks make them look clever."
 date: "2026-12-30"
 categories: [Evaluation, Finance]
 tags: [fama-french, walk-forward, backtest, sharpe-ratio, information-coefficient, brier-skill-score, leakage]
@@ -27,11 +27,11 @@ Little can be forecast here. Campbell and Thompson (2008) find explanatory power
 
 ## Splits for time series
 
-A forecast may use only what was known when it was made.
+A real forecast knows only the past. The first two splits respect that.
 
 1. **Walk-forward, expanding** trains on all months before the forecast.
 2. **Walk-forward, rolling** trains on the 20 years before it.
-3. **Purged 5-fold** cuts the history into five blocks and forecasts each from the other four. It drops training months whose outcomes overlap with the block, and 12 more months after it, the *embargo* (López de Prado 2018).
+3. **Purged 5-fold** cuts the history into five blocks and forecasts each from the other four, later ones included. It drops training months whose outcomes overlap with the block, and 12 more months after it, the *embargo* (López de Prado 2018).
 4. **Shuffled 5-fold** deals months to folds at random. It leaks.
 
 ```{python}
@@ -56,7 +56,7 @@ The leak shows when the outcome is the return over the next 12 months. The outco
 ```{python}
 #| label: fig-splits
 #| fig-cap: "Left: one fold of each split, with training months in colour and scored months in ink. Right: random forests that forecast next year's return from the six predictors and slow noise factors, which keep 98% of last month's value. Dashed: no skill."
-#| fig-alt: "Left: timelines from 1964 to 2026. The expanding split trains on every month up to a gap of one year before the scored months. The rolling split uses the 20 years before that gap. The purged split trains on both sides of the scored block, with gaps around it. The shuffled split scatters the scored months among the training months. Right: R squared for 6 to 200 features. Under the shuffled split it climbs from 0.39 to 0.80. Under the other three it stays between minus 0.4 and zero."
+#| fig-alt: "Left: timelines from 1964 to 2026. The expanding split trains on every month up to a gap of one year before the scored months. The rolling split uses the 19 years before that gap. The purged split trains on both sides of the scored block, with gaps around it. The shuffled split scatters the scored months among the training months. Right: R squared for 6 to 200 features. Under the shuffled split it climbs from 0.39 to 0.80. Under the other three it stays between minus 0.4 and zero."
 #| code-summary: "Draw the splits and score a forest under each"
 #| column: page
 SCHEMES = {
@@ -92,7 +92,7 @@ report.names(lines, 200, ends)
 plt.show()
 ```
 
-With 200 features, 194 of them random, the shuffled split reports an $R^2$ of 0.80. Under the three clean splits it stays below zero on average. The random series move slowly, so they work as a calendar: months with similar values are close in time, and so are their outcomes.
+With 200 features, 194 of them random, the shuffled split reports an $R^2$ of 0.80. Under the other three it stays below zero on average. The random series move slowly, so they work as a calendar: months with similar values are close in time, and so are their outcomes.
 
 ## Factor zoo
 
@@ -129,11 +129,11 @@ plt.show()
 
 - **The Sharpe ratio is fooled.** With 20 noise factors, 14% of the models beat the market. They own the market in about three months out of four, so they inherit most of its return.
 - **The IC cannot count.** At 200 noise factors it looks the same as at 10: close to zero, and positive for almost half of the models.
-- **The Brier skill score objects.** With 20 noise factors it is negative for 998 of the 1,000 models, and it keeps falling as factors join.
+- **The Brier skill score objects**, more with every useless factor. It is positive for 119 of 1,000 models with 2 noise factors, for 14 with 10 and for 2 with 20.
 
 ## Factors chosen in hindsight
 
-Now draw 1,000 noise factors and keep the five most correlated with the outcome. The only difference is which months may vote. The models themselves are refitted walk-forward in both cases.
+Now draw 1,000 noise factors and keep the five most correlated with the outcome. The only difference is which months may vote. The models are refitted walk-forward in both cases.
 
 ```{python}
 #| label: tbl-hindsight
@@ -157,13 +157,13 @@ A choice that saw the future fools all three scores. Walk-forward refitting does
 
 ## Positive control
 
-A test that no model can pass proves little. So we also explain an industry's return by the five Fama–French factors and momentum in the *same* month, which is not a forecast. On later months, and averaged over five industries, the factors explain CONTROL_A of the variance. With 194 noise factors on top, least squares explains nothing and ridge regression still explains CONTROL_B.
+A test that no model can pass proves little. So we explain an industry's return by the five Fama–French factors and momentum in the *same* month, which is not a forecast. On later months, averaged over five industries, the factors explain CONTROL_A of the variance. With 194 noise factors on top, least squares explains nothing and ridge still explains CONTROL_B.
 
-The six textbook predictors of next month's direction pass no such test. Their Brier skill score is −0.02, which agrees with Welch and Goyal (2008): simple averages of past returns are hard to beat.
+The six textbook predictors of next month's direction pass no such test. With them, no model earns a positive Brier skill score under any split. That agrees with Welch and Goyal (2008): averages of past returns are hard to beat.
 
 ## Sweep explorer
 
-Choose *Market, next year* and *Random forest*, then change the split. Under *Shuffled 5-fold (leaks)* the error falls as slow noise factors join. Under the other three the $R^2$ stays below zero. *Industry, same month* is the positive control.
+Choose *Market, next year* and *Random forest*, then change the split. Under *Shuffled 5-fold (leaks)*, slow noise factors lift the $R^2$ to 0.80. Under the other three they only bring it nearer to zero, because the forecasts shrink towards the average. *Industry, same month* is the positive control.
 
 For a reference line, choose *Market, next month*, *Noise only* and *Normal noise, known truth*. Those returns are redrawn so that the six predictors explain 1% of their variance, and a dashed line marks the best possible score.
 
@@ -187,7 +187,7 @@ explorer({
 
 ## Takeaway
 
-A Sharpe ratio rewards holding a market that rose, so a strategy can earn one without a useful forecast. On US stock returns from 1984 to 2026, 14% of 1,000 logistic regressions on 20 columns of random numbers had a higher Sharpe ratio than the market. Only 2 of them had a positive Brier skill score. Proper scores protect against that kind of luck but not against leaks. Five of 1,000 random factors, chosen with the future in view, showed skill on every score, and shuffled folds gave random series an $R^2$ of 0.80. The cure for a leak is in the split and in the choice of features, not in the metric.
+A Sharpe ratio rewards holding a market that rose, so a strategy can earn one without a useful forecast. On US stock returns from 1984 to 2026, 14% of 1,000 logistic regressions on 20 columns of random numbers had a higher Sharpe ratio than the market. Only 2 of them had a positive Brier skill score, although 119 did with 2 random columns. No score survived a leak: five of 1,000 random factors, chosen with the future in view, showed skill on every score, and shuffled folds gave random series an $R^2$ of 0.80. The cure for a leak is in the split and in the choice of features, not in the metric.
 
 {{< meta series-nav >}}
 

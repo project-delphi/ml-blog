@@ -22,7 +22,15 @@ def tables(monkeypatch):
                 {**row, "split": "cv5", "log_loss": [0.52, 0.51, 0.9][i], "auc": 0.7},
                 {**row, "split": "test", "log_loss": TEST_LOSS[i], "auc": 0.7},
             ]
-            fits.append({**row, "aic": [0.5, 0.6, np.inf][i], "bic": np.nan})
+            fits.append(
+                {
+                    **row,
+                    "aic": [0.5, 0.6, np.inf][i],
+                    "bic": np.nan,
+                    "loo": [0.52, 0.55, 0.3][i],
+                    "khat_bad": [0.0, 0.02, 0.6][i],
+                }
+            )
             designs.append({**row, "noise": p - 10})
     # In the second seed the ranking of the held-out rows prefers the middle size.
     scores[-5]["auc"] = 0.9
@@ -56,6 +64,13 @@ def test_slack_buys_a_smaller_model(tables):
     }
     found = selection.regret("made-up", "mle", "noise", rules)
     assert list(found.groupby("rule", sort=False)["p"].max()) == [20, 20, 10]
+
+
+def test_flagged_sizes_can_be_skipped(tables):
+    loo = selection.Rule("fits", "loo")
+    rules = {"trusting": loo, "careful": loo._replace(flags="khat_bad")}
+    found = selection.regret("made-up", "mle", "noise", rules)
+    assert list(found.groupby("rule", sort=False)["p"].max()) == [40, 10]
 
 
 def test_the_price_is_the_loss_on_test_rows(tables):

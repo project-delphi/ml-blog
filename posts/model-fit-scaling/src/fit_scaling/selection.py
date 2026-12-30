@@ -19,6 +19,7 @@ class Rule(NamedTuple):
     split: str = ""
     sign: int = 1  # 1 when lower is better, -1 when higher is better
     slack: float = 0.0  # take the smallest size that comes this close to the best
+    flags: str = ""  # skip the sizes at which this share of the rows is above FLAGGED
 
 
 TRAINING, FOLDS = "train", "cv5"
@@ -49,13 +50,16 @@ REGRESSION = {
 }
 
 
-# What the playbook compares: the rules above, and one that rounds the size down.
+# What the playbook compares: the rules above and two variants. One rounds the size down. The
+# other heeds the warning that PSIS-LOO gives about itself, a k-hat above 0.7.
 PLAYBOOK = [
-    *("Training log loss", "AIC", "AICc", "BIC", "WAIC", "PSIS-LOO"),
+    *("Training log loss", "AIC", "AICc", "BIC", "WAIC"),
+    *("PSIS-LOO", "PSIS-LOO, warnings heeded"),
     *("Out-of-bag log loss", "5-fold log loss", "5-fold log loss, rounded down"),
     *("5-fold AUC", "5-fold accuracy"),
 ]
 SLACK = 0.005
+FLAGGED = 0.1
 
 
 def regret(
@@ -95,6 +99,9 @@ def regret(
         if rule.column not in table or table[rule.column].isna().all():
             continue
         values = rule.sign * table.pivot(index="p", columns="seed", values=rule.column)
+        if rule.flags:
+            share = table.pivot(index="p", columns="seed", values=rule.flags)
+            values = values.where(share <= FLAGGED)
         values = values.replace([np.inf, -np.inf], np.nan).dropna(axis=1, how="all")
         chosen = (values <= values.min() + rule.slack).idxmax()  # the first True
         for seed, p in chosen.items():
@@ -118,8 +125,9 @@ def bills(datasets: list[str], families: list[str]) -> pd.DataFrame:
     for dataset in datasets:
         number = dataset in ("synth-linear", "housing")
         known = dict(REGRESSION if number else CLASSIFICATION)
-        best = known["5-fold log loss"]
-        known["5-fold log loss, rounded down"] = best._replace(slack=SLACK)
+        folds, loo = known["5-fold log loss"], known["PSIS-LOO"]
+        known["5-fold log loss, rounded down"] = folds._replace(slack=SLACK)
+        known["PSIS-LOO, warnings heeded"] = loo._replace(flags="khat_bad")
         rules = {name: known[name] for name in PLAYBOOK if name in known}
         for family, path in product(families, ("signal", "noise", "interleaved")):
             found = regret(dataset, family, path, rules)

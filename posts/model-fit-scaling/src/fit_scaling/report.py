@@ -49,20 +49,28 @@ def style() -> None:
 
 
 def over_seeds(frame: pd.DataFrame, value: str, by: str = "p") -> pd.DataFrame:
-    """Mean, lowest and highest value over the seeds, at every size."""
-    return frame.groupby(by)[value].agg(["mean", "min", "max"])
+    """Mean, median, lowest and highest value over the seeds, at every size."""
+    return frame.groupby(by)[value].agg(["mean", "median", "min", "max"])
 
 
 def line(
-    ax: Axes, frame: pd.DataFrame, value: str, color: str, **style: object
+    ax: Axes,
+    frame: pd.DataFrame,
+    value: str,
+    color: str,
+    middle: str = "mean",
+    **style: object,
 ) -> pd.Series:
-    """Draw the mean over the seeds, on a band from the lowest seed to the highest."""
+    """Draw the mean over the seeds, on a band from the lowest seed to the highest.
+
+    ``middle="median"`` is for values that a single seed can throw off.
+    """
     table = over_seeds(frame, value)
     ax.fill_between(
         table.index, table["min"], table["max"], color=color, alpha=0.15, lw=0
     )
-    ax.plot(table.index, table["mean"], color=color, **style)
-    return table["mean"]
+    ax.plot(table.index, table[middle], color=color, **style)
+    return table[middle]
 
 
 def reference(

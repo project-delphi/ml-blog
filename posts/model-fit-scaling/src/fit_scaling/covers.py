@@ -74,14 +74,18 @@ def cover_01() -> Figure:
     """Squared error peaks where the features are as many as the rows."""
     fig, (ax,) = canvas()
     grid = load("synth-linear", family="mle", split="test", kind="gaussian")
-    for path, color in (("signal", report.SIGNAL), ("noise", report.NOISE)):
-        mean = report.line(ax, grid[grid["path"] == path], "mse", color)
-        name(ax, mean.index[-1], mean.iloc[-1], f"{path} only", xytext=(12, 0))
+    for path, color, up in (
+        ("signal", report.SIGNAL, -8),
+        ("noise", report.NOISE, 16),
+    ):
+        mine = grid[grid["path"] == path]
+        middle = report.line(ax, mine, "mse", color, middle="median")
+        name(ax, 4000, middle[4000], f"{path} only", xytext=(12, up))
     best = load("synth-linear", "designs", path="signal", seed=0)
     report.reference(ax, best["p"], best["best_mse"], lw=3)
-    name(ax, 4000, best["best_mse"].iloc[-1], "best possible", xytext=(12, 0))
+    name(ax, 4000, best["best_mse"].iloc[-1], "best possible", xytext=(12, -4))
     report.features_axis(ax, [1, 10, 100, 1000, 4000])
-    ax.set_yscale("log")
+    ax.set(yscale="log", ylim=(0.8, 1500))
     ax.set_title("Mean squared error on fresh rows")
     return fig
 

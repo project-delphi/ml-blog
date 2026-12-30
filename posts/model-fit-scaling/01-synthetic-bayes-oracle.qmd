@@ -9,7 +9,7 @@ image: "figs/01-cover.png"
 jupyter: model-fit-scaling-blog
 ---
 
-![The Price of a Feature When the Truth Is Known](figs/01-cover.png){fig-alt="Mean squared error of a linear regression on fresh rows, from 1 feature to 4,000, on logarithmic axes. One line grows the model with real features, the other with columns of random numbers. Both are lowest near 10 to 20 features, rise to a sharp peak at 1,000 features, the number of training rows, and fall again without coming back to the lowest point."}
+![The Price of a Feature When the Truth Is Known](figs/01-cover.png){fig-alt="Mean squared error of a linear regression on fresh rows, from 1 feature to 4,000, on logarithmic axes. One line grows the model with real features and is lowest at 50 of them. The other adds columns of random numbers to ten real features and only rises. Both climb to a sharp peak at 1,000 features, the number of training rows, and fall again without coming back to the lowest point."}
 
 {{< meta series-nav >}}
 
@@ -119,13 +119,13 @@ Maximum likelihood exaggerates. With 200 features, the fitted weights are the tr
 
 ## Two thresholds
 
-1. **Separation.** With enough features, some weighted sum of them is positive for every yes row and negative for every no row. The likelihood then has no maximum, because doubling those weights always raises it. Theory puts the threshold near $p/n=0.4$ for these data.
+1. **Separation.** With enough features, some weighted sum of them is positive for every yes row and negative for every no row. The likelihood then has no maximum, because doubling those weights always raises it. In the explorer, a penalty of 0.0001 then keeps the weights finite. Theory puts the threshold near $p/n=0.4$ for these data.
 2. **Interpolation.** A linear regression, with a number as its outcome, fits every training row once it has as many weights as rows. The error on fresh rows peaks there and then falls again, which is called **double descent**.
 
 ```{python}
 #| label: fig-descent
-#| fig-cap: "Linear regression without a penalty, on fresh rows. Same features, but $y=\\sum_j w_j x_j$ plus normal noise of variance 1. Both axes are logarithmic."
-#| fig-alt: "Mean squared error from 1 feature to 4,000. Both paths fall to about 1.1 or 1.2 near 10 to 20 features, climb to a sharp peak near 100 or more at 1,000 features, and fall back to about 2.4 at 4,000."
+#| fig-cap: "Linear regression without a penalty, on fresh rows. Same features, but $y=\\sum_j w_j x_j$ plus normal noise of variance 1. Solid lines are medians, because one seed reaches 1.6 million at the peak. Dotted: theory. Both axes are logarithmic."
+#| fig-alt: "Mean squared error from 1 feature to 4,000. Real features bring it from 1.9 down to 1.1 at 50 features, and random columns only raise it. Both lines climb to a sharp peak near 900 at 1,000 features and fall back to about 2.4 at 4,000."
 #| code-summary: "Plot squared error through p = n"
 grid = load("synth-linear", family="mle", split="test", kind="gaussian")
 theory = load("synth-linear", "theory")
@@ -134,13 +134,17 @@ best = load("synth-linear", "designs", path="signal", seed=0)
 fig, ax = plt.subplots(figsize=(7.5, 3.6), layout="constrained")
 for path, color in PATHS.items():
     known = theory[theory["path"] == path]
-    mean = report.line(ax, grid[grid["path"] == path], "mse", color)
+    middle = report.line(ax, grid[grid["path"] == path], "mse", color, middle="median")
     ax.plot(known["p"], known["mse"], color=report.INK, lw=1, ls=":")
+    report.name(ax, 4000, middle[4000], f"{path} only", xytext=(6, 5 if path == "noise" else -5))
 report.reference(ax, best["p"], best["best_mse"])
+report.name(ax, 4000, best["best_mse"].iloc[-1], "best possible", xytext=(6, -2))
 report.features_axis(ax, [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 4000])
-ax.set(title="Mean squared error", yscale="log")
+ax.set(title="Mean squared error", yscale="log", ylim=(0.8, 1500))
 plt.show()
 ```
+
+The **condition number** announces the peak without any fresh rows. It is the largest singular value of the standardised features divided by the smallest, and it says how strongly the fit can magnify noise. For real features its median is 3 at $p=10$, 58 at 900, 2,900 at 1,000 and 4 again at 4,000. The explorer shows it for every sweep.
 
 ## Penalties
 
@@ -183,7 +187,7 @@ report.table(pd.DataFrame(rows), numbers=True)
 - **Penalised models** pay for noise slowly. The Bayesian model, whose prior does the same work, tracks the ridge.
 - **Boosted trees** start behind and end ahead. A tree adds one column at a time, so a useless column costs nothing until it wins a split.
 - **Random forests** lose that advantage. Each split sees a random $\sqrt p$ of the columns. At $p=4{,}000$ that is 63, and 85% of such handfuls hold no real feature.
-- **The neural network** has hardly any penalty. From 20 features on, it is worse than a coin flip.
+- **The neural network** has 64 hidden units, hardly any penalty and 100 passes over the rows. From 20 features on, it is worse than a coin flip.
 - **Knockoffs** imitate the real features: each is correlated with its original, and useless once the original is in the model. A penalised model can lean on the copies, so they cost it little.
 
 ## Sweep explorer

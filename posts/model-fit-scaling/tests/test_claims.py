@@ -11,11 +11,13 @@ import numpy as np
 import pytest
 from fit_scaling import artifacts, comparison, draws, glm, metrics, selection
 from fit_scaling.artifacts import load
-from fit_scaling.experiments import TABLE_AND_NOISE
-from fit_scaling.features import Prepare
+from fit_scaling.experiments import TABLE_AND_NOISE, TABLE_MIXED
+from fit_scaling.features import Prepare, mix
 from fit_scaling.splits import walk_forward
 from fit_scaling.sweeps import Piece
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.exceptions import ConvergenceWarning
+from sklearn.neural_network import MLPClassifier
 
 
 def full(*datasets):
@@ -106,6 +108,31 @@ def test_logistic_regression_is_best_near_twenty_features():
     assert set(loss.loc[:300].idxmin()) <= {10, 20}
 
 
+def test_the_error_of_a_linear_regression_peaks_at_n():
+    full("synth-linear")
+    keep = {"family": "mle", "kind": "gaussian", "split": "test"}
+    error = {
+        path: by_seed("synth-linear", "mse", path=path, **keep)
+        for path in ("signal", "noise")
+    }
+    middle = {path: values.median(axis=1) for path, values in error.items()}
+    assert set(error["signal"].idxmin()) == {50}
+    assert set(error["noise"].idxmin()) == {10}
+    assert middle["signal"][1] == pytest.approx(1.9, abs=0.05)
+    assert middle["signal"][50] == pytest.approx(1.1, abs=0.05)
+    for path, values in middle.items():
+        assert values.idxmax() == 1000, path
+        assert values[1000] == pytest.approx(900, rel=0.15), path
+        assert values[4000] == pytest.approx(2.4, abs=0.11), path
+    assert error["noise"].max().max() == pytest.approx(1.6e6, rel=0.03)
+    designs = load("synth-linear", "designs", path="signal", kind="gaussian")
+    condition = designs.groupby("p")["condition"].median()
+    assert condition[10] == pytest.approx(3, abs=0.5)
+    assert condition[900] == pytest.approx(58, abs=0.5)
+    assert condition[1000] == pytest.approx(2900, abs=50)
+    assert condition[4000] == pytest.approx(4, abs=0.5)
+
+
 def test_slope_and_ranking_at_two_hundred_features():
     full("synth-logit")
     keep = {"family": "mle", "kind": "gaussian", "split": "test"}
@@ -171,6 +198,15 @@ def test_only_the_shuffled_split_leaks():
     assert r2["shuffled"][6] == pytest.approx(0.39, abs=0.005)
     for split in ("expanding", "rolling", "purged"):
         assert r2[split].between(-0.4, 0).all(), split
+        assert r2[split][200] > r2[split][6], split
+
+
+def test_textbook_predictors_have_no_skill():
+    full("ff-direction")
+    grid = load("ff-direction", path="signal", p=6)
+    skill = grid.groupby(["family", "split"])["brier_skill"].mean().unstack()
+    assert len(skill) == 6
+    assert (skill.drop(columns="train") < 0).all().all()
 
 
 def test_the_zoo_of_useless_models():
@@ -182,7 +218,8 @@ def test_the_zoo_of_useless_models():
     assert set(useless.size()) == {1000}
     twenty = useless.get_group(20)
     assert (twenty["sharpe_hold"] > market).mean() == pytest.approx(0.14, abs=0.005)
-    assert (twenty["brier_skill"] < 0).sum() == 998
+    passed = useless["brier_skill"].apply(lambda skill: (skill > 0).sum())
+    assert dict(passed) == {2: 119, 5: 67, 10: 14, 20: 2, 50: 0, 100: 0, 200: 0}
     positive = useless["ic"].apply(lambda ic: (ic > 0).mean())
     assert positive.loc[10:].between(0.45, 0.5).all()
     assert useless["ic"].median().abs().loc[10:].max() < 0.01
@@ -246,6 +283,10 @@ def test_only_the_network_cares_which_metric_chooses():
     small, large = seen["log loss"], seen["AUC"]
     assert (round(small["log_loss"], 2), round(small["auc"], 2)) == (0.41, 0.81)
     assert (round(large["log_loss"], 2), round(large["auc"], 2)) == (0.73, 0.85)
+    # A forest is less forgiving when every extra column is random.
+    noise = selection.regret("adult", "forest", "noise", THREE)
+    noise = noise.groupby("rule")["log_loss"].mean()
+    assert noise["AUC"] - noise["log loss"] > 0.02
     # After the repair, the size that AUC chose wins.
     assert small["log_loss_repaired"] == pytest.approx(0.411, abs=5e-4)
     assert large["log_loss_repaired"] == pytest.approx(0.385, abs=5e-4)
@@ -260,6 +301,28 @@ def test_a_large_network_exaggerates():
     assert curve["outcome"][group] == pytest.approx(0.54, abs=5e-3)
 
 
+def test_a_short_training_needs_no_repair(downloaded):
+    """The network of the page, with 10 passes over the rows instead of 100."""
+    downloaded("adult")
+    loss = []
+    for seed in range(10):
+        draw = draws.make_draw(Piece("adult", seed, TABLE_MIXED, path="interleaved"))
+        (y, y_test), k = draw.y, mix("interleaved", 20, draw.base)
+        x, x_test = (
+            np.hstack([real[:, : k[0]], junk[:, : k[1]]])
+            for real, junk in zip(draw.real, draw.noise, strict=True)
+        )
+        ready = Prepare().fit(x)
+        network = MLPClassifier(
+            (64,), alpha=1e-3, batch_size=32, max_iter=10, random_state=seed
+        )
+        with pytest.warns(ConvergenceWarning):
+            network.fit(ready.transform(x), y)
+        f = network.predict_proba(ready.transform(x_test))[:, 1]
+        loss.append(metrics.log_loss(f, y_test))
+    assert np.mean(loss) == pytest.approx(0.36, abs=0.005)
+
+
 def test_random_columns_improve_a_forest_and_then_make_it_timid():
     full("adult")
     keep = {"family": "forest", "path": "noise", "kind": "gaussian", "labels": "real"}
@@ -271,6 +334,8 @@ def test_random_columns_improve_a_forest_and_then_make_it_timid():
         [0.40, 0.34], abs=5e-3
     )
     assert list(auc.mean(axis=1).loc[[20, 30]]) == pytest.approx([0.87, 0.89], abs=5e-3)
+    alone = means("adult", "log_loss", **{**keep, "path": "signal"})
+    assert alone[10] == pytest.approx(0.348, abs=5e-4)
     assert means("adult", "beta", **keep)[2000] == pytest.approx(2.8, abs=0.05)
     assert (np.diff(loss.mean(axis=1).loc[30:]) > 0).all()
     assert auc.mean(axis=1).loc[30] - auc.mean(axis=1).loc[2000] < 0.01
@@ -298,6 +363,35 @@ def test_larger_leaves_beat_random_columns(downloaded):
     assert (np.array(loss[10]) > np.array(loss[0])).all()
 
 
+def test_random_columns_spread_a_forecast_over_more_people(downloaded):
+    """Forecasts of a forest are weighted averages of training outcomes.
+
+    With weights w that sum to 1, the average runs over the equivalent of 1 / sum(w**2) rows.
+    """
+    downloaded("adult")
+    rows = {0: [], 10: []}
+    for seed in range(3):
+        draw = draws.make_draw(Piece("adult", seed, TABLE_AND_NOISE, path="noise"))
+        for extra in rows:
+            x, x_test = (
+                np.hstack([real[:, : draw.base], junk[:, :extra]])[:1000]
+                for real, junk in zip(draw.real, draw.noise, strict=True)
+            )
+            forest = RandomForestClassifier(200, random_state=seed).fit(x, draw.y[0])
+            weights = np.zeros((1000, 1000))
+            pairs = zip(forest.estimators_, forest.estimators_samples_, strict=True)
+            for tree, sample in pairs:
+                mine, new = tree.apply(x.astype("f4")), tree.apply(x_test.astype("f4"))
+                count = np.bincount(sample, minlength=1000)
+                leaf = np.bincount(mine, count)
+                weights += (new[:, None] == mine) * count / leaf[new][:, None]
+            share = weights / weights.sum(axis=1, keepdims=True)
+            assert np.allclose(share @ draw.y[0], forest.predict_proba(x_test)[:, 1])
+            rows[extra].append(np.median(1 / (share**2).sum(axis=1)))
+    assert np.mean(rows[0]) == pytest.approx(21, abs=1)
+    assert np.mean(rows[10]) == pytest.approx(112, abs=2)
+
+
 def test_a_squared_correlation_can_look_good_for_a_useless_forecast():
     full("housing")
     keep = {"path": "interleaved", "kind": "gaussian", "split": "test"}
@@ -311,6 +405,7 @@ def test_a_squared_correlation_can_look_good_for_a_useless_forecast():
     line = mean.loc["mle", 800]
     assert line["r2"] == pytest.approx(-0.08, abs=5e-3)
     assert line["squared"] == pytest.approx(0.36, abs=5e-3)
+    assert (by_seed("housing", "r2", family="mle", **keep).loc[800] < 0).sum() == 7
     for family in ("ridge", "bayes", "boost"):
         assert mean.loc[family, 800]["squared"] - mean.loc[family, 800]["r2"] < 0.005
         r2 = by_seed("housing", "r2", family=family, **keep)
@@ -334,10 +429,28 @@ def test_one_fit_per_size_can_be_enough(bills):
     cost = selection.price_list(bills)
     folds = cost.loc["5-fold log loss"]
     assert cost.loc["AICc", "ridge"] <= folds["ridge"]
-    assert cost.loc["PSIS-LOO", "bayes"] <= folds["bayes"]
+    assert cost.loc["PSIS-LOO, warnings heeded", "bayes"] <= folds["bayes"]
     assert cost.loc["Out-of-bag log loss", "forest"] <= folds["forest"]
     # The rules that the page recommends are cheap for every model.
     assert folds.drop("mlp").max() < 10
+
+
+def test_leave_one_out_fails_when_its_warnings_are_ignored(bills):
+    cost = selection.price_list(bills)["bayes"]
+    assert cost["PSIS-LOO"] == pytest.approx(60, abs=0.5)
+    assert cost["PSIS-LOO, warnings heeded"] == pytest.approx(3, abs=0.5)
+    mine = bills[(bills["family"] == "bayes") & (bills["dataset"] == "synth-linear")]
+    picks = mine[mine["rule"] == "PSIS-LOO"]["p"]
+    assert (picks == 4000).mean() > 0.6
+    for path in ("signal", "noise", "interleaved"):
+        keep = {"family": "bayes", "path": path, "kind": "gaussian"}
+        flagged = means("synth-linear", "khat_bad", "fits", **keep)
+        assert flagged[4000] == pytest.approx(0.7, abs=0.05), path
+    keep = {"family": "bayes", "path": "interleaved", "kind": "gaussian"}
+    loo = means("synth-linear", "loo", "fits", **keep).loc[1200:]
+    held = means("synth-linear", "log_score", split="cv5", **keep).loc[1200:]
+    assert (np.diff(loo) < 0).all()
+    assert (np.diff(held) > 0).all()
 
 
 def test_aic_breaks_down_when_every_row_can_be_fitted(bills):
@@ -377,7 +490,7 @@ def test_rounding_down_keeps_fewer_features_at_the_same_price(bills):
     pair = ["5-fold log loss", "5-fold log loss, rounded down"]
     means = bills[bills["rule"].isin(pair)].groupby("rule")[["p", "regret"]].mean()
     best, down = means.loc[pair[0]], means.loc[pair[1]]
-    assert 1 - down["p"] / best["p"] == pytest.approx(0.29, abs=0.005)
+    assert 1 - down["p"] / best["p"] == pytest.approx(0.28, abs=0.005)
     assert abs(down["regret"] - best["regret"]) < 0.001
 
 
