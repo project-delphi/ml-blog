@@ -3,8 +3,9 @@
  *
  * Formulas in different letters have no order of their own, so a cost sorts by the value
  * of its formula at SIZES, the numbers that the post prints beside its symbols. The
- * formulas are read from the table: an edited one needs no change here, a new letter
- * needs a size.
+ * formulas are read from the table, so an edited one needs no change here while it keeps
+ * to sums, products, powers such as d^2, brackets, \log and letters that have a size. Any
+ * other formula throws an error, and the table then stays in the post's order.
  *
  * The post loads this file straight after the table, and it runs at once rather than in
  * WK.mount, because MathJax replaces the TeX as soon as the page is ready.
@@ -44,7 +45,11 @@
   /** The value of a formula such as d^2+b(Ld+L^2), given a number for each letter. The
    *  \( \) that Quarto puts around it reads as one more pair of brackets. */
   function evaluate(tex, size) {
-    const tokens = tex.match(/\\log|[A-Za-z](?:_\w|_\{\w+\})?|\d+|[+^()]/g);
+    // The \S at the end keeps what the other patterns cannot read, such as / or \cdot. It
+    // has no value, so the formula is refused instead of misread.
+    const tokens = tex
+      .replace(/\\(?=[()])/g, "")
+      .match(/\\log|[A-Za-z](?:_\w|_\{\w+\})?|\d+|[+^()]|\S/g);
     const sum = () => {
       let total = product();
       while (tokens[0] === "+") {
@@ -73,7 +78,8 @@
       return value;
     };
     const value = sum();
-    if (!Number.isFinite(value)) throw new Error("big-O table: no size for a letter in " + tex);
+    if (!Number.isFinite(value))
+      throw new Error("big-O table: unknown letter or notation in " + tex);
     return value;
   }
 
