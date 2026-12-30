@@ -12,6 +12,7 @@ import sys
 from collections.abc import Callable
 
 import matplotlib.pyplot as plt
+import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
@@ -48,8 +49,7 @@ def cover_00() -> Figure:
     """Training rows and held-out rows part company as noise columns join."""
     fig, (ax,) = canvas()
     grid = load("synth-logit", family="mle", path="noise", kind="gaussian")
-    grid = grid[grid["p"] <= 300]
-    grid["added"] = grid["p"] - 10
+    grid = grid[grid["p"] <= 200].assign(added=lambda f: f["p"] - 10)
     for split, text, color in (
         ("cv5", "held-out rows", report.INK),
         ("train", "training rows", report.NOISE),
@@ -59,9 +59,11 @@ def cover_00() -> Figure:
             mean.index, mean["min"], mean["max"], color=color, alpha=0.15, lw=0
         )
         ax.plot(mean.index, mean["mean"], color=color)
-        name(ax, mean.index[-1], mean["mean"].iloc[-1], text, xytext=(12, 0))
+        name(ax, 190, mean.loc[190, "mean"], text, xytext=(12, 0))
     ax.set(
-        ylim=(0, 1.5), xlim=(0, 290), xlabel="useless features added to ten good ones"
+        ylim=(0.35, 0.95),
+        xlim=(0, 190),
+        xlabel="useless features added to ten good ones",
     )
     ax.set_title("Log loss, nats per row")
     return fig
@@ -83,9 +85,44 @@ def cover_01() -> Figure:
     return fig
 
 
+def cover_02() -> Figure:
+    """What a model sees of two test pictures, and how often it names the right class."""
+    from .data import table
+    from .draws import _pixel_order
+
+    sizes, pictures = (10, 50, 100, 300, 784), {"mnist": 30, "fashion": 28}
+    fig, axes = plt.subplots(2, len(sizes), figsize=(12, 6.3))
+    fig.subplots_adjust(0.02, 0.09, 0.98, 0.9, wspace=0.06, hspace=0.3)
+    ink = plt.get_cmap("gray_r").copy()
+    ink.set_bad("#DCE3EC")
+    for row, (dataset, number) in zip(axes, pictures.items(), strict=True):
+        order = _pixel_order(dataset)
+        picture = table(dataset)["x_test"][number].astype(float)
+        accuracy = load(
+            dataset,
+            family="forest",
+            split="test",
+            path="signal",
+            order="variance",
+            labels="real",
+        ).groupby("p")["accuracy"]
+        for ax, p in zip(row, sizes, strict=True):
+            seen = np.full(784, np.nan)
+            seen[order[:p]] = picture[order[:p]]
+            ax.imshow(seen.reshape(28, 28), cmap=ink, vmin=0, vmax=255)
+            ax.set(xticks=[], yticks=[])
+            ax.grid(visible=False)
+            ax.spines[:].set_visible(False)
+            ax.set_xlabel(f"{100 * accuracy.mean()[p]:.0f}% right", color=report.INK)
+            if dataset == "mnist":
+                ax.set_title(f"{p} pixels", loc="center")
+    return fig
+
+
 COVERS: dict[str, Callable[[], Figure]] = {
     "00": cover_00,
     "01": cover_01,
+    "02": cover_02,
 }
 
 

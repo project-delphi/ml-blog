@@ -98,9 +98,20 @@ def name(ax: Axes, x: float, y: float, text: str, **style: object) -> None:
     )
 
 
-def table(frame: pd.DataFrame) -> Markdown:
-    """A data frame as a Markdown table, with its text left alone."""
-    return Markdown(frame.to_markdown(index=False, disable_numparse=True))
+def size(p: int) -> str:
+    """A heading for the column of a table that holds one number of features."""
+    return f"$p={p:,}$".replace(",", "{,}")
+
+
+def table(frame: pd.DataFrame, numbers: bool = False) -> Markdown:
+    """A data frame as a Markdown table, with its text left alone.
+
+    With ``numbers``, every column but the first is set flush right.
+    """
+    align = ["left", *["right" if numbers else "left"] * (frame.shape[1] - 1)]
+    return Markdown(
+        frame.to_markdown(index=False, disable_numparse=True, colalign=align)
+    )
 
 
 def notice(*datasets: str) -> Markdown:
@@ -119,4 +130,5 @@ def rounded(value: float, digits: int = 3) -> str:
     """A number with a fixed count of decimals and a true minus sign."""
     if not np.isfinite(value):
         return "∞" if value > 0 else "none"
-    return f"{value:.{digits}f}".replace("-", "−")
+    value = round(float(value), digits) + 0.0  # turns −0.0 into 0.0
+    return f"{value:,.{digits}f}".replace("-", "−")
