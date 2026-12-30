@@ -5,7 +5,8 @@
  * of its formula at SIZES, the numbers that the post prints beside its symbols. The
  * formulas are read from the table, so an edited one needs no change here while it keeps
  * to sums, products, powers such as d^2, brackets, \log and letters that have a size. Any
- * other formula throws an error, and the table then stays in the post's order.
+ * other formula throws an error, as does a renamed row that OWN still lists by its old
+ * name. The table then stays in the post's order.
  *
  * The post loads this file straight after the table, and it runs at once rather than in
  * WK.mount, because MathJax replaces the TeX as soon as the page is ready.
@@ -49,6 +50,7 @@
     // has no value, so the formula is refused instead of misread.
     const tokens = tex
       .replace(/\\(?=[()])/g, "")
+      .replace(/\^\{(\d+)\}/g, "^$1")
       .match(/\\log|[A-Za-z](?:_\w|_\{\w+\})?|\d+|[+^()]|\S/g);
     const sum = () => {
       let total = product();
@@ -88,8 +90,13 @@
 
   const table = document.querySelector("#big-o table");
   const heads = [...table.tHead.rows[0].cells];
-  const rows = [...table.tBodies[0].rows].map((tr) => {
-    const size = { ...SIZES, ...OWN[tr.cells[0].textContent] };
+  const body = [...table.tBodies[0].rows];
+  const nameOf = (tr) => tr.cells[0].textContent;
+  for (const name in OWN)
+    if (!body.some((tr) => nameOf(tr) === name))
+      throw new Error("big-O table: OWN lists a row that is not there, " + name);
+  const rows = body.map((tr) => {
+    const size = { ...SIZES, ...OWN[nameOf(tr)] };
     const keys = [...tr.cells].map((td) => {
       const math = td.querySelector(".math");
       if (!math) return td.textContent.toLowerCase();
