@@ -24,7 +24,7 @@ Uncover a handwritten digit one dot at a time. Long before the last dot you know
 
 A misread cheque costs money, so a good reader passes doubtful ones to a person. That takes probabilities that mean what they say.
 
-Every model learns from $n=1{,}000$ pictures and is scored on 4,000 others, with 5 seeds. Pixels enter from the most to the least variable, so the middle of the picture comes first and the blank corners last.
+Every model learns from $n=1{,}000$ pictures and is scored on 4,000 others, with 5 seeds. Pixels enter from the most to the least variable. On MNIST the middle of the picture comes first, and most of the last 484 pixels are almost always blank.
 
 ## Ten classes
 
@@ -90,9 +90,9 @@ fig.supxlabel("pixels p", color=report.MUTED, fontsize=10)
 plt.show()
 ```
 
-- **Accuracy** has settled by 300 pixels. The other 484 change it by less than NUMA points on MNIST and by NUMB points on Fashion-MNIST, and the four models end within NUMC points of each other.
-- **The random forest** grows timid. With all pixels, it gives its favourite digit 58% on average, and that digit is right 91% of the time.
-- **Boosted trees and the neural network** are too bold on both sets. The network's log loss even rises over the last pixels.
+- **Accuracy** has settled by 300 pixels. The other 484 move no model's average by more than 1 point on MNIST and NUMB points on Fashion-MNIST.
+- **The random forest** grows timid. With all pixels, it gives its favourite digit 58% on average, and that digit is right 90% of the time.
+- **Boosted trees and the neural network** are too bold on both sets. On MNIST, the last 484 pixels raise the network's log loss by a third.
 - **Ridge** stays closest to 1. Its penalty is chosen by log loss on held-out rows, so boldness gets punished.
 
 A forest's probability is a share of votes. Fully grown trees that see different pixels err in different ways, so the votes scatter even when the majority is right (Niculescu-Mizil and Caruana 2005).
@@ -129,21 +129,70 @@ for family, name in NAMES.items():
 report.table(pd.DataFrame(rows), numbers=True)
 ```
 
-On MNIST, the forest is the most accurate model and has the highest log loss of the penalised ones. After the repair, it has the lowest. Its pixels were informative all along, and only the scale of its forecasts was off. So compare models after a repair, or the comparison mostly measures boldness.
+On MNIST, the forest is the most accurate model, yet only the regression without a penalty has a higher log loss. After the repair, the forest has the lowest. Its votes were informative all along, and only their scale was off. So compare models after a repair, or the comparison mostly measures boldness.
 
-## Columns of random numbers
+## Orders of entry
 
-Now keep the 100 most variable pixels and add columns of random numbers, up to 1,900.
+```{python}
+#| label: fig-orders
+#| fig-cap: "Accuracy of the random forest on test pictures, as four kinds of column enter."
+#| fig-alt: "ORDERSALT"
+#| code-summary: "Plot the accuracy of the forest for four orders of entry"
+DARK = "#00402F"
+ORDERS = {
+    "pixels by variance": ("signal", "variance", {"color": report.HOLD}),
+    "pixels at random": ("signal", "random", {"color": report.HOLD, "ls": "--"}),
+    "principal components": ("signal", "pca", {"color": DARK}),
+    "100 pixels, then random numbers": ("noise", "variance", {"color": report.NOISE}),
+}
+fig, axes = plt.subplots(1, 2, figsize=(10, 3.4), layout="constrained")
+for ax, (dataset, pictures) in zip(axes, SETS.items(), strict=True):
+    grid = load(dataset, family="forest", labels="real", kind="gaussian", split="test")
+    for name, (path, order, look) in ORDERS.items():
+        mine = grid[(grid["path"] == path) & (grid["order"] == order)]
+        report.line(ax, mine, "accuracy", label=name, **look)
+    report.features_axis(ax, [1, 5, 20, 100, 300, 784, 2000], "columns p")
+    ax.set(title=pictures, ylim=(0, 1))
+axes[0].legend(loc="lower right")
+plt.show()
+```
 
-NOISE
+- **Pixels at random** do almost as well from 100 on, because neighbouring pixels say nearly the same.
+- **Principal components** are weighted sums of pixels, sorted by how much the pictures vary along them. On MNIST, 30 of them serve the forest as well as 150 pixels. The later ones carry little, and they cost accuracy.
+- **Random numbers** cost accuracy too. A forest offers each split a random handful of columns, and useless ones fill the handfuls.
 
-As a control, the sweep also deals the labels out at random. No model then beats guessing, SHUFFLED.
+```{python}
+#| label: tbl-noise
+#| tbl-cap: "Accuracy on test pictures, from the 100 most variable pixels alone and with 1,900 columns of random numbers beside them."
+#| code-summary: "Compare the accuracy with and without random columns"
+COLUMNS = {
+    "MNIST": ("mnist", 100),
+    "MNIST, with noise": ("mnist", 2000),
+    "Fashion": ("fashion", 100),
+    "Fashion, with noise": ("fashion", 2000),
+}
+means = {
+    dataset: load(dataset, path="noise", **keep).groupby(["p", "family"])["accuracy"].mean()
+    for dataset in SETS
+}
+rows = [{"Model": "**Guessing**"} | dict.fromkeys(COLUMNS, "**0.10**")]
+for family, name in NAMES.items():
+    rows.append(
+        {"Model": name}
+        | {title: f"{means[dataset][p, family]:.2f}" for title, (dataset, p) in COLUMNS.items()}
+    )
+report.table(pd.DataFrame(rows), numbers=True)
+```
+
+No model is immune, and the neural network suffers most. Uniform random numbers do the same harm as normal ones. The blank pixels of MNIST did not, because a column that hardly changes offers little to fit.
+
+As a control, the sweep also deals the labels out at random. No model then beats guessing, at any size.
 
 ## Sweep explorer
 
-Choose *Random forest* and drag $p$ from 20 to 784. The points of the reliability curve climb far above the diagonal, while accuracy stops improving.
+Drag $p$ from 20 to 784. Accuracy stops improving, while the points of the reliability curve climb far above the diagonal.
 
-For a reference line, choose *Noise only* and *Normal noise, known truth*. The pictures stay real, the labels are drawn from the chances that a ridge model states, and a dashed line marks the best possible score.
+For a reference line, choose *Noise only* and then *Normal noise, known truth*. The labels are then simulated from the chances that a ridge model states, and a dashed line marks the best possible score.
 
 ```{ojs}
 //| echo: false
@@ -164,7 +213,7 @@ explorer({
 
 ## Takeaway
 
-TAKEAWAY
+On 1,000 training pictures, accuracy settled after about 300 pixels, but the probabilities of four models meant different things. A random forest was far too timid: the digit to which it gave 58% was right 90% of the time. Boosted trees and a neural network were too bold. One slope and ten shifts, fitted to held-out outcomes, repaired most of that, and they lifted the forest from near the bottom of the ranking by log loss to the top. Blank corners did little harm, and columns of random numbers cost every model accuracy. So a settled accuracy says nothing about the probabilities. Check the slope at the size you deliver, and repair before you compare models.
 
 {{< meta series-nav >}}
 
