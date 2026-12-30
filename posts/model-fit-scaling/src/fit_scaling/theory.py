@@ -8,12 +8,15 @@ share of features (Candès and Sur 2020).
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import numpy as np
+import pandas as pd
 from scipy.optimize import brentq, minimize_scalar, root
 from scipy.special import expit
 from scipy.stats import norm
 
-from .oracle import NODES, WEIGHTS
+from .oracle import NODES, WEIGHTS, LinearWorld
 
 
 def linear_theory(
@@ -80,8 +83,8 @@ def logistic_theory(
 ) -> dict[str, float | np.ndarray]:
     """What maximum likelihood does with p = share * n normal features.
 
-    The fitted score on a new row behaves like ``stretch`` times the true score plus normal
-    noise of standard deviation ``wobble``. Returns both, the log loss, the recalibration
+    The fitted score on a new row behaves like ``scale`` times the true score plus normal
+    noise of standard deviation ``noise_sd``. Returns both, the log loss, the recalibration
     slope and the area under the curve that follow, and the raw solution, which is the best
     starting point for the next, slightly larger share.
     """
@@ -92,13 +95,13 @@ def logistic_theory(
     truth = _link(q1, unseen)
 
     def equations(x: np.ndarray) -> np.ndarray:
-        stretch, wobble, lam = x[0], np.exp(x[1]), np.exp(x[2])
-        q2 = -stretch * q1 + wobble * z2
+        scale, noise_sd, lam = x[0], np.exp(x[1]), np.exp(x[2])
+        q2 = -scale * q1 + noise_sd * z2
         u = expit(_prox(q2, lam))
         curve = u * (1 - u)
         return np.array(
             [
-                (2 * w * truth * (lam * u) ** 2).sum() / (share * wobble**2) - 1,
+                (2 * w * truth * (lam * u) ** 2).sum() / (share * noise_sd**2) - 1,
                 (w * truth * z1 * lam * u).sum(),
                 (2 * w * truth / (1 + lam * curve)).sum() - 1 + share,
             ]
@@ -108,29 +111,29 @@ def logistic_theory(
         start = np.array([1.0, np.log(2.5 * np.sqrt(share)), np.log(4 * share)])
     found = root(equations, start, method="hybr", tol=1e-10)
     if not found.success or np.abs(found.fun).max() > 1e-6:
-        return {"stretch": float("nan"), "raw": start}
-    stretch, wobble = float(found.x[0]), float(np.exp(found.x[1]))
-    score = stretch * q1 + wobble * z2
+        return {"scale": float("nan"), "raw": start}
+    scale, noise_sd = float(found.x[0]), float(np.exp(found.x[1]))
+    score = scale * q1 + noise_sd * z2
     loss = (w * (np.logaddexp(0, score) - truth * score)).sum()
     slope = brentq(lambda b: (w * (truth - expit(b * score)) * score).sum(), 1e-9, 10)
     return {
-        "stretch": stretch,
-        "wobble": wobble,
+        "scale": scale,
+        "noise_sd": noise_sd,
         "log_loss": float(loss),
         "brier": float((w * ((expit(score) - truth) ** 2 + truth * (1 - truth))).sum()),
         "slope": float(slope),
-        "auc": _auc(gamma, unseen, stretch, wobble),
+        "auc": _auc(gamma, unseen, scale, noise_sd),
         "raw": found.x,
     }
 
 
-def _auc(gamma: float, unseen: float, stretch: float, wobble: float) -> float:
+def _auc(gamma: float, unseen: float, scale: float, noise_sd: float) -> float:
     """Chance that a random yes gets a higher fitted score than a random no."""
-    spread = np.hypot(stretch * gamma, wobble)
+    spread = np.hypot(scale * gamma, noise_sd)
     t = np.linspace(-8, 8, 2001)
     mass = norm.pdf(t) * (t[1] - t[0])
     # Given the fitted score, the true score is normal with these moments.
-    along = stretch * gamma**2 / spread
+    along = scale * gamma**2 / spread
     rest = max(gamma**2 - along**2, 0.0)
     ones = mass * _link(along * t, rest + unseen)
     zeros = mass - ones
@@ -145,7 +148,38 @@ def logistic_curve(
     out, start = [], None
     for share in shares:
         found = logistic_theory(float(share), seen, unseen, start)
-        start = found.pop("raw") if np.isfinite(found["stretch"]) else start
+        start = found.pop("raw") if np.isfinite(found["scale"]) else start
         found.pop("raw", None)
         out.append({"share": float(share), **found})
     return out
+
+
+def along_path(
+    world: LinearWorld, ps: Sequence[int], n: int, base: int | None = None
+) -> pd.DataFrame:
+    """Theory for an unpenalised fit at every size of a path, indexed by p.
+
+    Without ``base`` the first p relevant features enter ("signal only"). With it the first
+    ``base`` of them stay, and the rest of the p columns are independent noise. Sizes at
+    which a logistic regression separates its training rows are left out.
+    """
+    rows, start = {}, None
+    for p in ps:
+        k = p if base is None else base
+        seen, unseen = world.seen(k), float(world.unseen[k])
+        if world.task == "regression":
+            # The best weights on the first k features; the last one also speaks for the
+            # features behind it.
+            weights = np.append(world.beta[: k - 1], world.pull[k - 1])
+            variances, axes = np.linalg.eigh(world.covariance(k))
+            weights = np.append(axes.T @ weights, np.zeros(p - k))
+            variances = np.append(variances, np.ones(p - k))
+            noise = world.noise + unseen
+            rows[p] = linear_theory(variances, weights, noise, n - 1)
+            continue
+        if p / n >= separation_share(seen, unseen) - 0.02:
+            break
+        found = logistic_theory(p / n, seen, unseen, start)
+        start = found.pop("raw")
+        rows[p] = found
+    return pd.DataFrame(rows).T

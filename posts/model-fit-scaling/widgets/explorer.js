@@ -9,6 +9,10 @@
 // artifacts/schemas/explorer.schema.json. Every colour is a CSS token of the site's theme,
 // so the reader's light or dark choice repaints the charts without a redraw.
 
+import {
+  INK, MUTED, RULE, element, finite, panel, quiet, reliability, roundTicks, select, show, split, tick, tile, toggle,
+} from "./parts.js";
+
 const FAMILIES = {
   mle: "Unpenalised GLM",
   ridge: "Ridge GLM",
@@ -25,59 +29,27 @@ const CHARGES = {
   loo: {name: "ELPD (LOO)", color: "var(--w-c6)"},
   oob: {name: "Out of bag", color: "var(--w-c6)"},
 };
-const INK = "var(--w-ink)", MUTED = "var(--w-muted)", RULE = "var(--w-rule)";
 const ORDERS = {
   variance: "pixels by variance",
-  random: "pixels in random order",
+  random: "pixels at random",
   pca: "principal components",
   importance: "best features first",
-  published: "textbook predictors first",
+  published: "textbook features first",
 };
 const KINDS = {
   gaussian: "normal noise",
   uniform: "uniform noise",
   permuted: "shuffled copies",
   knockoff: "knockoff copies",
-  orthogonal: "noise orthogonal to the real factors",
+  orthogonal: "orthogonal noise",
   walk: "slow-moving noise",
 };
 
 /** What tells one sweep from the others with the same path. */
 function variant(sweep) {
-  const labels = {
-    real: "real outcomes",
-    twin: "redrawn outcomes, truth known",
-    shuffled: "shuffled outcomes",
-  }[sweep.labels];
+  const labels = {real: "", twin: ", outcomes redrawn", shuffled: ", outcomes shuffled"}[sweep.labels];
   const columns = sweep.path === "signal" ? ORDERS[sweep.order] : KINDS[sweep.kind];
-  return `${columns[0].toUpperCase()}${columns.slice(1)}, ${labels}`;
-}
-
-const finite = (v) => v !== null && Number.isFinite(v);
-
-/** Three significant digits, without exponents. */
-function show(v) {
-  if (!finite(v)) return "none";
-  const size = Math.abs(v);
-  if (size >= 1000) return Math.round(v).toLocaleString("en-US");
-  const digits = size >= 100 ? 0 : size >= 10 ? 1 : size >= 1 ? 2 : 3;
-  return v.toFixed(digits).replace("-", "−");
-}
-
-/** A number on an axis: no zeros at its end. */
-const tick = (v) => (Math.abs(v) >= 1000 ? v.toLocaleString("en-US") : String(+v.toPrecision(3)).replace("-", "−"));
-
-/** Round numbers for a logarithmic axis, the roundest first, none closer than `gap` pixels. */
-function roundTicks([low, high], pixels, gap) {
-  const place = (v) => (pixels * Math.log(v / low)) / Math.log(high / low);
-  const kept = [];
-  for (const lead of [1, 2, 5, 3]) {
-    for (let power = -4; power < 7; power++) {
-      const v = +(lead * 10 ** power).toPrecision(1);
-      if (v >= low * 0.999 && v <= high * 1.001 && kept.every((k) => Math.abs(place(k) - place(v)) >= gap)) kept.push(v);
-    }
-  }
-  return kept.sort((a, b) => a - b);
+  return columns[0].toUpperCase() + columns.slice(1) + labels;
 }
 
 /** The size at which a list of values is smallest. */
@@ -88,59 +60,6 @@ export function pick(p, values) {
   });
   return best === null ? null : p[best];
 }
-
-function element(tag, attributes = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(attributes)) {
-    if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
-    else node.setAttribute(key, value);
-  }
-  node.append(...children);
-  return node;
-}
-
-function select(label, options, value, onchange) {
-  const menu = element("select", {class: "fs-select", onchange: () => onchange(menu.value)});
-  for (const [key, name] of Object.entries(options)) {
-    const option = element("option", {value: key}, name);
-    option.selected = key === value;
-    menu.append(option);
-  }
-  return element("label", {class: "fs-control"}, element("span", {}, label), menu);
-}
-
-function toggle(label, options, value, onchange) {
-  const row = element("div", {class: "widget-toggle", role: "group", "aria-label": label});
-  for (const [key, name] of Object.entries(options)) {
-    const on = key === value;
-    row.append(
-      element(
-        "button",
-        {
-          type: "button",
-          class: "widget-toggle-btn",
-          "aria-pressed": String(on),
-          "data-value": key,
-          onclick: () => onchange(key),
-        },
-        name,
-      ),
-    );
-  }
-  return element("div", {class: "fs-control"}, element("span", {}, label), row);
-}
-
-/** Put a chart's title, and a line of text about it, above the chart. */
-function panel(title, note, chart, name) {
-  return element(
-    "figure",
-    {class: "fs-panel", "data-panel": name},
-    element("figcaption", {}, element("strong", {}, title), element("span", {}, note)),
-    chart,
-  );
-}
-
-const quiet = {background: "transparent", color: MUTED, fontSize: "11px", overflow: "visible"};
 
 /** Lines over p, with a cursor that can move without drawing the chart again. */
 function linesOverP(Plot, {p, lines, rules = [], y, width, height, picks = [], perfect = null}) {
@@ -155,7 +74,7 @@ function linesOverP(Plot, {p, lines, rules = [], y, width, height, picks = [], p
       return i < 0 ? null : {name: line.name, p: p[i], v: line.values[i]};
     })
     .filter(Boolean);
-  const [left, right, top, bottom] = [36, 74, picks.length || perfect ? 26 : 10, 32];
+  const [left, right, top, bottom] = [36, 78, picks.length || perfect ? 26 : 10, 32];
   const domain = [p[0], p[p.length - 1]];
   const yTicks = y.type === "log" ? roundTicks(y.domain, height - top - bottom, 16) : 4;
   const stroke = (line) => ({
@@ -233,7 +152,9 @@ function draw(chart, tag, attributes) {
 }
 
 function write(chart, x, y, text, anchor = "start", fill = INK) {
-  draw(chart, "text", {x, y, dy: "0.32em", "text-anchor": anchor, fill, "font-size": 11}).textContent = text;
+  const node = draw(chart, "text", {x, y, dy: "0.32em", "text-anchor": anchor, fill, "font-size": 11});
+  node.textContent = text;
+  return node;
 }
 
 /** Above the chart: a triangle for every criterion, at the size it picks, and its name. */
@@ -256,8 +177,13 @@ function namePicks(chart, picks, top) {
 
 /** Write the names of the lines at their right ends, pushed apart until none overlap. */
 function nameEnds(chart, ends) {
-  const x = chart.scale("x"), y = chart.scale("y");
-  const labels = ends.map((d) => ({name: d.name, at: y.apply(d.v)})).sort((a, b) => a.at - b.at);
+  const x = chart.scale("x"), y = chart.scale("y"), edge = Math.max(...x.range);
+  const place = ends.map((d) => ({name: d.name, x: x.apply(d.p), at: y.apply(d.v)}));
+  // A line that stops halfway, or leaves the chart, is named where it stops.
+  for (const label of place.filter((d) => d.x < edge - 30)) {
+    write(chart, label.x + 7, label.at, label.name).setAttribute("class", "fs-halo");
+  }
+  const labels = place.filter((d) => d.x >= edge - 30).sort((a, b) => a.at - b.at);
   const step = 12;
   for (let round = 0; round < 60; round++) {
     let moved = false;
@@ -271,7 +197,7 @@ function nameEnds(chart, ends) {
     }
     if (!moved) break;
   }
-  for (const label of labels) write(chart, Math.max(...x.range) + 7, label.at, label.name);
+  for (const label of labels) write(chart, edge + 7, label.at, label.name);
 }
 
 /** The first size at which the model reproduces every training row, if there is one. */
@@ -341,12 +267,16 @@ function slopeChart(Plot, view, width) {
 
 function reliabilityChart(Plot, view, index, width) {
   const scale = view.data.curve_scale;
-  const bins = view.held.curve[index].map(([f, y, share]) => ({f: f / scale, y: y / scale, share}));
+  const read = (curve) =>
+    Array.from({length: curve.length / 3}, (_, i) => ({
+      f: curve[3 * i] / scale,
+      y: curve[3 * i + 1] / scale,
+      share: curve[3 * i + 2] / 1000,
+    }));
   let domain = [0, 1];
   if (view.regression) {
-    const all = view.held.curve.flat().flatMap(([f, y]) => [f / scale, y / scale]);
-    const sorted = all.sort((a, b) => a - b);
-    const at = (q) => sorted[Math.floor(q * (sorted.length - 1))];
+    const all = view.held.curve.flatMap(read).flatMap((d) => [d.f, d.y]).sort((a, b) => a - b);
+    const at = (q) => all[Math.floor(q * (all.length - 1))];
     const middle = (at(0.05) + at(0.95)) / 2, half = Math.max(0.6 * (at(0.95) - at(0.05)), 1e-6);
     domain = [middle - half, middle + half];
   }
@@ -355,85 +285,23 @@ function reliabilityChart(Plot, view, index, width) {
     : view.classes > 2
       ? ["confidence in top class", "share right"]
       : ["forecast", "share of yes"];
-  return Plot.plot({
-    width,
-    height: 204,
-    marginLeft: 32,
-    marginRight: 10,
-    marginTop: 22,
-    marginBottom: 32,
-    style: quiet,
-    x: {domain, label: labels[0], labelArrow: "none", ticks: 4, tickFormat: tick},
-    y: {domain, label: labels[1], labelArrow: "none", ticks: 4, grid: true, tickFormat: tick},
-    marks: [
-      Plot.line([[domain[0], domain[0]], [domain[1], domain[1]]], {
-        stroke: MUTED,
-        strokeWidth: 1.5,
-        strokeDasharray: "6 4",
-      }),
-      Plot.line(bins, {x: "f", y: "y", stroke: "var(--w-c5)", strokeWidth: 2, clip: true}),
-      Plot.dot(bins, {
-        x: "f",
-        y: "y",
-        r: (d) => 2.5 + 9 * Math.sqrt(d.share),
-        fill: "var(--w-c5)",
-        stroke: "var(--w-surface)",
-        strokeWidth: 1.5,
-        title: (d) => `forecast ${show(d.f)}, happened ${show(d.y)}, ${Math.round(100 * d.share)}% of rows`,
-        tip: {fill: "var(--w-surface)", stroke: RULE},
-      }),
-    ],
-    r: {type: "identity"},
-  });
+  return reliability(Plot, {bins: read(view.held.curve[index]), domain, labels, width});
 }
 
 function splitChart(Plot, view, index, width) {
-  const {held, regression} = view;
-  const scores = regression ? held.mse : held.brier, score = scores[index];
+  const {held, regression} = view, scores = regression ? held.mse : held.brier;
   const at = (name) => held[name][index] ?? 0;
-  const start = at("uncertainty"), sharp = at("resolution");
-  // The leftover inside the bins is part of the resolution as a reader would count it.
-  const middle = start - sharp + at("within");
-  const steps = [
-    {name: "Uncertainty", from: 0, to: start, color: MUTED, sign: ""},
-    {name: "− Resolution", from: start, to: middle, color: "var(--w-c5)", sign: "−"},
-    {name: "+ Reliability", from: middle, to: score, color: "var(--w-c3)", sign: "+"},
-    {name: regression ? "= Mean square" : "= Brier score", from: 0, to: score, color: INK, sign: ""},
-  ].map((d) => ({...d, size: Math.abs(d.to - d.from), low: Math.min(d.from, d.to), high: Math.max(d.from, d.to)}));
   const sizes = scores.map((v, i) => Math.max(v ?? 0, held.uncertainty[i] ?? 0));
-  const top = 1.3 * (regression ? Math.min(Math.max(...sizes), 3 * Math.max(...held.uncertainty)) : Math.max(...sizes));
-  return Plot.plot({
+  const most = regression ? Math.min(Math.max(...sizes), 3 * Math.max(...held.uncertainty)) : Math.max(...sizes);
+  return split(Plot, {
+    uncertainty: at("uncertainty"),
+    // The leftover inside the bins is part of the resolution as a reader would count it.
+    resolution: at("resolution") - at("within"),
+    score: scores[index],
+    total: regression ? "= Mean square" : "= Brier score",
+    most,
     width,
-    height: 204,
-    marginLeft: 82,
-    marginRight: 8,
-    marginTop: 10,
-    marginBottom: 32,
-    style: quiet,
-    x: {domain: [0, top], label: null, ticks: 3, grid: true, tickFormat: tick},
-    y: {domain: steps.map((d) => d.name), label: null, tickSize: 0, padding: 0.45},
-    marks: [
-      Plot.barX(steps, {x1: "low", x2: "high", y: "name", fill: "color", rx: 3, clip: true}),
-      Plot.text(steps, {
-        x: (d) => Math.min(d.high, top * 0.8),
-        y: "name",
-        text: (d) => d.sign + show(d.size),
-        dx: 5,
-        textAnchor: "start",
-        fill: INK,
-        fontSize: 11,
-      }),
-    ],
   });
-}
-
-function tile(value, label) {
-  return element(
-    "div",
-    {class: "widget-stat"},
-    element("div", {class: "widget-stat-value"}, value),
-    element("div", {class: "widget-stat-label"}, label),
-  );
 }
 
 function table(view) {
@@ -480,7 +348,7 @@ export function explorer({Plot, files, start = {}, title = "Sweep explorer"}) {
     ...start,
   };
   const cache = {};
-  const controls = element("div", {class: "fs-controls"});
+  const controls = element("div", {class: "fs-controls fs-selects"});
   const slider = element("input", {type: "range", min: 0, step: 1, "aria-label": "Number of features p"});
   const reading = element("span", {class: "widget-control-value"});
   const scrub = element(
@@ -532,6 +400,7 @@ export function explorer({Plot, files, start = {}, title = "Sweep explorer"}) {
   }
 
   function drawControls() {
+    const focused = root.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") : null;
     const {data, sweep, options} = view;
     const datasets = Object.fromEntries(names.map((n) => [n, cache[n]?.title ?? TITLES[n] ?? n]));
     const families = Object.fromEntries(Object.keys(sweep.families).map((f) => [f, FAMILIES[f]]));
@@ -551,6 +420,7 @@ export function explorer({Plot, files, start = {}, title = "Sweep explorer"}) {
     controls.replaceChildren(...row);
     const growths = Object.fromEntries(view.paths.map((path) => [path, PATHS[path]]));
     paths.replaceChildren(toggle("Features that enter", growths, state.path, set("path")));
+    if (focused) root.querySelector(`[aria-label="${focused}"]`)?.focus();
   }
 
   function redraw() {
@@ -648,12 +518,12 @@ const TITLES = {
   "synth-rbf": "Synthetic, curved",
   mnist: "MNIST digits",
   fashion: "Fashion-MNIST",
-  adult: "Adult census income",
-  housing: "California house prices",
+  adult: "Adult income",
+  housing: "House prices",
   "ff-direction": "Market up or down",
-  "ff-forecast": "Market return, next month",
-  "ff-annual": "Market return, next year",
-  "ff-explain": "Industry return, same month",
+  "ff-forecast": "Market, next month",
+  "ff-annual": "Market, next year",
+  "ff-explain": "Industry, same month",
 };
 
 function nearest(p, value) {

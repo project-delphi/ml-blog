@@ -37,7 +37,8 @@ def best_binary(seen: float, unseen: float) -> dict[str, float]:
     """
     score = np.sqrt(seen) * NODES
     chance = expit(score[:, None] + np.sqrt(unseen) * NODES) @ WEIGHTS
-    # The area under the curve compares two people, so it needs a fine grid.
+    # Quadrature is exact for smooth curves only. The area under the curve and the accuracy
+    # have corners in them, so they get a fine grid.
     t = np.linspace(-8, 8, 4001)
     mass = np.exp(-(t**2) / 2)
     mass /= mass.sum()
@@ -48,7 +49,7 @@ def best_binary(seen: float, unseen: float) -> dict[str, float]:
         "log_loss": float(WEIGHTS @ entropy(chance)),
         "brier": float(WEIGHTS @ (chance * (1 - chance))),
         "auc": float(ones @ below / (ones.sum() * zeros.sum())) if seen > 0 else 0.5,
-        "accuracy": float(WEIGHTS @ np.maximum(chance, 1 - chance)),
+        "accuracy": float(mass @ np.maximum(fine, 1 - fine)),
     }
 
 
