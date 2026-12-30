@@ -34,7 +34,7 @@ from pathlib import Path  # noqa: E402
 
 import pandas as pd  # noqa: E402
 
-from . import artifacts, data, draws, experiments, finance  # noqa: E402
+from . import artifacts, data, draws, experiments, finance, theory  # noqa: E402
 from .sweeps import Piece, grow  # noqa: E402
 
 PARTS = artifacts.ARTIFACTS / "parts"
@@ -139,10 +139,12 @@ def _sorted(rows: list[dict], by: list[str]) -> list[dict]:
 
 
 def export(dataset: str, smoke: bool) -> None:
-    """Rebuild the widget's file from the stored tables."""
+    """Rebuild the widget's file from the stored tables, and the theory beside them."""
     n = experiments.pieces(dataset, smoke)[0].n
     if not n:
         n = len(finance.make_draw(experiments.pieces(dataset, True)[0]).y[0])
+    if dataset in theory.DATASETS:
+        artifacts.save_theory(dataset, theory.table(dataset, n))
     title = experiments.TITLES[dataset]
     path = artifacts.save_explorer(dataset, title, smoke, n)
     print(

@@ -18,6 +18,8 @@ from scipy.stats import norm
 
 from .oracle import NODES, WEIGHTS, LinearWorld
 
+DATASETS = ("synth-logit", "synth-linear")
+
 
 def linear_theory(
     variances: np.ndarray, weights: np.ndarray, noise: float, n: int, lam: float = 0.0
@@ -189,11 +191,11 @@ def table(dataset: str, n: int = 1000, base: int = 10) -> pd.DataFrame:
     """Theory for both paths of a synthetic data set, at sizes that draw a smooth line."""
     binary = dataset == "synth-logit"
     world = LinearWorld("binary" if binary else "regression")
-    ps = [base, *np.geomspace(1, 380 if binary else 1100, 50)]
+    ps = [base, *np.geomspace(1, (0.38 if binary else 1.1) * n, 50)]
     if not binary:
-        ps += [n + gap for gap in (-60, -30, -15, -8, -4, 4, 8, 15, 30, 60)]
-        ps += [1300, 1600, 2000, 3000, 4000]
-    ps = [int(p) for p in np.unique(np.round(ps))]
+        gaps = np.array([0.004, 0.008, 0.015, 0.03, 0.06]) * n
+        ps += [*(n - gaps), *(n + gaps), 1.3 * n, 1.6 * n, 2 * n, 3 * n, 4 * n]
+    ps = [int(p) for p in np.unique(np.round(ps)) if p <= world.size]
     paths = {
         "signal": along_path(world, ps, n),
         "noise": along_path(world, [p for p in ps if p >= base], n, base),

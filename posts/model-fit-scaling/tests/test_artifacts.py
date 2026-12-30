@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from conftest import HOME
-from fit_scaling import artifacts, draws, experiments, finance
+from fit_scaling import artifacts, diagnostics, draws, experiments, finance
 from fit_scaling.sweeps import Piece, grow
 
 SCHEMAS = sorted((HOME / "artifacts" / "schemas").glob("*.schema.json"))
@@ -47,8 +47,13 @@ def test_widget_files_match_their_schema(path):
             r + m for r, m in zip(sweep["real"], sweep["noise"], strict=True)
         ] == sweep["p"]
         for family in sweep["families"].values():
+            assert family["perfect"] in (None, *sweep["p"])
             for scores in family["splits"].values():
+                assert scores.pop("peak") in (None, *sweep["p"])
                 assert {len(values) for values in scores.values()} == {size}
+                for curve in filter(None, scores["curve"]):
+                    assert len(curve) % 3 == 0
+                    assert sum(curve[2::3]) == pytest.approx(1000, abs=6)
 
 
 def spoil(document, change):
@@ -72,6 +77,16 @@ def test_the_schema_refuses_a_broken_widget_file(change):
     good = json.loads(WIDGET_FILES[0].read_text())
     with pytest.raises(jsonschema.ValidationError):
         artifacts.check(spoil(good, change), "explorer")
+
+
+def test_the_markers_find_a_double_descent():
+    p = [10, 100, 1000, 2000, 4000]
+    assert artifacts._peak(p, pd.Series([1.2, 1.4, 60.0, 5.0, 2.4])) == 1000
+    # A curve that only rises, or that barely falls after its top, has no peak.
+    assert artifacts._peak(p, pd.Series([1.0, 1.1, 1.2, 1.3, 1.4])) is None
+    assert artifacts._peak(p, pd.Series([1.0, 1.1, 1.2, 1.19, 1.18])) is None
+    assert diagnostics.first_perfect(p, [0.6, 0.9, 1.0, 1.0, 1.0]) == 1000
+    assert np.isnan(diagnostics.first_perfect(p, [0.6, 0.7, 0.8, 0.9, 0.99]))
 
 
 # ---- where the results come from -----------------------------------------------------------------

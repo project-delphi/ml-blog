@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 
 from .data import HOME, read_manifest
+from .diagnostics import first_perfect, second_descent
 
 ARTIFACTS = HOME / "artifacts"
 KEY = ["labels", "path", "order", "kind"]
@@ -174,6 +175,14 @@ def save_tables(dataset: str, tables: dict[str, list[dict]]) -> None:
         frame.to_parquet(folder / f"{name}.parquet", compression="zstd", index=False)
 
 
+def save_theory(dataset: str, frame: pd.DataFrame) -> None:
+    """Write what large-sample theory predicts for a data set."""
+    numbers = frame.select_dtypes("float").columns
+    frame = frame.assign(**{name: _short(frame[name].to_numpy()) for name in numbers})
+    path = ARTIFACTS / "sweeps" / dataset / "theory.parquet"
+    frame.to_parquet(path, compression="zstd", index=False)
+
+
 def load(dataset: str, table: str = "scores", **keep: object) -> pd.DataFrame:
     """One result table, cut down to the rows whose columns equal ``keep``."""
     frame = pd.read_parquet(ARTIFACTS / "sweeps" / dataset / f"{table}.parquet")
@@ -196,10 +205,10 @@ def _list(values: np.ndarray, digits: int = 4) -> list:
     return out
 
 
-def _bins(cells: pd.DataFrame, chances: bool) -> list[list[float]]:
-    """One reliability curve: forecast, outcome and share of the rows, for every bin.
+def _bins(cells: pd.DataFrame, chances: bool) -> list[float]:
+    """One reliability curve as a flat list: forecast, outcome and share of every bin.
 
-    Chances are written in thousandths, which halves the size of the file.
+    Shares are in thousandths, and so are chances, which keeps the files small.
     """
     if cells.empty:
         return []
@@ -207,8 +216,18 @@ def _bins(cells: pd.DataFrame, chances: bool) -> list[list[float]]:
     total = row["count"].sum()
     for f, y, count in zip(row["forecast"], row["outcome"], row["count"], strict=True):
         pair = [round(1000 * v) for v in (f, y)] if chances else _list([f, y], 3)
-        out.append([*pair, float(f"{count / total:.2g}")])
+        out += [*pair, round(1000 * count / total)]
     return out
+
+
+def _peak(ps: list[int], loss: pd.Series) -> int | None:
+    """Where a held-out loss peaks, if it falls by a tenth or more from there."""
+    known = np.isfinite(loss.to_numpy())
+    if not known.any():
+        return None
+    p, loss = np.asarray(ps)[known], loss.to_numpy()[known]
+    turn = second_descent(p, loss)
+    return int(turn["peak"]) if turn["fall"] > 0.1 * loss.max() else None
 
 
 def explorer(dataset: str, title: str, smoke: bool, n: int) -> dict:
@@ -222,6 +241,8 @@ def explorer(dataset: str, title: str, smoke: bool, n: int) -> dict:
         if task == "regression"
         else ["log_loss", "brier", "log_loss_repaired", "auc", "accuracy", "ece_width"]
     ) + ["alpha", "beta", "reliability", "resolution", "uncertainty", "within"]
+    # Markers of double descent: a perfect fit to the training rows, a peak on the others.
+    loss, fitted = ("mse", "r2") if task == "regression" else ("log_loss", "accuracy")
     charges = [
         c for c in ("d", "aic", "aicc", "bic", "cp", "waic", "loo", "oob") if c in fits
     ]
@@ -242,18 +263,22 @@ def explorer(dataset: str, title: str, smoke: bool, n: int) -> dict:
             fit = fit.groupby("p").mean(numeric_only=True).reindex(ps)
             rows = here["scores"][here["scores"]["family"] == family]
             bins = here["curves"][here["curves"]["family"] == family]
+            inside = rows[rows["split"] == "train"].groupby("p")[fitted].mean()
+            perfect = first_perfect(inside.index, inside)
             splits = {}
             for split, part in rows.groupby("split", sort=False):
                 mean = part.groupby("p").mean(numeric_only=True).reindex(ps)
                 cells = bins[bins["split"] == split]
                 splits[split] = {
                     **{c: _list(mean[c]) for c in shown if c in mean},
+                    "peak": None if split == "train" else _peak(ps, mean[loss]),
                     "curve": [
                         _bins(cells[cells["p"] == p], task != "regression") for p in ps
                     ],
                 }
             families[family] = {
                 "charges": {c: _list(fit[c]) for c in charges if fit[c].notna().any()},
+                "perfect": int(perfect) if np.isfinite(perfect) else None,
                 "splits": splits,
             }
         sweeps.append(

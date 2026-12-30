@@ -63,7 +63,7 @@ export function pick(p, values) {
 }
 
 /** Lines over p, with a cursor that can move without drawing the chart again. */
-function linesOverP(Plot, {p, lines, rules = [], y, width, height, picks = [], perfect = null}) {
+function linesOverP(Plot, {p, lines, rules = [], y, width, height, picks = [], marks = []}) {
   const points = lines.flatMap((line) =>
     line.values.map((v, i) => ({p: p[i], v: finite(v) ? v : NaN, name: line.name})),
   );
@@ -75,7 +75,7 @@ function linesOverP(Plot, {p, lines, rules = [], y, width, height, picks = [], p
       return i < 0 ? null : {name: line.name, p: p[i], v: line.values[i]};
     })
     .filter(Boolean);
-  const [left, right, top, bottom] = [36, 78, picks.length || perfect ? 26 : 10, 32];
+  const [left, right, top, bottom] = [36, 78, picks.length || marks.length ? 26 : 10, 32];
   const domain = [p[0], p[p.length - 1]];
   const yTicks = y.type === "log" ? roundTicks(y.domain, height - top - bottom, 16) : 4;
   const stroke = (line) => ({
@@ -107,7 +107,7 @@ function linesOverP(Plot, {p, lines, rules = [], y, width, height, picks = [], p
     y: {...y, label: null, grid: true, ticks: yTicks, tickFormat: tick},
     marks: [
       Plot.ruleY(rules, {y: "v", stroke: MUTED, strokeWidth: 1.5, strokeDasharray: "6 4"}),
-      perfect === null ? null : Plot.ruleX([perfect], {stroke: MUTED, strokeWidth: 1, strokeDasharray: "2 3"}),
+      Plot.ruleX(marks, {x: "p", stroke: MUTED, strokeWidth: 1, strokeDasharray: "2 3"}),
       ...lines.filter((line) => line.reference).map((line) => Plot.line(points.filter((d) => d.name === line.name), stroke(line))),
       ...lines.filter((line) => !line.reference).map((line) => Plot.line(points.filter((d) => d.name === line.name), stroke(line))),
       Plot.dot(ends, {
@@ -131,12 +131,14 @@ function linesOverP(Plot, {p, lines, rules = [], y, width, height, picks = [], p
     ],
   });
   const x = chart.scale("x");
+  // The markers' words go above the chart, or a line lower when two would run together.
   const taken = [];
-  if (perfect !== null) {
-    const at = x.apply(perfect), late = at > (left + width - right) / 2;
-    const words = "fits every training row", wide = 6 * words.length;
-    write(chart, late ? at - 4 : at + 4, top - 8, words, late ? "end" : "start", MUTED);
-    taken.push({x: late ? at - 4 - wide : at + 4, y: top - 8, width: wide});
+  for (const mark of marks) {
+    const at = x.apply(mark.p), late = at > (left + width - right) / 2, wide = 6 * mark.text.length;
+    const box = {x: late ? at - 4 - wide : at + 4, y: top - 8, width: wide};
+    if (taken.some((other) => box.x < other.x + other.width && other.x < box.x + wide)) box.y += 13;
+    write(chart, late ? at - 4 : at + 4, box.y, mark.text, late ? "end" : "start", MUTED).setAttribute("class", "fs-halo");
+    taken.push(box);
   }
   nameEnds(chart, ends, taken);
   namePicks(chart, picks, top);
@@ -206,12 +208,13 @@ function nameEnds(chart, ends, taken) {
   }
 }
 
-/** The first size at which the model reproduces every training row, if there is one. */
-function firstPerfect({p, inside, regression}) {
-  const i = regression
-    ? inside.r2.findIndex((v) => finite(v) && v > 0.9995)
-    : inside.accuracy.findIndex((v) => finite(v) && v > 0.9995);
-  return i < 0 ? null : p[i];
+/** Markers of double descent: a perfect fit to the training rows, a peak on the others. */
+function turns({perfect, held: {peak}}) {
+  const marks = [];
+  const fits = "fits all training rows", tops = "held-out peak";
+  if (perfect !== null) marks.push({p: perfect, text: peak === perfect ? `${fits}, ${tops}` : fits});
+  if (peak !== null && peak !== perfect) marks.push({p: peak, text: tops});
+  return marks;
 }
 
 /** A range that shows the held-out curve whole and cuts what runs away above it. */
@@ -242,7 +245,7 @@ function lossChart(Plot, view, width) {
   ];
   if (best[key]) lines.unshift({name: "Best possible", values: best[key], reference: true});
   const y = {type: regression ? "linear" : "log", domain};
-  return linesOverP(Plot, {p, lines, y, width, height: 232, perfect: firstPerfect(view)});
+  return linesOverP(Plot, {p, lines, y, width, height: 232, marks: turns(view)});
 }
 
 function secondChart(Plot, view, width) {
@@ -323,7 +326,7 @@ function table(view) {
     ["p", p.map((v) => v.toLocaleString("en-US"))],
     ["real", view.sweep.real],
     ["noise", view.sweep.noise],
-    regression ? ["log score", held.log_score] : ["log loss", held.log_loss],
+    ["log loss", regression ? held.log_score : held.log_loss],
     regression ? ["RMSE", held.rmse] : ["Brier", held.brier],
     ["α", held.alpha],
     ["β", held.beta],
@@ -403,6 +406,7 @@ export function explorer({Plot, files, start = {}, title = "Sweep explorer"}) {
       p: sweep.p,
       best: sweep.best,
       charges: family.charges,
+      perfect: family.perfect,
       held: family.splits[state.split],
       inside: family.splits.train,
       regression: data.task === "regression",
@@ -451,7 +455,7 @@ export function explorer({Plot, files, start = {}, title = "Sweep explorer"}) {
       element(
         "div",
         {class: "fs-row fs-two"},
-        panel(regression ? "Log score" : "Log loss", "nats per row; in colour: penalised fit", loss, "loss"),
+        panel(regression ? "Log loss of a normal forecast" : "Log loss", "nats per row; in colour: penalised fit", loss, "loss"),
         panel(
           regression ? "Root mean squared error" : "Brier score",
           "triangles: the size each criterion picks",
