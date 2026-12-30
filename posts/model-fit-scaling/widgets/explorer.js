@@ -27,8 +27,19 @@ const CHARGES = {
   aic: {name: "AIC", color: "var(--w-c3)"},
   aicc: {name: "AICc", color: "var(--w-c5)"},
   bic: {name: "BIC", color: "var(--w-c4)"},
-  loo: {name: "−ELPD (LOO)", color: "var(--w-c6)"},
+  loo: {name: "PSIS-LOO", color: "var(--w-c6)"},
   oob: {name: "Out of bag", color: "var(--w-c6)"},
+};
+// The rows a line is scored on, short enough for its end. The menu has the whole name.
+const ROWS = {
+  train: "Training",
+  test: "Fresh rows",
+  cv5: "5-fold",
+  cv2: "2-fold",
+  expanding: "Expanding",
+  rolling: "Rolling",
+  purged: "Purged",
+  shuffled: "Shuffled",
 };
 const ORDERS = {
   variance: "pixels by variance",
@@ -225,11 +236,19 @@ function lossRange(held, best, regression) {
   return [low * 0.5, Math.max(low * 2, Math.min(high, low * 16)) * 1.15];
 }
 
-const scored = ({held, inside}) => (held === inside ? "In-sample" : "Held out");
+/** The thick line of the rows the reader has chosen, over the thin one of the training rows. */
+function scored({split, held, inside}, key) {
+  const chosen = {name: ROWS[split], values: held[key], color: INK, wide: true};
+  return split === "train" ? [chosen] : [{name: ROWS.train, values: inside[key], color: MUTED}, chosen];
+}
 
-/** The thin line of the training rows, unless the reader has chosen to score on these. */
-function inSample({held, inside}, key) {
-  return held === inside ? [] : [{name: "In-sample", values: inside[key], color: MUTED}];
+/** What the coloured lines and the triangles stand for, if the model has any. */
+function notes(charges) {
+  const names = Object.keys(CHARGES).filter((name) => charges[name]);
+  if (names.length > 1) return ["in colour: information criteria", "triangles: the size each criterion picks"];
+  if (!names.length) return ["", ""];
+  const name = names[0] === "oob" ? "out-of-bag loss" : CHARGES[names[0]].name;
+  return [`in colour: ${name}`, `triangle: the size ${name} picks`];
 }
 
 function lossChart(Plot, view, width) {
@@ -237,11 +256,11 @@ function lossChart(Plot, view, width) {
   const key = regression ? "log_score" : "log_loss";
   const domain = lossRange(held[key], best[key] ?? [], regression);
   const lines = [
-    ...inSample(view, key),
+    ...scored(view, key),
+    // On top, because a good criterion runs along the line it estimates.
     ...Object.entries(CHARGES)
       .filter(([name]) => charges[name])
       .map(([name, {name: label, color}]) => ({name: label, values: charges[name], color})),
-    {name: scored(view), values: held[key], color: INK, wide: true},
   ];
   if (best[key]) lines.unshift({name: "Best possible", values: best[key], reference: true});
   const y = {type: regression ? "linear" : "log", domain};
@@ -256,10 +275,7 @@ function secondChart(Plot, view, width) {
   const picks = Object.entries(CHARGES)
     .filter(([name]) => charges[name])
     .map(([name, {name: label, color}]) => ({name: label, color, p: pick(p, charges[name])}));
-  const lines = [
-    ...inSample(view, key),
-    {name: scored(view), values: held[key], color: INK, wide: true},
-  ];
+  const lines = scored(view, key);
   if (best[key]) lines.unshift({name: "Best possible", values: best[key], reference: true});
   return linesOverP(Plot, {p, lines, y: {domain}, width, height: 232, picks});
 }
@@ -411,6 +427,7 @@ export function explorer({Plot, files, start = {}, title = "Sweep explorer"}) {
       best: sweep.best,
       charges: family.charges,
       perfect: family.perfect,
+      split: state.split,
       held: family.splits[state.split],
       inside: family.splits.train,
       regression: data.task === "regression",
@@ -453,19 +470,20 @@ export function explorer({Plot, files, start = {}, title = "Sweep explorer"}) {
     const third = wide ? Math.floor((full - 32) / 3) : full;
     const loss = lossChart(Plot, view, half), second = secondChart(Plot, view, half);
     const slope = slopeChart(Plot, view, third);
+    const [colours, triangles] = notes(charges);
     const spots = {reliability: element("div"), split: element("div")};
     const tiles = element("div", {class: "widget-stats fs-tiles"});
     charts.replaceChildren(
       element(
         "div",
         {class: "fs-row fs-two"},
-        panel(regression ? "Log loss of a normal forecast" : "Log loss", "nats per row; in colour: penalised fit", loss, "loss"),
         panel(
-          regression ? "Root mean squared error" : "Brier score",
-          "triangles: the size each criterion picks",
-          second,
-          "second",
+          regression ? "Log loss of a normal forecast" : "Log loss",
+          ["nats per row", colours].filter(Boolean).join("; "),
+          loss,
+          "loss",
         ),
+        panel(regression ? "Root mean squared error" : "Brier score", triangles, second, "second"),
       ),
       element(
         "div",
@@ -498,7 +516,7 @@ export function explorer({Plot, files, start = {}, title = "Sweep explorer"}) {
         ...(regression
           ? [tile(show(held.rmse[index]), "RMSE"), tile(show(held.r2[index]), "R²")]
           : [tile(show(held.log_loss[index]), "log loss"), tile(show(held.auc[index]), "AUC")]),
-        tile(show(gap), "gap to in-sample"),
+        tile(show(gap), "gap to training rows"),
         tile(show(held.alpha[index]), "α"),
         tile(show(held.beta[index]), "β"),
         ...(charges.d ? [tile(show(charges.d[index]), "effective parameters")] : []),

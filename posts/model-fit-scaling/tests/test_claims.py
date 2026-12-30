@@ -9,7 +9,7 @@ from math import comb, isqrt
 
 import numpy as np
 import pytest
-from fit_scaling import artifacts, comparison, draws, glm, metrics, selection
+from fit_scaling import artifacts, comparison, draws, glm, metrics, models, selection
 from fit_scaling.artifacts import load
 from fit_scaling.experiments import TABLE_AND_NOISE, TABLE_MIXED
 from fit_scaling.features import Prepare, mix
@@ -53,10 +53,10 @@ def test_overview_training_rows_applaud_and_held_out_rows_object(dataset, metric
         dataset, metrics, 10, 200, path="noise", kind="gaussian"
     )
     says = result.set_index(["kind", "rows"])["verdict"]
-    for kind in set(result["kind"]) - {"Calibration", "Penalised fit"}:
+    for kind in set(result["kind"]) - {"Calibration", "Information criteria"}:
         assert set(says[kind, "Training"]) == {"better"}, kind
         assert set(says[kind, "Held-out"]) == {"worse"}, kind
-    assert set(says["Penalised fit", "Training"]) == {"worse"}
+    assert set(says["Information criteria", "Training"]) == {"worse"}
     fixed = result[(result["metric"] == "Slope β") & (result["rows"] == "Training")]
     assert fixed["verdict"].item() == "no change"
 
@@ -66,6 +66,19 @@ def test_overview_skill_falls_below_zero():
     keep = {"family": "mle", "path": "noise", "kind": "gaussian", "split": "cv5"}
     for skill in ("log_skill", "brier_skill"):
         assert (by_seed("synth-logit", skill, **keep).loc[200] < 0).all()
+
+
+def test_overview_aic_applauds_too_many_random_columns():
+    full("synth-logit")
+    keep = {"family": "mle", "path": "noise", "kind": "gaussian"}
+    aic = by_seed("synth-logit", "aic", "fits", **keep)
+    assert (aic.loc[500] < aic.loc[10]).all()
+    assert (aic.loc[200] > aic.loc[10]).all()
+    # In the explorer, the 5-fold curve climbs to a peak and comes down again.
+    folds = means("synth-logit", "log_loss", split="cv5", **keep)
+    assert 200 < folds.idxmax() < 1000
+    assert (np.diff(folds.loc[10 : folds.idxmax()]) > 0).all()
+    assert folds.iloc[-1] < folds.max() / 2
 
 
 # ---- 01, truth known --------------------------------------------------------------------------
@@ -128,6 +141,7 @@ def test_the_error_of_a_linear_regression_peaks_at_n():
     designs = load("synth-linear", "designs", path="signal", kind="gaussian")
     condition = designs.groupby("p")["condition"].median()
     assert condition[10] == pytest.approx(3, abs=0.5)
+    assert condition[400] == pytest.approx(8, abs=0.5)
     assert condition[900] == pytest.approx(58, abs=0.5)
     assert condition[1000] == pytest.approx(2900, abs=50)
     assert condition[4000] == pytest.approx(4, abs=0.5)
@@ -162,13 +176,29 @@ def test_who_pays_for_noise():
     for name in ("ridge", "bayes", "forest"):
         assert (loss["boost"].loc[10] > loss[name].loc[10]).all(), name
         assert (loss[name].loc[4000] < np.log(2)).all()
-    assert (loss["mlp"].loc[20:] > np.log(2)).all().all()
+    assert (loss["mlp"].loc[200] > 1.7 * np.log(2)).all()
     copies = means("synth-logit", "log_loss", family="ridge", kind="knockoff", **keep)
     assert copies[4000] - copies[10] < 0.03
     # A handful of 63 out of 4,000 columns misses all 10 real ones 85% of the time.
     size = isqrt(4000)
     assert size == 63
     assert comb(3990, size) / comb(4000, size) == pytest.approx(0.85, abs=0.005)
+
+
+def test_early_trees_start_with_a_real_column():
+    """Boosted trees on 10 real columns among 4,000: the first split of the first 20 trees."""
+    found = []
+    for seed in range(3):
+        piece = Piece("synth-logit", seed, (10, 4000), path="noise")
+        draw = draws.make_draw(piece)
+        x = np.hstack([draw.real[0][:, :10], draw.noise[0][:, :3990]])
+        booster = models._booster("binary", seed, models.Size())
+        booster.fit(Prepare().fit(x).transform(x), draw.y[0])
+        splits = booster.booster_.trees_to_dataframe()
+        first = splits[(splits["node_depth"] == 1) & (splits["tree_index"] < 20)]
+        column = first["split_feature"].str.removeprefix("Column_").astype(int)
+        found += list(column < 10)
+    assert np.mean(found) > 0.9
 
 
 def test_curved_data_defeat_a_weighted_sum():
@@ -207,6 +237,16 @@ def test_textbook_predictors_have_no_skill():
     skill = grid.groupby(["family", "split"])["brier_skill"].mean().unstack()
     assert len(skill) == 6
     assert (skill.drop(columns="train") < 0).all().all()
+
+
+def test_the_positive_control_has_something_to_explain():
+    full("ff-explain")
+    keep = {"path": "noise", "split": "expanding"}
+    for kind in ("gaussian", "orthogonal"):
+        for family, before, after in (("mle", 0.36, 0.0), ("ridge", 0.36, 0.26)):
+            r2 = means("ff-explain", "r2", family=family, kind=kind, **keep)
+            assert r2[6] == pytest.approx(before, abs=0.005), (family, kind)
+            assert r2[200] == pytest.approx(after, abs=0.0051), (family, kind)
 
 
 def test_the_zoo_of_useless_models():
@@ -272,24 +312,24 @@ def test_only_the_network_cares_which_metric_chooses():
     picks = selection.regret("adult", "mlp", "interleaved", THREE)
     kept = picks.groupby("rule")["p"].median()
     assert dict(kept) == {"log loss": 4, "AUC": 200, "accuracy": 150}
+    assert mix("interleaved", 200, 4) == (100, 100)
     keep = {"family": "mlp", "path": "interleaved", "kind": "gaussian", "split": "test"}
-    fresh = load("adult", **keep).set_index(["seed", "p"])
-    seen = {
-        rule: fresh.loc[list(zip(chosen["seed"], chosen["p"], strict=True))].mean(
-            numeric_only=True
-        )
-        for rule, chosen in picks.groupby("rule")
+    fresh = {
+        value: by_seed("adult", value, **keep)
+        for value in ("log_loss", "auc", "log_loss_repaired")
     }
-    small, large = seen["log loss"], seen["AUC"]
-    assert (round(small["log_loss"], 2), round(small["auc"], 2)) == (0.41, 0.81)
-    assert (round(large["log_loss"], 2), round(large["auc"], 2)) == (0.73, 0.85)
-    # A forest is less forgiving when every extra column is random.
-    noise = selection.regret("adult", "forest", "noise", THREE)
-    noise = noise.groupby("rule")["log_loss"].mean()
-    assert noise["AUC"] - noise["log loss"] > 0.02
-    # After the repair, the size that AUC chose wins.
-    assert small["log_loss_repaired"] == pytest.approx(0.411, abs=5e-4)
-    assert large["log_loss_repaired"] == pytest.approx(0.385, abs=5e-4)
+    mean = {value: table.mean(axis=1) for value, table in fresh.items()}
+    assert (round(mean["log_loss"][4], 2), round(mean["auc"][4], 2)) == (0.41, 0.81)
+    assert (round(mean["log_loss"][200], 2), round(mean["auc"][200], 2)) == (0.74, 0.86)
+    # After the repair, the size that AUC keeps wins, in every seed.
+    repaired = mean["log_loss_repaired"]
+    assert (round(repaired[4], 3), round(repaired[200], 3)) == (0.409, 0.379)
+    assert (
+        fresh["log_loss_repaired"].loc[200] < fresh["log_loss_repaired"].loc[4]
+    ).all()
+    ridge = selection.regret("adult", "ridge", "interleaved", THREE)
+    ridge = ridge[ridge["rule"] == "log loss"]["log_loss"].mean()
+    assert ridge == pytest.approx(0.35, abs=0.005)
 
 
 def test_a_large_network_exaggerates():
@@ -425,14 +465,19 @@ def bills():
     return selection.bills(SETS, FAMILIES)
 
 
+def test_five_folds_suit_every_model(bills):
+    cost = selection.price_list(bills)
+    assert (cost.loc["5-fold log loss"] - cost.min()).max() < 2
+    picks = bills[bills["rule"] == "5-fold log loss"]
+    assert (picks["regret"] == 0).mean() == pytest.approx(2 / 3, abs=0.03)
+
+
 def test_one_fit_per_size_can_be_enough(bills):
     cost = selection.price_list(bills)
     folds = cost.loc["5-fold log loss"]
     assert cost.loc["AICc", "ridge"] <= folds["ridge"]
     assert cost.loc["PSIS-LOO, warnings heeded", "bayes"] <= folds["bayes"]
     assert cost.loc["Out-of-bag log loss", "forest"] <= folds["forest"]
-    # The rules that the page recommends are cheap for every model.
-    assert folds.drop("mlp").max() < 10
 
 
 def test_leave_one_out_fails_when_its_warnings_are_ignored(bills):
@@ -473,6 +518,8 @@ def test_bic_keeps_useless_and_weak_columns_out(bills):
     assert np.log(1000) / 2 == pytest.approx(3.5, abs=0.05)
     bic = bills[bills["rule"] == "BIC"]
     assert (bic[bic["path"] == "noise"]["noise"] == 0).all()
+    others = bic[bic["path"] != "noise"]
+    assert others["p"].mean() < others["best_p"].mean() / 2
     house = bic[(bic["dataset"] == "housing") & (bic["path"] == "signal")]
     ridge = house[house["family"] == "ridge"]
     assert (ridge["p"].median(), ridge["best_p"].median()) == (50, 400)
@@ -486,12 +533,14 @@ def test_the_network_needs_a_score_that_sees_boldness(bills):
         )
 
 
-def test_rounding_down_keeps_fewer_features_at_the_same_price(bills):
+def test_rounding_down_pays_where_the_extra_columns_are_random(bills):
     pair = ["5-fold log loss", "5-fold log loss, rounded down"]
-    means = bills[bills["rule"].isin(pair)].groupby("rule")[["p", "regret"]].mean()
-    best, down = means.loc[pair[0]], means.loc[pair[1]]
-    assert 1 - down["p"] / best["p"] == pytest.approx(0.28, abs=0.005)
-    assert abs(down["regret"] - best["regret"]) < 0.001
+    chosen = bills[bills["rule"].isin(pair)]
+    kept = chosen.groupby("rule")["p"].mean()
+    assert 1 - kept[pair[1]] / kept[pair[0]] == pytest.approx(0.28, abs=0.005)
+    cost = 1000 * chosen.groupby(["path", "rule"])["regret"].mean().unstack()
+    change = (cost[pair[1]] - cost[pair[0]]).round()
+    assert dict(change) == {"interleaved": 0, "noise": -1, "signal": 2}
 
 
 def test_leave_one_out_follows_the_folds():

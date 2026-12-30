@@ -26,13 +26,13 @@ class Metric(NamedTuple):
 
 LOW, HIGH = -np.inf, np.inf
 PENALISED = (
-    Metric("Penalised fit", "AIC", "aic", LOW, table="fits"),
-    Metric("Penalised fit", "AICc", "aicc", LOW, table="fits"),
-    Metric("Penalised fit", "BIC", "bic", LOW, table="fits"),
+    Metric("Information criteria", "AIC", "aic", LOW, table="fits"),
+    Metric("Information criteria", "AICc", "aicc", LOW, table="fits"),
+    Metric("Information criteria", "BIC", "bic", LOW, table="fits"),
 )
 BAYESIAN = (
-    Metric("Penalised fit", "WAIC", "waic", LOW, "bayes", "fits"),
-    Metric("Penalised fit", "PSIS-LOO", "loo", LOW, "bayes", "fits"),
+    Metric("Information criteria", "WAIC", "waic", LOW, "bayes", "fits"),
+    Metric("Information criteria", "PSIS-LOO", "loo", LOW, "bayes", "fits"),
 )
 CLASSIFICATION = (
     Metric("Proper score", "Log loss", "log_loss", LOW),
@@ -43,9 +43,9 @@ CLASSIFICATION = (
     Metric("Calibration", "ECE, equal-count groups", "ece_count", LOW),
     Metric("Calibration", "Intercept, size of α", "alpha", 0.0),
     Metric("Calibration", "Slope β", "beta", 1.0),
-    Metric("Ranking", "AUC", "auc", HIGH),
-    Metric("Ranking", "PR-AUC", "pr_auc", HIGH),
-    Metric("Ranking", "Accuracy", "accuracy", HIGH),
+    Metric("Ranking and accuracy", "AUC", "auc", HIGH),
+    Metric("Ranking and accuracy", "PR-AUC", "pr_auc", HIGH),
+    Metric("Ranking and accuracy", "Accuracy", "accuracy", HIGH),
     *PENALISED,
     *BAYESIAN,
 )
@@ -59,7 +59,7 @@ REGRESSION = (
     Metric("Distance", "MAE", "mae", LOW),
     Metric("Distance", "R²", "r2", HIGH),
     *PENALISED,
-    Metric("Penalised fit", "Mallows's Cp", "cp", LOW, table="fits"),
+    Metric("Information criteria", "Mallows's Cp", "cp", LOW, table="fits"),
     *BAYESIAN,
 )
 

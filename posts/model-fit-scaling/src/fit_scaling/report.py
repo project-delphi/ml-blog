@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 from IPython.display import Markdown
 from matplotlib.axes import Axes
+from matplotlib.axis import Axis
 from matplotlib.ticker import FixedLocator, FuncFormatter, NullLocator
 
 from . import artifacts
@@ -80,12 +81,17 @@ def reference(
     ax.plot(x, y, **{"color": MUTED, "lw": 1.5, "ls": (0, (5, 3)), **style})
 
 
+def plain_log(axis: Axis, ticks: Sequence[int]) -> None:
+    """Put plain numbers on a logarithmic axis, 1,000 rather than a power of ten."""
+    axis.set_major_locator(FixedLocator(ticks))
+    axis.set_minor_locator(NullLocator())
+    axis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:,.0f}"))
+
+
 def features_axis(ax: Axes, ticks: Sequence[int], label: str = "features p") -> None:
-    """A logarithmic axis for the number of features, with plain numbers on it."""
+    """A logarithmic axis for the number of features."""
     ax.set_xscale("log")
-    ax.xaxis.set_major_locator(FixedLocator(ticks))
-    ax.xaxis.set_minor_locator(NullLocator())
-    ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:,.0f}"))
+    plain_log(ax.xaxis, ticks)
     ax.set_xlabel(label)
 
 

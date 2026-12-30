@@ -1,7 +1,7 @@
 ---
 title: "Which Metrics Notice a Useless Feature?"
 subtitle: "Overview: four kinds of metric, on two kinds of rows"
-description: "Ten good features and 190 columns of random numbers. On the training rows nearly every metric applauds the random numbers. This page sorts the common fit metrics into four kinds, tests each on training and on held-out rows, and lists the ways in which a held-out score can still leak."
+description: "Ten good features and 190 columns of random numbers. On the training rows every proper score applauds the random numbers. This page sorts the common fit metrics into four kinds, tests each on training and on held-out rows, and lists the ways in which a held-out score can still leak."
 date: "2026-12-30"
 categories: [Evaluation, Statistics]
 tags: [log-loss, brier-score, calibration, auc, aic, bic, cross-validation, leakage]
@@ -15,31 +15,31 @@ jupyter: model-fit-scaling-blog
 
 **You add 190 useless features to a model that has 10 good ones. Which metrics notice?**
 
-Give a regression one more column, and its fit to the training rows cannot get worse, even if the column holds random numbers. So when a metric improves, there are two readings: the feature helped, or the metric cannot tell.
+Give a regression one more column, even of random numbers, and its fit to the training rows cannot get worse. So when a metric improves, there are two readings: the feature helped, or the metric cannot tell.
 
 ## Running example
 
-The data are synthetic, so that we know which features are useless. Each of $n=1{,}000$ rows has an outcome, $y=1$ for yes or $y=0$ for no, and $p$ features. Ten features carry information, and the others are columns of random numbers. They stand in for 1,000 customers, whether each renewed, and many irrelevant facts.
+The data are synthetic, so that we know which features are useless. Each of $n=1{,}000$ rows has an outcome, $y=1$ for yes or $y=0$ for no, and $p$ features. Ten features carry information, and the others are random numbers. Think of 1,000 customers, whether each renewed, and many irrelevant facts.
 
-The model is logistic regression with no penalty. It gives every row a forecast $f$, the chance of a yes. Misled by useless facts, it quotes wrong chances.
+The model is logistic regression with no penalty. It gives every row a forecast $f$, the chance of a yes.
 
 ## Four kinds of metric
 
 1. **[Proper scoring rules](../../posts/calibration-and-proper-scoring-rules/index.qmd)** grade the probabilities. The best average goes to whoever states the true chances.
     - *Log loss* is $-\log$ of the chance given to what happened. The logarithm is natural, so the unit is the nat.
     - *Brier score* is $(f-y)^2$. At $f=0.8$ a yes costs 0.04, or 0.22 in log loss. A no costs 0.64, or 1.61.
-    - *Skill scores* are 1 minus the score divided by that of always stating the *base rate*, the share of yes rows. Zero means no better, and below zero means worse.
+    - *Skill scores* are $1-\text{score}/\text{baseline}$, where the baseline always states the *base rate*, the share of yes rows. Zero means no better, and below zero means worse.
 2. **[Calibration](../../posts/recalibration-and-decisions/index.qmd)** compares forecasts with frequencies. Of the rows given 80%, do 80% turn out yes?
     - *Expected calibration error* (ECE) is the average gap, over groups of rows with similar forecasts.
-    - *Intercept α and slope β* come from fitting $\operatorname{logit}P(y=1)=\alpha+\beta\operatorname{logit}f$, where $\operatorname{logit}f=\log\frac f{1-f}$. Calibrated forecasts give 0 and 1. At $\beta=0.5$, a forecast of 90% should have been 75%.
-3. **Ranking** ignores the size of the forecasts.
+    - *Intercept α and slope β* correct the *log-odds* of a forecast, $\operatorname{logit}f=\log\frac f{1-f}$. They come from fitting $\operatorname{logit}P(y=1)=\alpha+\beta\operatorname{logit}f$, so calibrated forecasts give 0 and 1. At $\beta=0.5$, a forecast of 90% should have been 75%.
+3. **Ranking and accuracy** ignore how sure a forecast is.
     - *[AUC](../../posts/roc-and-auc/index.qmd)* is the chance that a random yes outranks a random no. *PR-AUC* averages the share of yes rows among those ranked highest.
     - *Accuracy* only asks on which side of 50% a forecast lies.
-4. **Penalised fit** charges the training rows for each parameter.
+4. **Information criteria** judge a model from its training rows alone.
     - Per row, *AIC* is the training log loss plus $d/n$, where $d$ counts the parameters. *AICc* and *BIC* charge more.
-    - *WAIC* and *PSIS-LOO* estimate held-out log loss from draws of a Bayesian model.
+    - *WAIC* and *PSIS-LOO* estimate the held-out log loss of a Bayesian model from its many plausible weights.
 
-When the outcome is a number, the forecast is a normal curve. *CRPS* is then the Brier score of "is $y$ below $t$?", summed over every threshold $t$, and *RPS* sums over nine. *RMSE*, *MAE* and $R^2$ only measure distance. *Mallows's Cp* charges squared error for each parameter.
+When the outcome is a number, the forecast is a normal curve, and log loss is $-\log$ of its height at $y$. *CRPS* is the Brier score of "is $y$ below $t$?", summed over every threshold $t$. *RPS* uses nine. *RMSE*, *MAE* and $R^2$ only measure distance. *Mallows's Cp* charges squared error for each parameter.
 
 ### Brier decomposition
 
@@ -55,11 +55,11 @@ $$
 
 ## Metric lab
 
-The lab starts from the Bayes-optimal forecast, which states the true chance of every row, and spoils it.
+The lab spoils the Bayes-optimal forecast, which states the true chance of every row.
 
 - **Overconfident** doubles the log-odds. Log loss, Brier score and ECE get worse, and β drops to 0.5. AUC and accuracy stay, because no forecast changes its rank or crosses 50%.
-- **Biased up** adds 1 to the log-odds. α drops to −1, and AUC stays again.
-- **190 noise features** is what fitting them does to a forecast. Only α stays.
+- **Biased up** adds 1 to the log-odds. α drops to −1, which would undo it, and AUC stays again.
+- **190 noise features** is what fitting them does to a forecast. Only α stays near 0.
 
 ```{ojs}
 //| echo: false
@@ -86,7 +86,7 @@ from fit_scaling import comparison, report
 report.notice("synth-logit", "synth-linear")
 ```
 
-We fit the model twice: to the 10 good features, and to those plus 190 useless ones. The held-out scores come from 5-fold cross-validation: each fifth of the rows is forecast by a model that saw only the other four.
+We fit the model twice: to the 10 good features, and to all 200. The held-out scores come from 5-fold cross-validation: each fifth of the rows is forecast by a model that saw only the other four.
 
 ```{python}
 #| label: matrix
@@ -113,7 +113,7 @@ def matrix(dataset, metrics):
 
 ```{python}
 #| label: tbl-yes-no
-#| tbl-cap: "Every metric at 10 and at 200 features, averaged over 10 seeds. *Better* and *worse* mean that all 10 seeds agree."
+#| tbl-cap: "Every metric at 10 and at 200 features, averaged over 10 seeds. *Better* and *worse* mean that all 10 agree. WAIC and PSIS-LOO belong to a Bayesian version of the model."
 #| code-summary: "Logistic regression"
 matrix("synth-logit", comparison.CLASSIFICATION)
 ```
@@ -129,24 +129,24 @@ matrix("synth-linear", comparison.REGRESSION)
 
 :::
 
-- **On training rows**, every proper score and every ranking metric praises the random numbers. α and β cannot object, because maximum likelihood sets them to 0 and 1 there.
-- **On held-out rows**, every metric objects but the linear regression's α. The skill scores fall below zero, so always stating the base rate would beat the larger model.
-- **Penalised fit** objects without any held-out rows: each parameter is charged more than a random column brings in.
+- **On training rows**, every proper score, AUC and accuracy praise the random numbers. α and β cannot object, because maximum likelihood sets them to 0 and 1 there.
+- **On held-out rows**, every metric but α clearly objects. The skill scores fall below zero: fitted to 800 rows, the larger model loses to the base rate.
+- **Information criteria** object without held-out rows: they charge more for a parameter than a random column brings in. At 490 random columns, AIC applauds too.
 
 ## Leakage rules
 
 A held-out score counts only if the held-out rows had no say in the model.
 
 1. **Preparation.** Fit scalers, principal components and penalties on the training part of each split.
-2. **Choice of features.** Rank them there too, or on rows that serve no other purpose. Choosing on all rows first makes random numbers look useful.
-3. **Time.** Train on the past only. If the outcome is a return over 12 months, leave a gap of 12 months before the first test month.
+2. **Choice of features.** Rank them there too, or on separate rows. Choosing on all rows first makes random numbers look useful.
+3. **Time.** Train on the past only. If the outcome is a return over 12 months, leave a gap of 12 months before the first test month, or the outcomes overlap.
 4. **Base rate.** Take the baseline of a skill score from the training rows.
 
-[Part 3](03-fama-french-finance.qmd) breaks rules 2 and 3 on purpose, to show their worth.
+[Part 3](03-fama-french-finance.qmd) breaks rules 2 and 3 on purpose.
 
 ## Sweep explorer
 
-A *sweep* fits one model at growing sizes. Set *Forecasts scored on* to *Training rows* and drag $p$ to the right: log loss falls with every random column. Then choose *Fresh test rows* and watch it rise.
+A *sweep* fits one model at growing sizes. Set *Forecasts scored on* to *Training rows* and drag $p$ to the right: log loss falls. Then choose *5-fold, out of fold*: it climbs to a peak, which [Part 1](01-synthetic-bayes-oracle.qmd) explains.
 
 ```{ojs}
 //| echo: false
@@ -172,7 +172,7 @@ explorer({
 
 ## Takeaway
 
-Maximum likelihood uses every column it gets to lower the training loss, so training rows cannot tell a useful column from a random one. On synthetic data with 1,000 rows, 190 random columns improved every proper score and every ranking metric of a logistic regression on its training rows, and worsened all of them on held-out rows. AIC, AICc, BIC, WAIC and PSIS-LOO gave that warning from the training rows alone, because they charge for parameters. A held-out score deserves trust only if the held-out rows played no part in preparing the data or choosing the features. The harm depends on the model and the number of rows.
+Maximum likelihood uses every column it gets to lower the training loss, so that loss cannot tell a useful column from a random one. On synthetic data with 1,000 rows, 190 random columns improved every proper score, AUC and accuracy of a logistic regression on its training rows, and worsened all of them on held-out rows. AIC, AICc and BIC gave that warning from the training rows alone. Trust a held-out score only if the held-out rows played no part in preparing the data or choosing the features.
 
 {{< meta series-nav >}}
 

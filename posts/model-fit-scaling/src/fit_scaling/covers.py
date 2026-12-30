@@ -46,6 +46,14 @@ def name(ax: Axes, x: float, y: float, text: str, **style: object) -> None:
     report.name(ax, x, y, text, **{"fontsize": 19, "fontweight": "bold", **style})
 
 
+def bands(ax: Axes, x: float, y: float, end: str = " ", **style: object) -> None:
+    """Say in small print what the bands are; ``end`` may break the line."""
+    text = f"bands: lowest to{end}highest of 10 seeds"
+    ax.text(
+        x, y, text, transform=ax.transAxes, fontsize=15, color=report.MUTED, **style
+    )
+
+
 def cover_00() -> Figure:
     """Training rows and held-out rows part company as noise columns join."""
     fig, (ax,) = canvas()
@@ -67,6 +75,7 @@ def cover_00() -> Figure:
         xlabel="useless features added to ten good ones",
     )
     ax.set_title("Log loss, nats per row")
+    bands(ax, 0.02, 0.04)
     return fig
 
 
@@ -86,7 +95,9 @@ def cover_01() -> Figure:
     name(ax, 4000, best["best_mse"].iloc[-1], "best possible", xytext=(12, -4))
     report.features_axis(ax, [1, 10, 100, 1000, 4000])
     ax.set(yscale="log", ylim=(0.8, 1500))
+    report.plain_log(ax.yaxis, [1, 10, 100, 1000])
     ax.set_title("Mean squared error on fresh rows")
+    bands(ax, 0.02, 0.84)
     return fig
 
 
@@ -159,8 +170,9 @@ def cover_04() -> Figure:
         best = getattr(mean, pick)()
         ax.axvline(best, color=report.MUTED, lw=3, ls=(0, (5, 3)), zorder=1)
         ax.plot(best, mean[best], "o", ms=20, color=report.OTHER, zorder=3)
-        report.features_axis(ax, [2, 4, 20, 200, 1300], "features")
+        report.features_axis(ax, [2, 4, 20, 200, 1300], "features of a neural network")
         ax.set_title(title.format(best))
+    bands(axes[0], 0.98, 0.06, "\n", ha="right")
     return fig
 
 

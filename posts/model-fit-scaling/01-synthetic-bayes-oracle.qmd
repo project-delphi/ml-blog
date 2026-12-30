@@ -19,7 +19,7 @@ On real data, a poor score has two possible causes: the features say little, or 
 
 ## Data
 
-The data are synthetic. They stand in for a wide table about few people, such as 4,000 facts about each of 1,000 customers and whether they renewed.
+The data are synthetic. They stand in for 4,000 facts about each of 1,000 customers, and whether they renewed.
 
 - **Features** $x_1, x_2, \dots, x_{4000}$ are normal with mean 0 and variance 1. Neighbours have correlation 0.5.
 - **Outcome** $y$ is 1 with probability $\sigma\big(\sum_j w_j x_j\big)$, where $\sigma(z)=1/(1+e^{-z})$. The true weights $w_j=0.8/j$ shrink: 0.8, 0.4, 0.27 and so on.
@@ -29,7 +29,7 @@ Features enter along three paths:
 
 - **Signal only**: $x_1$, then $x_2$, and so on, strongest first.
 - **Noise only**: $x_1,\dots,x_{10}$ stay, and columns of random numbers join them.
-- **Interleaved**: real and random columns take turns. The explorer at the end shows this one.
+- **Interleaved**: real and random columns take turns (in the explorer only).
 
 ```{python}
 #| label: setup
@@ -53,7 +53,7 @@ Somebody who knew the true weights would get the **best possible** log loss for 
 
 ```{python}
 #| label: fig-price
-#| fig-cap: "Logistic regression without a penalty, on fresh rows. Dotted: large-sample theory, not a fit."
+#| fig-cap: "Logistic regression without a penalty, on fresh rows. Dotted: the theory of Sur and Candès (2019), not the $1/(2n)$ rule."
 #| fig-alt: "Two panels against the number of features, from 1 to 300. Left: log loss falls to a minimum near 20 features and then rises steeply, almost equally fast for real features and for noise, while the best possible loss stays nearly flat. Right: the calibration slope falls from 1 towards 0.2 along both paths. Dotted theory curves run through the measured lines."
 #| code-summary: "Plot log loss and calibration slope against p"
 #| column: page
@@ -70,10 +70,9 @@ fig, (loss, slope) = plt.subplots(1, 2, figsize=(9.5, 3.6), layout="constrained"
 for path, color in PATHS.items():
     known = theory[theory["path"] == path]
     for ax, value, formula in ((loss, "log_loss", "log_loss"), (slope, "beta", "slope")):
-        mean = report.line(ax, grid[grid["path"] == path], value, color)
+        mean = report.line(ax, grid[grid["path"] == path], value, color, label=f"{path} only")
         ax.plot(known["p"], known[formula], color=report.INK, lw=1, ls=":")
-        if ax is loss:
-            report.name(ax, 300, mean[300], f"{path} only")
+loss.legend(loc="upper left")
 report.reference(loss, best["p"], best["best_log_loss"])
 report.name(loss, 300, best["best_log_loss"].iloc[-1], "best possible")
 report.reference(slope, [1, 300], [1, 1])
@@ -86,7 +85,7 @@ for ax in (loss, slope):
 plt.show()
 ```
 
-- **Useless features.** Classical theory prices every estimated weight at $1/(2n)$ nats, here 0.0005. That holds up to about 50 features. At 300 the price is more than three times the rule (@tbl-price).
+- **Useless features.** Classical theory prices every estimated weight at $1/(2n)$ nats, here 0.0005. The training loss flatters by as much again, which is why AIC charges $1/n$. The rule holds up to about 50 features. At 300 the price is more than three times as high (@tbl-price).
 - **Weak real features** cost as much. Features 11 to 200 lower the best possible loss by 0.014, and learning their weights costs more than ten times that.
 - **Best size.** The loss is lowest near $p=20$, although all 4,000 features are real.
 
@@ -101,7 +100,7 @@ merged["excess"] = merged["log_loss"] - merged["best_log_loss"]
 excess = merged.pivot_table(index="path", columns="p", values="excess")
 rows = [
     {"Path": "**Classical rule**"}
-    | {report.size(p): f"**{1000 * (p + 1) / 2000:.0f}**" for p in SIZES}
+    | {report.size(p): f"**{(p + 2) // 2}**" for p in SIZES}
 ]
 for path in PATHS:
     rows.append(
@@ -115,12 +114,12 @@ report.table(pd.DataFrame(rows), numbers=True)
 
 The [Overview](00-overview.qmd) defines the slope β: below 1, forecasts are too extreme. At $p=200$ it is about 0.38, so a forecast of 90% should have been 70%.
 
-Maximum likelihood exaggerates. With 200 features, the fitted weights are the true ones times about 1.3, plus estimation noise. Both stretch the forecasts towards 0 and 1. The order of the rows suffers less: AUC falls from 0.79 to 0.72.
+Maximum likelihood exaggerates. In the dotted theory, 200 fitted weights are the true ones times about 1.3, plus estimation noise. Both stretch the forecasts towards 0 and 1. The order of the rows suffers less: AUC falls from 0.79 to 0.72.
 
 ## Two thresholds
 
-1. **Separation.** With enough features, some weighted sum of them is positive for every yes row and negative for every no row. The likelihood then has no maximum, because doubling those weights always raises it. In the explorer, a penalty of 0.0001 then keeps the weights finite. Theory puts the threshold near $p/n=0.4$ for these data.
-2. **Interpolation.** A linear regression, with a number as its outcome, fits every training row once it has as many weights as rows. The error on fresh rows peaks there and then falls again, which is called **double descent**.
+1. **Separation.** With enough features, some weighted sum of them is positive for every yes row and negative for every no row. The likelihood then has no maximum, because doubling those weights always raises it. In the explorer, a penalty of 0.0001 keeps the weights finite. Theory puts the threshold near $p/n=0.4$ for these data.
+2. **Interpolation.** A linear regression, with a number as its outcome, fits every training row once it has as many weights as rows. The error on fresh rows peaks there. With more features, many sets of weights fit perfectly, and the smallest set is used. The error then falls again, which is called **double descent**.
 
 ```{python}
 #| label: fig-descent
@@ -134,17 +133,19 @@ best = load("synth-linear", "designs", path="signal", seed=0)
 fig, ax = plt.subplots(figsize=(7.5, 3.6), layout="constrained")
 for path, color in PATHS.items():
     known = theory[theory["path"] == path]
-    middle = report.line(ax, grid[grid["path"] == path], "mse", color, middle="median")
+    mine = grid[grid["path"] == path]
+    report.line(ax, mine, "mse", color, middle="median", label=f"{path} only")
     ax.plot(known["p"], known["mse"], color=report.INK, lw=1, ls=":")
-    report.name(ax, 4000, middle[4000], f"{path} only", xytext=(6, 5 if path == "noise" else -5))
+ax.legend(loc="upper left")
 report.reference(ax, best["p"], best["best_mse"])
 report.name(ax, 4000, best["best_mse"].iloc[-1], "best possible", xytext=(6, -2))
 report.features_axis(ax, [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 4000])
 ax.set(title="Mean squared error", yscale="log", ylim=(0.8, 1500))
+report.plain_log(ax.yaxis, [1, 10, 100, 1000])
 plt.show()
 ```
 
-The **condition number** announces the peak without any fresh rows. It is the largest singular value of the standardised features divided by the smallest, and it says how strongly the fit can magnify noise. For real features its median is 3 at $p=10$, 58 at 900, 2,900 at 1,000 and 4 again at 4,000. The explorer shows it for every sweep.
+The **condition number** announces the peak without any fresh rows. It is the largest singular value of the standardised features divided by the smallest above zero, and it says how strongly the fit can magnify noise. For real features its median is 3 at $p=10$, 58 at 900, 2,900 at 1,000 and 4 again at 4,000. It is blind to separation: at 400 features it is only 8.
 
 ## Penalties
 
@@ -184,15 +185,15 @@ for title, (family, kind) in MODELS.items():
 report.table(pd.DataFrame(rows), numbers=True)
 ```
 
-- **Penalised models** pay for noise slowly. The Bayesian model, whose prior does the same work, tracks the ridge.
-- **Boosted trees** start behind and end ahead. A tree adds one column at a time, so a useless column costs nothing until it wins a split.
+- **Penalised models** pay for noise slowly. The Bayesian model, which expects small weights from the start, tracks the ridge.
+- **Boosted trees** start behind and end ahead. Each split takes the best column on offer, and the first split of the early trees nearly always finds a real one.
 - **Random forests** lose that advantage. Each split sees a random $\sqrt p$ of the columns. At $p=4{,}000$ that is 63, and 85% of such handfuls hold no real feature.
-- **The neural network** has 64 hidden units, hardly any penalty and 100 passes over the rows. From 20 features on, it is worse than a coin flip.
-- **Knockoffs** imitate the real features: each is correlated with its original, and useless once the original is in the model. A penalised model can lean on the copies, so they cost it little.
+- **The neural network** has 64 hidden units, hardly any penalty and up to 100 passes over the rows. At 200 features it is far worse than a coin flip.
+- **Knockoffs** imitate the real features: each is correlated with its original, and useless once the original is in the model. Ridge can shift weight to a copy and forecast almost the same, so the copies cost little.
 
 ## Sweep explorer
 
-Drag $p$ to the right and watch β fall and the reliability curve flatten. *Synthetic, curved* replaces the weighted sum by 20 bumps in five features. With those five, ridge logistic regression scores 0.65 and a random forest 0.50, against a best possible 0.42.
+Drag $p$ to the right and watch β fall and the reliability curve flatten. *Synthetic, curved* replaces the weighted sum by a hilly surface over five features. With those five, ridge logistic regression scores 0.65 and a random forest 0.50, against a best possible 0.42.
 
 ```{ojs}
 //| echo: false
@@ -214,7 +215,7 @@ explorer({
 
 ## Takeaway
 
-Every weight estimated by maximum likelihood adds an error, and each error costs about $1/(2n)$ nats while $p$ is far below $n$. On synthetic data with 1,000 rows, logistic regression did best with about 20 of 4,000 real features. The weaker ones carried less information than their weights cost, and useless features cost as much as weak ones. Nearer the point where the data can be separated, the price outgrows the rule and the forecasts turn extreme: at 200 features the calibration slope was 0.38. A ridge penalty lowers the price, and boosted trees nearly escape it. The sizes belong to this design, with weights that shrink like $1/j$ and independent rows.
+Every weight estimated by maximum likelihood adds an error, and each error costs about $1/(2n)$ nats while $p$ is far below $n$. On synthetic data with 1,000 rows, logistic regression did best with about 20 of 4,000 real features. The weaker ones carried less information than their weights cost, and useless features cost as much as weak ones. Nearer the point where the data can be separated, the price outgrows the rule and the forecasts turn extreme: at 200 features the calibration slope was 0.38. A ridge penalty lowers the price, and boosted trees nearly escape it. The sizes belong to this design, with weights that shrink like $1/j$.
 
 {{< meta series-nav >}}
 
