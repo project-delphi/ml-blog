@@ -1,0 +1,398 @@
+---
+title: "One RBF kernel, three loss functions"
+subtitle: "Why an RBF is a kernel and not an algorithm"
+description: "An RBF only measures similarity. On one RBF matrix, a support vector classifier uses 11 of 48 readings, a support vector regressor uses 14 and ridge uses all 48. The slope of the loss decides."
+author: "Ravi Kalia"
+date: "2026-12-30"
+categories: [Machine Learning, SVMs, Gaussian Processes, JEPA]
+image: "./cover.png"
+jupyter: kernels-vs-estimators-blog
+format:
+  html:
+    toc: true
+    number-sections: true
+    code-fold: true
+---
+
+![One RBF kernel, three loss functions](./cover.png){fig-alt="Signed coefficients by hour for four fits on one RBF matrix. SVC uses 11 of 48 readings and SVR uses 14. Both ridge fits use all 48. The shaded column marks noon."}
+
+*Drafted and tested with OpenAI Codex and Claude Code.*
+
+In scikit-learn, `kernel="rbf"` works in support vector machines (SVMs) and in ridge regression. The SVM can ignore most training points, while ridge uses them all. Why, if the kernel is the same?
+
+- A **kernel** measures how alike two inputs are. The Gaussian radial basis function (RBF) is one. It never sees a target, so it cannot predict.
+- A **loss** prices errors. Kernel plus loss defines an **estimator**.
+- An **algorithm** computes the fit, such as a linear solver.
+
+## One kernel matrix
+
+We simulate a day of net power at a solar site: $n=48$ half-hourly readings in megawatts (MW). A trader needs the sign, to sell or buy, and the size.
+
+$$
+y_i=-\cos(\pi x_i/12)+\eta_i,\quad
+\eta_i\overset{\mathrm{iid}}{\sim}\mathcal{N}(0,0.20^2),\quad
+x_i=0,0.5,\ldots,23.5.
+$$
+
+Nearby hours $x_i$ have similar power $y_i$, so we compare by distance:
+
+$$
+K_{\mathrm{RBF}}(\mathbf{x},\mathbf{z})
+=\exp(-\gamma\|\mathbf{x}-\mathbf{z}\|^2),\qquad
+\gamma=1/(2\ell^2).
+$$
+
+At a length scale $\ell$ of three hours, noon and 9 am have similarity $e^{-1/2}\approx0.607$. The Gram matrix ${\mathbf{K}=[K(\mathbf{x}_i,\mathbf{x}_j)]_{ij}}$ holds all pairs. No reading $y_i$ enters it.
+
+## Representer theorem
+
+The RBF is positive definite, so it defines a [space of functions](../nystrom-regression/03-nystrom-and-rkhs.qmd) $\mathcal{H}$, a reproducing kernel Hilbert space. Its inner product gives $\langle f,K(\cdot,\mathbf{x}_i)\rangle=f(\mathbf{x}_i)$. For a loss $L$ and a penalty $\lambda>0$, we solve
+
+$$
+\min_{f\in\mathcal{H}}
+\sum_{i=1}^n L(y_i,f(\mathbf{x}_i))+\lambda\|f\|_{\mathcal{H}}^2.
+$$
+
+The [representer theorem](https://alex.smola.org/papers/2001/SchHerSmo01.pdf) says every solution has the form
+
+$$
+f(\mathbf{x})=\sum_{i=1}^n\alpha_iK(\mathbf{x},\mathbf{x}_i).
+$$
+
+Split $f$ into $f_\parallel$, in the span of the $K(\cdot,\mathbf{x}_i)$, and $f_\perp$, orthogonal to them.
+
+- $f_\perp(\mathbf{x}_i)=\langle f_\perp,K(\cdot,\mathbf{x}_i)\rangle=0$, so $f_\perp$ changes no loss.
+- $\|f\|^2=\|f_\parallel\|^2+\|f_\perp\|^2$, so $f_\perp$ only adds penalty. The best $f$ has none.
+
+This holds for any $L$. The kernel fixes the form of $f$, and the loss sets the coefficients.
+
+SVMs use $\alpha_i$ for Lagrange multipliers, so we rename the coefficients $c_i$. With a free intercept $b$ and scores $t_i=b+(\mathbf{K}\mathbf{c})_i$, the problem becomes
+
+$$
+\min_{\mathbf{c},b}
+\sum_i L(y_i,t_i)+\lambda\mathbf{c}^\top\mathbf{K}\mathbf{c}.
+$$
+
+## Soft-margin support vector machines
+
+For labels $y_i\in\{-1,+1\}$ and linear scores $t_i=\mathbf{w}^\top\mathbf{x}_i+b$, the [primal problem](https://scikit-learn.org/stable/modules/svm.html#mathematical-formulation) is
+
+$$
+\begin{aligned}
+\min_{\mathbf{w},b,\boldsymbol\xi}\quad&
+\tfrac12\|\mathbf{w}\|^2+C\sum_i\xi_i\\
+\text{subject to}\quad& y_it_i\ge1-\xi_i,\quad \xi_i\ge0 .
+\end{aligned}
+$$
+
+$C$ prices the slack, which at the optimum is the hinge loss, $\xi_i=\max(0,1-y_it_i)$. With multipliers $\alpha_i,\mu_i\ge0$, the Lagrangian is
+
+$$
+\mathcal{L}=\tfrac12\|\mathbf{w}\|^2+C\sum_i\xi_i
++\sum_i\alpha_i(1-\xi_i-y_it_i)-\sum_i\mu_i\xi_i.
+$$
+
+The Karush–Kuhn–Tucker (KKT) stationarity conditions are
+
+$$
+\begin{aligned}
+\nabla_{\mathbf{w}}\mathcal{L}=0 &\implies \mathbf{w}=\sum_i\alpha_i y_i\mathbf{x}_i,\\
+\partial_b\mathcal{L}=0 &\implies \sum_i\alpha_i y_i=0,\\
+\partial_{\xi_i}\mathcal{L}=0 &\implies C-\alpha_i-\mu_i=0
+\implies 0\le\alpha_i\le C .
+\end{aligned}
+$$
+
+Substituting them gives the dual,
+
+$$
+\begin{aligned}
+\max_{\boldsymbol\alpha}\quad&
+\sum_i\alpha_i-\tfrac12\sum_{i,j}\alpha_i\alpha_j y_i y_j\,\mathbf{x}_i^\top\mathbf{x}_j\\
+\text{subject to}\quad&0\le\alpha_i\le C,\quad\sum_i\alpha_i y_i=0 .
+\end{aligned}
+$$
+
+Inputs appear only in the inner products $\mathbf{x}_i^\top\mathbf{x}_j$. The **kernel trick** replaces them with $K_{\mathrm{RBF}}(\mathbf{x}_i,\mathbf{x}_j)$, an inner product in $\mathcal{H}$. The score takes the representer form,
+
+$$
+t(\mathbf{x})=b+\sum_i\underbrace{\alpha_i y_i}_{c_i}K_{\mathrm{RBF}}(\mathbf{x},\mathbf{x}_i).
+$$
+
+KKT also requires $\alpha_i(1-\xi_i-y_it_i)=0$, so $\alpha_i=0$ beyond the margin ($y_it_i>1$). Points with $\alpha_i>0$ are the **support vectors**.
+
+### Linear SVMs without kernels
+
+Either problem gives the same linear SVM. [Scikit-learn](https://scikit-learn.org/stable/modules/generated/sklearn.svm.LinearSVC.html) prefers the one with fewer unknowns:
+
+- **Primal** if $d<n$: $d$ weights, one per feature. A gradient step on one example costs $O(d)$.
+- **Dual** if $n<d$: $n$ multipliers. Scoring one example costs $O(n)$ with stored inner products.
+
+The RBF's feature space is infinite-dimensional, so kernel SVMs solve for $n$ coefficients.
+
+## Losses and coefficients
+
+Setting the derivative in $\mathbf{c}$ to zero gives, for invertible $\mathbf{K}$,
+
+$$
+c_i=-\frac{1}{2\lambda}\,\frac{\partial L(y_i,t_i)}{\partial t_i}.
+$$
+
+A coefficient is the slope of the loss at that point, rescaled. Zero slope means zero coefficient. At a kink, the slope can take any value between its two sides.
+
+At $y=1$ and $t=1.5$, the hinge slope is $0$ and the squared-error slope is $1$.
+
+| Estimator | Loss | Zero slope | Coefficients | Algorithm |
+|:----|:-------|:---|:---|:---|
+| Support vector classifier (SVC) | Hinge, ${\max(0,1-yt)}$ | $yt>1$ | Sparse | Quadratic programming |
+| Support vector regressor (SVR) | $\epsilon$-insensitive, ${\max(0,\lvert y-t\rvert-\epsilon)}$ | ${\lvert y-t\rvert<\epsilon}$ | Sparse | Quadratic programming |
+| Kernel ridge regression and classification | Squared, $(y-t)^2$ | $t=y$ | Dense | Linear solver |
+| Gaussian process regression | Squared, as Gaussian noise | $t=y$ | Dense | Linear solver |
+
+For [ridge](https://scikit-learn.org/stable/modules/kernel_ridge.html), the rule reads $\lambda c_i=y_i-t_i$. With $b=0$, the closed form is
+
+$$
+\mathbf{c}=(\mathbf{K}+\lambda\mathbf{I})^{-1}\mathbf{y}.
+$$
+
+We fit the sign and size with two losses each, on one $\mathbf{K}$. Dividing the SVM objective by $C=4$ gives $\lambda=1/(2C)=1/8$, so only the loss differs within a pair.
+
+```{python}
+#| label: fig-fits
+#| code-summary: "Fit and plot the four models"
+#| fig-cap: 'Filled points have nonzero coefficients. Dashes mark the SVC margins. Shading marks the SVR tube, ${\lvert y-t\rvert\le\epsilon}$.'
+#| fig-alt: "Four fits to 48 readings. SVC uses 11 readings, all but one near a change of sign. SVR uses 14, on or outside its tube. Both ridge fits use all 48. The noon reading is inside the SVR tube."
+import matplotlib.pyplot as plt
+import numpy as np
+from sklearn.kernel_ridge import KernelRidge
+from sklearn.metrics.pairwise import rbf_kernel
+from sklearn.svm import SVC, SVR
+
+# One day of half-hourly readings, in MW.
+rng = np.random.default_rng(42)
+hour = np.arange(0, 24, 0.5)
+n = len(hour)
+power = -np.cos(np.pi * hour / 12) + rng.normal(0, 0.20, n)
+label = np.where(power > 0, 1, -1)
+targets = np.column_stack((label, power))
+noon = np.flatnonzero(hour == 12)[0]
+
+# Compute the training matrix once and evaluate the same kernel on a fine grid.
+X = hour[:, None]
+grid = np.linspace(0, 24, 481)
+gamma = 1 / 18
+K = rbf_kernel(X, gamma=gamma)
+G = rbf_kernel(grid[:, None], X, gamma=gamma)
+
+C, eps = 4.0, 0.20
+lam = 1 / (2 * C)
+svc = SVC(kernel="precomputed", C=C, tol=1e-7).fit(K, label)
+svr = SVR(kernel="precomputed", C=C, epsilon=eps, tol=1e-7).fit(K, power)
+
+# KernelRidge has no intercept, but SVC and SVR do. Setting the derivative in b
+# to zero gives b = v'y / v'1 with v = (K + lam I)^-1 1. Subtract b, then fit.
+v = np.linalg.solve(K + lam * np.eye(n), np.ones(n))
+
+def fit_ridge(Y):
+    b = v @ Y / v.sum()
+    model = KernelRidge(kernel="precomputed", alpha=lam).fit(K, Y - b)
+    return model, b
+
+ridge, b = fit_ridge(targets)
+ridge_curves = ridge.predict(G) + b
+
+# Restore the zero coefficients omitted by the two support vector machines.
+def coefficients(model):
+    c = np.zeros(n)
+    c[model.support_] = model.dual_coef_[0]
+    return c
+
+coefs = [coefficients(svc), ridge.dual_coef_[:, 0],
+         coefficients(svr), ridge.dual_coef_[:, 1]]
+curves = [svc.decision_function(G), ridge_curves[:, 0],
+          svr.predict(G), ridge_curves[:, 1]]
+offsets = [svc.intercept_[0], b[0], svr.intercept_[0], b[1]]
+for c, curve, offset in zip(coefs, curves, offsets):
+    np.testing.assert_allclose(G @ c + offset, curve, atol=1e-9)
+
+# Filled circles have nonzero coefficients. Hollow circles have zero.
+ink, blue, teal, gray = "#192e41", "#166799", "#007565", "#788792"
+titles = ["SVC", "Ridge classifier", "SVR", "Ridge regression"]
+fig, axes = plt.subplots(2, 2, figsize=(11, 7), sharex=True, sharey="row",
+                         layout="constrained")
+fig.get_layout_engine().set(w_pad=0.14, h_pad=0.12)
+for j, ax in enumerate(axes.flat):
+    obs = label if j < 2 else power
+    c, curve = coefs[j], curves[j]
+    active = np.abs(c) > 1e-9
+    color = blue if j % 2 == 0 else teal
+    ax.axhline(0, color="#adb9c1", lw=1)
+    if j == 0:
+        for edge in (-1, 1):
+            ax.axhline(edge, ls="--", color=blue, lw=1)
+    if j == 2:
+        ax.fill_between(grid, curve - eps, curve + eps, color="#cce6f4")
+    ax.plot(grid, curve, lw=2.6, color=color)
+    ax.scatter(hour[~active], obs[~active], s=37, fc="white", ec=gray, zorder=3)
+    ax.scatter(hour[active], obs[active], s=47, fc=color, ec="white", zorder=4)
+    ax.set_title(f"{titles[j]}: {active.sum()} of {n}", loc="left",
+                 color=color, fontsize=16, weight="bold")
+    ax.set(xticks=[0, 6, 12, 18, 24], xlim=(-0.6, 24.6))
+    ax.tick_params(labelsize=13, colors=ink, length=0, pad=7)
+    ax.spines[:].set_visible(False)
+    ax.grid(axis="x", color="#e5e9eb")
+    ax.set_axisbelow(True)
+    if j >= 2:
+        ax.set_xlabel("Hour", fontsize=14, color=ink)
+        ax.scatter(12, power[noon], s=170, fc="none", ec=ink, lw=1.6, zorder=5)
+        ax.annotate("noon", (12, power[noon] - 0.09), xytext=(12, 0.3),
+                    ha="center", color=ink, fontsize=13,
+                    arrowprops={"arrowstyle": "-", "color": ink})
+axes[0, 0].set(ylabel="Class and score", ylim=(-2, 2), yticks=[-1, 0, 1])
+axes[1, 0].set(ylabel="Net power (MW)", ylim=(-1.5, 1.5), yticks=[-1, 0, 1])
+for ax in axes[:, 0]:
+    ax.yaxis.label.set(size=14, color=ink)
+plt.show()
+```
+
+SVC uses 11 readings, SVR 14 and ridge all 48. Ten of the SVR's 14 sit on the tube's edge, at the kink.
+
+```{python}
+#| code-summary: "Plot the signed coefficients on the cover"
+#| output: false
+# Keep a common vertical scale within each pair of fits.
+rust = "#b44921"
+fig, axes = plt.subplots(4, 1, figsize=(12, 6.3), sharex=True)
+fig.subplots_adjust(left=0.238, right=0.891, bottom=0.115, top=0.89, hspace=0.22)
+for j, (ax, c) in enumerate(zip(axes, coefs)):
+    nz = np.abs(c) > 1e-9
+    colors = np.where(c[nz] > 0, blue, rust)
+    ax.set(xlim=(-0.5, 24.5), ylim=(-7.6, 7.6) if j < 2 else (-4.7, 4.7))
+    ax.axhline(0, lw=1, color="#b4c1ca")
+    ax.axvspan(11.79, 12.21, color="#e3ebf0")
+    ax.vlines(hour[nz], 0, c[nz], colors=colors, lw=2.6)
+    ax.scatter(hour[nz], c[nz], s=55, c=colors, zorder=3)
+    ax.scatter(hour[~nz], np.zeros((~nz).sum()), s=26, facecolor="white",
+               edgecolor=gray, lw=1.4, zorder=3)
+    ax.set_xticks([0, 6, 12, 18, 24])
+    ax.tick_params(axis="x", length=0, pad=10, labelsize=15, colors=ink)
+    ax.set_yticks([])
+    ax.spines[:].set_visible(False)
+    ax.grid(axis="x", color="#e3e9ec")
+    ax.set_axisbelow(True)
+    ax.text(-0.028, 0.5, titles[j], transform=ax.transAxes, ha="right",
+            va="center", color=ink, fontsize=17, weight="bold")
+    ax.text(1.012, 0.5, f"{nz.sum()} / {n}", transform=ax.transAxes,
+            va="center", color=ink, fontsize=17, weight="bold")
+axes[-1].set_xlabel("Hour of day", color=ink, fontsize=15)
+for x, text, color in [(0.02, "Coefficient", ink), (0.24, "●  Positive", blue),
+                       (0.40, "●  Negative", rust), (0.57, "○  Zero", "#61717e"),
+                       (0.896, "Nonzero", ink)]:
+    fig.text(x, 0.94, text, color=color, fontsize=15, weight="bold")
+fig.savefig("cover.png", dpi=100, facecolor="white", bbox_inches=None)
+plt.close(fig)
+```
+
+### A correction at noon
+
+The noon reading lies $0.187$ MW below the SVR curve, inside the $\epsilon=0.20$ tube. Suppose the meter was off by $0.10$ MW.
+
+```{python}
+#| code-summary: "Correct the noon reading and refit"
+print("Noon reading    SVR at noon    Ridge at noon")
+for change in (0.10, -0.10):
+    fixed = power.copy()
+    fixed[noon] += change
+    svr2 = SVR(kernel="precomputed", C=C, epsilon=eps, tol=1e-7).fit(K, fixed)
+    ridge2, b2 = fit_ridge(fixed)
+    svr_move = svr2.predict(G) - svr.predict(G)
+    ridge_move = ridge2.predict(G) + b2 - ridge_curves[:, 1]
+    if change > 0:  # the whole SVR curve stays put, not only its noon value
+        np.testing.assert_allclose(svr_move, 0, atol=1e-5)
+    moves = [round(m[grid == 12].item(), 4) + 0.0 for m in (svr_move, ridge_move)]
+    print(f"{change:+.2f} MW        {moves[0]:+.4f} MW     {moves[1]:+.4f} MW")
+```
+
+Raised, the reading stays in the tube and the SVR ignores it. Lowered, it leaves, and moves the SVR over five times as far as ridge.
+
+## Gaussian process regression
+
+A [Gaussian process](https://gaussianprocess.org/gpml/chapters/RW2.pdf) reads $K$ as a prior covariance. Take a fixed mean $b$ and Gaussian noise of variance $\sigma^2$. Write $\mathbf{A}=\mathbf{K}+\sigma^2\mathbf{I}$, and $\mathbf{k}_*$ for the similarities of a new input $\mathbf{x}_*$ to the training inputs $X$. The posterior mean and variance are
+
+$$
+\begin{aligned}
+m_*&=b+\mathbf{k}_*^\top\mathbf{A}^{-1}(\mathbf{y}-b\mathbf{1}),\\
+s_*^2&=K(\mathbf{x}_*,\mathbf{x}_*)-\mathbf{k}_*^\top\mathbf{A}^{-1}\mathbf{k}_*.
+\end{aligned}
+$$
+
+If $\sigma^2=\lambda$, the mean is the ridge prediction. The variance is new: uncertainty about the curve.
+
+```{python}
+#| code-summary: "Check the posterior mean against ridge at 481 hours"
+from sklearn.gaussian_process import GaussianProcessRegressor
+from sklearn.gaussian_process.kernels import RBF
+
+gp = GaussianProcessRegressor(
+    kernel=RBF(length_scale=3.0), alpha=lam, optimizer=None
+).fit(X, power - b[1])
+mean, sd = gp.predict(grid[:, None], return_std=True)
+np.testing.assert_allclose(mean + b[1], ridge_curves[:, 1], atol=1e-9, rtol=0)
+print(f"Standard deviation of the curve at noon: {sd[grid == 12].item():.3f} MW")
+```
+
+Here $\sigma^2=1/8$ matches ridge, not the simulator's $0.04$. We can choose $\sigma^2$ and $\ell$ by maximising the log marginal likelihood,
+
+$$
+\log p(\mathbf{y}\mid X)
+=-\tfrac12(\mathbf{y}-b\mathbf{1})^\top\mathbf{A}^{-1}(\mathbf{y}-b\mathbf{1})
+-\tfrac12\log\det\mathbf{A}-\tfrac{n}{2}\log(2\pi).
+$$
+
+## JEPA regularisers
+
+A joint-embedding predictive architecture ([JEPA](../jepa-series/)) predicts one view's embedding from another's. Mapping all inputs to one point makes that trivial, so a penalty pulls embeddings towards a standard normal. Here the RBF only measures the gap.
+
+### SIGReg
+
+[LeJEPA](https://arxiv.org/html/2511.08544v1#S4.SS2.SSS3) projects $n$ embeddings onto random directions. Its sketched isotropic Gaussian regularisation (SIGReg) compares the characteristic function of the projections $u_j$ with the normal one, $e^{-T^2/2}$ at frequency $T$. The penalty is proportional to
+
+$$
+\mathbb{E}_{T\sim\mathcal{N}(0,1)}
+\left|\frac1n\sum_{j=1}^n e^{\mathrm{i}Tu_j}-e^{-T^2/2}\right|^2.
+$$
+
+Expanding the square pairs the projections. By [Bochner's theorem](https://www.jmlr.org/papers/v11/sriperumbudur10a.html), averaging over Gaussian frequencies turns each pair into an RBF,
+
+$$
+\mathbb{E}_T e^{\mathrm{i}T(u_j-u_k)}=e^{-(u_j-u_k)^2/2}.
+$$
+
+SIGReg's grid of frequencies avoids summing $n^2$ pairs.
+
+### Kernel Stein discrepancy
+
+[Kernel Stein discrepancy](https://proceedings.mlr.press/v48/liub16.html) is [another such penalty](../kernel-stein-discrepancy-as-a-regulariser/). It combines $\nabla\log p$ for a target density $p$ with derivatives of $K$ in both arguments, so $K$ needs continuous second derivatives ($C^2$). The Gaussian RBF has them. The Laplacian RBF, $e^{-\|\mathbf{x}-\mathbf{z}\|/\ell}$, has a kink at zero distance. In $d$ dimensions, the Gaussian contributes
+
+$$
+\operatorname{tr}(\nabla_{\mathbf{x}}\nabla_{\mathbf{z}}^\top K)
+=(2\gamma d-4\gamma^2\|\mathbf{x}-\mathbf{z}\|^2)K.
+$$
+
+If all embeddings collapse to zero, this still costs $2\gamma d$ per pair.
+
+## Takeaway
+
+These fits share one form, an RBF per training point, and the slope of the loss sets the coefficients. Hinge and $\epsilon$-insensitive losses go flat once a point fits well enough, so the SVMs dropped most of the 48 simulated readings. Squared error has no flat stretch, so ridge kept them all. Sparse does not mean steady: lowering the noon reading moved the SVR further than ridge.
+
+Keep. The. Kernel. Change. The. Loss. Slopes. Choose. Which. Readings. Count.
+
+## References
+
+- Schölkopf, Herbrich and Smola (2001). [A generalized representer theorem](https://alex.smola.org/papers/2001/SchHerSmo01.pdf).
+- Scikit-learn user guide. [Support vector machines](https://scikit-learn.org/stable/modules/svm.html#mathematical-formulation), [LinearSVC](https://scikit-learn.org/stable/modules/generated/sklearn.svm.LinearSVC.html) and [kernel ridge regression](https://scikit-learn.org/stable/modules/kernel_ridge.html).
+- Rasmussen and Williams (2006). [Gaussian Processes for Machine Learning, chapter 2](https://gaussianprocess.org/gpml/chapters/RW2.pdf).
+- Balestriero and LeCun (2025). [LeJEPA](https://arxiv.org/html/2511.08544v1#S4.SS2.SSS3), section 4.2.3 and Algorithm 1, whose code weights each frequency by $e^{-T^2/2}$. Section 5.2 notes the link to kernel comparisons.
+- Sriperumbudur et al. (2010). [Hilbert space embeddings and metrics on probability measures](https://www.jmlr.org/papers/v11/sriperumbudur10a.html), Corollary 4.
+- Liu, Lee and Jordan (2016). [A kernelized Stein discrepancy for goodness-of-fit tests](https://proceedings.mlr.press/v48/liub16.html), Definition 3.4.
+- Kalia (2026). [Nyström regression, part 3](../nystrom-regression/03-nystrom-and-rkhs.qmd), [the JEPA series](../jepa-series/) and [kernel Stein discrepancy as a regulariser](../kernel-stein-discrepancy-as-a-regulariser/).
