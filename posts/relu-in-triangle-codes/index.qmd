@@ -21,7 +21,7 @@ execute:
   warning: false
 ---
 
-![From an input vector to its triangle code, with four centroids.](./cover.png){#fig-steps fig-alt="Four panels. First, an input x and four centroids in the plane, joined by lines: c1 and c2 are near, c3 and c4 are far. Second, the vector of distances: 2, 1, 5 and 8, with a dashed line at their mean, 4. Third, the pre-activations, the mean minus each distance: plus 2, plus 3, minus 1 and minus 4. Fourth, the triangle code after ReLU: 2, 3, 0 and 0."}
+![From one input to its triangle code, with four numbered centroids.](./cover.png){#fig-steps fig-alt="Four panels. First, one input and four numbered centroids in the plane, joined by lines: centroids 1 and 2 are near, 3 and 4 are far. Second, the distances from the input to each: 2, 1, 5 and 8, with a dashed line at their mean, 4. Third, the pre-activations, the mean minus each distance: plus 2, plus 3, minus 1 and minus 4. Fourth, the triangle code after ReLU: 2, 3, 0 and 0."}
 
 ```{python}
 #| label: numbers
@@ -66,27 +66,36 @@ times = plain.nonlinearity["with"] / plain.nonlinearity["without"]
 
 A triangle code turns an input vector into a new feature vector for a linear model, and ReLU is its activation function. That one function makes the code sparse and nonlinear, lets scale pass through, and can turn centroids into the hidden layer of a neural network.
 
-## The code in vector form
+## The code in matrix form
 
-Take an input $\mathbf{x} \in \mathbb{R}^d$ with $d$ features, such as the 64 pixels of a digit, and $K$ centroids $\mathbf{c}_1, \dots, \mathbf{c}_K \in \mathbb{R}^d$, from k-means or [drawn at random from the data](https://project-delphi.github.io/classification-by-clustering/). Three steps give the code (@fig-steps):
+Let $\mathbf{X} \in \mathbb{R}^{n \times d}$ hold $n$ inputs as rows, $\mathbf{C} \in \mathbb{R}^{K \times d}$ hold $K$ centroids as rows (from k-means, or [drawn at random from the data](https://project-delphi.github.io/classification-by-clustering/)), and $\mathbf{Z} \in \mathbb{R}^{n \times K}$ hold the distances between them. The [triangle code](../kmeans-triangle-codes/index.qmd) [@coates2011analysis] is
 
-1. **Distances:** $\mathbf{z} \in \mathbb{R}^K$, with entries ${z_k = \lVert \mathbf{x} - \mathbf{c}_k \rVert}$ and mean $\bar z$.
-2. **Pre-activations:** ${\mathbf{a} = \bar z\,\mathbf{1} - \mathbf{z}}$, where $\mathbf{1}$ is a vector of ones. Entry $a_k$ is positive when centroid $k$ is nearer than average.
-3. **Activation:** ${\mathbf{f}(\mathbf{x}) = \mathrm{ReLU}(\mathbf{a}) = \max(\mathbf{0}, \mathbf{a})}$, entry by entry.
+$$
+\begin{aligned}
+\mathbf{F} &= \mathrm{ReLU}(-\mathbf{Z}\mathbf{H}), \qquad \mathbf{H} = \mathbf{I} - \tfrac{1}{K}\,\mathbf{1}_K\mathbf{1}_K^\top, \\[4pt]
+\mathbf{Z} \odot \mathbf{Z} &= \mathrm{diag}(\mathbf{X}\mathbf{X}^\top)\,\mathbf{1}_K^\top - 2\,\mathbf{X}\mathbf{C}^\top + \mathbf{1}_n\,\mathrm{diag}(\mathbf{C}\mathbf{C}^\top)^\top .
+\end{aligned}
+$$
 
-The output ${\mathbf{f}(\mathbf{x}) \in \mathbb{R}^K}$ is the [triangle code](../kmeans-triangle-codes/index.qmd) [@coates2011analysis]: $K$ new features, one for each centroid. A linear model reads them in place of the $d$ input features.
+Three steps give it (@fig-steps):
+
+1. **Distances:** ${\mathbf{Z} \odot \mathbf{Z}}$ squares $\mathbf{Z}$ entry by entry, $\mathrm{diag}$ takes a diagonal as a column, and $\mathbf{1}_K$ is a column of $K$ ones.
+2. **Pre-activations:** $\mathbf{H}$ is the centering matrix, so $-\mathbf{Z}\mathbf{H}$ is each row's mean minus its entries. An entry $a$ is positive when its centroid is nearer than average.
+3. **Activation:** ${\mathrm{ReLU}(a) = \max(0, a)}$, on every entry.
 
 ```{python}
 #| label: steps
 #| code-fold: show
 import numpy as np
 
-x = np.array([2, 8])
-C = np.array([[2, 10], [1, 8], [6, 5], [2, 0]])  # one centroid per row
+X = np.array([[2, 8]])  # one input, so n = 1
+C = np.array([[2, 10], [1, 8], [6, 5], [2, 0]])  # K = 4 centroids
+K = len(C)
 
-z = np.linalg.norm(x - C, axis=1)  # distances: 2, 1, 5, 8
-a = z.mean() - z  # pre-activations: 2, 3, -1, -4
-np.maximum(0, a)  # ReLU gives the triangle code
+ZZ = np.diag(X @ X.T)[:, None] - 2 * X @ C.T + np.diag(C @ C.T)
+Z = np.sqrt(ZZ)  # distances: 2, 1, 5, 8
+H = np.eye(K) - np.ones((K, K)) / K
+np.maximum(0, -Z @ H)  # ReLU of 2, 3, -1, -4 is the triangle code
 ```
 
 ## Why ReLU
@@ -102,13 +111,13 @@ ReLU turns up wherever something counts for nothing up to a threshold and in pro
 
 ## What ReLU adds
 
-@fig-entries plots each entry of the code against a one-dimensional input. An entry peaks at its own centroid, and ReLU sets it to zero wherever that centroid is farther than average.
+@fig-entries plots the columns of the code, one for each centroid, against a one-dimensional input. A column peaks at its own centroid, and ReLU sets it to zero wherever that centroid is farther than average.
 
 ```{python}
 #| label: fig-entries
-#| fig-cap: "The four entries of the code for a one-dimensional input, with centroids at 0, 3, 6 and 9 (dots)."
-#| fig-alt: "Eight small charts, one column for each centroid, over inputs from 0 to 9. Top row, the pre-activations: each peaks at its own centroid, marked by a dot, and falls below zero far from it; the part below zero is grey. Bottom row, the code after ReLU: the part above zero is unchanged and the rest is flat at zero. The first entry is zero beyond 3, the second beyond 6, the third below 3 and the fourth below 6, so that at most two of the four are active at any input."
-#| code-summary: "Draw each entry before and after ReLU"
+#| fig-cap: "The four columns of the code for a one-dimensional input, with centroids at 0, 3, 6 and 9 (dots)."
+#| fig-alt: "Eight small charts, one column for each centroid, over inputs from 0 to 9. Top row, the pre-activations: each peaks at its own centroid, marked by a dot, and falls below zero far from it; the part below zero is grey. Bottom row, the code after ReLU: the part above zero is unchanged and the rest is flat at zero. The first column is zero beyond 3, the second beyond 6, the third below 3 and the fourth below 6, so that at most two of the four are active at any input."
+#| code-summary: "Draw each column before and after ReLU"
 import matplotlib.pyplot as plt
 from scipy.spatial.distance import cdist
 
@@ -134,9 +143,9 @@ def relu(a):
 
 
 def pre_activations(X, C, power=1):
-    """The mean of z minus z, with a row for each input; power=2 squares the distances."""
-    z = cdist(X, C) ** power
-    return z.mean(axis=1, keepdims=True) - z
+    """-ZH: each row's mean minus its entries; power=2 squares the distances in Z."""
+    Z = cdist(X, C) ** power
+    return Z.mean(axis=1, keepdims=True) - Z
 
 
 line = np.linspace(0, 9, 901)[:, None]  # inputs with d = 1
@@ -156,26 +165,27 @@ for row, entries, name in zip(axes, [before, relu(before)], ["Pre-activations", 
         ax.set_xticks([0, 3, 6, 9])
         ax.set_yticks([0], ["0"])
         ax.tick_params(length=0, labelcolor=INK)
-for k, (top, bottom) in enumerate(axes.T, 1):
-    top.set_title(rf"$a_{k}$", color=INK, fontsize=13)
-    bottom.set_title(rf"$f_{k}=\mathrm{{ReLU}}(a_{k})$", color=INK, fontsize=12)
-fig.supxlabel("input $x$", color=MUTED, fontsize=10)
+for k, top in enumerate(axes[0], 1):
+    top.set_title(f"Centroid {k}", color=INK, fontsize=10)
+fig.supxlabel("input", color=MUTED, fontsize=10)
 fig.tight_layout(w_pad=1.6, h_pad=0.8)
 ```
 
 - **Sparsity.** Only the nearer centroids are active: at most two of four in @fig-entries. On eight public datasets from @kalia2026clustering, with random centroids, ReLU sets `{python} f"{zeros.min():.0f}"`% to `{python} f"{zeros.max():.0f}"`% of the code to zero.
-- **Noise.** Where an entry is flat at zero, a small error in $\mathbf{x}$ changes nothing, and elsewhere ReLU passes it on unchanged. With noise of a tenth of a standard deviation in the inputs, ReLU typically removes `{python} f"{cut('noise_mse').median():.0f}"`% of the mean squared error in the code. It removes `{python} f"{cut('variance').median():.0f}"`% of the variance, the signal, as well, so predictions do not reliably gain.
-- **Nonlinearity.** Regress the code on $\mathbf{x}$, and $1 - R^2$ is the share of its variance that no linear function of $\mathbf{x}$ explains. Only this share is new to a linear model, and ReLU makes it `{python} f"{times.min():.0f}"` to `{python} f"{times.max():.0f}"` times larger.
+- **Noise.** Where a column is flat at zero, a small error in the input changes nothing, and elsewhere ReLU passes it on unchanged. With noise of a tenth of a standard deviation in the inputs, ReLU typically removes `{python} f"{cut('noise_mse').median():.0f}"`% of the mean squared error in the code. It removes `{python} f"{cut('variance').median():.0f}"`% of the variance, the signal, as well, so predictions do not reliably gain.
+- **Nonlinearity.** Regress $\mathbf{F}$ on $\mathbf{X}$, and $1 - R^2$ is the share of its variance that no linear function of $\mathbf{X}$ explains. Only this share is new to a linear model, and ReLU makes it `{python} f"{times.min():.0f}"` to `{python} f"{times.max():.0f}"` times larger.
 
 ## A hidden layer from centroids
 
-Square the distances, and ReLU does all the work. In ${\lVert \mathbf{x} - \mathbf{c}_k \rVert^2 = \lVert \mathbf{x} \rVert^2 - 2\,\mathbf{c}_k \cdot \mathbf{x} + \lVert \mathbf{c}_k \rVert^2}$, all centroids share $\lVert \mathbf{x} \rVert^2$, so subtracting from the mean cancels it. What is left is linear in $\mathbf{x}$, and the code is the hidden layer of a neural network:
+Square the distances, and ReLU does all the work. The term ${\mathrm{diag}(\mathbf{X}\mathbf{X}^\top)\,\mathbf{1}_K^\top}$ is the same for all centroids, so centering cancels it: ${\mathbf{1}_K^\top\mathbf{H} = \mathbf{0}^\top}$. What is left is linear in $\mathbf{X}$, and the code is the hidden layer of a neural network:
 
 $$
-\mathbf{f}(\mathbf{x}) = \mathrm{ReLU}(\mathbf{W}\mathbf{x} + \mathbf{b}).
+\mathrm{ReLU}\big({-(\mathbf{Z} \odot \mathbf{Z})\,\mathbf{H}}\big) = \mathrm{ReLU}(\mathbf{X}\mathbf{W} + \mathbf{1}_n\mathbf{b}^\top),
+\qquad \mathbf{W} = 2\,\mathbf{C}^\top\mathbf{H},
+\qquad \mathbf{b} = -\mathbf{H}\,\mathrm{diag}(\mathbf{C}\mathbf{C}^\top).
 $$
 
-Row $k$ of $\mathbf{W}$ is ${2(\mathbf{c}_k - \bar{\mathbf{c}})}$, where $\bar{\mathbf{c}}$ is the mean centroid. The centroids give the weights, with no gradient descent.
+The centroids, centered and doubled, give the weights, with no gradient descent.
 
 Take ReLU out, and a linear model gains nothing over the raw inputs. Put it back, and ridge regression on digits goes from 94.1% to 98.3% (@tbl-digits). On seven of the eight datasets it helps on every split, by `{python} f"{seven.min():.0f}"` to `{python} f"{seven.max():.0f}"` points on average (@fig-ablation). On insurance losses it costs `{python} insurance[0]`, `{python} insurance[1]` and `{python} insurance[2]` points on the three splits, but the average cost falls from `{python} f"{-adds(squared)['cas_reserving']:.0f}"` to 3 without the 1% of test inputs farthest from the mean. K-means centroids give the same signs, with mostly smaller gains.
 
@@ -191,7 +201,7 @@ from sklearn.model_selection import train_test_split
 
 
 def nonlinearity(A, F, B, G):
-    """1 - R^2 on test rows of a linear regression of the code on the inputs, pooled over its entries."""
+    """1 - R^2 on test rows of a linear regression of the code on the inputs, pooled over its columns."""
     fitted = LinearRegression().fit(A, F).predict(B)
     return 1 - r2_score(G, fitted, multioutput="variance_weighted")
 
@@ -262,13 +272,13 @@ Plain distances are already slightly nonlinear, and a well-tuned linear model ca
 
 ## Takeaway
 
-A triangle code is the mean distance from a point to $K$ centroids minus the distance to each, with negative values set to zero by ReLU. With squared distances the term $\lVert \mathbf{x} \rVert^2$ is common to all centroids and cancels in that subtraction, so before ReLU the code is linear in the input. Any gain over a linear model is then due to ReLU: on digits, ridge regression goes from 94.1% to 98.3%. The code is a hidden layer whose weights come from the centroids. A gain is not assured. On insurance losses ReLU made the fit worse on every split, and most of the damage came from the 1% of test inputs farthest from the mean.
+A triangle code is the mean distance from a point to $K$ centroids minus the distance to each, with negative values set to zero by ReLU. With squared distances the point's own squared length is common to all centroids and cancels in that subtraction, so before ReLU the code is linear in the input. Any gain over a linear model is then due to ReLU: on digits, ridge regression goes from 94.1% to 98.3%. The code is a hidden layer whose weights come from the centroids. A gain is not assured. On insurance losses ReLU made the fit worse on every split, and most of the damage came from the 1% of test inputs farthest from the mean.
 
 ```{python}
 #| label: claims
 #| include: false
 # Every comparison in the prose, tested on the numbers behind it.
-assert (z == [2, 1, 5, 8]).all() and (pre_activations(x[None], np.array([[2, 10], [1, 8], [6, 5], [2, 0]])) == [2, 3, -1, -4]).all()
+assert (Z == [[2, 1, 5, 8]]).all() and (-Z @ H == [[2, 3, -1, -4]]).all()  # as in Figure 1
 
 # "Why ReLU" and "What ReLU adds", on the one-dimensional example and on digits
 inside = before[(line[:, 0] % 3) > 0]
@@ -278,8 +288,14 @@ A = load_digits().data / 16
 C = A[:50]
 for power in (1, 2):  # squared distances scale with s ** 2
     assert np.allclose(relu(pre_activations(3 * A, 3 * C, power)), 3**power * relu(pre_activations(A, C, power)))
-W, b = 2 * (C - C.mean(axis=0)), (C**2).sum(axis=1).mean() - (C**2).sum(axis=1)
-assert np.allclose(pre_activations(A, C, 2), A @ W.T + b)  # "What is left is linear in x", with those rows
+
+# The matrix form and the hidden layer, on all 1,797 digits
+ZZ = np.diag(A @ A.T)[:, None] - 2 * A @ C.T + np.diag(C @ C.T)
+H = np.eye(50) - np.ones((50, 50)) / 50
+assert np.allclose(ZZ, cdist(A, C) ** 2) and np.allclose(-cdist(A, C) @ H, pre_activations(A, C))
+W, b = 2 * C.T @ H, -H @ np.diag(C @ C.T)
+assert np.allclose(-ZZ @ H, A @ W + b)  # "What is left is linear in X"
+assert np.allclose(H.sum(axis=0), 0) and np.allclose(W.T, 2 * (C - C.mean(axis=0)))  # "centered and doubled"
 assert cut("noise_mse").between(40, 46).all() and (cut("variance") > cut("noise_mse")).sum() == 7
 for how in ("random", "k-means"):  # "predictions do not reliably gain"
     noisy = means.loc[(how, 1)]["noise_0.1"]
