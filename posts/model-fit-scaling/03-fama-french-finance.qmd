@@ -1,0 +1,201 @@
+---
+title: "Random Numbers in a Backtest"
+subtitle: "Part 3 of 5: stock returns"
+description: "Forecasts of the US stock market are made from columns of random numbers and tested on 42 years of returns. Some of them earn a respectable Sharpe ratio. Proper scores see through them, and two leaks make them look clever."
+date: "2026-12-30"
+categories: [Evaluation, Finance]
+tags: [fama-french, walk-forward, backtest, sharpe-ratio, information-coefficient, brier-skill-score, leakage]
+image: "figs/03-cover.png"
+jupyter: model-fit-scaling-blog
+---
+
+![Random Numbers in a Backtest](figs/03-cover.png){fig-alt="One dot for each of 1,000 models made from 20 columns of random numbers, placed by Brier skill score and Sharpe ratio. The Sharpe ratios run from 0.32 to 0.83, and 141 dots lie above the line of the market at 0.61. All but two dots lie to the left of zero skill."}
+
+{{< meta series-nav >}}
+
+**Can a forecast made from random numbers pass a backtest?**
+
+A chart shows that a forecasting model would have earned a good return on the stock market since 1984. It does not show whether the model knew anything. To find out what a chart like that is worth, we backtest models that certainly know nothing.
+
+## Data
+
+- **Returns.** Kenneth French publishes monthly returns of US stocks, computed from the CRSP database. Fama and French built the first of these *factors* in 1993, to explain why some stocks earn more than others. We use July 1963 to October 2026.
+- **Features.** Six textbook predictors come first, such as the gap between long and short interest rates from the St. Louis Fed's FRED. Columns of random numbers, the *noise factors*, join them.
+- **Outcome.** Does the stock market beat Treasury bills next month? It did in 60% of the months. A wrong answer is expensive, because somebody trades on it.
+
+Little can be forecast here. Campbell and Thompson (2008) find explanatory power that is small, although large enough to matter to an investor.
+
+## Splits for time series
+
+A forecast may use only what was known when it was made.
+
+1. **Walk-forward, expanding** trains on all months before the forecast.
+2. **Walk-forward, rolling** trains on the 20 years before it.
+3. **Purged 5-fold** cuts the history into five blocks and forecasts each from the other four. It drops training months whose outcomes overlap with the block, and 12 more months after it, the *embargo* (López de Prado 2018).
+4. **Shuffled 5-fold** deals months to folds at random. It leaks.
+
+```{python}
+#| label: setup
+#| code-summary: "Load the saved results"
+import sys
+
+sys.path.insert(0, "src")
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+from fit_scaling import report, splits
+from fit_scaling.artifacts import load
+
+report.style()
+report.notice("ff-direction", "ff-forecast", "ff-annual", "ff-explain", "ff-zoo")
+```
+
+The leak shows when the outcome is the return over the next 12 months. The outcomes of neighbouring months then share 11 months, and shuffling leaves the neighbours of every test month among the training rows.
+
+```{python}
+#| label: fig-splits
+#| fig-cap: "Left: one fold of each split, with training months in colour and scored months in ink. Right: random forests that forecast next year's return from the six predictors and slow noise factors, which keep 98% of last month's value. Dashed: no skill."
+#| fig-alt: "Left: timelines from 1964 to 2026. The expanding split trains on every month up to a gap of one year before the scored months. The rolling split uses the 20 years before that gap. The purged split trains on both sides of the scored block, with gaps around it. The shuffled split scatters the scored months among the training months. Right: R squared for 6 to 200 features. Under the shuffled split it climbs from 0.39 to 0.80. Under the other three it stays between minus 0.4 and zero."
+#| code-summary: "Draw the splits and score a forest under each"
+#| column: page
+SCHEMES = {
+    "expanding": ("Expanding", report.SIGNAL),
+    "rolling": ("Rolling", report.HOLD),
+    "purged": ("Purged", report.NOISE),
+    "shuffled": ("Shuffled", report.OTHER),
+}
+MONTHS, FIRST, STEP, AHEAD = 737, 240, 24, 12
+FOLDS = {
+    "expanding": splits.walk_forward(MONTHS, FIRST, STEP, AHEAD)[12],
+    "rolling": splits.walk_forward(MONTHS, FIRST, STEP, AHEAD, window=FIRST - 11)[12],
+    "purged": splits.purged_folds(MONTHS, 5, AHEAD, embargo=12)[2],
+    "shuffled": splits.folds(np.zeros(MONTHS), 5, np.random.default_rng(0), False)[2],
+}
+years = 1964.5 + np.arange(MONTHS) / 12
+grid = load("ff-annual", family="forest", path="noise")
+
+fig, (rows, lines) = plt.subplots(1, 2, figsize=(10, 3.4), layout="constrained")
+ends = {}
+for i, (scheme, (title, color)) in enumerate(SCHEMES.items()):
+    fold = FOLDS[scheme]
+    rows.vlines(years[fold.train], -i - 0.3, -i + 0.3, color=color, lw=0.7)
+    rows.vlines(years[fold.test], -i - 0.3, -i + 0.3, color=report.INK, lw=0.7)
+    ends[title] = report.line(lines, grid[grid["split"] == scheme], "r2", color)[200]
+rows.set_yticks([0, -1, -2, -3], [title for title, _ in SCHEMES.values()])
+rows.grid(visible=False)
+rows.set_title("One fold of each split")
+report.reference(lines, [6, 200], [0, 0])
+report.features_axis(lines, [6, 10, 20, 50, 100, 200])
+lines.set_title("$R^2$ of next year's return")
+report.names(lines, 200, ends)
+plt.show()
+```
+
+With 200 features, 194 of them random, the shuffled split reports an $R^2$ of 0.80. Under the three clean splits it stays below zero on average. The random series move slowly, so they work as a calendar: months with similar values are close in time, and so are their outcomes.
+
+## Factor zoo
+
+Hundreds of factors have been published (Harvey, Liu and Zhu 2016). A search through that many finds some that worked by luck. We imitate the search with 1,000 logistic regressions per size, each on its own noise factors, refitted every two years on past months only. Their forecasts for 508 months are scored in three ways:
+
+- **Sharpe ratio**: the mean return above Treasury bills, divided by its standard deviation and scaled to a year. The strategy holds the market when the forecast is above 50%, and bills otherwise.
+- **Information coefficient** (IC): the correlation between forecast and return.
+- **Brier skill score**: 1 minus the Brier score over that of the base rate in past months.
+
+```{python}
+#| label: fig-illusion
+#| fig-cap: "Models made from random numbers. Lines are medians and bands hold 90% of the models. Dashed: always holding the market, or no skill."
+#| fig-alt: "Three panels against 2 to 200 noise factors. The Sharpe ratio drifts from 0.59 to 0.45 in a wide band that reaches above the market's 0.61 at every size. The information coefficient stays centred on zero in a band of plus or minus 0.07. The Brier skill score falls steadily below zero, to minus 0.72 at 200 factors."
+#| code-summary: "Plot the three scores against the number of noise factors"
+#| column: page
+zoo = load("ff-zoo", "zoo")
+useless = zoo[zoo["how"] == "random"]
+market = zoo[zoo["how"] == "market"].iloc[0]
+SCORES = {
+    "sharpe_hold": ("Sharpe ratio, a year", market["sharpe_hold"]),
+    "ic": ("Information coefficient", 0),
+    "brier_skill": ("Brier skill score", 0),
+}
+fig, axes = plt.subplots(1, 3, figsize=(10, 3.2), layout="constrained")
+for ax, (value, (title, known)) in zip(axes, SCORES.items(), strict=True):
+    low, middle, high = (useless.groupby("p")[value].quantile(q) for q in (0.05, 0.5, 0.95))
+    ax.fill_between(middle.index, low, high, color=report.NOISE, alpha=0.2, lw=0)
+    ax.plot(middle.index, middle, color=report.NOISE)
+    report.reference(ax, [2, 200], [known, known])
+    report.features_axis(ax, [2, 5, 10, 20, 50, 100, 200], "noise factors p")
+    ax.set_title(title)
+plt.show()
+```
+
+- **The Sharpe ratio is fooled.** With 20 noise factors, 14% of the models beat the market. They own the market in about three months out of four, so they inherit most of its return.
+- **The IC cannot count.** Around 200 noise factors it looks as it does around 10: close to zero, and positive for almost half of the models.
+- **The Brier skill score objects.** With 20 noise factors it is negative for 998 of the 1,000 models, and it keeps falling as factors join.
+
+## Factors chosen in hindsight
+
+Now draw 1,000 noise factors and keep the five most correlated with the outcome. The only difference is which months may vote. The models themselves are refitted walk-forward in both cases.
+
+```{python}
+#| label: tbl-hindsight
+#| tbl-cap: "Averages over 100 draws of 1,000 noise factors."
+#| code-summary: "Compare the two ways to choose five factors"
+HOW = {
+    "market": "**Always holding the market**",
+    "honest": "Five factors chosen on past months",
+    "peeking": "Five factors chosen on all months",
+}
+means = zoo.groupby("how")[list(SCORES)].mean()
+rows = [
+    {"Forecast": title}
+    | {SCORES[v][0]: report.rounded(means.loc[how, v], 2) for v in SCORES}
+    for how, title in HOW.items()
+]
+report.table(pd.DataFrame(rows), numbers=True)
+```
+
+A choice that saw the future fools all three scores. Walk-forward refitting does not repair it.
+
+## Positive control
+
+A test that no model can pass proves little. So we also explain an industry's return by the five Fama–French factors and momentum in the *same* month, which is not a forecast. On later months, and averaged over five industries, the factors explain CONTROL_A of the variance. With 194 noise factors on top, least squares explains nothing and ridge regression still explains CONTROL_B.
+
+The six textbook predictors of next month's direction pass no such test. Their Brier skill score is −0.02, which agrees with Welch and Goyal (2008): simple averages of past returns are hard to beat.
+
+## Sweep explorer
+
+Choose *Market, next year* and *Random forest*, then change the split. Under *Shuffled 5-fold (leaks)* the error falls as slow noise factors join. Under the other three the $R^2$ stays below zero. *Industry, same month* is the positive control.
+
+```{ojs}
+//| echo: false
+import {explorer} from "./widgets/explorer.js"
+```
+
+```{ojs}
+//| echo: false
+explorer({
+  Plot,
+  files: {
+    "ff-direction": FileAttachment("artifacts/explorer/ff-direction.json"),
+    "ff-forecast": FileAttachment("artifacts/explorer/ff-forecast.json"),
+    "ff-annual": FileAttachment("artifacts/explorer/ff-annual.json"),
+    "ff-explain": FileAttachment("artifacts/explorer/ff-explain.json"),
+  },
+})
+```
+
+## Takeaway
+
+A Sharpe ratio rewards holding a market that rose, so a strategy can earn one without a useful forecast. On US stock returns from 1984 to 2026, 14% of 1,000 logistic regressions on 20 columns of random numbers had a higher Sharpe ratio than the market. Only 2 of them had a positive Brier skill score. Proper scores protect against that kind of luck but not against leaks. Five of 1,000 random factors, chosen with the future in view, showed skill on every score, and shuffled folds gave random series an $R^2$ of 0.80. The cure for a leak is in the split and in the choice of features, not in the metric.
+
+{{< meta series-nav >}}
+
+Luck. Pays. Sometimes. Skill. Scores. Notice. Leaks. Fool. Every. Metric.
+
+## References
+
+- Campbell, J. and Thompson, S. (2008). [Predicting excess stock returns out of sample: can anything beat the historical average?](https://doi.org/10.1093/rfs/hhm055) *Review of Financial Studies* 21(4).
+- Fama, E. and French, K. (1993). [Common risk factors in the returns on stocks and bonds](https://doi.org/10.1016/0304-405X(93)90023-5). *Journal of Financial Economics* 33(1).
+- French, K. [Data library](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html). Tuck School of Business, Dartmouth.
+- Harvey, C., Liu, Y. and Zhu, H. (2016). [… and the cross-section of expected returns](https://doi.org/10.1093/rfs/hhv059). *Review of Financial Studies* 29(1).
+- López de Prado, M. (2018). *Advances in Financial Machine Learning*. Wiley.
+- Welch, I. and Goyal, A. (2008). [A comprehensive look at the empirical performance of equity premium prediction](https://doi.org/10.1093/rfs/hhm014). *Review of Financial Studies* 21(4).

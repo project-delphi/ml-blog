@@ -98,6 +98,24 @@ def name(ax: Axes, x: float, y: float, text: str, **style: object) -> None:
     )
 
 
+def names(ax: Axes, x: float, ends: dict[str, float], gap: float = 0.065) -> None:
+    """Name several lines at their right ends, pushed apart where the names would collide.
+
+    ``gap`` is the smallest distance between two names, as a share of the axis. Set the limits
+    of the axis before calling this.
+    """
+    to_share = ax.transData + ax.transAxes.inverted()
+    order = sorted(ends, key=ends.get)
+    heights = [to_share.transform((x, ends[text]))[1] for text in order]
+    for _ in range(100):
+        for i in range(len(heights) - 1):
+            push = (gap - heights[i + 1] + heights[i]) / 2
+            if push > 0:
+                heights[i], heights[i + 1] = heights[i] - push, heights[i + 1] + push
+    for text, height in zip(order, heights, strict=True):
+        name(ax, x, height, text, xycoords=ax.get_xaxis_transform())
+
+
 def size(p: int) -> str:
     """A heading for the column of a table that holds one number of features."""
     return f"$p={p:,}$".replace(",", "{,}")

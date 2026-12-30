@@ -267,7 +267,11 @@ function secondChart(Plot, view, width) {
 function slopeChart(Plot, view, width) {
   const {p, held} = view;
   const seen = [...held.beta, ...held.alpha].filter(finite);
-  const domain = [Math.max(-2, Math.min(-0.25, ...seen)), Math.min(4, Math.max(1.25, ...seen))];
+  // A little room, so that no line runs along the frame.
+  const domain = [
+    Math.max(-2, Math.min(-0.25, 1.08 * Math.min(...seen))),
+    Math.min(4, Math.max(1.25, 1.04 * Math.max(...seen))),
+  ];
   return linesOverP(Plot, {
     p,
     lines: [

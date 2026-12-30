@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from conftest import HOME
-from fit_scaling import artifacts, diagnostics, draws, experiments, finance
+from fit_scaling import artifacts, diagnostics, draws, experiments
 from fit_scaling.sweeps import Piece, grow
 
 SCHEMAS = sorted((HOME / "artifacts" / "schemas").glob("*.schema.json"))
@@ -174,10 +174,11 @@ def test_nobody_beats_the_best_possible_forecast(dataset):
     assert (mean["log_loss_exact"].to_numpy()[known] >= best[known] - slack).all()
 
 
-def test_no_walk_forward_split_sees_the_future():
+def test_no_walk_forward_split_sees_the_future(returns):
     """The splits that the finance sweeps used, not a toy example."""
     piece = experiments.pieces("ff-annual")[0]
-    draw, horizon = finance.make_draw(piece), finance.horizon("ff-annual")
+    draw, horizon = returns.make_draw(piece), returns.horizon("ff-annual")
+    assert len(draw.y[0]) == 737  # the pages draw the splits for this many months
     for name in ("expanding", "rolling"):
         for split in draw.schemes[name]:
             assert split.train.max() + horizon <= split.test.min()

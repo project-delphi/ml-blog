@@ -1,0 +1,193 @@
+---
+title: "Which Metrics Notice a Useless Feature?"
+subtitle: "Overview: four kinds of metric, on two kinds of rows"
+description: "Ten good features and 190 columns of random numbers. On the training rows nearly every metric applauds the random numbers. This page sorts the common fit metrics into four kinds, tests each on training and on held-out rows, and lists the ways in which a held-out score can still leak."
+date: "2026-12-30"
+categories: [Evaluation, Statistics]
+tags: [log-loss, brier-score, calibration, auc, aic, bic, cross-validation, leakage]
+image: "figs/00-cover.png"
+jupyter: model-fit-scaling-blog
+---
+
+![Which Metrics Notice a Useless Feature?](figs/00-cover.png){fig-alt="Log loss of a logistic regression as 0 to 190 useless features join ten good ones, averaged over 10 seeds, with bands from the lowest seed to the highest. On the training rows it falls from 0.55 to 0.44. On held-out rows it rises from 0.56 to 0.86."}
+
+{{< meta series-nav >}}
+
+**You add 190 useless features to a model that has 10 good ones. Which metrics notice?**
+
+Give a regression one more column, and its fit to the training rows cannot get worse, even if the column holds random numbers. So when a metric improves, there are two readings: the feature helped, or the metric cannot tell.
+
+## Running example
+
+The data are synthetic, so that we know which features are useless. Each of $n=1{,}000$ rows has an outcome, $y=1$ for yes or $y=0$ for no, and $p$ features. Ten features carry information, and the others are columns of random numbers. They stand in for a table of 1,000 customers, whether each renewed, and many facts about them that do not matter.
+
+The model is logistic regression with no penalty. It gives every row a forecast $f$, the chance of a yes. A model misled by useless facts quotes wrong chances with confidence.
+
+## Four kinds of metric
+
+1. **[Proper scoring rules](../../posts/calibration-and-proper-scoring-rules/index.qmd)** grade the probabilities. The best average goes to whoever states the true chances.
+    - *Log loss* is $-\log$ of the chance given to what happened. The logarithm is natural, so the unit is the nat.
+    - *Brier score* is $(f-y)^2$. At $f=0.8$ a yes costs 0.04, or 0.22 in log loss. A no costs 0.64, or 1.61.
+    - *Skill scores* are 1 minus the score divided by the score of always stating the base rate. Zero means no better than that, and less than zero means worse.
+2. **[Calibration](../../posts/recalibration-and-decisions/index.qmd)** compares forecasts with frequencies. Of the rows given 80%, do 80% turn out yes?
+    - *Expected calibration error* (ECE) is the average gap, over groups of rows with similar forecasts.
+    - *Intercept α and slope β* come from fitting $\operatorname{logit}P(y=1)=\alpha+\beta\operatorname{logit}f$, where $\operatorname{logit}f=\log\frac f{1-f}$. Calibrated forecasts give 0 and 1. At $\beta=0.5$, a forecast of 90% should have been 75%.
+3. **Ranking** ignores the size of the forecasts.
+    - *[AUC](../../posts/roc-and-auc/index.qmd)* is the chance that a random yes outranks a random no. *PR-AUC* averages the share of yes rows among those ranked highest.
+    - *Accuracy* only asks on which side of 50% a forecast lies.
+4. **Penalised fit** charges the training rows for each parameter.
+    - Per row, *AIC* is the training log loss plus $d/n$, where $d$ counts the parameters. *AICc* and *BIC* charge more.
+    - *WAIC* and *PSIS-LOO* estimate held-out log loss from draws of a Bayesian model.
+
+When the outcome is a number, the forecast is a normal curve. *CRPS* is then the Brier score of "is $y$ below $t$?", summed over every threshold $t$. *RMSE*, *MAE* and $R^2$ only measure distance.
+
+### Brier decomposition
+
+Sort the rows into groups by forecast. Up to a small leftover within the groups,
+
+$$
+\text{Brier score}=\text{uncertainty}-\text{resolution}+\text{reliability}.
+$$
+
+- **Uncertainty** is the Brier score of the base rate: 0.25 when half the rows are yes.
+- **Resolution** is how far the groups' shares of yes lie from the base rate. More is better.
+- **Reliability** is the mean squared gap between a group's forecast and its share of yes. Less is better.
+
+## Metric lab
+
+The lab starts from the Bayes-optimal forecast, which states the true chance of every row, and spoils it.
+
+- **Overconfident** doubles the log-odds. Log loss, Brier score and ECE get worse, and β drops to 0.5. AUC and accuracy stay, because the order of the rows stays.
+- **Biased up** adds 1 to the log-odds. α drops to −1, and AUC stays again.
+- **190 noise features** is what fitting them does to a forecast. Only α stays.
+
+```{ojs}
+//| echo: false
+import {lab} from "./widgets/lab.js"
+```
+
+```{ojs}
+//| echo: false
+lab({Plot})
+```
+
+## Training rows and held-out rows
+
+```{python}
+#| label: setup
+#| code-summary: "Load the saved results"
+import sys
+
+sys.path.insert(0, "src")
+import pandas as pd
+
+from fit_scaling import comparison, report
+
+report.notice("synth-logit", "synth-linear")
+```
+
+We fit the model twice: to the 10 good features, and to those plus 190 useless ones. The held-out scores come from 5-fold cross-validation: each fifth of the rows is forecast by a model that saw only the other four.
+
+```{python}
+#| label: matrix
+#| code-summary: "Compare every metric at 10 and at 200 features"
+def matrix(dataset, metrics):
+    result = comparison.compare(dataset, metrics, 10, 200, path="noise", kind="gaussian")
+    rows, last = [], ""
+    for (kind, name), pair in result.groupby(["kind", "metric"], sort=False):
+        row = {"Kind": "" if kind == last else kind, "Metric": name}
+        for title in ("Training", "Held-out"):
+            row[f"{title} rows"] = ""
+            for one in pair[pair["rows"] == title].itertuples():
+                says = "**worse**" if one.verdict == "worse" else one.verdict
+                change = f"{report.rounded(one.small)} → {report.rounded(one.large)}"
+                row[f"{title} rows"] = f"{change}, {says}"
+        rows.append(row)
+        last = kind
+    return report.table(pd.DataFrame(rows))
+```
+
+::: {.panel-tabset}
+
+### Outcome yes or no
+
+```{python}
+#| label: tbl-yes-no
+#| tbl-cap: "Every metric at 10 and at 200 features, averaged over 10 seeds. *Better* and *worse* mean that all 10 seeds agree."
+#| code-summary: "Logistic regression"
+matrix("synth-logit", comparison.CLASSIFICATION)
+```
+
+### Outcome a number
+
+```{python}
+#| label: tbl-number
+#| tbl-cap: "The same comparison for a linear regression, whose outcome is a number."
+#| code-summary: "Linear regression"
+matrix("synth-linear", comparison.REGRESSION)
+```
+
+:::
+
+- **On training rows**, every proper score and every ranking metric praises the random numbers. α and β cannot object, because maximum likelihood sets them to 0 and 1 there.
+- **On held-out rows**, every metric objects. The skill scores fall below zero, so always stating the base rate would beat the larger model.
+- **Penalised fit** objects without any held-out rows: each parameter is charged more than a random column brings in.
+
+## Leakage rules
+
+A held-out score counts only if the held-out rows had no say in the model.
+
+1. **Preparation.** Fit scalers, principal components and penalties on the training part of each split.
+2. **Choice of features.** Rank them there too, or on rows that serve no other purpose. Choosing on all rows first makes random numbers look useful.
+3. **Time.** Train on the past only. If the outcome is a return over 12 months, leave a gap of 12 months before the first test month.
+4. **Base rate.** Take the baseline of a skill score from the training rows.
+
+[Part 3](03-fama-french-finance.qmd) breaks rules 2 and 3 on purpose, to show what they are worth.
+
+## Sweep explorer
+
+Set *Forecasts scored on* to *Training rows* and drag $p$ to the right: log loss falls with every random column. Then choose *Fresh test rows* and watch it rise.
+
+```{ojs}
+//| echo: false
+import {explorer} from "./widgets/explorer.js"
+```
+
+```{ojs}
+//| echo: false
+explorer({
+  Plot,
+  files: {
+    "synth-logit": FileAttachment("artifacts/explorer/synth-logit.json"),
+    "synth-linear": FileAttachment("artifacts/explorer/synth-linear.json"),
+    "mnist": FileAttachment("artifacts/explorer/mnist.json"),
+    "fashion": FileAttachment("artifacts/explorer/fashion.json"),
+    "adult": FileAttachment("artifacts/explorer/adult.json"),
+    "housing": FileAttachment("artifacts/explorer/housing.json"),
+    "ff-direction": FileAttachment("artifacts/explorer/ff-direction.json"),
+  },
+  start: {path: "noise", p: 200},
+})
+```
+
+## Takeaway
+
+Maximum likelihood uses every column it gets to lower the training loss, so training rows cannot tell a useful column from a random one. On synthetic data with 1,000 rows, 190 random columns improved every proper score and every ranking metric of a logistic regression on its training rows, and worsened all of them on held-out rows. AIC, AICc, BIC, WAIC and PSIS-LOO gave that warning from the training rows alone, because they charge for parameters. A held-out score deserves trust only if the held-out rows played no part in preparing the data or choosing the features. How much a useless column hurts depends on the model and the number of rows.
+
+{{< meta series-nav >}}
+
+Training. Rows. Flatter. Fresh. Rows. Judge. Penalties. Warn. Leaks. Lie.
+
+## References
+
+- Akaike, H. (1974). [A new look at the statistical model identification](https://doi.org/10.1109/TAC.1974.1100705). *IEEE Transactions on Automatic Control* 19(6).
+- Ambroise, C. and McLachlan, G. (2002). [Selection bias in gene extraction on the basis of microarray gene-expression data](https://doi.org/10.1073/pnas.102102699). *PNAS* 99(10).
+- Brier, G. (1950). [Verification of forecasts expressed in terms of probability](https://doi.org/10.1175/1520-0493(1950)078<0001:VOFEIT>2.0.CO;2). *Monthly Weather Review* 78(1).
+- Cox, D. (1958). [Two further applications of a model for binary regression](https://doi.org/10.1093/biomet/45.3-4.562). *Biometrika* 45(3–4).
+- Gneiting, T. and Raftery, A. (2007). [Strictly proper scoring rules, prediction, and estimation](https://doi.org/10.1198/016214506000001437). *JASA* 102(477).
+- Hurvich, C. and Tsai, C.-L. (1989). [Regression and time series model selection in small samples](https://doi.org/10.1093/biomet/76.2.297). *Biometrika* 76(2).
+- Mallows, C. (1973). [Some comments on Cp](https://doi.org/10.1080/00401706.1973.10489103). *Technometrics* 15(4).
+- Murphy, A. (1973). [A new vector partition of the probability score](https://doi.org/10.1175/1520-0450(1973)012<0595:ANVPOT>2.0.CO;2). *Journal of Applied Meteorology* 12(4).
+- Schwarz, G. (1978). [Estimating the dimension of a model](https://doi.org/10.1214/aos/1176344136). *Annals of Statistics* 6(2).
+- Van Calster, B. et al. (2019). [Calibration: the Achilles heel of predictive analytics](https://doi.org/10.1186/s12916-019-1466-7). *BMC Medicine* 17:230.
+- Vehtari, A., Gelman, A. and Gabry, J. (2017). [Practical Bayesian model evaluation using leave-one-out cross-validation and WAIC](https://doi.org/10.1007/s11222-016-9696-4). *Statistics and Computing* 27(5).

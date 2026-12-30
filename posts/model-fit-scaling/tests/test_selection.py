@@ -49,6 +49,15 @@ def test_every_rule_picks_its_own_best_size(tables):
     assert "BIC" not in chosen.index
 
 
+def test_slack_buys_a_smaller_model(tables):
+    rules = {
+        f"slack {slack}": selection.Rule("scores", "log_loss", "cv5", slack=slack)
+        for slack in (0, 0.005, 0.02)
+    }
+    found = selection.regret("made-up", "mle", "noise", rules)
+    assert list(found.groupby("rule", sort=False)["p"].max()) == [20, 20, 10]
+
+
 def test_the_price_is_the_loss_on_test_rows(tables):
     found = selection.regret("made-up", "mle", "noise").set_index(["rule", "seed"])
     row = found.loc[("5-fold log loss", 0)]

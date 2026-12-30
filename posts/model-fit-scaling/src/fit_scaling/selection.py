@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from itertools import product
 from typing import NamedTuple
 
 import numpy as np
@@ -17,6 +18,7 @@ class Rule(NamedTuple):
     column: str
     split: str = ""
     sign: int = 1  # 1 when lower is better, -1 when higher is better
+    slack: float = 0.0  # take the smallest size that comes this close to the best
 
 
 TRAINING, FOLDS = "train", "cv5"
@@ -41,10 +43,19 @@ REGRESSION = {
     "Mallows's Cp": Rule("fits", "cp"),
     "WAIC": Rule("fits", "waic"),
     "PSIS-LOO": Rule("fits", "loo"),
-    "Out-of-bag squared error": Rule("fits", "oob"),
+    "Out-of-bag log loss": Rule("fits", "oob"),
     "5-fold log loss": Rule("scores", "log_score", FOLDS),
     "5-fold RMSE": Rule("scores", "rmse", FOLDS),
 }
+
+
+# What the playbook compares: the rules above, and one that rounds the size down.
+PLAYBOOK = [
+    *("Training log loss", "AIC", "AICc", "BIC", "WAIC", "PSIS-LOO"),
+    *("Out-of-bag log loss", "5-fold log loss", "5-fold log loss, rounded down"),
+    *("5-fold AUC", "5-fold accuracy"),
+]
+SLACK = 0.005
 
 
 def regret(
@@ -53,12 +64,14 @@ def regret(
     path: str,
     rules: dict[str, Rule] | None = None,
     kind: str = "gaussian",
+    loss: str = "",
     **keep: object,
 ) -> pd.DataFrame:
     """The size that each rule picks in each seed, and what the choice costs.
 
-    ``regret`` is the log loss on fresh test rows at the chosen size, minus the lowest log
-    loss on those rows at any size. A tie goes to the smaller size.
+    ``regret`` is the loss on fresh test rows at the chosen size, minus the lowest loss on
+    those rows at any size. ``loss`` names the column that prices the choice: the log loss,
+    unless another is given. A tie goes to the smaller size.
     """
     keep = {"family": family, "path": path, "labels": "real", **keep}
     if path != "signal":
@@ -67,8 +80,9 @@ def regret(
     fits = artifacts.load(dataset, "fits", **keep)
     keep.pop("family")
     designs = artifacts.load(dataset, "designs", **keep)
-    loss = "log_loss" if "log_loss" in scores else "log_score"
-    rules = rules or (CLASSIFICATION if loss == "log_loss" else REGRESSION)
+    binary = "log_loss" in scores
+    loss = loss or ("log_loss" if binary else "log_score")
+    rules = rules or (CLASSIFICATION if binary else REGRESSION)
     fresh = scores[scores["split"] == "test"].pivot(
         index="p", columns="seed", values=loss
     )
@@ -81,7 +95,8 @@ def regret(
         if rule.column not in table or table[rule.column].isna().all():
             continue
         values = rule.sign * table.pivot(index="p", columns="seed", values=rule.column)
-        chosen = values.replace([np.inf, -np.inf], np.nan).idxmin()
+        values = values.replace([np.inf, -np.inf], np.nan).dropna(axis=1, how="all")
+        chosen = (values <= values.min() + rule.slack).idxmax()  # the first True
         for seed, p in chosen.items():
             out.append(
                 {
@@ -95,3 +110,28 @@ def regret(
                 }
             )
     return pd.DataFrame(out)
+
+
+def bills(datasets: list[str], families: list[str]) -> pd.DataFrame:
+    """The choices of every rule in ``PLAYBOOK``, along all three paths."""
+    out = []
+    for dataset in datasets:
+        number = dataset in ("synth-linear", "housing")
+        known = dict(REGRESSION if number else CLASSIFICATION)
+        best = known["5-fold log loss"]
+        known["5-fold log loss, rounded down"] = best._replace(slack=SLACK)
+        rules = {name: known[name] for name in PLAYBOOK if name in known}
+        for family, path in product(families, ("signal", "noise", "interleaved")):
+            found = regret(dataset, family, path, rules)
+            out.append(found.assign(dataset=dataset, family=family, path=path))
+    return pd.concat(out, ignore_index=True)
+
+
+def price_list(bills: pd.DataFrame) -> pd.DataFrame:
+    """Average regret in thousandths of a nat: one row per rule, one column per family.
+
+    Every data set and every path counts the same.
+    """
+    cells = bills.groupby(["rule", "family", "dataset", "path"])["regret"].mean()
+    table = 1000 * cells.groupby(["rule", "family"]).mean().unstack()
+    return table.reindex(PLAYBOOK)

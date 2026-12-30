@@ -23,7 +23,9 @@ MONTHLY = {
     "interleaved": (2, 4, 6, 12, 20, 50, 100, 200),
 }
 
+# The smoke run fits small machines, at the sizes that the pages quote.
 SMALL = models.Size(trees=20, rounds=20, epochs=10, hidden=16, draws=300)
+QUOTED = (2, 4, 6, 10, 20, 30, 50, 100, 200, 300, 500, 784, 1000, 1300, 2000, 4000)
 PICTURE_FAMILIES = ("mle", "ridge", "forest", "boost", "mlp")
 WALKS = ("expanding", "rolling", "purged", "shuffled")
 
@@ -156,11 +158,9 @@ def _shrink(piece: Piece) -> Piece | None:
     """The same piece at toy size, or nothing when the first seed already covers it."""
     if piece.seed:
         return None
-    monthly = piece.dataset in MONTHLY_BASE
-    top = 60 if monthly else 400
-    ps = [p for p in piece.ps if p <= top]
-    ps = tuple(ps[:: max(1, len(ps) // 4)]) or piece.ps[:1]
-    changes = {"ps": ps, "size": SMALL, "n": 0 if monthly else 200}
+    ps = tuple(p for p in piece.ps if p in QUOTED)
+    n = 0 if piece.dataset in MONTHLY_BASE else 200
+    changes = {"ps": ps, "size": SMALL, "n": n}
     kept = {name: getattr(piece, name) for name in piece.__dataclass_fields__}
     return Piece(**{**kept, **changes})
 

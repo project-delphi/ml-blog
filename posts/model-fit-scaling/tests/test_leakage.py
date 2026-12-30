@@ -2,7 +2,7 @@
 
 import numpy as np
 import pytest
-from fit_scaling import finance, models, sweeps
+from fit_scaling import models, sweeps
 from fit_scaling.features import Prepare, mix, out_of_fold
 from fit_scaling.splits import (
     Split,
@@ -134,12 +134,12 @@ def test_random_folds_share_months(rng):
     assert shared_months(split, 1) == 0
 
 
-def test_monthly_outcomes_come_after_their_features():
+def test_monthly_outcomes_come_after_their_features(returns):
     """Changing the future of the market changes no feature, only the outcomes."""
-    table = finance._months()
-    x, _ = finance.predictors()
+    table = returns._months()
+    x, _ = returns.predictors()
     piece = sweeps.Piece("ff-forecast", 0, (1,), schemes=("expanding",))
-    rows, y, months = finance._rows(piece)
+    rows, y, months = returns._rows(piece)
     t = 300
     np.testing.assert_allclose(y[t], table["factors"][months[t] + 1, 0])
     np.testing.assert_array_equal(rows[t], x[months[t]])

@@ -1,0 +1,155 @@
+---
+title: "How Many Features to Keep"
+subtitle: "Part 5 of 5: a playbook"
+description: "Eleven rules choose the number of features for six models, and fresh rows price every choice. The results say which rule suits which model, how to prune, and what to report."
+date: "2026-12-30"
+categories: [Evaluation, Statistics]
+tags: [model-selection, cross-validation, aic, bic, psis-loo, feature-selection, recalibration]
+image: "figs/05-cover.png"
+jupyter: model-fit-scaling-blog
+---
+
+![How Many Features to Keep](figs/05-cover.png){fig-alt="A grid of costs in thousandths of a nat, with a rule in each row and a model in each column. COVERALT"}
+
+{{< meta series-nav >}}
+
+**There are 600 candidate features and 1,000 rows. Which rule should pick how many to keep?**
+
+The earlier parts caught metrics failing one at a time. An analyst meets them all at once: a dozen scores, each with a favourite size, and one model to deliver. So we let every rule choose, and price the choice on fresh rows.
+
+## Regret
+
+The *regret* of a choice is its log loss on fresh rows, minus the lowest log loss there at any size. No rule sees the fresh rows, so zero takes luck. For scale: each useless column costs a model without a penalty at least 0.5 thousandths of a nat.
+
+```{python}
+#| label: setup
+#| code-summary: "Load the saved results"
+import sys
+
+sys.path.insert(0, "src")
+import numpy as np
+import pandas as pd
+
+from fit_scaling import report, selection
+
+SETS = ["synth-logit", "synth-linear", "adult", "housing"]
+report.notice(*SETS)
+```
+
+```{python}
+#| label: tbl-regret
+#| tbl-cap: "Average regret in thousandths of a nat. A dash: the model does not have this score."
+#| code-summary: "Let every rule choose, and price the choices"
+#| column: page
+MODELS = {
+    "mle": "No penalty",
+    "ridge": "Ridge",
+    "bayes": "Bayesian",
+    "forest": "Random forest",
+    "boost": "Boosted trees",
+    "mlp": "Neural network",
+}
+bills = selection.bills(SETS, list(MODELS))
+prices = selection.price_list(bills)
+
+
+def cell(cost):
+    if np.isnan(cost):
+        return "–"
+    return "> 500" if cost > 500 else f"{cost:.0f}"
+
+
+rows = [{"Rule": "**Best size in hindsight**"} | dict.fromkeys(MODELS.values(), "**0**")]
+for rule in selection.PLAYBOOK:
+    costs = {title: cell(prices.loc[rule, family]) for family, title in MODELS.items()}
+    rows.append({"Rule": rule} | costs)
+report.table(pd.DataFrame(rows), numbers=True)
+```
+
+The averages run over synthetic data with both kinds of outcome, Adult income and house prices, each along the three paths and with 10 seeds. AUC and accuracy need a yes/no outcome.
+
+- **Cheap rules work.** AICc, PSIS-LOO and the out-of-bag loss need one fit per size. They cost no more than 5-fold log loss, which needs six.
+- **AIC breaks down** when the parameters are many. On Adult income, a logistic regression with 300 columns fits every training row. Its training loss is 0, so its AIC is the charge alone, 0.30, and beats the 0.35 of the best model. On fresh rows it loses 7.15.
+- **BIC keeps too few.** It charges 3.5 times as much as AIC here, so many weak real features stay out.
+- **AUC and accuracy** suit the regressions. They mislead the neural network, because they do not see that it is too bold.
+
+## Decision rules
+
+| Your model | Let this choose | Not this |
+|:---------------------------|:---------------------------------|:-----------------------------|
+| Regression without a penalty | AICc or 5-fold log loss | AIC, training loss |
+| Ridge, Bayesian | PSIS-LOO, or AICc with the effective number of parameters | BIC, if weak features may matter |
+| Random forest | out-of-bag log loss | AUC, accuracy |
+| Boosted trees, neural network | 5-fold log loss after recalibration | any score of raw forecasts |
+| Any model of a time series | walk-forward log loss ([Part 3](03-fama-french-finance.qmd)) | shuffled folds |
+
+: One rule per kind of model. {#tbl-rules .striped}
+
+## Pruning
+
+1. **Rank inside.** Order the features on the training part of each fold, or on rows kept for that purpose.
+2. **Round down.** Take the smallest size whose 5-fold log loss is within 0.005 nats of the best. In the sweeps, this kept 29% fewer features at almost the same regret. It is a relative of the *one-standard-error rule* (Hastie et al. 2009).
+3. **Repair before you cut.** If β is far from 1, recalibrate and compare the sizes again ([Part 4](04-tabular-regression-classification.qmd)).
+4. **Challenge every gain.** Shuffle the new column between rows and fit again. If the gain stays, the information in the column was not the reason.
+
+## Reporting checklist
+
+- [ ] Rows, features, and how many sizes and models were tried
+- [ ] The base rate, and the score of always stating it
+- [ ] Log loss or Brier score on held-out rows, next to the training score
+- [ ] Calibration: α, β and a reliability curve
+- [ ] AUC, and accuracy at the threshold that will be used
+- [ ] The spread over seeds or folds
+- [ ] Which rows chose the features, which chose the penalty, and which gave the final score
+- [ ] For time series, the split and the gap before each test month
+
+The last score must come from rows without a vote. The winner among a dozen sizes owes part of its score to luck (Cawley and Talbot 2010).
+
+## Run it again
+
+The sweeps, the tests and the pages are in [one folder](https://github.com/project-delphi/ml-blog/tree/main/posts/model-fit-scaling):
+
+```bash
+make setup data          # environment and downloads
+make smoke test render   # everything at toy size, HOWLONG
+make sweeps covers       # the real numbers, HOURS on eight cores
+```
+
+## Sweep explorer
+
+Choose *Bayesian GLM* and *Interleaved*. In the first chart, the lines of WAIC and PSIS-LOO follow the held-out loss without having seen a held-out row. The triangles in the second chart mark the size that each criterion picks.
+
+```{ojs}
+//| echo: false
+import {explorer} from "./widgets/explorer.js"
+```
+
+```{ojs}
+//| echo: false
+explorer({
+  Plot,
+  files: {
+    "adult": FileAttachment("artifacts/explorer/adult.json"),
+    "housing": FileAttachment("artifacts/explorer/housing.json"),
+    "synth-logit": FileAttachment("artifacts/explorer/synth-logit.json"),
+    "synth-linear": FileAttachment("artifacts/explorer/synth-linear.json"),
+    "mnist": FileAttachment("artifacts/explorer/mnist.json"),
+    "fashion": FileAttachment("artifacts/explorer/fashion.json"),
+  },
+  start: {family: "bayes", path: "interleaved", p: 100},
+})
+```
+
+## Takeaway
+
+TAKEAWAY
+
+{{< meta series-nav >}}
+
+CLOSER
+
+## References
+
+- Cawley, G. and Talbot, N. (2010). [On over-fitting in model selection and subsequent selection bias in performance evaluation](https://www.jmlr.org/papers/v11/cawley10a.html). *JMLR* 11(70).
+- Hastie, T., Tibshirani, R. and Friedman, J. (2009). [*The Elements of Statistical Learning*](https://doi.org/10.1007/978-0-387-84858-7), section 7.10. Springer.
+- Vehtari, A., Gelman, A. and Gabry, J. (2017). [Practical Bayesian model evaluation using leave-one-out cross-validation and WAIC](https://doi.org/10.1007/s11222-016-9696-4). *Statistics and Computing* 27(5).

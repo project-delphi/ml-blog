@@ -1,0 +1,174 @@
+---
+title: "Accuracy Settles, Calibration Drifts"
+subtitle: "Part 2 of 5: images"
+description: "Four models read digits and clothes from one pixel up to 784. Their accuracy settles early and ends almost level. Their probabilities do not: a random forest becomes far too timid, boosted trees and a neural network too bold. A small repair changes the order of the models."
+date: "2026-12-30"
+categories: [Evaluation, Statistics]
+tags: [mnist, fashion-mnist, accuracy, calibration-slope, temperature-scaling, random-forest, gradient-boosting, neural-networks]
+image: "figs/02-cover.png"
+jupyter: model-fit-scaling-blog
+---
+
+![Accuracy Settles, Calibration Drifts](figs/02-cover.png){fig-alt="A handwritten digit and an ankle boot, each shown with only its 10, 50, 100, 300 and then all 784 most variable pixels filled in. Under each picture stands the share of test pictures that a random forest names correctly from those pixels. COVERALT"}
+
+{{< meta series-nav >}}
+
+**Once accuracy has settled, do more features still change a model?**
+
+Uncover a handwritten digit one dot at a time. Long before the last dot you know the digit, and the rest only makes you surer. A classifier behaves alike: after a few hundred pixels its accuracy hardly moves, so the others look harmless. We check what they do to its probabilities.
+
+## Data
+
+- **MNIST** holds 70,000 grey pictures of handwritten digits, 28 by 28 pixels. LeCun and colleagues mixed them from forms that census staff and high-school students had filled in for NIST, the US standards institute. One use was a machine that reads cheques.
+- **Fashion-MNIST** holds 70,000 pictures of shirts, shoes and bags in the same format. The online shop Zalando published it in 2017, because MNIST had become too easy.
+
+A misread cheque costs money, so a good reader passes doubtful ones to a person. That takes probabilities that mean what they say.
+
+Every model learns from $n=1{,}000$ pictures and is scored on 4,000 others, with 5 seeds. Pixels enter from the most to the least variable, so the middle of the picture comes first and the blank corners last.
+
+## Ten classes
+
+A forecast is now ten probabilities. Log loss is $-\log$ of the one given to the true class, and guessing evenly costs $\log 10=2.30$.
+
+The calibration slope β works as before. Multiply the logarithms of all ten probabilities by β, add a shift for each class, and rescale them to sum to 1. The β that fits the outcomes best is below 1 for bold forecasts and above 1 for timid ones. Guo et al. (2017) call $1/\beta$ the *temperature*.
+
+```{python}
+#| label: setup
+#| code-summary: "Load the saved results"
+import sys
+
+sys.path.insert(0, "src")
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+from fit_scaling import report
+from fit_scaling.artifacts import load
+
+report.style()
+report.notice("mnist", "fashion")
+```
+
+## More pixels
+
+```{python}
+#| label: fig-pixels
+#| fig-cap: "Scores on test pictures. Top: MNIST. Bottom: Fashion-MNIST. Bands run from the lowest of 5 seeds to the highest. Dashed: calibrated."
+#| fig-alt: "Six panels against 1 to 784 pixels. The four accuracy curves lie almost on top of each other and flatten after 300 pixels, near 0.9 on MNIST and 0.8 on Fashion-MNIST. The log loss curves fan out. So do the calibration slopes: the random forest climbs to 3.4 on MNIST and 1.7 on Fashion-MNIST, ridge stays near 1, and boosted trees and the neural network fall to between 0.4 and 0.7."
+#| code-summary: "Plot three scores against the number of pixels"
+#| column: page
+MODELS = {
+    "ridge": ("ridge", report.INK),
+    "forest": ("random forest", report.HOLD),
+    "boost": ("boosted trees", report.OTHER),
+    "mlp": ("neural network", report.SIGNAL),
+}
+SCORES = {
+    "accuracy": ("Accuracy", (0, 1)),
+    "log_loss": ("Log loss, nats per picture", (0, 2.5)),
+    "beta": ("Calibration slope β", (0, 4)),
+}
+keep = {"labels": "real", "split": "test", "order": "variance", "kind": "gaussian"}
+fig, axes = plt.subplots(2, 3, figsize=(10, 5.6), layout="constrained", sharex=True)
+for row, dataset in zip(axes, ["mnist", "fashion"], strict=True):
+    grid = load(dataset, path="signal", **keep)
+    for ax, (value, (title, limits)) in zip(row, SCORES.items(), strict=True):
+        ends = {}
+        for family, (name, color) in MODELS.items():
+            mean = report.line(ax, grid[grid["family"] == family], value, color)
+            ends[name] = mean[784]
+        ax.set_ylim(limits)
+        report.features_axis(ax, [1, 5, 20, 100, 300, 784], "")
+        if dataset == "mnist":
+            ax.set_title(title)
+        if value == "beta":
+            report.reference(ax, [1, 784], [1, 1])
+            report.names(ax, 784, ends)
+fig.supxlabel("pixels p", color=report.MUTED, fontsize=10)
+plt.show()
+```
+
+- **Accuracy** has settled by 300 pixels. The other 484 change it by less than NUMA points on MNIST and by NUMB points on Fashion-MNIST, and the four models end within NUMC points of each other.
+- **The random forest** grows timid. With all pixels, it gives its favourite digit 58% on average, and that digit is right 91% of the time.
+- **Boosted trees and the neural network** are too bold on both sets. The network's log loss even rises over the last pixels.
+- **Ridge** stays closest to 1. Its penalty is chosen by log loss on held-out rows, so boldness gets punished.
+
+A forest's probability is a share of votes. Fully grown trees that see different pixels err in different ways, so the votes scatter even when the majority is right (Niculescu-Mizil and Caruana 2005).
+
+## A small repair
+
+Fit β and the ten shifts to held-out outcomes, and use the repaired probabilities instead.
+
+```{python}
+#| label: tbl-repair
+#| tbl-cap: "Log loss on test pictures with all 784 pixels, before and after the repair."
+#| code-summary: "Compare the models before and after the repair"
+NAMES = {"mle": "No penalty", "ridge": "Ridge", "forest": "Random forest"}
+NAMES |= {"boost": "Boosted trees", "mlp": "Neural network"}
+COLUMNS = {
+    "MNIST": ("mnist", "log_loss"),
+    "MNIST, repaired": ("mnist", "log_loss_repaired"),
+    "Fashion": ("fashion", "log_loss"),
+    "Fashion, repaired": ("fashion", "log_loss_repaired"),
+}
+means = {
+    dataset: load(dataset, path="signal", p=784, **keep).groupby("family").mean(numeric_only=True)
+    for dataset in ("mnist", "fashion")
+}
+rows = [{"Model": "**Guessing evenly**"} | dict.fromkeys(COLUMNS, f"**{np.log(10):.2f}**")]
+for family, name in NAMES.items():
+    rows.append(
+        {"Model": name}
+        | {
+            title: f"{means[dataset].loc[family, value]:.2f}"
+            for title, (dataset, value) in COLUMNS.items()
+        }
+    )
+report.table(pd.DataFrame(rows), numbers=True)
+```
+
+On MNIST, the forest is the most accurate model and has the highest log loss of the penalised ones. After the repair, it has the lowest. Its pixels were informative all along, and only the scale of its forecasts was off. So compare models after a repair, or the comparison mostly measures boldness.
+
+## Columns of random numbers
+
+Now keep the 100 most variable pixels and add columns of random numbers, up to 1,900.
+
+NOISE
+
+As a control, the sweep also deals the labels out at random. No model then beats guessing, SHUFFLED.
+
+## Sweep explorer
+
+Choose *Random forest* and drag $p$ from 20 to 784. The points of the reliability curve climb far above the diagonal, while accuracy stops improving.
+
+```{ojs}
+//| echo: false
+import {explorer} from "./widgets/explorer.js"
+```
+
+```{ojs}
+//| echo: false
+explorer({
+  Plot,
+  files: {
+    "mnist": FileAttachment("artifacts/explorer/mnist.json"),
+    "fashion": FileAttachment("artifacts/explorer/fashion.json"),
+  },
+  start: {family: "forest", path: "signal", p: 20},
+})
+```
+
+## Takeaway
+
+TAKEAWAY
+
+{{< meta series-nav >}}
+
+Accuracy. Settles. Early. Probabilities. Keep. Moving. Repair. Before. Comparing.
+
+## References
+
+- Guo, C., Pleiss, G., Sun, Y. and Weinberger, K. (2017). [On calibration of modern neural networks](https://proceedings.mlr.press/v70/guo17a.html). *ICML*, PMLR 70.
+- LeCun, Y., Bottou, L., Bengio, Y. and Haffner, P. (1998). [Gradient-based learning applied to document recognition](https://doi.org/10.1109/5.726791). *Proceedings of the IEEE* 86(11).
+- Niculescu-Mizil, A. and Caruana, R. (2005). [Predicting good probabilities with supervised learning](https://doi.org/10.1145/1102351.1102430). *ICML*.
+- Xiao, H., Rasul, K. and Vollgraf, R. (2017). [Fashion-MNIST: a novel image dataset for benchmarking machine learning algorithms](https://arxiv.org/abs/1708.07747). arXiv:1708.07747.

@@ -14,9 +14,10 @@ from collections.abc import Callable
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.axes import Axes
+from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.figure import Figure
 
-from . import report
+from . import report, selection
 from .artifacts import load
 from .data import HOME
 
@@ -119,10 +120,97 @@ def cover_02() -> Figure:
     return fig
 
 
+def cover_03() -> Figure:
+    """Models made from random numbers: no skill, and Sharpe ratios on both sides of the market's."""
+    fig, (ax,) = canvas()
+    zoo = load("ff-zoo", "zoo")
+    useless = zoo[(zoo["how"] == "random") & (zoo["p"] == 20)]
+    market = zoo[zoo["how"] == "market"]["sharpe_hold"].iloc[0]
+    ax.scatter(
+        useless["brier_skill"],
+        useless["sharpe_hold"],
+        s=70,
+        color=report.NOISE,
+        alpha=0.35,
+        lw=0,
+    )
+    ax.axvline(0, color=report.MUTED, lw=3, ls=(0, (5, 3)))
+    ax.axhline(market, color=report.INK, lw=3)
+    ax.set(xlabel="Brier skill score", xlim=(None, 0.02))
+    ax.set_title("Sharpe ratio of 1,000 models made from random numbers")
+    name(ax, 0.02, market, "the market", xytext=(12, 0))
+    name(ax, 0, 0.34, "no skill", xytext=(-12, 0), ha="right")
+    return fig
+
+
+def cover_04() -> Figure:
+    """The same forecasts, scored by log loss and by AUC, are best at different sizes."""
+    fig, axes = canvas(2)
+    grid = load("adult", family="mlp", path="interleaved", split="test")
+    for ax, value, title, pick in (
+        (axes[0], "log_loss", "Log loss keeps {} features", "idxmin"),
+        (axes[1], "auc", "AUC keeps {}", "idxmax"),
+    ):
+        mean = report.line(ax, grid, value, report.INK)
+        best = getattr(mean, pick)()
+        ax.axvline(best, color=report.MUTED, lw=3, ls=(0, (5, 3)), zorder=1)
+        ax.plot(best, mean[best], "o", ms=20, color=report.OTHER, zorder=3)
+        report.features_axis(ax, [2, 4, 20, 200, 1300], "features")
+        ax.set_title(title.format(best))
+    return fig
+
+
+def cover_05() -> Figure:
+    """What it costs to let each rule choose the size: the darker, the more expensive."""
+    sets = ["synth-logit", "synth-linear", "adult", "housing"]
+    models = {
+        "mle": "no\npenalty",
+        "ridge": "ridge",
+        "forest": "random\nforest",
+        "boost": "boosted\ntrees",
+        "mlp": "neural\nnetwork",
+    }
+    rules = ["Training log loss", "AIC", "AICc", "BIC", "5-fold log loss", "5-fold AUC"]
+    cost = selection.price_list(selection.bills(sets, list(models)))
+    cost = cost.loc[rules, list(models)]
+    fig, (ax,) = canvas()
+    shade = LinearSegmentedColormap.from_list("cost", ["#EAF2F8", "#0072B2", "#00324F"])
+    ax.pcolormesh(
+        np.log10(cost.clip(1, 1000).to_numpy()),
+        cmap=shade,
+        vmin=0,
+        vmax=3,
+        ec="white",
+        lw=4,
+    )
+    for (i, j), value in np.ndenumerate(cost.to_numpy()):
+        if np.isfinite(value):
+            text = "> 500" if value > 500 else f"{value:.0f}"
+            dark = value > 15
+            ax.text(
+                j + 0.5,
+                i + 0.5,
+                text,
+                ha="center",
+                va="center",
+                color="white" if dark else report.INK,
+            )
+    ax.set_yticks(np.arange(len(rules)) + 0.5, rules, color=report.INK)
+    ax.set_xticks(np.arange(len(models)) + 0.5, models.values(), color=report.INK)
+    ax.grid(visible=False)
+    ax.spines[:].set_visible(False)
+    ax.invert_yaxis()
+    ax.set_title("What a rule's choice costs, thousandths of a nat")
+    return fig
+
+
 COVERS: dict[str, Callable[[], Figure]] = {
     "00": cover_00,
     "01": cover_01,
     "02": cover_02,
+    "03": cover_03,
+    "04": cover_04,
+    "05": cover_05,
 }
 
 
