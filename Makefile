@@ -50,7 +50,7 @@ kernels-stub: install
 	          binary-classifiers-blog variable-encoding-blog favorable-games-blog \
 	          ripleys-k-blog tabular-fm-blog jepa-series-blog bayesian-shrinkage-blog world-models-series-blog \
 	          bayes-pays-blog bma-blog linear-scm-blog ensembles-blog mixtures-of-experts-blog \
-	          how-machines-speak-blog nystrom-blog dimension-blog blog-base; do \
+	          how-machines-speak-blog nystrom-blog dimension-blog loss-functions-as-relus-blog blog-base; do \
 	  if .venv/bin/python -c "import sys;from jupyter_client.kernelspec import KernelSpecManager as K;sys.exit(0 if '$$k' in K().find_kernel_specs() else 1)"; then \
 	    echo "kept     $$k (already registered)"; \
 	  else \
