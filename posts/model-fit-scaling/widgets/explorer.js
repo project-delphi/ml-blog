@@ -13,20 +13,21 @@ import {
   INK, MUTED, RULE, element, finite, panel, quiet, reliability, roundTicks, select, show, split, tick, tile, toggle,
 } from "./parts.js";
 
+// The name of each model for a yes-or-no outcome, and for a number.
 const FAMILIES = {
-  mle: "Unpenalised GLM",
-  ridge: "Ridge GLM",
-  bayes: "Bayesian GLM",
-  forest: "Random forest",
-  boost: "Boosted trees",
-  mlp: "Neural network",
+  mle: ["Logistic regression", "Linear regression"],
+  ridge: ["Ridge logistic", "Ridge regression"],
+  bayes: ["Bayesian logistic", "Bayesian linear"],
+  forest: ["Random forest", "Random forest"],
+  boost: ["Boosted trees", "Boosted trees"],
+  mlp: ["Neural network", "Neural network"],
 };
 const PATHS = {signal: "Signal only", noise: "Noise only", interleaved: "Interleaved"};
 const CHARGES = {
   aic: {name: "AIC", color: "var(--w-c3)"},
   aicc: {name: "AICc", color: "var(--w-c5)"},
   bic: {name: "BIC", color: "var(--w-c4)"},
-  loo: {name: "ELPD (LOO)", color: "var(--w-c6)"},
+  loo: {name: "−ELPD (LOO)", color: "var(--w-c6)"},
   oob: {name: "Out of bag", color: "var(--w-c6)"},
 };
 const ORDERS = {
@@ -47,7 +48,7 @@ const KINDS = {
 
 /** What tells one sweep from the others with the same path. */
 function variant(sweep) {
-  const labels = {real: "", twin: ", outcomes redrawn", shuffled: ", outcomes shuffled"}[sweep.labels];
+  const labels = {real: "", twin: ", semi-synthetic outcomes", shuffled: ", shuffled outcomes"}[sweep.labels];
   const columns = sweep.path === "signal" ? ORDERS[sweep.order] : KINDS[sweep.kind];
   return columns[0].toUpperCase() + columns.slice(1) + labels;
 }
@@ -130,11 +131,14 @@ function linesOverP(Plot, {p, lines, rules = [], y, width, height, picks = [], p
     ],
   });
   const x = chart.scale("x");
-  nameEnds(chart, ends);
+  const taken = [];
   if (perfect !== null) {
     const at = x.apply(perfect), late = at > (left + width - right) / 2;
-    write(chart, late ? at - 4 : at + 4, top - 8, "fits every training row", late ? "end" : "start", MUTED);
+    const words = "fits every training row", wide = 6 * words.length;
+    write(chart, late ? at - 4 : at + 4, top - 8, words, late ? "end" : "start", MUTED);
+    taken.push({x: late ? at - 4 - wide : at + 4, y: top - 8, width: wide});
   }
+  nameEnds(chart, ends, taken);
   namePicks(chart, picks, top);
   const cursor = draw(chart, "line", {y1: top, y2: height - bottom, class: "fs-cursor"});
   chart.moveTo = (value) => {
@@ -160,7 +164,7 @@ function write(chart, x, y, text, anchor = "start", fill = INK) {
 /** Above the chart: a triangle for every criterion, at the size it picks, and its name. */
 function namePicks(chart, picks, top) {
   const x = chart.scale("x"), groups = new Map();
-  for (const pick of picks) groups.set(pick.p, [...(groups.get(pick.p) ?? []), pick]);
+  for (const pick of picks) if (pick.p !== null) groups.set(pick.p, [...(groups.get(pick.p) ?? []), pick]);
   let taken = -Infinity;
   for (const [p, group] of [...groups].sort((a, b) => a[0] - b[0])) {
     const at = x.apply(p), start = at - 5 * (group.length - 1);
@@ -175,29 +179,31 @@ function namePicks(chart, picks, top) {
   }
 }
 
-/** Write the names of the lines at their right ends, pushed apart until none overlap. */
-function nameEnds(chart, ends) {
+/** Write the names of the lines where these end, pushed apart until none overlap. */
+function nameEnds(chart, ends, taken) {
   const x = chart.scale("x"), y = chart.scale("y"), edge = Math.max(...x.range);
-  const place = ends.map((d) => ({name: d.name, x: x.apply(d.p), at: y.apply(d.v)}));
-  // A line that stops halfway, or leaves the chart, is named where it stops.
-  for (const label of place.filter((d) => d.x < edge - 30)) {
-    write(chart, label.x + 7, label.at, label.name).setAttribute("class", "fs-halo");
+  const labels = ends.map((d) => {
+    // A line that stops halfway, or leaves the chart, is named where it stops.
+    const at = x.apply(d.p), inside = at < edge - 30;
+    return {name: d.name, inside, x: (inside ? at : edge) + 7, y: y.apply(d.v), width: 6.2 * d.name.length};
+  });
+  const boxes = [...labels, ...taken.map((box) => ({...box, fixed: true}))];
+  for (let round = 0, moved = true; moved && round < 80; round++) {
+    moved = false;
+    boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => {
+      const overlap = 12 - Math.abs(b.y - a.y);
+      if (overlap < 0.1 || a.x > b.x + b.width || b.x > a.x + a.width) return;
+      const [above, below] = a.y <= b.y ? [a, b] : [b, a];
+      const share = above.fixed ? 0 : below.fixed ? 1 : 0.5;
+      above.y -= share * overlap;
+      below.y += (1 - share) * overlap;
+      moved = true;
+    }));
   }
-  const labels = place.filter((d) => d.x >= edge - 30).sort((a, b) => a.at - b.at);
-  const step = 12;
-  for (let round = 0; round < 60; round++) {
-    let moved = false;
-    for (let i = 1; i < labels.length; i++) {
-      const overlap = step - (labels[i].at - labels[i - 1].at);
-      if (overlap > 0.1) {
-        labels[i - 1].at -= overlap / 2;
-        labels[i].at += overlap / 2;
-        moved = true;
-      }
-    }
-    if (!moved) break;
+  for (const label of labels) {
+    const node = write(chart, label.x, label.y, label.name);
+    if (label.inside) node.setAttribute("class", "fs-halo");
   }
-  for (const label of labels) write(chart, edge + 7, label.at, label.name);
 }
 
 /** The first size at which the model reproduces every training row, if there is one. */
@@ -216,16 +222,23 @@ function lossRange(held, best, regression) {
   return [low * 0.5, Math.max(low * 2, Math.min(high, low * 16)) * 1.15];
 }
 
+const scored = ({held, inside}) => (held === inside ? "In-sample" : "Held out");
+
+/** The thin line of the training rows, unless the reader has chosen to score on these. */
+function inSample({held, inside}, key) {
+  return held === inside ? [] : [{name: "In-sample", values: inside[key], color: MUTED}];
+}
+
 function lossChart(Plot, view, width) {
-  const {p, held, inside, best, charges, regression} = view;
+  const {p, held, best, charges, regression} = view;
   const key = regression ? "log_score" : "log_loss";
   const domain = lossRange(held[key], best[key] ?? [], regression);
   const lines = [
-    {name: "In-sample", values: inside[key], color: MUTED},
+    ...inSample(view, key),
     ...Object.entries(CHARGES)
       .filter(([name]) => charges[name])
       .map(([name, {name: label, color}]) => ({name: label, values: charges[name], color})),
-    {name: "Held out", values: held[key], color: INK, wide: true},
+    {name: scored(view), values: held[key], color: INK, wide: true},
   ];
   if (best[key]) lines.unshift({name: "Best possible", values: best[key], reference: true});
   const y = {type: regression ? "linear" : "log", domain};
@@ -233,7 +246,7 @@ function lossChart(Plot, view, width) {
 }
 
 function secondChart(Plot, view, width) {
-  const {p, held, inside, best, charges, regression} = view;
+  const {p, held, best, charges, regression} = view;
   const key = regression ? "rmse" : "brier";
   const seen = [...held[key], ...(best[key] ?? [])].filter(finite);
   const domain = [0, 1.08 * Math.min(Math.max(...seen), 4 * Math.min(...seen))];
@@ -241,8 +254,8 @@ function secondChart(Plot, view, width) {
     .filter(([name]) => charges[name])
     .map(([name, {name: label, color}]) => ({name: label, color, p: pick(p, charges[name])}));
   const lines = [
-    {name: "In-sample", values: inside[key], color: MUTED},
-    {name: "Held out", values: held[key], color: INK, wide: true},
+    ...inSample(view, key),
+    {name: scored(view), values: held[key], color: INK, wide: true},
   ];
   if (best[key]) lines.unshift({name: "Best possible", values: best[key], reference: true});
   return linesOverP(Plot, {p, lines, y: {domain}, width, height: 232, picks});
@@ -403,7 +416,7 @@ export function explorer({Plot, files, start = {}, title = "Sweep explorer"}) {
     const focused = root.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") : null;
     const {data, sweep, options} = view;
     const datasets = Object.fromEntries(names.map((n) => [n, cache[n]?.title ?? TITLES[n] ?? n]));
-    const families = Object.fromEntries(Object.keys(sweep.families).map((f) => [f, FAMILIES[f]]));
+    const families = Object.fromEntries(Object.keys(sweep.families).map((f) => [f, FAMILIES[f][+view.regression]]));
     const set = (key) => (value) => {
       state[key] = value;
       refresh();
@@ -415,7 +428,8 @@ export function explorer({Plot, files, start = {}, title = "Sweep explorer"}) {
       select("Forecasts scored on", data.splits, state.split, set("split")),
     );
     if (Object.keys(options).length > 1) {
-      row.push(select("Version", options, state.variant, set("variant")));
+      const what = state.path === "signal" ? "Order of the features" : "Noise columns";
+      row.push(select(what, options, state.variant, set("variant")));
     }
     controls.replaceChildren(...row);
     const growths = Object.fromEntries(view.paths.map((path) => [path, PATHS[path]]));
@@ -437,7 +451,7 @@ export function explorer({Plot, files, start = {}, title = "Sweep explorer"}) {
       element(
         "div",
         {class: "fs-row fs-two"},
-        panel(regression ? "Log score" : "Log loss", "nats per row; coloured lines estimate it", loss, "loss"),
+        panel(regression ? "Log score" : "Log loss", "nats per row; in colour: penalised fit", loss, "loss"),
         panel(
           regression ? "Root mean squared error" : "Brier score",
           "triangles: the size each criterion picks",

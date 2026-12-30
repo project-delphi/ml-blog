@@ -44,7 +44,7 @@ An interrupted sweep carries on where it stopped. The published pages come from
 `_freeze/`, and new results do not mark it stale: delete `_freeze/posts/model-fit-scaling`
 after a sweep.
 
-## The rules that keep the numbers honest
+## Rules behind the numbers
 
 - **Splits.** Scalers, principal components, penalties and feature choices see training rows
   only (`tests/test_leakage.py`). The order in which features enter comes from separate

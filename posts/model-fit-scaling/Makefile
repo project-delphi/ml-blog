@@ -1,7 +1,7 @@
 # The whole series, from an empty environment to the rendered pages:
 #
 #   make setup data smoke test render check-links   # a few minutes, at toy size
-#   make sweeps test render check-links             # the real numbers, about three hours
+#   make sweeps covers test render check-links      # the real numbers, HOURS
 #
 # These targets build a stand-alone copy in _site/. The pages of the published blog come from
 # `make render` two folders up.
@@ -47,6 +47,10 @@ sweeps:
 status:
 	$(RUN) fit_scaling.run_sweeps --list
 
+# figs/*.png, drawn from the results. Look at them afterwards.
+covers:
+	$(RUN) fit_scaling.covers
+
 test:
 	$(PYTHON) -m pytest -q -p no:cacheprovider tests
 
@@ -59,4 +63,4 @@ render:
 check-links:
 	$(RUN) fit_scaling.check_links _site $(ARGS)
 
-.PHONY: all setup data smoke sweeps status test render check-links
+.PHONY: all setup data smoke sweeps status covers test render check-links

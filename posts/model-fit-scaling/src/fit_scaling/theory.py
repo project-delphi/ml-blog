@@ -183,3 +183,24 @@ def along_path(
         start = found.pop("raw")
         rows[p] = found
     return pd.DataFrame(rows).T
+
+
+def table(dataset: str, n: int = 1000, base: int = 10) -> pd.DataFrame:
+    """Theory for both paths of a synthetic data set, at sizes that draw a smooth line."""
+    binary = dataset == "synth-logit"
+    world = LinearWorld("binary" if binary else "regression")
+    ps = [base, *np.geomspace(1, 380 if binary else 1100, 50)]
+    if not binary:
+        ps += [n + gap for gap in (-60, -30, -15, -8, -4, 4, 8, 15, 30, 60)]
+        ps += [1300, 1600, 2000, 3000, 4000]
+    ps = [int(p) for p in np.unique(np.round(ps))]
+    paths = {
+        "signal": along_path(world, ps, n),
+        "noise": along_path(world, [p for p in ps if p >= base], n, base),
+    }
+    return (
+        pd.concat(paths, names=["path", "p"])
+        .astype(float)
+        .reset_index()
+        .replace([np.inf, -np.inf], np.nan)
+    )
