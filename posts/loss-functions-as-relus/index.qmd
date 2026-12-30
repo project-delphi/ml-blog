@@ -1,0 +1,339 @@
+---
+title: "Loss Functions as ReLUs"
+subtitle: "From the SVM margin to latent prediction and contrastive learning"
+description: "One ReLU makes the SVM hinge, two make V-JEPA's absolute error, and no finite number makes squared error or InfoNCE, because they curve. A table covers fourteen losses and their links to RBF kernels."
+author: "Ravi Kalia"
+date: "2026-12-30"
+categories: [Deep Learning, Optimization, Loss Functions]
+image: "./cover.png"
+tags: [ReLU, SVM, Quantile Regression, JEPA, VICReg, InfoNCE, RBF Kernels]
+jupyter: loss-functions-as-relus-blog
+format:
+  html:
+    toc: true
+    number-sections: true
+    code-fold: true
+---
+
+![Loss Functions as ReLUs](./cover.png){fig-alt="Two panels, drawn against the residual r, the truth minus the prediction. Two opposite ReLUs form the two sides of absolute error. Four shifted ReLUs add up to a polygon that touches the squared error curve at five points and falls short between them."}
+
+**Which loss functions can be built from ReLUs, and how many does each one take?** A ReLU is $\max(0,z)$, the function [inside many neural networks](../why-relu/index.qmd): zero, then a straight line, with one corner between. The SVM's hinge loss takes one, absolute error two, and squared error infinitely many, because it curves.
+
+## Residual and margin
+
+A loss turns a number $x$ into a penalty $L(x)$. Often $x$ compares the truth $y$ with the model's output $\hat y$:
+
+- **Residual** $r=y-\hat y$, when $y$ is a quantity. If $y=5$ and $\hat y=3$, then $r=2$: the prediction is 2 too low. Too high gives $r<0$.
+- **Margin** $q=y\hat y$, when $y$ is a class, $+1$ or $-1$. The sign of the score $\hat y$ is the predicted class and its size the confidence. So $q>0$ when the signs match (right) and $q<0$ when they differ (wrong). If $y=-1$ and $\hat y=-3$, then $q=3$: right, and sure.
+
+## Corners and curvature
+
+Write $R(z)=\operatorname{ReLU}(z)=\max(0,z)$. Adding $R(x-t)$ to a function changes nothing left of $t$ and raises the slope by 1 to the right.
+
+A continuous, convex loss $L(x)$ made of **straight pieces** has corners $t_1<\dots<t_K$, where its slope jumps by $w_j>0$. The slope is a staircase, so the second derivative is a spike at each corner: a Dirac delta $\delta$ of area $w_j$. Integrating once gives the stairs, twice the ReLUs:
+
+$$
+L''(x)=\sum_{j=1}^K w_j\,\delta(x-t_j)
+\quad\Longrightarrow\quad
+L(x)=a+bx+\sum_{j=1}^K w_j\,R(x-t_j).
+$$
+
+The leftmost piece $a+bx$ is two more ReLUs, because $z=R(z)-R(-z)$, so $K$ corners take at most $K+2$.
+
+A **smooth** loss ($C^\infty$, or any whose slope never jumps) has no spikes: its curvature $L''$ is spread along the axis. Integrate both ways from the tangent at 0:
+
+$$
+L(x)=L(0)+L'(0)\,x+\int_0^\infty\big[L''(t)\,R(x-t)+L''(-t)\,R(-x-t)\big]\,dt.
+$$
+
+A finite sum is straight between corners, so a smooth loss that bends needs an integral of ReLUs, a squared ReLU, or a rounded one (softplus).
+
+## Piecewise-linear losses
+
+### One-sided losses
+
+Some losses charge only for falling short of a target: $R(\text{target}-\text{value})$.
+
+- **SVM hinge.** The [margin](../svm-max-margin-convex-optimization/index.qmd) $q$ should reach 1, not just exceed 0.
+- **Triplet and margin ranking.** The [anchor](https://arxiv.org/abs/1503.03832) example's distance $d_-$ to a non-match should exceed its distance $d_+$ to a match by $m$.
+- **[VICReg](https://arxiv.org/abs/2105.04906) variance.** A network's feature ${k=1,\dots,d}$ should keep a standard deviation $\sigma_k\ge\gamma$ over a batch, not collapse to a constant.
+
+$$
+\begin{aligned}
+\text{Hinge:}\quad&\max(0,1-q)=R(1-y\hat y)\\
+\text{Triplet:}\quad&\max\big(0,m-(d_--d_+)\big)=R(d_+-d_-+m)\\
+\text{VICReg variance:}\quad&\frac1d\sum_{k=1}^d\max(0,\gamma-\sigma_k)=\frac1d\sum_{k=1}^dR(\gamma-\sigma_k)
+\end{aligned}
+$$
+
+### Two-sided losses
+
+Others charge for predictions too low ($r>0$) and too high ($r<0$), one ReLU each.
+
+- **Absolute error ($L_1$).** [V-JEPA](https://arxiv.org/abs/2404.08471) uses it on predicted video features.
+- **Support vector regression (SVR).** Errors up to $\epsilon$ are free.
+- **Pinball (quantile) loss.** Its slopes are $\tau-1$ and $\tau$. At $\tau=0.8$, predicting low costs four times as much as predicting high.
+
+Take the leftmost line, add the slope jumps, then split the line with $z=R(z)-R(-z)$:
+
+$$
+\begin{aligned}
+|r|&=-r+2R(r)&&=R(y-\hat y)+R(\hat y-y)\\
+\max(0,|r|-\epsilon)&=-r-\epsilon+R(r+\epsilon)+R(r-\epsilon)&&=R(y-\hat y-\epsilon)+R(\hat y-y-\epsilon)\\
+\max\big(\tau r,(\tau-1)r\big)&=(\tau-1)r+R(r)&&=\tau R(r)+(1-\tau)R(-r)
+\end{aligned}
+$$
+
+## Smooth losses
+
+### Squared error
+
+The curvature of $r^2$ is 2 everywhere, so every threshold gets the same weight:
+
+$$
+r^2=2\int_0^\infty\big[R(r-t)+R(-r-t)\big]\,dt.
+$$
+
+For $r>0$ only the first ReLU is on, until $t=r$, leaving $2\int_0^r(r-t)\,dt=r^2$.
+
+The [I-JEPA](https://arxiv.org/abs/2301.08243) paper uses $r^2$ on predicted image features.
+
+### Squared ReLUs
+
+At most one of $R(r)$ and $R(-r)$ is nonzero, so $r^2=R(r)^2+R(-r)^2$.
+
+- **Squared hinge** $R(1-q)^2$ has curvature 2 below $q=1$ and 0 above.
+- **VICReg covariance** pushes covariances $C_{jk}$ between features toward zero:
+
+$$
+\frac1d\sum_{j\ne k}C_{jk}^2=\frac1d\sum_{j\ne k}\big[R(C_{jk})^2+R(-C_{jk})^2\big].
+$$
+
+### Softplus
+
+Softplus $S(z)=\log(1+e^z)$ rounds the ReLU's corner and lies at most ${\log2\approx0.69}$ above $R(z)$, or $\log2/\beta$ for the sharper $S_\beta(z)=S(\beta z)/\beta$. Its curvature is a bell of area 1, so softplus averages shifted ReLUs:
+
+$$
+S(z)=\int_{-\infty}^\infty R(z-t)\,\sigma(t)\,\sigma(-t)\,dt,\qquad\text{sigmoid }\sigma(t)=\frac1{1+e^{-t}}.
+$$
+
+- **Binary cross-entropy** is $-\log p$, where $p=\sigma(q)$ is the model's probability for the observed label.
+- **Focal loss** [multiplies it](https://arxiv.org/abs/1708.02002) by $(1-p)^\gamma$ (a new $\gamma$) to play down easy examples.
+- **InfoNCE** wants a match's score $s_+$ to beat the non-match scores $s_j$. [VL-JEPA](https://arxiv.org/abs/2512.10942) matches predictions to targets this way.
+
+$$
+\begin{aligned}
+\text{Cross-entropy:}\quad&-\log p=S(-y\hat y)\\
+\text{Focal:}\quad&-(1-p)^\gamma\log p=\sigma(-y\hat y)^\gamma\,S(-y\hat y)\\
+\text{InfoNCE:}\quad&-\log\frac{e^{s_+}}{e^{s_+}+\sum_je^{s_j}}=S(A-s_+),\qquad A=\log\sum_je^{s_j}
+\end{aligned}
+$$
+
+So InfoNCE is binary cross-entropy with margin $s_+-A$, where $A$ is a smooth maximum of the $s_j$.
+
+### Distribution matching
+
+[SIGReg](https://arxiv.org/abs/2511.08544) and the [kernel Stein discrepancy](../kernel-stein-discrepancy-as-a-regulariser/index.qmd) ([KSD](https://proceedings.mlr.press/v48/liub16.html)) measure how far a batch of features $z_1,\dots,z_n$ is from a standard normal. SIGReg averages $E_u$ over random directions $u$, where $E_u$ compares characteristic functions: averages of $e^{\mathrm i\omega x}$ at every frequency $\omega$ (17 in practice). KSD averages a kernel $\kappa_0$ over all pairs. Both contain the Gaussian [radial basis function](../rbf-kernels/index.qmd) (RBF) kernel $\kappa$ of width $\ell$.
+
+$$
+\begin{aligned}
+E_u&=n\int_{-\infty}^\infty\bigg|\frac1n\sum_je^{\mathrm i\omega u^\top z_j}-e^{-\omega^2/2}\bigg|^2e^{-\omega^2/2}\,d\omega\\
+&=\frac{\sqrt{2\pi}}n\sum_{i,j}\kappa(u^\top z_i,u^\top z_j)-2\sqrt\pi\sum_je^{-(u^\top z_j)^2/4}\;+\;\text{constant}\qquad(\ell=1)\\
+\mathrm{KSD}^2&=\frac1{n^2}\sum_{i,j}\kappa_0(z_i,z_j)\\
+\kappa_0(x,z)&=\kappa(x,z)\Big[x^\top z+\frac d{\ell^2}-\Big(\frac1{\ell^2}+\frac1{\ell^4}\Big)\lVert x-z\rVert^2\Big]\\
+\kappa(x,z)&=e^{-\lVert x-z\rVert^2/(2\ell^2)}
+\end{aligned}
+$$
+
+Finitely many ReLUs fail twice:
+
+- **As a formula.** In one dimension, put the whole batch at $c$. Then $\mathrm{KSD}^2$ is the parabola $c^2+1/\ell^2$, and SIGReg a constant minus the bell $2\sqrt\pi\,n\,e^{-c^2/4}$. Both curve.
+- **As a test.** $M$ fixed ReLUs check $M$ averages, and infinitely many non-normal distributions pass.
+
+## Numerical check
+
+On $|r|\le2$, a midpoint Riemann sum approximates $r^2$ with $M=2N$ ReLUs:
+
+$$
+Q_N(r)=2h\sum_{j=1}^N\big[R(r-t_j)+R(-r-t_j)\big],\qquad t_j=\big(j-\tfrac12\big)h,\quad h=\tfrac2N.
+$$
+
+Each piece touches the parabola once and falls at most $(h/2)^2=4/M^2$ below it: 0.25 for 4 ReLUs.
+
+```{python}
+#| label: fig-loss-curves
+#| column: page
+#| fig-cap: "Losses (solid) and approximations (dashed). Softplus $S_4$ rounds corners."
+#| fig-alt: "Six panels. The first is drawn against the margin q, the label times the score; the next four against the residual r, the truth minus the prediction. The SVM hinge has one corner and takes one ReLU. Absolute error and pinball have one corner and take two ReLUs. SVR has two corners and takes two ReLUs. A dashed softplus version lies slightly above each corner. Cross-entropy is a dotted smooth curve in the hinge panel. Four shifted ReLUs add up to a polygon that touches the parabola at five points. On logarithmic axes the largest gap falls along a straight line, from 0.25 with 4 ReLUs to 0.001 with 64."
+#| code-summary: "Plot the losses and add shifted ReLUs into a parabola"
+import matplotlib.pyplot as plt
+import numpy as np
+
+
+def relu(z):
+    return np.maximum(0, z)
+
+
+def softplus(z, beta=1):
+    return np.logaddexp(0, beta * z) / beta
+
+
+def shifted_relus(r, n):
+    """The 2n weighted ReLUs whose sum is the midpoint rule for r**2 on [-2, 2]."""
+    h = 2 / n
+    t = h * (np.arange(n) + 0.5)
+    return 2 * h * np.hstack([relu(r[:, None] - t), relu(-r[:, None] - t)])
+
+
+x = np.linspace(-2, 2, 1025)
+eps, tau = 0.5, 0.8
+
+# Each loss twice: its textbook formula, then the same loss built from an activation f.
+losses = {
+    "SVM hinge: 1 corner, 1 ReLU": (np.maximum(0, 1 - x), lambda f: f(1 - x)),
+    "Absolute error: 1 corner, 2 ReLUs": (np.abs(x), lambda f: f(x) + f(-x)),
+    "SVR: 2 corners, 2 ReLUs": (
+        np.maximum(0, np.abs(x) - eps),
+        lambda f: f(x - eps) + f(-x - eps),
+    ),
+    "Pinball: 1 corner, 2 ReLUs": (
+        np.maximum(tau * x, (tau - 1) * x),
+        lambda f: tau * f(x) + (1 - tau) * f(-x),
+    ),
+}
+
+# How far the Riemann sum falls below r**2, for 4 to 64 ReLUs.
+counts = np.array([4, 8, 16, 32, 64])
+gaps = [np.max(x**2 - shifted_relus(x, m // 2).sum(axis=1)) for m in counts]
+np.testing.assert_allclose(gaps, 4 / counts**2)
+
+margin, residual = "Margin q = label × score", "Residual r = truth − prediction"
+ink, orange, violet, grey = "#193451", "#bd4719", "#704ba0", "#8b97a5"
+plt.rcParams.update(
+    {
+        "figure.dpi": 200,
+        "font.size": 11.5,
+        "axes.titlesize": 12.5,
+        "axes.titleweight": "bold",
+        "axes.titlelocation": "left",
+        "axes.titlecolor": ink,
+        "axes.titlepad": 10,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "axes.axisbelow": True,
+        "legend.frameon": False,
+    }
+)
+fig, axes = plt.subplots(2, 3, figsize=(12, 7.2), layout="constrained")
+fig.get_layout_engine().set(hspace=0.08, wspace=0.05)
+
+for ax, (title, (formula, build)) in zip(axes.flat, losses.items()):
+    np.testing.assert_allclose(build(relu), formula, atol=1e-12)
+    smooth = build(lambda z: softplus(z, beta=4))
+    ax.plot(x, formula, color=ink, lw=3, label="Loss, exact with ReLU")
+    ax.plot(x, smooth, "--", color=orange, lw=2.2, label="Softplus instead")
+    ax.set(title=title, xlabel=residual, ylabel="Loss")
+
+hinge, svr, pinball = axes[0, 0], axes[0, 2], axes[1, 0]
+square, gap = axes[1, 1:]
+hinge.plot(x, softplus(-x), ":", color=violet, lw=2.5, label="Cross-entropy, S(−q)")
+hinge.set_xlabel(margin)
+hinge.legend()
+svr.set_xlabel(f"{residual} (ε = {eps})")
+pinball.set_xlabel(f"{residual} (τ = {tau})")
+
+pieces = shifted_relus(x, 2)
+square.plot(x, pieces, color=grey, lw=1.4, label=["The 4 ReLUs"] + [None] * 3)
+square.plot(x, x**2, color=ink, lw=3, label="Squared error")
+square.plot(x, pieces.sum(axis=1), "--", color=orange, lw=2.2, label="Their sum")
+square.set(title="Squared error ≈ 4 ReLUs", xlabel=residual, ylabel="Loss")
+square.legend(loc="upper center")
+
+gap.loglog(counts, gaps, "o--", color=orange, lw=2.2, ms=8)
+for m, g in zip(counts[::2], gaps[::2]):
+    gap.annotate(f"{g:.2g}", (m, g), xytext=(9, 4), textcoords="offset points")
+gap.set(title="Double the ReLUs, quarter the gap", xlabel="Number of ReLUs")
+gap.set(ylabel="Largest gap on [−2, 2]", ylim=(5e-4, 0.6), xlim=(3.3, 110))
+gap.set_xticks(counts, counts)
+gap.minorticks_off()
+
+for ax in axes.flat:
+    ax.grid(axis="y", color="#dfe5ec")
+for ax in axes.flat[:-1]:
+    ax.locator_params(axis="y", nbins=5)
+    ax.set_xticks(range(-2, 3))
+plt.show()
+```
+
+```{python}
+#| label: cover
+#| include: false
+# Writes cover.png at 1200 x 630: two ReLUs make |r|, four only approximate r**2.
+polygon = shifted_relus(x, 2).sum(axis=1)
+fig, (left, right) = plt.subplots(1, 2, figsize=(10, 5.25))
+fig.subplots_adjust(left=0.06, right=0.98, bottom=0.13, top=0.87, wspace=0.16)
+for side, color, name in [(x <= 0, violet, "R(−r)"), (x >= 0, orange, "R(r)")]:
+    left.plot(x[side], np.abs(x[side]), color=color, lw=4, label=name)
+right.fill_between(x, polygon, x**2, color="#fce3c8")
+right.plot(x, x**2, color=ink, lw=3.5, label="r²")
+right.plot(x, polygon, "--", color=orange, lw=3, label="4 ReLUs")
+left.set_title("Absolute error = 2 ReLUs", fontsize=18, pad=14)
+right.set_title("Squared error ≈ 4 ReLUs", fontsize=18, pad=14)
+left.set_yticks([0, 0.5, 1, 1.5, 2])
+right.set_yticks(range(5))
+for ax in (left, right):
+    ax.set_xticks(range(-2, 3))
+    ax.set_xlabel(residual, fontsize=13)
+    ax.tick_params(labelsize=12)
+    ax.grid(axis="y", color="#dfe5ec")
+    ax.legend(loc="upper center", fontsize=14)
+fig.savefig("cover.png", dpi=120, facecolor="white")
+plt.close(fig)
+```
+
+## Loss comparison
+
+The last column says where the RBF kernel $\kappa$ enters:
+
+- **Prediction.** A kernel machine predicts $\hat y=\alpha_0+\sum_i\alpha_i\,\kappa(x,x_i)$ from training inputs $x_i$ and learned weights $\alpha_i$.
+- **Distance.** $\lVert x-z\rVert^2=-2\ell^2\log\kappa(x,z)$.
+- **Loss.** KSD and SIGReg contain $\kappa$. So does InfoNCE when unit vectors score $x^\top z/\ell^2$ (temperature $\ell^2$): $e^{x^\top z/\ell^2}=e^{1/\ell^2}\kappa(x,z)$.
+
+Here $r=y-\hat y$ is the residual, $q=y\hat y$ the margin and $p=\sigma(q)$.
+
+::: {.column-page}
+| Loss | Standard formula | With ReLU $R$ or softplus $S$ | RBF kernel connection |
+|:-----|:--------|:---------|:-------|
+| SVM hinge | $\max(0,1-q)$ | $R(1-q)$ | Prediction: kernel SVM |
+| SVR | $\max(0,\lvert r\rvert-\epsilon)$ | $R(r-\epsilon)+R(-r-\epsilon)$ | Prediction: kernel SVR |
+| $L_1$ / V-JEPA | $\lvert r\rvert$ | $R(r)+R(-r)$ | Distance, per feature: $\sqrt{-2\ell^2\log\kappa(y,\hat y)}$ |
+| Pinball (quantile) | $\max(\tau r,(\tau-1)r)$ | $\tau R(r)+(1-\tau)R(-r)$ | Prediction: kernel quantile regression |
+| VICReg variance | $\frac1d\sum_k\max(0,\gamma-\sigma_k)$ | $\frac1d\sum_kR(\gamma-\sigma_k)$ | Distance: $\sigma_k^2$ averages $-\ell^2\log\kappa$ over pairs |
+| Triplet / ranking | $\max(0,m-(d_--d_+))$ | $R(d_+-d_-+m)$ | Squared distance: ${d_\pm=-2\ell^2\log\kappa}$ |
+| Squared error / I-JEPA | $r^2$ | $2\int_0^\infty[R(r-t)+R(-r-t)]\,dt$ | Distance: $-2\ell^2\log\kappa(y,\hat y)$ |
+| Squared hinge | $\max(0,1-q)^2$ | $R(1-q)^2$ | Prediction: kernel SVM |
+| VICReg covariance | $\frac1d\sum_{j\ne k}C_{jk}^2$ | $\frac1d\sum_{j\ne k}[R(C_{jk})^2+R(-C_{jk})^2]$ | None direct |
+| Binary cross-entropy | $-\log p$ | $S(-q)$ | Prediction: kernel logistic regression |
+| Focal | $-(1-p)^\gamma\log p$ | $\sigma(-q)^\gamma S(-q)$ | Prediction, as above |
+| InfoNCE / VL-JEPA | $-\log\frac{e^{s_+}}{e^{s_+}+\sum_je^{s_j}}$ | $S(A-s_+)$ | Loss: softmax over $\kappa$ |
+| SIGReg | Mean of $E_u$ | No finite sum | Loss: $\kappa$ between projections |
+| $\mathrm{KSD}^2$ | $\frac1{n^2}\sum_{i,j}\kappa_0(z_i,z_j)$ | No finite sum | Loss: $\kappa$ and its derivatives |
+:::
+
+## Takeaway
+
+Integrating a spike twice gives a ReLU, so a loss is a straight line plus ReLUs weighted by its second derivative. Hinge, triplet, absolute, SVR and pinball losses take one or two. Squared error, cross-entropy and InfoNCE bend everywhere and need an integral, a square or softplus. The count holds in the loss's own input (a residual or margin), not in the network's weights.
+
+Few. Corners. Few. ReLUs. Curves. Need. Infinitely. Many.
+
+## References
+
+- Assran et al. (2023). [Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture](https://arxiv.org/abs/2301.08243) (I-JEPA).
+- Balestriero and LeCun (2025). [LeJEPA: Provable and Scalable Self-Supervised Learning Without the Heuristics](https://arxiv.org/abs/2511.08544) (SIGReg, Algorithm 1).
+- Bardes, Ponce and LeCun (2022). [VICReg: Variance-Invariance-Covariance Regularization for Self-Supervised Learning](https://arxiv.org/abs/2105.04906) (equations 1–4 and Algorithm 1).
+- Bardes et al. (2024). [Revisiting Feature Prediction for Learning Visual Representations from Video](https://arxiv.org/abs/2404.08471) (V-JEPA, equation 1).
+- Chen et al. (2025). [VL-JEPA: Joint Embedding Predictive Architecture for Vision-language](https://arxiv.org/abs/2512.10942).
+- Kalia (2026). [Why ReLU Works](../why-relu/index.qmd), [Maximum-Margin Classification from First Principles](../svm-max-margin-convex-optimization/index.qmd), [Kernel Stein Discrepancy as a Regulariser](../kernel-stein-discrepancy-as-a-regulariser/index.qmd) and [Radial Basis Functions as Positive-Definite Kernels](../rbf-kernels/index.qmd).
+- Lin et al. (2017). [Focal Loss for Dense Object Detection](https://arxiv.org/abs/1708.02002).
+- Liu, Lee and Jordan (2016). [A Kernelized Stein Discrepancy for Goodness-of-fit Tests](https://proceedings.mlr.press/v48/liub16.html).
+- Schroff, Kalenichenko and Philbin (2015). [FaceNet: A Unified Embedding for Face Recognition and Clustering](https://arxiv.org/abs/1503.03832) (triplet loss).
