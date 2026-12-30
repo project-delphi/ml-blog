@@ -315,3 +315,75 @@ def test_a_squared_correlation_can_look_good_for_a_useless_forecast():
         assert mean.loc[family, 800]["squared"] - mean.loc[family, 800]["r2"] < 0.005
         r2 = by_seed("housing", "r2", family=family, **keep)
         assert (r2.loc[800] > r2.loc[20]).all(), family
+
+
+# ---- 05, playbook -----------------------------------------------------------------------------
+
+SETS = ["synth-logit", "synth-linear", "adult", "housing"]
+FAMILIES = ["mle", "ridge", "bayes", "forest", "boost", "mlp"]
+
+
+@pytest.fixture(scope="module")
+def bills():
+    """The choices that the price list averages."""
+    full(*SETS)
+    return selection.bills(SETS, FAMILIES)
+
+
+def test_one_fit_per_size_can_be_enough(bills):
+    cost = selection.price_list(bills)
+    folds = cost.loc["5-fold log loss"]
+    assert cost.loc["AICc", "ridge"] <= folds["ridge"]
+    assert cost.loc["PSIS-LOO", "bayes"] <= folds["bayes"]
+    assert cost.loc["Out-of-bag log loss", "forest"] <= folds["forest"]
+    # The rules that the page recommends are cheap for every model.
+    assert folds.drop("mlp").max() < 10
+
+
+def test_aic_breaks_down_when_every_row_can_be_fitted(bills):
+    keep = {"family": "mle", "path": "noise", "kind": "gaussian", "labels": "real"}
+    loss = {
+        split: means("adult", "log_loss", split=split, **keep)
+        for split in ("train", "test")
+    }
+    aic = means("adult", "aic", "fits", **keep)
+    assert loss["train"][300] < 0.005
+    assert (aic[300], aic[20]) == pytest.approx((0.30, 0.35), abs=0.005)
+    assert (loss["test"][300], loss["test"][20]) == pytest.approx(
+        (7.15, 0.34), abs=0.005
+    )
+    cost = selection.price_list(bills)
+    assert cost.loc["AIC", "mle"] > 500
+
+
+def test_bic_keeps_useless_and_weak_columns_out(bills):
+    assert np.log(1000) / 2 == pytest.approx(3.5, abs=0.05)
+    bic = bills[bills["rule"] == "BIC"]
+    assert (bic[bic["path"] == "noise"]["noise"] == 0).all()
+    house = bic[(bic["dataset"] == "housing") & (bic["path"] == "signal")]
+    ridge = house[house["family"] == "ridge"]
+    assert (ridge["p"].median(), ridge["best_p"].median()) == (50, 400)
+
+
+def test_the_network_needs_a_score_that_sees_boldness(bills):
+    cost = selection.price_list(bills)
+    for rule in ("5-fold AUC", "5-fold accuracy"):
+        assert (
+            cost.loc[rule, "mlp"] > 10 * cost.loc[rule, ["mle", "ridge", "bayes"]].max()
+        )
+
+
+def test_rounding_down_keeps_fewer_features_at_the_same_price(bills):
+    pair = ["5-fold log loss", "5-fold log loss, rounded down"]
+    means = bills[bills["rule"].isin(pair)].groupby("rule")[["p", "regret"]].mean()
+    best, down = means.loc[pair[0]], means.loc[pair[1]]
+    assert 1 - down["p"] / best["p"] == pytest.approx(0.29, abs=0.005)
+    assert abs(down["regret"] - best["regret"]) < 0.001
+
+
+def test_leave_one_out_follows_the_folds():
+    full("adult")
+    keep = {"family": "bayes", "path": "interleaved", "labels": "real"}
+    loo = means("adult", "loo", "fits", **keep)
+    folds = means("adult", "log_loss", split="cv5", **keep)
+    assert (loo - folds).abs().max() < 0.01

@@ -25,7 +25,10 @@ MONTHLY = {
 
 # The smoke run fits small machines, at the sizes that the pages quote.
 SMALL = models.Size(trees=20, rounds=20, epochs=10, hidden=16, draws=300)
-QUOTED = (2, 4, 6, 10, 20, 30, 50, 100, 200, 300, 500, 784, 1000, 1300, 2000, 4000)
+QUOTED = (
+    *(2, 4, 6, 10, 20, 30, 50, 100, 200, 300),
+    *(500, 784, 800, 1000, 1300, 2000, 4000),
+)
 PICTURE_FAMILIES = ("mle", "ridge", "forest", "boost", "mlp")
 WALKS = ("expanding", "rolling", "purged", "shuffled")
 
