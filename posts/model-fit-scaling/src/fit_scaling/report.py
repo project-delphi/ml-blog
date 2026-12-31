@@ -54,6 +54,22 @@ def over_seeds(frame: pd.DataFrame, value: str, by: str = "p") -> pd.DataFrame:
     return frame.groupby(by)[value].agg(["mean", "median", "min", "max"])
 
 
+def sure_and_right(
+    dataset: str, family: str, path: str = "signal"
+) -> dict[int, tuple[float, float]]:
+    """How sure a model is of its favourite class, and how often that class is right.
+
+    By number of columns, for test pictures: averages of the bins of the reliability curve.
+    """
+    keep = {"order": "variance", "labels": "real", "split": "test", "kind": "gaussian"}
+    curves = artifacts.load(dataset, "curves", family=family, path=path, **keep)
+    out = {}
+    for curve in curves.itertuples():
+        share = curve.count / curve.count.sum()
+        out[curve.p] = (float(share @ curve.forecast), float(share @ curve.outcome))
+    return out
+
+
 def line(
     ax: Axes,
     frame: pd.DataFrame,

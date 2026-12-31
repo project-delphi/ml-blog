@@ -54,16 +54,6 @@ def bands(ax: Axes, x: float, y: float, end: str = " ", **style: object) -> None
     )
 
 
-def stated_and_right(dataset: str, family: str) -> dict[int, tuple[float, float]]:
-    """By number of pixels: the average top probability, and the share of it that came true."""
-    keep = {"path": "signal", "order": "variance", "labels": "real", "split": "test"}
-    out = {}
-    for curve in load(dataset, "curves", family=family, **keep).itertuples():
-        share = curve.count / curve.count.sum()
-        out[curve.p] = (float(share @ curve.forecast), float(share @ curve.outcome))
-    return out
-
-
 def cover_00() -> Figure:
     """Training rows and held-out rows part company as noise columns join."""
     fig, (ax,) = canvas()
@@ -124,7 +114,7 @@ def cover_02() -> Figure:
     for row, (dataset, number) in zip(axes, pictures.items(), strict=True):
         order = _pixel_order(dataset)
         picture = table(dataset)["x_test"][number].astype(float)
-        shares = stated_and_right(dataset, "forest")
+        shares = report.sure_and_right(dataset, "forest")
         for ax, p in zip(row, sizes, strict=True):
             seen = np.full(784, np.nan)
             seen[order[:p]] = picture[order[:p]]
@@ -169,6 +159,7 @@ def cover_02() -> Figure:
         fontsize=15,
         color=report.MUTED,
     )
+    fig.text(0.035, 0.03, "blue: still covered", fontsize=15, color=report.MUTED)
     return fig
 
 

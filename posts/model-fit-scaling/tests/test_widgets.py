@@ -30,10 +30,14 @@ def test_lab_noise_preset_is_what_theory_gives():
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
-def test_lab_arithmetic():
+def test_lab_arithmetic(tmp_path):
     """The lab's integrals match quadrature for the optimal and a spoiled forecast."""
+    # Older versions of Node.js need to be told that these files are modules.
+    (tmp_path / "package.json").write_text('{"type": "module"}')
+    for source in LAB.parent.glob("*.js"):
+        shutil.copy(source, tmp_path)
     script = f"""
-    import {{measure, PRESETS}} from {json.dumps(LAB.as_uri())};
+    import {{measure, PRESETS}} from {json.dumps((tmp_path / LAB.name).as_uri())};
     console.log(JSON.stringify({{optimal: measure(PRESETS.optimal), noisy: measure(PRESETS.noisy)}}));
     """
     done = subprocess.run(

@@ -13,11 +13,11 @@ import pytest
 from fit_scaling import (
     artifacts,
     comparison,
-    covers,
     draws,
     glm,
     metrics,
     models,
+    report,
     selection,
 )
 from fit_scaling.artifacts import load
@@ -245,34 +245,110 @@ def per_family(dataset, value, p, families=READERS, **keep):
     return frame.pivot(index="seed", columns="family", values=value)[families]
 
 
-def test_accuracy_settles_by_three_hundred_pixels():
+def test_four_models_end_almost_equally_accurate():
     full("mnist", "fashion")
     for dataset, low, high in (("mnist", -0.01, 0.01), ("fashion", 0.015, 0.035)):
         few, every = (per_family(dataset, "accuracy", p).mean() for p in (300, 784))
         assert (every - few).between(low, high).all(), dataset
         assert every.max() - every.min() < 0.03, dataset
+    ridge, *others = (
+        means("mnist", "accuracy", family=family, **PIXELS) for family in READERS
+    )
+    short = pd.concat(others, axis=1).max(axis=1) - ridge
+    assert short.max() == pytest.approx(0.07, abs=0.005)
 
 
 def test_a_forest_is_timid_and_two_models_are_bold():
     full("mnist", "fashion")
     for dataset in ("mnist", "fashion"):
-        for p in (300, 784):
-            slope = per_family(dataset, "beta", p)
-            assert (slope["forest"] > 1).all(), (dataset, p)
-            assert (slope[["boost", "mlp"]] < 1).all(axis=None), (dataset, p)
-            assert np.log(slope.mean()).abs().idxmin() == "ridge", (dataset, p)
-    said = covers.stated_and_right("mnist", "forest")
-    assert said[10] == pytest.approx((0.53, 0.54), abs=0.005)
+        slopes = {
+            family: by_seed(dataset, "beta", family=family, **PIXELS)
+            for family in READERS
+        }
+        assert (slopes["forest"].loc[1] < 1).all(), dataset
+        assert (slopes["forest"].loc[50:] > 1).all(axis=None), dataset
+        assert (slopes["boost"] < 1).all(axis=None), dataset
+        assert slopes["mlp"].loc[1].mean() == pytest.approx(1, abs=0.05), dataset
+        assert (slopes["mlp"].loc[20:] < 1).all(axis=None), dataset
+        gap = {
+            family: abs(np.subtract(*report.sure_and_right(dataset, family)[784]))
+            for family in ALL_READERS
+        }
+        assert min(gap, key=gap.get) == "ridge", dataset
+        last = pd.Series({family: s.loc[784].mean() for family, s in slopes.items()})
+        assert np.log(last).abs().idxmin() == "ridge", dataset
+        assert last["ridge"] > 1, dataset
+    said = report.sure_and_right("mnist", "forest")
+    assert said[1] == pytest.approx((0.35, 0.21), abs=0.005)
     assert said[784] == pytest.approx((0.58, 0.90), abs=0.005)
-    said = covers.stated_and_right("fashion", "mlp")
+    said = report.sure_and_right("fashion", "mlp")
     assert said[784] == pytest.approx((0.93, 0.80), abs=0.005)
 
 
-def test_late_pixels_cost_the_network_a_third_in_log_loss():
+def test_four_votes_in_ten_go_elsewhere(downloaded):
+    """One tree is right on 57% of the digits. The winner holds 61% of the votes."""
+    full("mnist")
+    downloaded("mnist")
+    single, winner = [], []
+    for seed in range(5):
+        draw = draws.make_draw(Piece("mnist", seed, (784,), order="variance"))
+        (x, x_test), (y, y_test) = draw.real, draw.y
+        forest = models._forest("classes", seed, models.Size()).fit(x, y)
+        votes = np.stack([tree.predict(x_test) for tree in forest.estimators_])
+        single.append((votes == y_test).mean())
+        count = np.stack([(votes == k).sum(axis=0) for k in range(10)])
+        good = count.argmax(axis=0) == y_test
+        winner.append(count.max(axis=0)[good].mean() / len(votes))
+    assert np.mean(single) == pytest.approx(0.57, abs=0.005)
+    assert np.mean(winner) == pytest.approx(0.61, abs=0.01)
+
+
+def test_long_training_buys_confidence_more_than_accuracy(downloaded):
+    """From the pass at which every training picture is named correctly to the last pass."""
+    downloaded("mnist")
+    draw = draws.make_draw(Piece("mnist", 0, (784,), order="variance"))
+    (x, x_test), (y, y_test) = draw.real, draw.y
+    ready = Prepare().fit(x)
+    x, x_test = ready.transform(x), ready.transform(x_test)
+
+    def boosted(rounds):
+        return models._booster("classes", 0, models.Size(rounds=rounds))
+
+    def network(passes):
+        return MLPClassifier(
+            (64,), alpha=1e-3, batch_size=32, max_iter=passes, random_state=0
+        )
+
+    for make, early in ((boosted, 40), (network, 20)):
+        few, many = (make(length).fit(x, y) for length in (early, 100))
+        assert few.score(x, y) == 1, make
+        right = [model.score(x_test, y_test) for model in (few, many)]
+        sure = [model.predict_proba(x_test).max(axis=1).mean() for model in (few, many)]
+        assert np.diff(sure)[0] > 0.015, make
+        assert np.diff(sure)[0] > 2 * np.diff(right)[0], make
+
+
+def test_late_pixels_cost_the_network_a_third_in_log_loss(downloaded):
+    """Because each is divided by its own spread. With one spread for all, they cost nothing."""
     full("mnist")
     few, every = (per_family("mnist", "log_loss", p)["mlp"] for p in (300, 784))
     assert (every > few).all()
     assert every.mean() / few.mean() == pytest.approx(4 / 3, abs=0.03)
+
+    downloaded("mnist")
+    losses = {300: [], 784: []}
+    for seed in range(5):
+        draw = draws.make_draw(Piece("mnist", seed, (784,), order="variance"))
+        (x, x_test), (y, y_test) = draw.real, draw.y
+        for p, found in losses.items():
+            mean = x[:, :p].mean(axis=0)
+            spread = np.sqrt(((x[:, :p] - mean) ** 2).mean())
+            network = models.fit(
+                "mlp", "classes", (x[:, :p] - mean) / spread, y, seed, classes=10
+            )
+            chances = network.predict((x_test[:, :p] - mean) / spread)
+            found.append(metrics.log_loss(chances, y_test))
+    assert np.mean(losses[784]) < np.mean(losses[300]) + 0.01
 
 
 def test_the_repair_lifts_the_forest_to_the_top():
@@ -367,6 +443,28 @@ def test_random_numbers_cost_every_model_accuracy():
         assert (loss.idxmax(axis=1) == "mlp").all(), dataset
         kinds = accuracy["uniform", 2000].mean() - accuracy["gaussian", 2000].mean()
         assert kinds.abs().max() < 0.01, dataset
+        slope = {
+            p: per_family(dataset, "beta", p, path="noise")["forest"]
+            for p in (100, 2000)
+        }
+        assert (slope[2000] > slope[100]).all(), dataset
+    said = report.sure_and_right("mnist", "forest", path="noise")
+    assert said[2000] == pytest.approx((0.33, 0.76), abs=0.005)
+
+
+def test_random_numbers_win_the_small_groups(downloaded):
+    """Offer a tree every column at every split: 100 pixels and 1,900 random numbers."""
+    for name in ("mnist", "fashion"):
+        downloaded(name)
+        draw = draws.make_draw(Piece(name, 0, (100, 2000), "noise", order="variance"))
+        x = np.hstack([draw.real[0][:, :100], draw.noise[0][:, :1900]])
+        forest = RandomForestClassifier(10, max_features=None, random_state=0)
+        trees = [tree.tree_ for tree in forest.fit(x, draw.y[0]).estimators_]
+        column = np.concatenate([tree.feature for tree in trees])
+        pictures = np.concatenate([tree.n_node_samples for tree in trees])
+        useless = column >= 100
+        assert useless[(column >= 0) & (pictures < 20)].mean() > 0.9, name
+        assert useless[(column >= 0) & (pictures >= 100)].mean() < 0.15, name
 
 
 def test_no_model_beats_guessing_on_shuffled_labels():
@@ -400,49 +498,6 @@ def test_late_pixels_are_blank_and_neighbours_alike(downloaded):
             assert (lit < 0.05).mean() > 0.75
             middle = np.abs(np.column_stack(np.divmod(order, 28)) - 13.5).max(axis=1)
             assert middle[:100].mean() < middle[300:].mean() / 1.5
-
-
-def test_late_pixels_of_other_pictures(downloaded):
-    """They are as blank as the real ones, but useless. Random numbers are only useless."""
-    full("mnist")
-    downloaded("mnist")
-    alone = per_family("mnist", "accuracy", 300)
-    rows = []
-    for seed in range(5):
-        draw = draws.make_draw(Piece("mnist", seed, (784,), order="variance"))
-        (y, y_test), rng = draw.y, np.random.default_rng(seed)
-        useless = {
-            "swapped": [real[rng.permutation(len(real)), 300:] for real in draw.real],
-            "noise": [rng.normal(size=(len(real), 484)) for real in draw.real],
-        }
-        for name, late in useless.items():
-            x, x_test = (
-                np.hstack([real[:, :300], more])
-                for real, more in zip(draw.real, late, strict=True)
-            )
-            ready = Prepare().fit(x)
-            x, x_test = ready.transform(x), ready.transform(x_test)
-            forest = models._forest("classes", seed, models.Size()).fit(x, y)
-            network = models.fit("mlp", "classes", x, y, seed, classes=10)
-            split = np.concatenate([tree.tree_.feature for tree in forest.estimators_])
-            right = {
-                "forest": (forest.predict(x_test) == y_test).mean(),
-                "mlp": (network.predict(x_test).argmax(axis=1) == y_test).mean(),
-            }
-            rows.append(
-                {
-                    "columns": name,
-                    "splits": (split >= 300).sum() / (split >= 0).sum(),
-                    **{f: share - alone.loc[seed, f] for f, share in right.items()},
-                }
-            )
-    mean = pd.DataFrame(rows).groupby("columns").mean()
-    assert mean.loc["swapped", "forest"] == pytest.approx(0, abs=0.005)
-    assert mean.loc["noise", "forest"] < -0.01
-    assert mean.loc["swapped", "mlp"] == pytest.approx(-0.045, abs=0.005)
-    assert mean.loc["noise", "mlp"] == pytest.approx(-0.07, abs=0.005)
-    assert mean.loc["swapped", "splits"] == pytest.approx(0.08, abs=0.005)
-    assert mean.loc["noise", "splits"] == pytest.approx(0.54, abs=0.01)
 
 
 # ---- 03, returns ------------------------------------------------------------------------------
