@@ -1,7 +1,7 @@
 # The whole series, from an empty environment to the rendered pages:
 #
 #   make setup data smoke test render check-links   # a few minutes, at toy size
-#   make sweeps covers test render check-links      # the real numbers, HOURS
+#   make sweeps covers test render check-links      # the real numbers, about five hours on eight cores
 #
 # These targets build a stand-alone copy in _site/. The pages of the published blog come from
 # `make render` two folders up.

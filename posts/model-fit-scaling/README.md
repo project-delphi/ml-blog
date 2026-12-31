@@ -25,7 +25,7 @@ From this folder:
 ```bash
 make setup         # Python 3.12, the pinned packages and the pages' Jupyter kernel
 make data          # download the data and compare them with the manifest (42 MB)
-make smoke         # every sweep at toy size, about three minutes
+make smoke         # every sweep at toy size, about five minutes
 make test render check-links
 ```
 

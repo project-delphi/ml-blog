@@ -54,6 +54,16 @@ def bands(ax: Axes, x: float, y: float, end: str = " ", **style: object) -> None
     )
 
 
+def stated_and_right(dataset: str, family: str) -> dict[int, tuple[float, float]]:
+    """By number of pixels: the average top probability, and the share of it that came true."""
+    keep = {"path": "signal", "order": "variance", "labels": "real", "split": "test"}
+    out = {}
+    for curve in load(dataset, "curves", family=family, **keep).itertuples():
+        share = curve.count / curve.count.sum()
+        out[curve.p] = (float(share @ curve.forecast), float(share @ curve.outcome))
+    return out
+
+
 def cover_00() -> Figure:
     """Training rows and held-out rows part company as noise columns join."""
     fig, (ax,) = canvas()
@@ -102,26 +112,19 @@ def cover_01() -> Figure:
 
 
 def cover_02() -> Figure:
-    """What a model sees of two test pictures, and how often it names the right class."""
+    """Two test pictures by their first pixels; how sure a forest is, and how often right."""
     from .data import table
     from .draws import _pixel_order
 
     sizes, pictures = (10, 50, 100, 300, 784), {"mnist": 30, "fashion": 28}
     fig, axes = plt.subplots(2, len(sizes), figsize=(12, 6.3))
-    fig.subplots_adjust(0.02, 0.09, 0.98, 0.9, wspace=0.06, hspace=0.3)
+    fig.subplots_adjust(0.09, 0.2, 0.99, 0.91, wspace=0.02, hspace=0.5)
     ink = plt.get_cmap("gray_r").copy()
     ink.set_bad("#DCE3EC")
     for row, (dataset, number) in zip(axes, pictures.items(), strict=True):
         order = _pixel_order(dataset)
         picture = table(dataset)["x_test"][number].astype(float)
-        accuracy = load(
-            dataset,
-            family="forest",
-            split="test",
-            path="signal",
-            order="variance",
-            labels="real",
-        ).groupby("p")["accuracy"]
+        shares = stated_and_right(dataset, "forest")
         for ax, p in zip(row, sizes, strict=True):
             seen = np.full(784, np.nan)
             seen[order[:p]] = picture[order[:p]]
@@ -129,9 +132,43 @@ def cover_02() -> Figure:
             ax.set(xticks=[], yticks=[])
             ax.grid(visible=False)
             ax.spines[:].set_visible(False)
-            ax.set_xlabel(f"{100 * accuracy.mean()[p]:.0f}% right", color=report.INK)
+            for lower, share, color in zip(
+                (0.05, 0.24), shares[p], (report.NOISE, report.INK), strict=True
+            ):
+                place = {"xy": (0.5, -lower), "xycoords": "axes fraction"}
+                ax.annotate(
+                    f"{100 * share:.0f}%",
+                    **place,
+                    ha="center",
+                    va="top",
+                    fontsize=21,
+                    fontweight="bold",
+                    color=color,
+                )
             if dataset == "mnist":
                 ax.set_title(f"{p} pixels", loc="center")
+        for lower, word, color in (
+            (0.05, "sure", report.NOISE),
+            (0.24, "right", report.INK),
+        ):
+            row[0].annotate(
+                word,
+                (-0.02, -lower),
+                xycoords="axes fraction",
+                ha="right",
+                va="top",
+                fontsize=21,
+                fontweight="bold",
+                color=color,
+            )
+    fig.text(
+        0.985,
+        0.03,
+        "a random forest: how sure it is of its favourite class, and how often that is right",
+        ha="right",
+        fontsize=15,
+        color=report.MUTED,
+    )
     return fig
 
 
