@@ -7,6 +7,7 @@ the inline one, and a second choice here would blank every figure.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from decimal import ROUND_HALF_UP, Decimal
 
 import numpy as np
 from IPython.display import Markdown
@@ -74,11 +75,20 @@ def notice(*payloads: dict) -> Markdown:
 
 
 def num(value: float | None, digits: int = 2) -> str:
-    """Format a number with a fixed count of decimals and a true minus sign."""
+    """Format a number with a fixed count of decimals and a true minus sign.
+
+    A tie is rounded away from zero, as JavaScript's ``toFixed`` does it: 60.25
+    becomes 60.3 on the page and in a widget alike. Python's own ``round`` would
+    give 60.2.
+    """
     if value is None or not np.isfinite(value):
         return "undefined" if value is None or np.isnan(value) else "∞"
-    value = round(float(value), digits) + 0.0  # turns -0.0 into 0.0
-    return f"{value:,.{digits}f}".replace("-", "−")
+    rounded = Decimal(float(value)).quantize(
+        Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP
+    )
+    if rounded == 0:
+        rounded = abs(rounded)  # no minus sign on a zero
+    return f"{rounded:,.{digits}f}".replace("-", "−")
 
 
 def pct(value: float, digits: int = 0) -> str:

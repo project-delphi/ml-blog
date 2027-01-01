@@ -14,7 +14,7 @@ import time
 
 from .. import artifacts
 
-PARTS = [f"part{i:02d}" for i in range(1, 11)]
+PARTS = [f"part{i:02d}" for i in range(1, 12)]
 
 
 def run(names: list[str] | None = None) -> None:

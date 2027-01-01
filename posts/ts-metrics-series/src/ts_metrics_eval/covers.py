@@ -205,6 +205,113 @@ def part03() -> None:
     _save(fig, "part-03")
 
 
+def part04() -> None:
+    """Two intervals with the same coverage, and one that is far too narrow."""
+    p = artifacts.load("part04")
+    w = artifacts.load("widgets/part04")["series"]["melbourne"]
+    fig, (left, right) = plt.subplots(
+        1, 2, figsize=SIZE, gridspec_kw={"width_ratios": [1.25, 1], "wspace": 0.85}
+    )
+    days, z = 60, p["z"]["0.8"]
+    x = np.arange(days)
+    table = p["table"]["melbourne"]
+    for key, color, alpha in (("climate", MUTED, 0.25), ("ridge", FIRST, 0.45)):
+        mean = np.array(w["by"][key]["tail"]["mean"][-days:])
+        sd = np.array(w["by"][key]["tail"]["sd"][-days:])
+        left.fill_between(
+            x, mean - z * sd, mean + z * sd, color=color, alpha=alpha, lw=0
+        )
+    left.plot(x, w["tail"]["actual"][-days:], "o", ms=2.6, color=INK)
+    left.set_ylim(0, 27)
+    left.set_xticks([0, 29, 59], ["2 Nov", "1 Dec", "31 Dec 1990"])
+    left.set_ylabel("lowest temperature of the day, °C")
+    left.text(
+        1,
+        25.3,
+        f"long-run average: {table['climate']['0.8']['width']:.1f} °C wide",
+        color=MUTED,
+        fontweight="bold",
+        va="center",
+    )
+    left.text(
+        1,
+        23.1,
+        f"ridge: {table['ridge']['0.8']['width']:.1f} °C wide",
+        color=FIRST,
+        fontweight="bold",
+        va="center",
+    )
+    left.set_title("Two 80% intervals that both hold 83% of days")
+
+    births = p["table"]["births"]
+    names = [
+        "Ridge",
+        "Trees, spread\nfrom the fit",
+        "Trees, spread\nfrom past errors",
+        "Long-run\naverage",
+    ]
+    keys = ["ridge", "trees_fit", "trees_past", "climate"]
+    values = [100 * births[key]["0.8"]["coverage"] for key in keys]
+    where = np.arange(len(keys))[::-1]
+    right.barh(where, values, color=[FIRST, SECOND, FIRST, MUTED], height=0.6)
+    right.set_yticks(where, names)
+    right.tick_params(axis="y", length=0, labelcolor=INK)
+    right.grid(axis="y", visible=False)
+    for at, value in zip(where, values):
+        right.text(value + 2, at, f"{value:.1f}%", va="center", color=INK)
+    right.axvline(80, color=INK, lw=1, ls=(0, (4, 3)))
+    right.set_xlim(0, 112)
+    right.set_xticks([0, 40, 80])
+    right.set_xlabel("outcomes inside an 80% interval, %")
+    right.set_title("Births: where the spread comes from", loc="right")
+    fig.subplots_adjust(left=0.075, right=0.985, top=0.91, bottom=0.14)
+    _save(fig, "part-04")
+
+
+def part05() -> None:
+    """One spread for every day: its PIT histogram on all, quiet and loud days."""
+    p = artifacts.load("part05")
+    rows = p["synthetic"]["table"]["one"]
+    fig, axes = plt.subplots(
+        1, 3, figsize=SIZE, sharey=True, gridspec_kw={"wspace": 0.1}
+    )
+    names = {"all": "All days", "quiet": "Quiet days", "loud": "Loud days"}
+    colors = {"all": MUTED, "quiet": FIRST, "loud": SECOND}
+    edges = np.linspace(0, 1, p["bins"] + 1)
+    for ax, (key, name) in zip(axes, names.items()):
+        share = 100 * np.array(rows[key]["pit"])
+        ax.bar(
+            edges[:-1],
+            share,
+            width=0.1,
+            align="edge",
+            color=colors[key],
+            edgecolor="white",
+            linewidth=0.8,
+        )
+        ax.axhline(10, color=INK, lw=1, ls=(0, (4, 3)))
+        inside = report.num(100 * rows[key]["coverage"], 1)
+        ax.set_title(f"{name}: {inside}% inside")
+        ax.set_xticks([0, 0.5, 1], ["0", "0.5", "1"])
+        ax.set_xlim(0, 1)
+        ax.grid(axis="x", visible=False)
+    axes[0].set_ylabel("share of outcomes, %")
+    axes[1].set_xlabel("where the outcome fell in its forecast distribution (PIT)")
+    axes[0].set_yticks([0, 5, 10, 15, 20])
+    axes[2].text(
+        0.52, 11.0, "flat: the forecast is right", color=INK, fontsize=8, ha="center"
+    )
+    fig.suptitle(
+        "One spread for every day, asked for 80%: right on the whole, wrong in each half",
+        x=0.53,
+        y=0.975,
+        fontsize=10,
+        color=INK,
+    )
+    fig.subplots_adjust(left=0.075, right=0.985, top=0.83, bottom=0.14)
+    _save(fig, "part-05")
+
+
 PARTS = {
     name: function
     for name, function in list(globals().items())
