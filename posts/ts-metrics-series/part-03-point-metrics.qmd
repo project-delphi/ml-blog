@@ -1,0 +1,154 @@
+---
+title: "Which Number Should a Forecast State?"
+subtitle: "Part 3 of 10: point errors"
+description: "MAE is lowest at the median, RMSE at the mean, and MAPE at a value that 90% of the lynx counts exceed. The same temperature forecasts score an infinite, a 7.5% or a 0.75% MAPE, depending on the unit."
+date: "2027-01-01"
+order: 3
+categories: [Evaluation, Statistics, Loss Functions]
+tags: [mae, rmse, mape, smape, point-forecast, time-series]
+image: "figs/part-03.png"
+jupyter: ts-metrics-series-blog
+---
+
+![Which Number Should a Forecast State?](figs/part-03.png){fig-alt="Two panels. Left: a histogram of 114 yearly lynx counts, piled up below 1,000 with a long tail to 7,000, and three vertical lines for the single forecast that each metric scores best: 108 for MAPE, 771 (the median) for MAE and 1,538 (the mean) for RMSE. Right: the MAPE of one set of temperature forecasts in three units: infinite in degrees Celsius, 7.5% in Fahrenheit, 0.75% in kelvin."}
+
+{{< meta series-nav >}}
+
+**A forecaster thinks next year's count lies somewhere between 200 and 6,000. Which one number should they write down?**
+
+The metric decides. Each metric is lowest at a different summary of what the forecaster believes, so a forecaster who wants a good score states that summary. Choosing the metric chooses the forecast.
+
+```{python}
+#| label: setup
+import sys
+
+sys.path.insert(0, "src")
+from ts_metrics_eval import report
+from ts_metrics_eval.report import num, pct
+
+p = report.load("part03")
+lynx, melbourne = p["constant"]["lynx"], p["constant"]["melbourne"]
+points, units = p["points"], p["units"]
+report.notice(p)
+```
+
+## Data
+
+- **Lynx.** Lynx trapped per year in the Mackenzie River district of Canada, 1821 to 1934, from the fur records of the Hudson's Bay Company: `{python} p["series"]["lynx"]["n"]` counts. Most years are low and a few are huge: the median is `{python} num(lynx["median"], 0)`, the mean `{python} num(lynx["mean"], 0)`.
+- **Melbourne lows.** The lowest temperature of each day in Melbourne, 1981 to 1990, from the Australian Bureau of Meteorology: `{python} f"{p['series']['melbourne']['n']:,}"` days between 0 and 26.3 °C. Two days read 0.0 °C.
+- **Question.** What does each metric pay a forecaster to say? A skewed series and a series that touches zero are where the answers differ most.
+
+## What each metric rewards
+
+$y_t$ is the outcome, $\hat y_t$ the forecast, and there are $n$ of them.
+
+- **MAE** $=\frac1n\sum|y_t-\hat y_t|$ is lowest at the **median**.
+- **RMSE** $=\sqrt{\frac1n\sum(y_t-\hat y_t)^2}$ is lowest at the **mean**.
+- **MAPE** $=\frac{100}{n}\sum|y_t-\hat y_t|/|y_t|$ is lowest at a median in which an outcome $y$ counts $1/y$ times. Small outcomes count most.
+- **sMAPE** $=\frac{200}{n}\sum|y_t-\hat y_t|/(|y_t|+|\hat y_t|)$ runs from 0 to 200.
+
+Take the outcomes 1, 2 and 9, and one forecast for all three:
+
+- At the median, 2, MAE is $(1+0+7)/3=2.67$. At the mean, 4, it is 3.33.
+- RMSE is 4.08 at 2 and 3.56 at 4.
+- MAPE is 59% at 2 and 46% at 1. The outcome 1 counts nine times as much as the outcome 9.
+
+On the `{python} p["series"]["lynx"]["n"]` lynx counts:
+
+- MAE is lowest at `{python} num(lynx["best"]["mae"], 0)`, RMSE at `{python} num(lynx["best"]["rmse"], 0)`.
+- MAPE is lowest at `{python} num(lynx["best"]["mape"], 0)`. Only `{python} pct(lynx["share_below_mape"])` of the years were that low.
+- That forecast costs `{python} pct(lynx["cross"]["mape"]["mae"] / lynx["lowest"]["mae"] - 1)` more MAE than the median and `{python} pct(lynx["cross"]["mape"]["rmse"] / lynx["lowest"]["rmse"] - 1)` more RMSE than the mean.
+
+Try it:
+
+1. Press *MAE*. The forecast jumps to 771, the median, where MAE is lowest.
+2. Press *MAPE*. The forecast jumps to 108, and the other three scores rise.
+3. Choose *Melbourne lows* and drag the slider. MAPE is infinite everywhere except at 0.
+
+```{ojs}
+//| echo: false
+import {points} from "./widgets/part03.js"
+```
+
+```{ojs}
+//| echo: false
+points({Plot, file: FileAttachment("artifacts/widgets/part03.json")})
+```
+
+## Three points from one forecast
+
+A model gives more than one number. We fitted an autoregression with two lags to the logarithm of the lynx counts and forecast one year ahead from `{python} points["folds"]` origins. On the log scale the forecast is a normal distribution with mean $\mu$ and standard deviation $s$. Three points of it, back on the scale of the counts:
+
+- **Median**: $e^{\mu}$.
+- **Mean**: $e^{\mu+s^2/2}$.
+- **MAPE point**: $e^{\mu-s^2}$, where the expected percentage error is lowest.
+
+```{python}
+#| label: tbl-points
+#| tbl-cap: "Three point forecasts from the same distribution, over 54 origins. Bias is the mean of forecast minus outcome, in lynx. The last column is the share of outcomes above the forecast."
+names = {"low": "MAPE point", "median": "Median", "mean": "Mean"}
+rows = [
+    [
+        names[k],
+        num(points["table"][k]["mae"], 0),
+        num(points["table"][k]["rmse"], 0),
+        num(points["table"][k]["mape"], 1) + "%",
+        num(points["table"][k]["bias"], 0),
+        pct(points["table"][k]["above"]),
+    ]
+    for k in names
+]
+report.table(rows, ["Point stated", "MAE", "RMSE", "MAPE", "Bias", "Outcomes above"])
+```
+
+- MAPE ranks the three in the opposite order to MAE and RMSE. It pays for forecasting low: `{python} pct(points["table"]["low"]["above"])` of the outcomes came in above its favourite.
+- The mean beats the median on MAE too. Theory gives the median that win on average, and only if the forecast distribution is right. Here `{python} pct(points["table"]["median"]["above"])` of the outcomes came in above the model's median, not half, and `{python} points["folds"]` years are few.
+
+## Percentage errors and zero
+
+A percentage error divides by the outcome. That needs a unit with a true zero and outcomes far from it. We forecast each Melbourne low by the low of the day before and scored the forecasts in three units.
+
+```{python}
+#| label: tbl-units
+#| tbl-cap: "One set of forecasts of the Melbourne lows, scored in three units."
+labels = {"celsius": "Degrees Celsius", "fahrenheit": "Degrees Fahrenheit", "kelvin": "Kelvin"}
+rows = [
+    [
+        labels[k],
+        num(units[k]["mae"]),
+        (num(units[k]["mape"], 2) + "%") if units[k]["mape"] is not None else "infinite",
+        num(units[k]["smape"], 2) + "%",
+        num(units[k]["mase"]),
+    ]
+    for k in labels
+]
+report.table(rows, ["Unit", "MAE", "MAPE", "sMAPE", "MASE"])
+```
+
+- Two days at 0.0 °C make MAPE infinite. Without them it is `{python} num(units["celsius"]["mape_nonzero"], 1)`%.
+- Kelvin has a true zero, and the values are so far from it that every forecast looks excellent.
+- sMAPE stays finite, but gives the full 200 to any miss of an outcome of 0.
+- MASE, from [Part 2](part-02-baselines-scaled-errors.qmd), is the same in all three.
+
+## Checklist
+
+1. Ask what a miss costs. Cost in proportion to the miss: state the median, score with MAE. Totals that must add up, or large misses that cost more than their share: state the mean, score with RMSE. Too high and too low cost differently: state a quantile ([Part 4](part-04-quantiles-intervals.qmd)).
+2. Score a forecast with the metric that matches the summary it states.
+3. Keep MAPE and sMAPE away from series that come near zero, and from units without a true zero.
+4. Report the bias beside the error.
+
+## Takeaway
+
+A point forecast is a summary of a distribution, and each metric is minimised by a different summary: the absolute error by the median, the squared error by the mean, the absolute percentage error by a median weighted by the reciprocal of the outcome. On 114 yearly lynx counts those three are 771, 1,538 and 108, and the MAPE choice costs 21% more MAE than the median. For log-normal forecasts from an AR(2) on the log counts, MAPE ranked three candidate points in the opposite order to MAE and RMSE. The same naive forecasts of Melbourne's daily lows have a MAPE that is infinite in degrees Celsius, 7.5% in Fahrenheit and 0.75% in kelvin, while MASE is 0.69 in all three.
+
+{{< meta series-nav >}}
+
+Metrics. Choose. Forecasts. Median. Mean. Differ. Percentages. Pull. Low. Zero. Breaks.
+
+## References
+
+- Gneiting, T. (2011). [Making and evaluating point forecasts](https://doi.org/10.1198/jasa.2011.r10138). *Journal of the American Statistical Association* 106(494), 746–762. Which summary each error measure rewards.
+- Kolassa, S. (2020). [Why the "best" point forecast depends on the error or accuracy measure](https://doi.org/10.1016/j.ijforecast.2019.02.017). *International Journal of Forecasting* 36(1), 208–211.
+- Hyndman, R. J. and Koehler, A. B. (2006). [Another look at measures of forecast accuracy](https://doi.org/10.1016/j.ijforecast.2006.03.001). *International Journal of Forecasting* 22(4), 679–688.
+- Campbell, M. J. and Walker, A. M. (1977). A survey of statistical work on the Mackenzie River series of annual Canadian lynx trappings for the years 1821–1934 and a new analysis. *Journal of the Royal Statistical Society A* 140(4), 411–431. The file is R's `lynx`.
+- Melbourne lows: Australian Bureau of Meteorology, through the Time Series Data Library and a [public mirror](https://github.com/jbrownlee/Datasets).

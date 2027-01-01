@@ -138,6 +138,22 @@ export function panel(title, note, key) {
   return {node, spot, note: (text) => (caption.textContent = text)};
 }
 
+/** A row of colour swatches with names: the key to the lines of a chart. */
+export function legend(items) {
+  return element(
+    "div",
+    {class: "tsm-legend"},
+    ...items.map(({name, color, dashed}) =>
+      element(
+        "span",
+        {class: "tsm-key"},
+        element("span", {class: dashed ? "tsm-swatch tsm-dashed" : "tsm-swatch", style: `--swatch: ${color}`}),
+        name,
+      ),
+    ),
+  );
+}
+
 /** The box around a widget: title, controls, tiles, charts and a closing note. */
 export function frame({name, title, controls = [], tiles = [], body = [], note}) {
   return element(
