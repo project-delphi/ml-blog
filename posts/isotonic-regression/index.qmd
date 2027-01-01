@@ -1,0 +1,1097 @@
+---
+title: "Isotonic Regression"
+subtitle: "From convex projection and PAVA to financial calibration"
+description: "How do we fit a curve that can rise or stay flat but never fall? Trace eight observations through PAVA, then compare the fit with smooth calibration curves and test what it fixes in four financial examples."
+author: "Ravi Kalia"
+date: "2027-01-01"
+categories: [Statistics, Calibration, Optimization, Finance]
+image: "./cover.png"
+tags: [isotonic regression, PAVA, convex optimization, KKT conditions, calibration, Platt scaling, I-splines, implied volatility, credit risk, Kelly criterion]
+jupyter: isotonic-blog
+execute:
+  error: false
+  echo: true
+resources:
+  - widgets.js
+  - requirements.txt
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    code-fold: true
+    number-sections: true
+    css: post.css
+---
+
+![Isotonic Regression](./cover.png){fig-alt="Two reversed rates project onto the diagonal at 0.55 with equal weights and at 0.70 with unequal weights. An eight-point example shows the gaps between observed and fitted cumulative sums."}
+
+Isotonic regression fits a curve that can rise or stay flat as a score increases. Suppose a classifier assigns higher scores to cases more likely to pass a test, but we observe 85 passes out of 100 at one score and only 25 out of 100 at the next.
+
+Should we lower the first estimate, raise the second, or move both? We keep the original scores and the usual least-squares loss, adding only a constraint on the order of the fitted values.
+
+```{python}
+#| label: setup
+#| echo: false
+import time
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from IPython.display import Markdown
+from scipy.interpolate import BSpline
+from scipy.optimize import minimize, nnls
+from scipy.special import expit
+from scipy.stats import norm
+from sklearn.isotonic import IsotonicRegression
+
+plt.rcParams.update(
+    {
+        "figure.dpi": 140,
+        "savefig.dpi": 140,
+        "figure.facecolor": "white",
+        "axes.facecolor": "white",
+        "font.size": 9.5,
+        "axes.titlesize": 10.5,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "axes.edgecolor": "#D8DBE2",
+        "axes.labelcolor": "#1F2430",
+        "xtick.color": "#5F6672",
+        "ytick.color": "#5F6672",
+    }
+)
+
+INK, MUTED, RULE = "#1F2430", "#5F6672", "#D8DBE2"
+PURPLE, TEAL, AMBER, PINK, BLUE, GREEN = (
+    "#4A3AA7",
+    "#1D6E6E",
+    "#9A5B00",
+    "#A8437A",
+    "#0072B2",
+    "#009E73",
+)
+```
+
+## Problem and geometry
+
+### Two scores
+
+The two synthetic pass counts model sampling noise in a [calibration table](../calibration-and-proper-scoring-rules/), which compares forecasts with observed rates. A decision rule that accepts estimated pass rates of at least 60% would accept the lower score and reject the higher one.
+
+- **Equal weights.** If the two fitted rates were strictly increasing, we could move them a little towards the reversed observations and lower the loss. The best fit must therefore put both at one height $t$.
+  To find $t$, differentiate the squared error. Setting the derivative to zero gives the mean.
+
+  $$
+  \frac{d}{dt}\left[(t-0.85)^2+(t-0.25)^2\right]
+  =2(t-0.85)+2(t-0.25)=0
+  $$
+
+  Hence $t=(0.85+0.25)/2=0.55$.
+
+- **Unequal weights.** Suppose the first rate comes from 255 passes out of 300. We give it three times the weight of the second. The common estimate becomes $(3\times 0.85+0.25)/4=0.70$, or 280 passes out of 400.
+
+At the 60% cutoff we now reject both groups in the first case and accept both in the second. A **plateau** is a run of scores with one fitted value.
+
+### Weighted least squares
+
+We sort by score $x$, keeping the observed rates $y_i$ and positive weights $w_i$ in that order. We combine repeated scores into one weighted mean first, so $x_1 < \dots < x_n$.
+
+Let $z_i$ be the estimate at score $x_i$. We solve
+
+$$
+\min_z \; \frac12 \sum_{i=1}^n w_i (z_i-y_i)^2
+\quad \text{subject to} \quad z_1 \le \dots \le z_n.
+$$
+
+The set of allowed estimates is the **monotone cone**
+
+$$
+\mathcal K = \{z \in \mathbb R^n : z_1 \le \dots \le z_n\}.
+$$
+
+- **Convex.** A weighted average of two ordered lists stays ordered when we use the same mixing weights at every position.
+- **Cone.** Multiplying an ordered list by any non-negative number preserves the order.
+- **Closed.** We allow equality, so the boundary belongs to the set.
+
+The squared distance from $y$ to $z$ is $\|z-y\|_W^2=\sum_i w_i(z_i-y_i)^2$, with $W=\operatorname{diag}(w_1,\dots,w_n)$. Finding the nearest allowed point is a **projection**.
+
+A nearest point exists because the set is closed and nonempty and the loss grows without bound as $\|z\|$ grows. Positive weights make the loss strictly convex, so two different minimizers would have a midpoint with even lower loss.
+
+In two dimensions the allowed region lies on or above $z_1=z_2$. For our reversed pair the nearest point is on that line.
+
+The segment from the observation to the fit has slope $-1$ with equal weights and $-3$ with weights $(3,1)$. In the weighted case, the first estimate moves down by $0.15$ while the second moves up by $0.45$.
+
+### Cumulative residuals
+
+How can we check a proposed fit without comparing it with every other ordered list? Subtract the fitted value from each observation, multiply by its weight and keep a running total.
+
+$$
+\lambda_k = \sum_{i=1}^k w_i(y_i-z_i).
+$$
+
+The two-score fit with unequal weights starts at $3(0.85-0.70)=0.45$. The second observation contributes $0.25-0.70=-0.45$, bringing the total back to zero.
+
+Call the first $k$ observations a **prefix**. Adding a small amount $h$ to its estimates changes the loss by $-h\lambda_k+\tfrac12 h^2\sum_{i=1}^k w_i$. For small enough $h$, the linear term decides whether the loss falls whenever $\lambda_k\ne 0$.
+
+For a nondecreasing fit, three checks identify the optimum.
+
+1. **Every running total is non-negative.** If $\lambda_k<0$, we can lower the first $k$ estimates by a small amount and reduce the loss. Lowering a prefix always preserves the order.
+2. **The total is zero at every strict increase.** If $z_k<z_{k+1}$, we can also raise the prefix slightly. Neither direction can improve the fit.
+3. **The final total is zero.** We can shift the full list up or down.
+
+Just before and just after a maximal plateau the running total is zero, counting $\lambda_0=0$. Subtract the two totals and solve for the common height on positions $a$ through $b$.
+
+$$
+\sum_{i=a}^b w_i(y_i-z_i)=0
+\quad\Longrightarrow\quad
+z_a=\dots=z_b=\frac{\sum_{i=a}^b w_i y_i}{\sum_{i=a}^b w_i}.
+$$
+
+Within a plateau, the weighted average of the observations in any prefix of that plateau must be at least the plateau height. A running total can equal zero there too, as it does for two identical observations.
+
+::: {.callout-note collapse="true"}
+## Derivation with the Karush–Kuhn–Tucker (KKT) conditions
+
+Write the order constraints as $z_k-z_{k+1}\le 0$. We attach a non-negative multiplier $\lambda_k$ to each one and add the weighted constraints to the loss.
+
+$$
+\mathcal L(z,\lambda)=\tfrac12\sum_{i=1}^n w_i(z_i-y_i)^2
+ +\sum_{k=1}^{n-1}\lambda_k(z_k-z_{k+1}).
+$$
+
+For any allowed $z$ the added terms are non-positive, so the Lagrangian gives a lower bound on the loss. If the fit minimizes this bound and all the added terms vanish there, no other allowed fit can do better.
+
+- **Primal and dual feasibility** mean that the estimates are ordered and the multipliers are non-negative.
+- **Complementary slackness** requires $\lambda_k(z_k-z_{k+1})=0$. A positive multiplier can occur only when the constraint is active, meaning $z_k=z_{k+1}$.
+- **Stationarity** sets the derivative with respect to $z_i$ to zero. With $\lambda_0=\lambda_n=0$, this gives $w_i(z_i-y_i)+\lambda_i-\lambda_{i-1}=0$.
+
+Write $r_i=w_i(y_i-z_i)$ and add the equations. The intermediate multipliers cancel.
+
+$$
+\begin{aligned}
+\lambda_1-\lambda_0 &= r_1,\\
+\lambda_2-\lambda_1 &= r_2,\\
+\lambda_3-\lambda_2 &= r_3,\\
+\lambda_3 &= r_1+r_2+r_3.
+\end{aligned}
+$$
+
+The sum through any $k$ gives the running total. The KKT conditions are sufficient by convexity and necessary here because the linear inequalities admit a strictly increasing list. See [From First Principles to Interior Point Methods](../convex-optimization-interior-point-methods/).
+:::
+
+### Cumulative sum diagram
+
+We choose eight synthetic rates with unit weights to see why three observations can share one estimate. The positions are ordered by score.
+
+$$
+y=(0.15,\ 0.58,\ 0.34,\ 0.31,\ 0.68,\ 0.52,\ 0.80,\ 0.90).
+$$
+
+Start at $(0,0)$. For observation $i$, move right by $w_i$ and up by $w_i y_i$. The segment has slope $w_i y_i/w_i=y_i$. For example, the second segment goes from $(1,0.15)$ to $(2,0.73)$ and has slope $0.58$.
+
+Draw a second line using the fitted values. The running totals have a geometric meaning.
+
+- The fitted slopes never decrease, so the fitted line is **convex**.
+- Its vertical distance below the raw line is $\lambda_k\ge 0$. A line that stays underneath is a **minorant**.
+- The lines meet at the endpoints and every change of fitted slope. Between two such contacts a convex line cannot rise above the straight segment joining them.
+
+That makes the fitted line the **greatest convex minorant**. Its slopes give the estimates.
+
+```{python}
+#| label: fig-geometry-csd
+#| fig-cap: "The diagonal gives the common estimate for two reversed rates. In the cumulative sum diagram, the three pink gaps measure weighted residuals accumulated within plateaus."
+#| fig-alt: "The two-score projection moves from 0.55 to 0.70 when the first weight triples. In the eight-score example the nonzero cumulative residuals are 0.17, 0.10 and 0.08."
+y_toy = np.array([0.15, 0.58, 0.34, 0.31, 0.68, 0.52, 0.80, 0.90])
+w_toy = np.ones_like(y_toy)
+# Candidate block means. The stack algorithm will reproduce them from y_toy.
+z_toy = np.array([0.15, 0.41, 0.41, 0.41, 0.60, 0.60, 0.80, 0.90])
+
+fig, (ax0, ax1) = plt.subplots(1, 2, figsize=(11.2, 4.4))
+
+# Panel 1: 2D monotone cone projection
+grid = np.linspace(0.0, 1.0, 200)
+ax0.fill_between(grid, grid, 1.0, color=PURPLE, alpha=0.10, label=r"Monotone cone $\mathcal{K}: z_1 \leq z_2$")
+ax0.plot(grid, grid, color=PURPLE, lw=2.0, label=r"Boundary $z_1 = z_2$")
+
+y_pt = np.array([0.85, 0.25])
+z_eq = np.array([0.55, 0.55])
+z_wt = np.array([0.70, 0.70])  # weights (3, 1) -> (3*0.85 + 1*0.25)/4 = 0.70
+
+ax0.plot([y_pt[0], z_eq[0]], [y_pt[1], z_eq[1]], color=TEAL, lw=2.0, ls="--")
+ax0.plot([y_pt[0], z_wt[0]], [y_pt[1], z_wt[1]], color=AMBER, lw=2.0, ls=":")
+
+ax0.scatter(*y_pt, s=75, color=PINK, zorder=5, label=r"$y = (0.85, 0.25)$")
+ax0.scatter(*z_eq, s=70, color=TEAL, zorder=5, label=r"$w=(1,1)\Rightarrow (0.55, 0.55)$")
+ax0.scatter(*z_wt, s=70, color=AMBER, marker="s", zorder=5, label=r"$w=(3,1)\Rightarrow (0.70, 0.70)$")
+
+# Equal-weight right-angle mark on the diagonal
+u = np.array([1.0, 1.0]) / np.sqrt(2.0)
+n_dir = np.array([1.0, -1.0]) / np.sqrt(2.0)
+sq = 0.045
+corner = np.array([z_eq + sq * u, z_eq + sq * u + sq * n_dir, z_eq + sq * n_dir])
+ax0.plot(corner[:, 0], corner[:, 1], color=TEAL, lw=1.2)
+
+ax0.annotate(r"Euclidean $\perp$", xy=(0.70, 0.40), xytext=(0.50, 0.22),
+             fontsize=8.5, color=TEAL, arrowprops=dict(arrowstyle="->", color=TEAL, lw=1.0))
+ax0.annotate(r"$W$-orthogonal" "\n" r"slope $-3$", xy=(0.79, 0.43), xytext=(0.76, 0.14),
+             fontsize=8.5, color=AMBER, ha="center", arrowprops=dict(arrowstyle="->", color=AMBER, lw=1.0))
+
+ax0.set_xlim(0.0, 1.02)
+ax0.set_ylim(0.0, 1.02)
+ax0.set_aspect("equal")
+ax0.set_xlabel(r"$z_1$")
+ax0.set_ylabel(r"$z_2$")
+ax0.set_title(r"2D projection onto $\mathcal{K} = \{z_1 \leq z_2\}$")
+ax0.legend(loc="upper left", fontsize=7.8, frameon=True, facecolor="white", edgecolor=RULE)
+ax0.grid(color=RULE, lw=0.6, alpha=0.6)
+
+# Panel 2: Cumulative Sum Diagram & Greatest Convex Minorant
+W_cum = np.concatenate([[0.0], np.cumsum(w_toy)])
+P_cum = np.concatenate([[0.0], np.cumsum(w_toy * y_toy)])
+Q_cum = np.concatenate([[0.0], np.cumsum(w_toy * z_toy)])
+
+ax1.plot(W_cum, P_cum, color=MUTED, lw=1.9, marker="o", ms=5, label="Observed cumulative sum")
+ax1.plot(W_cum, Q_cum, color=PURPLE, lw=2.3, marker="s", ms=4.5, label="Fitted cumulative sum")
+
+for k in range(1, len(y_toy)):
+    gap = P_cum[k] - Q_cum[k]
+    if gap > 1e-10:
+        ax1.plot([W_cum[k], W_cum[k]], [Q_cum[k], P_cum[k]], color=PINK, lw=2.4, zorder=4)
+        ax1.text(
+            W_cum[k] - 0.14,
+            P_cum[k] + 0.19,
+            rf"$\lambda_{k}={gap:.2f}$",
+            fontsize=7.9,
+            color=PINK,
+            ha="right",
+            va="bottom",
+            bbox=dict(boxstyle="round,pad=0.14", fc="white", ec="none", alpha=0.88),
+        )
+        ax1.plot([W_cum[k] - 0.12, W_cum[k] - 0.02], [P_cum[k] + 0.17, 0.5 * (Q_cum[k] + P_cum[k])],
+                 color=PINK, lw=0.8, alpha=0.75)
+    else:
+        ax1.scatter([W_cum[k]], [Q_cum[k]], s=55, facecolors="none", edgecolors=GREEN, lw=1.8, zorder=6)
+
+ax1.scatter([], [], s=55, facecolors="none", edgecolors=GREEN, lw=1.8, label=r"Contact ($\lambda_k = 0$)")
+ax1.set_xticks(range(len(y_toy) + 1))
+ax1.set_xlabel(r"Cumulative weight $W_k = \sum_{i \leq k} w_i$")
+ax1.set_ylabel(r"Cumulative weighted response")
+ax1.set_title("Cumulative sums and their gaps")
+ax1.legend(loc="upper left", fontsize=8.0, frameon=True, facecolor="white", edgecolor=RULE)
+ax1.grid(color=RULE, lw=0.6, alpha=0.6)
+
+plt.tight_layout(w_pad=2.4)
+plt.show()
+```
+
+The slope between positions 1 and 4 is $(0.58+0.34+0.31)/3=0.41$. The gaps after positions 2, 3 and 4 are $0.17$, $0.10$ and $0$. The plateau passes both prefix checks, since $0.58\ge 0.41$ and $(0.58+0.34)/2=0.46\ge 0.41$.
+
+## Pool Adjacent Violators Algorithm
+
+### A stack of block means
+
+The **Pool Adjacent Violators Algorithm (PAVA)** builds the fitted line one observation at a time. We keep a stack of adjacent blocks. A block stores its first position, total weight and weighted sum. The next block tells us where it ends.
+
+1. Push the next observation as a block of size one.
+2. If the last two means are out of order, merge the blocks by adding their weights and weighted sums. We also merge equal means to keep one block per plateau.
+3. Compare the new mean with its left neighbour. Repeat until the means increase strictly.
+
+We can trace all eight pushes by writing only the means on the stack.
+
+| Position | Rate | Merge on this push | Stack after pooling |
+|:--|--:|:--|:--|
+| 1 | 0.15 | None | 0.15 |
+| 2 | 0.58 | None | 0.15, 0.58 |
+| 3 | 0.34 | $(0.58+0.34)/2$ | 0.15, **0.46** |
+| 4 | 0.31 | $(2\times 0.46+0.31)/3$ | 0.15, **0.41** |
+| 5 | 0.68 | None | 0.15, 0.41, 0.68 |
+| 6 | 0.52 | $(0.68+0.52)/2$ | 0.15, 0.41, **0.60** |
+| 7 | 0.80 | None | 0.15, 0.41, 0.60, 0.80 |
+| 8 | 0.90 | None | 0.15, 0.41, 0.60, 0.80, 0.90 |
+
+: {tbl-colwidths="[15,12,32,41]"}
+
+At position 4 the mean $0.46$ already represents two observations. Averaging it with $0.31$ as if both had weight one would give $0.385$. The correct mean is $0.41$.
+
+**Check.** What if we append $0.10$ to the stack after position 8? The first merge gives $(0.90+0.10)/2=0.50$. Decide whether the loop can stop there.
+
+::: {.callout-tip collapse="true"}
+## Answer
+
+The previous block has mean $0.80$, so we merge again. The mean becomes $(0.80+0.90+0.10)/3=0.60$. This equals the mean for positions 5 and 6, so our tie rule joins positions 5 through 9. The final stack is $0.15,0.41,0.60$.
+:::
+
+### Why merging works
+
+In the cumulative diagram, merging replaces two segments with one straight segment. Its slope is their weighted mean because a block's horizontal length is its total weight.
+
+When the left slope is higher, the new segment lies underneath the old pair. It still touches the observed line at both outer ends. Starting with the raw line, every merge therefore keeps the gaps non-negative and every surviving block boundary at zero gap.
+
+At the end the slopes increase and the final gap is zero. Those are the three residual checks for the least-squares solution.
+
+### Complexity
+
+- **Sorted input.** We push $n$ times. Every merge removes one stack entry, so the inner loop makes at most $n-1$ merges in total. Filling the output takes one more pass. The time is $O(n)$.
+- **Unsorted input.** Sorting by score costs $O(n\log n)$. Combining tied scores takes a linear pass once sorted.
+- **Space.** The stack and output require $O(n)$ space in the worst case.
+- **One prediction.** Binary search among $m\le n$ distinct scores takes $O(\log m)$ time, at most $O(\log n)$.
+
+### Pure NumPy implementation
+
+The solver takes observations in **score order**. Sorting the rates themselves would attach them to the wrong scores. Python counts positions from zero, so the plateau at positions 2 through 4 occupies indices 1 through 3.
+
+```{python}
+#| label: pava-impl
+#| code-fold: false
+import numpy as np
+
+
+def pava_sorted(y, w=None):
+    """Return fitted values and (first index, last index, mean) for every block."""
+    y = np.asarray(y, dtype=float)
+    w = np.ones_like(y) if w is None else np.asarray(w, dtype=float)
+    if y.ndim != 1 or not y.size or not np.isfinite(y).all():
+        raise ValueError("Expected a nonempty vector of finite responses.")
+    if w.shape != y.shape or not np.isfinite(w).all() or np.any(w <= 0):
+        raise ValueError("Supply one finite, positive weight per response.")
+
+    # Each row stores the first index, the total weight and the weighted sum.
+    stack = []
+    for i, (yi, wi) in enumerate(zip(y, w)):
+        stack.append((i, wi, wi * yi))
+        while len(stack) > 1:
+            start, left_w, left_sum = stack[-2]
+            _, right_w, right_sum = stack[-1]
+            if left_sum / left_w < right_sum / right_w:
+                break
+            stack.pop()
+            stack[-1] = (start, left_w + right_w, left_sum + right_sum)
+
+    # The next block starts where the current slice stops.
+    z = np.empty_like(y)
+    blocks = []
+    for j, (start, weight, total) in enumerate(stack):
+        stop = stack[j + 1][0] if j + 1 < len(stack) else len(y)
+        z[start:stop] = total / weight
+        blocks.append((start, stop - 1, float(total / weight)))
+    return z, blocks
+
+
+rates = [0.15, 0.58, 0.34, 0.31, 0.68, 0.52, 0.80, 0.90]
+fit, blocks = pava_sorted(rates)
+print(fit)
+```
+
+### Tied scores and prediction
+
+Two rows at the same score must have the same prediction. With weights 3 and 1 and rates 0.85 and 0.25, we can replace the pair by one observation of weight 4 and rate 0.70. The change in squared error is a constant independent of the prediction.
+
+PAVA sets heights only at observed scores, called **knots**. Suppose the knots are $1,3,5$ with heights $0.2,0.6,0.9$.
+
+- **Step.** At both 3 and 4, take the last knot at or before the query. The prediction is $0.6$. In NumPy, `searchsorted(..., side="right")` returns insertion position 2 for both queries. Subtracting one gives index 1.
+- **Linear.** At 4, halfway from 3 to 5, take the average of $0.6$ and $0.9$, giving $0.75$.
+- **Outside the data.** At 0 and 6 we return the nearest endpoint, $0.2$ and $0.9$ respectively. This choice to clamp predictions is separate from fitting the heights.
+
+```{python}
+#| label: pava-predict
+#| code-summary: "Sorting, pooling ties and predicting between knots"
+class IsotonicPAVA:
+    """1D isotonic regression supporting unsorted inputs, ties, weights, and O(log n) lookup."""
+
+    def __init__(self, increasing=True):
+        self.increasing = increasing
+
+    def fit(self, x, y, sample_weight=None):
+        x = np.asarray(x, dtype=float)
+        y = np.asarray(y, dtype=float)
+        w = np.ones_like(y) if sample_weight is None else np.asarray(sample_weight, dtype=float)
+        if x.ndim != 1 or not x.size or x.shape != y.shape or w.shape != y.shape:
+            raise ValueError("Scores, responses and weights must be matching nonempty vectors.")
+        if not (np.isfinite(x).all() and np.isfinite(y).all() and np.isfinite(w).all()):
+            raise ValueError("All inputs must be finite.")
+        if np.any(w <= 0):
+            raise ValueError("Weights must be strictly positive.")
+
+        if np.any(x[1:] < x[:-1]):
+            order = np.argsort(x, kind="stable")  # Keep tied rows in input order.
+            x, y, w = x[order], y[order], w[order]
+
+        # Number consecutive groups from zero. bincount adds values by group.
+        first = np.r_[True, x[1:] != x[:-1]]
+        groups = np.cumsum(first) - 1
+        weights = np.bincount(groups, weights=w)
+        means = np.bincount(groups, weights=w * y) / weights
+
+        # A decreasing sequence becomes increasing when we negate it.
+        sign = 1.0 if self.increasing else -1.0
+        z, blocks = pava_sorted(sign * means, weights)
+        self.x_ = x[first]
+        self.y_ = sign * z
+        self.blocks_ = [(a, b, sign * mean) for a, b, mean in blocks]
+        return self
+
+    def predict(self, x_new, mode="linear"):
+        """Evaluate at x_new in O(log m) time with flat clamping outside [x_min, x_max]."""
+        xq = np.asarray(x_new, dtype=np.float64)
+        if mode == "linear":
+            return np.interp(xq, self.x_, self.y_, left=self.y_[0], right=self.y_[-1])
+        if mode == "step":
+            idx = np.clip(np.searchsorted(self.x_, xq, side="right") - 1, 0, self.x_.size - 1)
+            return self.y_[idx]
+        raise ValueError("mode must be 'linear' or 'step'.")
+```
+
+### Verification against scikit-learn and timing
+
+We compare linear predictions with [scikit-learn](https://scikit-learn.org/stable/modules/generated/sklearn.isotonic.IsotonicRegression.html) at the observed scores and on a grid that extends past them.
+
+The first two cases add Gaussian noise to a logistic curve at repeated scores and use random positive weights. Four small cases test boundary behaviour.
+
+A separate sample of 500 observations has a rising mean plus Gaussian noise. The running sum `np.cumsum(w * (y - z))` checks the fitted values without calling a second solver.
+
+```{python}
+#| label: verify-sklearn
+#| code-summary: "Numerical checks against scikit-learn and the KKT conditions"
+def kkt_residuals(y, z, w):
+    totals = np.cumsum(w * (y - z))
+    lam = totals[:-1]  # The last total has its own zero-sum check.
+    jumps = np.diff(z)
+    return {
+        "Largest decrease": max(0.0, -jumps.min()),
+        "Smallest multiplier": lam.min(),
+        "Largest absolute multiplier × jump": np.abs(lam * jumps).max(),
+        "Final weighted residual sum": totals[-1],
+    }
+
+
+np.testing.assert_allclose(fit, z_toy)
+np.testing.assert_allclose(pava_sorted([0.85, 0.25], [3, 1])[0], [0.70, 0.70])
+np.testing.assert_allclose(pava_sorted(rates + [0.10])[0][4:], 0.60)
+example = IsotonicPAVA().fit([1, 3, 5], [0.2, 0.6, 0.9])
+np.testing.assert_allclose(example.predict([0, 3, 4, 6], "step"), [0.2, 0.6, 0.6, 0.9])
+np.testing.assert_allclose(example.predict([4]), [0.75])
+
+rng = np.random.default_rng(2027)
+
+cases = []
+# 1. Random unsorted with repeated x values and positive weights
+x_dup = rng.integers(-25, 26, size=1000).astype(float) / 5.0
+y_dup = expit(0.8 * x_dup) + rng.normal(0.0, 0.35, size=1000)
+w_dup = rng.uniform(0.2, 5.0, size=1000)
+cases.append(("Unsorted, ties, weights (inc)", x_dup, y_dup, w_dup, True))
+cases.append(("Unsorted, ties, weights (dec)", x_dup, -y_dup, w_dup, False))
+
+# 2. Edge cases
+cases.append(("Already monotone", np.arange(50, dtype=float), np.linspace(-2, 3, 50), None, True))
+cases.append(("Strictly reversed", np.arange(50, dtype=float), np.linspace(5, -5, 50), None, True))
+cases.append(("Constant target", np.arange(20, dtype=float), np.full(20, 0.42), None, True))
+cases.append(("Single observation", np.array([1.5]), np.array([-3.2]), np.array([2.0]), True))
+
+x_eval = np.linspace(-8.0, 8.0, 200)
+rows = []
+for label, xc, yc, wc, inc in cases:
+    ours = IsotonicPAVA(increasing=inc).fit(xc, yc, sample_weight=wc)
+    skl = IsotonicRegression(increasing=inc, out_of_bounds="clip").fit(xc, yc, sample_weight=wc)
+    diff_fit = float(np.max(np.abs(ours.predict(xc, mode="linear") - skl.predict(xc))))
+    diff_grid = float(np.max(np.abs(ours.predict(x_eval, mode="linear") - skl.predict(x_eval))))
+    assert max(diff_fit, diff_grid) < 1e-12
+    for a, b, mean in ours.blocks_:
+        np.testing.assert_allclose(ours.y_[a : b + 1], mean)
+    rows.append(
+        {
+            "Case": label,
+            "Blocks": str(len(ours.blocks_)),
+            "Max abs. diff (train)": f"{diff_fit:.2e}",
+            "Max abs. diff (grid)": f"{diff_grid:.2e}",
+        }
+    )
+
+# KKT check on a 500-point random weighted sample
+y_chk = rng.normal(np.linspace(0, 1, 500), 0.5)
+w_chk = rng.uniform(0.1, 4.0, 500)
+z_chk, blk_chk = pava_sorted(y_chk, w_chk)
+kkt_chk = kkt_residuals(y_chk, z_chk, w_chk)
+
+assert kkt_chk["Largest decrease"] < 1e-12
+assert kkt_chk["Smallest multiplier"] > -1e-12
+assert kkt_chk["Largest absolute multiplier × jump"] < 1e-12
+assert abs(kkt_chk["Final weighted residual sum"]) < 1e-12
+
+md_cases = pd.DataFrame(rows).to_markdown(index=False, disable_numparse=True)
+md_kkt = pd.DataFrame([
+    {"KKT check (500 observations)": name, "Value": f"{value:.2e}"}
+    for name, value in kkt_chk.items()
+]).to_markdown(index=False, disable_numparse=True)
+display(Markdown(md_cases + "\n\n" + md_kkt))
+```
+
+The largest prediction difference in the six cases is less than $10^{-14}$. The smallest multiplier is $-2.22\times 10^{-15}$.
+
+A computer rounds most decimal fractions in binary, and the rounding errors accumulate in the running sum. At the scale of these data the checks allow an error of $10^{-12}$.
+
+Rounding also matters at a cutoff. With eleven identical observations, `pava_sorted([0.6] * 11)` reports two blocks with heights `0.5999999999999999` and `0.6`.
+
+Mathematically this is one plateau. A direct comparison with `>= 0.60` accepts only the last observation. Decide how many decimal places the decision rule uses before comparing rates.
+
+For timing we sort simulated scores $x$ drawn from a standard normal distribution and fit $\sin(x)$ plus independent Gaussian noise with standard deviation 0.5. We also time a fit that must sort its own input.
+
+```{python}
+#| label: tbl-timing
+sizes = [2_000, 10_000, 50_000, 200_000]
+timing_rows = []
+for n in sizes:
+    xs = rng.normal(size=n)
+    ys = np.sin(xs) + rng.normal(scale=0.5, size=n)
+    y_presorted = ys[np.argsort(xs)]
+
+    t0 = time.perf_counter()
+    z_s, b_s = pava_sorted(y_presorted)
+    t_sorted = (time.perf_counter() - t0) * 1e3
+
+    t0 = time.perf_counter()
+    iso = IsotonicPAVA().fit(xs, ys)
+    t_unsorted = (time.perf_counter() - t0) * 1e3
+    np.testing.assert_allclose(iso.y_, z_s)
+
+    q = rng.uniform(-4, 4, size=10_000)
+    t0 = time.perf_counter()
+    _ = iso.predict(q, mode="step")
+    t_lookup = (time.perf_counter() - t0) * 1e3
+
+    timing_rows.append(
+        {
+            "n": f"{n:,}",
+            "Blocks": len(b_s),
+            "Sorted PAVA (ms)": f"{t_sorted:.1f}",
+            "Unsorted fit (ms)": f"{t_unsorted:.1f}",
+            "10k step lookups (ms)": f"{t_lookup:.2f}",
+        }
+    )
+
+display(Markdown(pd.DataFrame(timing_rows).to_markdown(index=False, disable_numparse=True)))
+```
+
+The sample grows from 2,000 to 200,000 points, but the number of blocks grows from 42 to 160. Noise repeatedly reverses nearby values and the sine curve itself falls in parts of the range. PAVA pools both types of reversal.
+
+Times depend on the machine. Counting pushes and merges gives the linear bound even when the stack grows to $n$ entries.
+
+## Visual and interactive comparison
+
+Step and linear predictions agree at every observed score. Training error cannot tell us which predicts better between scores. A synthetic example lets us measure both against a known curve.
+
+### Noisy rates and a known target
+
+We divide $[-3,3]$ into 60 equal intervals and draw one score uniformly from each interval. The score stands in for a classifier output and the target $p^*(x)$ for the underlying chance of a positive outcome.
+
+Write $s(t)=1/(1+e^{-t})$ for the logistic function, called `expit` in SciPy. Raising it to a power makes the two ends of the curve asymmetric.
+
+$$
+p^*(x)=0.04+0.92\,s\big(1.35(x+0.35)\big)^{2.2}.
+$$
+
+We add independent Gaussian noise with standard deviation $0.10$ and clip the results to $[0,1]$ to mimic noisy reported rates. Clipping changes the average near the endpoints. We score recovery of the original curve before noise and clipping.
+
+### Four prediction rules
+
+1. **Step PAVA** holds the current height until the next observed score. A small score change can move a decision across a jump.
+2. **Linear PAVA** joins consecutive fitted points by straight lines. Both PAVA rules hold the nearest endpoint outside the observed range.
+3. **Platt scaling** fits logistic regression on one score, $s(ax+b)$. We require $a\ge 0$. A reported rate of 0.73 contributes 73% of the log loss for a success and 27% for a failure. This is cross-entropy with a fractional target.
+4. **Cubic I-spline regression** adds smooth rising curves with non-negative weights. Adding them cannot produce a downward slope. We fit by least squares, use five interior knots and hold the curve flat beyond $-3$ and $3$.
+
+All four rules see the same noisy rates. The smooth fits use small penalties on the coefficients. The I-spline's free intercept means that a monotone fit can still leave the probability range.
+
+**Root mean squared error (RMSE)** is the square root of the average squared difference. We compare predictions with the observed rates on the training set and with $p^*$ at 600 equally spaced scores from $-4.2$ to $4.2$, split into points inside and outside the observed range.
+
+```{python}
+#| label: fig-comparison
+#| code-summary: "Optional implementation of the logistic fit, I-spline and comparison"
+#| fig-cap: "The dots are noisy rates. The dashed line is the target. Shading marks scores beyond the observed range. The error panel shows the jumps in step predictions and the effect of holding endpoint values fixed."
+#| fig-alt: "Step and linear PAVA share 18 block heights. The smoother I-spline has the smallest interior error on this sample."
+def true_skew(x):
+    return 0.04 + 0.92 * np.power(expit(1.35 * (x + 0.35)), 2.2)
+
+
+def fit_platt_ce(x, y, reg=1e-4):
+    def obj(params):
+        a, b = params
+        z = a * x + b
+        # Stable Bernoulli cross-entropy for continuous targets in [0, 1]
+        loss = np.sum(np.logaddexp(0.0, z) - y * z) + 0.5 * reg * (a * a + b * b)
+        p = expit(z)
+        grad = np.array([np.sum((p - y) * x) + reg * a, np.sum(p - y) + reg * b])
+        return loss, grad
+
+    res = minimize(obj, x0=[1.0, 0.0], jac=True, bounds=[(0, None), (None, None)])
+    if not res.success:
+        raise RuntimeError(res.message)
+    a_hat, b_hat = res.x
+    return lambda q: expit(a_hat * np.asarray(q) + b_hat)
+
+
+def make_ispline_design(x, x_min, x_max, n_interior=5, degree=3):
+    """Add B-spline columns from the right to form rising I-spline functions."""
+    interior = np.linspace(x_min, x_max, n_interior + 2)[1:-1]
+    knots = np.concatenate([np.repeat(x_min, degree + 1), interior, np.repeat(x_max, degree + 1)])
+    n_b = knots.size - degree - 1
+    xc = np.clip(x, x_min, x_max)
+    B = BSpline.design_matrix(xc, knots, degree).toarray()
+    # Sum columns from the right. The full sum is 1, already in the intercept.
+    return np.cumsum(B[:, n_b - 1 : 0 : -1], axis=1)[:, ::-1]
+
+
+def fit_ispline(x, y, x_min=-3.0, x_max=3.0, n_interior=5, lam=1e-2):
+    X_mat = make_ispline_design(x, x_min, x_max, n_interior=n_interior)
+    m = X_mat.shape[1]
+    # Center both sides so nnls constrains only the ramp weights, not the intercept.
+    y_mean = float(np.mean(y))
+    X_mean = X_mat.mean(axis=0)
+    A = np.vstack([X_mat - X_mean, np.sqrt(lam) * np.eye(m)])
+    rhs = np.concatenate([y - y_mean, np.zeros(m)])
+    beta, _ = nnls(A, rhs)
+    b0 = y_mean - float(X_mean @ beta)
+    return lambda q: b0 + make_ispline_design(np.asarray(q), x_min, x_max, n_interior=n_interior) @ beta
+
+
+rng_cmp = np.random.default_rng(7)
+n_cmp = 60
+sigma_cmp = 0.10
+u = (np.arange(n_cmp) + rng_cmp.random(n_cmp)) / n_cmp
+x_cmp = -3.0 + 6.0 * u
+y_cmp = np.clip(true_skew(x_cmp) + rng_cmp.normal(0.0, sigma_cmp, n_cmp), 0, 1)
+
+iso_cmp = IsotonicPAVA().fit(x_cmp, y_cmp)
+platt_fn = fit_platt_ce(x_cmp, y_cmp)
+ispline_fn = fit_ispline(x_cmp, y_cmp, x_min=-3.0, x_max=3.0, n_interior=5, lam=1e-2)
+
+x_grid = np.linspace(-4.2, 4.2, 600)
+y_true = true_skew(x_grid)
+y_platt = platt_fn(x_grid)
+y_spline = ispline_fn(x_grid)
+
+fig, (ax0, ax1) = plt.subplots(1, 2, figsize=(11.8, 4.4))
+
+for ax in (ax0, ax1):
+    ax.axvspan(-4.2, x_cmp[0], color=MUTED, alpha=0.10, zorder=0)
+    ax.axvspan(x_cmp[-1], 4.2, color=MUTED, alpha=0.10, zorder=0)
+
+ax0.scatter(x_cmp, y_cmp, s=22, color=MUTED, alpha=0.6, label="Raw data (n = 60)", zorder=2)
+ax0.plot(x_grid, y_true, color=INK, lw=1.6, ls="--", label="True curve", zorder=3)
+# Draw jumps at the knots even if they fall between grid points.
+step_x = np.r_[x_grid[0], x_cmp, x_grid[-1]]
+ax0.step(step_x, iso_cmp.predict(step_x, mode="step"), where="post",
+         color=PURPLE, lw=2.1, label=f"Step PAVA ({len(iso_cmp.blocks_)} blocks)", zorder=4)
+ax0.plot(step_x, iso_cmp.predict(step_x), color=TEAL, lw=1.7, ls=":", label="Linear PAVA", zorder=4)
+ax0.plot(x_grid, y_platt, color=AMBER, lw=1.9, label="Platt scaling", zorder=3)
+ax0.plot(x_grid, y_spline, color=BLUE, lw=1.9, label="Cubic I-spline", zorder=4)
+ax0.text(-3.6, 1.07, "Extrap.", fontsize=8.0, color=MUTED, ha="center")
+ax0.text(3.6, 1.07, "Extrap.", fontsize=8.0, color=MUTED, ha="center")
+ax0.set_xlim(-4.2, 4.2)
+ax0.set_ylim(-0.18, 1.18)
+ax0.set_xlabel("Uncalibrated score x")
+ax0.set_ylabel("Response y")
+ax0.set_title("Monotone fits on asymmetric synthetic data")
+ax0.legend(loc="lower right", fontsize=7.6, frameon=True, facecolor="white", edgecolor=RULE)
+ax0.grid(color=RULE, lw=0.6, alpha=0.6)
+
+ax1.axhline(0.0, color=INK, lw=1.0, ls="--")
+# Include the two sides of each jump in the error plot.
+edge_x = np.sort(np.r_[x_grid, np.nextafter(x_cmp, -np.inf), x_cmp])
+ax1.plot(edge_x, iso_cmp.predict(edge_x, "step") - true_skew(edge_x),
+         color=PURPLE, lw=1.8, label="Step PAVA error")
+ax1.plot(edge_x, iso_cmp.predict(edge_x) - true_skew(edge_x), color=TEAL, lw=1.6, ls=":", label="Linear PAVA error")
+ax1.plot(x_grid, y_platt - y_true, color=AMBER, lw=1.8, label="Platt error")
+ax1.plot(x_grid, y_spline - y_true, color=BLUE, lw=1.8, label="I-spline error")
+ax1.set_xlim(-4.2, 4.2)
+ax1.set_xlabel("Uncalibrated score x")
+ax1.set_ylabel(r"Estimation error $\hat{f}(x) - p^*(x)$")
+ax1.set_title("Prediction minus the true rate")
+ax1.legend(loc="best", fontsize=7.6, frameon=True, facecolor="white", edgecolor=RULE)
+ax1.grid(color=RULE, lw=0.6, alpha=0.6)
+
+plt.tight_layout(w_pad=2.2)
+plt.show()
+
+# Quantitative summary table on train, noiseless interior, and extrapolation margins
+mask_int = (x_grid >= x_cmp[0]) & (x_grid <= x_cmp[-1])
+mask_ext = ~mask_int
+
+
+def rmse(a, b):
+    return float(np.sqrt(np.mean((a - b) ** 2)))
+
+
+cmp_rows = []
+for name, fn, extrap in [
+    (f"Step PAVA ({len(iso_cmp.blocks_)} blocks)", lambda q: iso_cmp.predict(q, mode="step"), "Flat"),
+    ("Linear PAVA", lambda q: iso_cmp.predict(q, mode="linear"), "Flat"),
+    ("Platt scaling", platt_fn, "Logistic"),
+    ("Cubic I-spline", ispline_fn, "Flat past ±3"),
+]:
+    cmp_rows.append(
+        {
+            "Estimator": name,
+            "Training RMSE": f"{rmse(fn(x_cmp), y_cmp):.3f}",
+            "Inside RMSE": f"{rmse(fn(x_grid[mask_int]), y_true[mask_int]):.3f}",
+            "Outside RMSE": f"{rmse(fn(x_grid[mask_ext]), y_true[mask_ext]):.3f}",
+            "Tails": extrap,
+        }
+    )
+
+assert cmp_rows[0]["Training RMSE"] == cmp_rows[1]["Training RMSE"]
+assert cmp_rows[0]["Outside RMSE"] == cmp_rows[1]["Outside RMSE"]
+display(Markdown(pd.DataFrame(cmp_rows).to_markdown(index=False, disable_numparse=True)))
+```
+
+- **Training.** Both PAVA rules fit 18 blocks and score $0.056$. The true curve has a higher error of $0.075$ against these noisy observations. Part of PAVA's training advantage comes from fitting the noise.
+- **Inside.** The step rule scores $0.046$ and linear interpolation scores $0.037$. The I-spline scores $0.017$ despite its higher training error.
+- **Outside.** Platt scaling scores $0.030$ and the two PAVA rules score $0.046$. The comparison stops at $\pm4.2$. Farther out the logistic curve approaches 0 and 1, while the target approaches 0.04 and 0.96.
+
+### Interactive comparison
+
+The widget draws a fresh sample with its own random number generator. Keep $n=60$, noise $0.10$ and seed 3. Which rule has the lowest **inside** RMSE when the true rate jumps?
+
+1. With **Asymmetric**, the I-spline scores $0.018$ and step PAVA scores $0.040$.
+2. Select **3-level step**. Linear PAVA now scores $0.038$, ahead of step PAVA at $0.051$. Change only the seed to 7. Step PAVA now wins inside, $0.032$ against $0.039$.
+3. Return to seed 3 and select **Logistic**. Platt scaling scores $0.016$ inside. Here the true curve belongs to the family it fits.
+
+Hide the other lines to inspect the PAVA jumps. The lower panel places $\lambda_k$ at $x_{k+1}$, where a step from $z_k$ to $z_{k+1}$ would occur. Every jump has a dot at zero.
+
+::: {#widget-pava}
+:::
+
+```{=html}
+<script src="widgets.js"></script>
+```
+
+## Modern monotone alternatives
+
+For one ordered score, PAVA needs no choice of curve shape. With several inputs, we must specify which input may increase the prediction while the others stay fixed.
+
+A **quadratic program (QP)** minimizes a quadratic loss under constraints. It can fit a line with non-negative slopes or enforce several restrictions on a grid of predictions.
+
+::: {.table-wrap}
+
+| Method | How it controls the shape | When to use it |
+|:--|:--|:--|
+| **1D PAVA** | Pools adjacent blocks in linear time once sorted. | One score, with jumps allowed. |
+| **Monotone linear regression** | A QP constrains the signs of selected slopes. | A fixed change per unit makes sense, even past the data. |
+| **Monotone generalized additive model (GAM)** | Adds smooth functions of individual inputs. I-splines with non-negative weights are one choice. | The effect of each input should be easy to inspect. |
+| **Gradient-boosted decision trees (GBDTs)** | Restrict the predictions on either side of tree splits. | The effect of one feature depends on another. |
+| **Lattice models and constrained neural networks** | Order values at neighbouring grid points or restrict weights and activation functions. | Several inputs interact and specified directions must hold. |
+| **Monotone Gaussian processes (GPs)** | Can favour positive slopes at selected points. The sign can still change between them. | Small samples where uncertainty bands matter. |
+
+: {tbl-colwidths="[30,39,31]"}
+
+:::
+
+[XGBoost](https://xgboost.readthedocs.io/en/stable/tutorials/monotonic.html) and [LightGBM](https://lightgbm.readthedocs.io/en/latest/Parameters.html#monotone_constraints) call the tree setting `monotone_constraints`. Scikit-learn's [histogram gradient boosting](https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.HistGradientBoostingRegressor.html) uses `monotonic_cst`.
+
+A value of 1 specifies an increasing effect, $-1$ a decreasing effect and 0 no restriction.
+
+## Financial applications and caveats
+
+All four examples are synthetic. In the option example a payoff determines the order. In the other three, the order is an assumption about risk, signal quality or trading costs that we would need to check on new data.
+
+### Call prices and the implied volatility smile
+
+A European call pays $\max(S_T-K,0)$, where $S_T$ is the asset price at expiry and $K$ is the agreed purchase price, or **strike**. Raising $K$ can only reduce the payoff or leave it unchanged.
+
+Implied volatility is the volatility input that reproduces a quoted price in the Black–Scholes model. Its graph against strike, the **implied volatility smile**, can bend in either direction.
+
+We put the decreasing constraint on **call prices** at a fixed expiry.
+
+We generate 17 call prices with strikes from 80 to 120, a starting asset price of 100, three months to expiry and a 4% annual interest rate. We use a curved volatility profile, add Gaussian quote noise with standard deviation 0.06 and distort quotes at 95 and 112.5 to test two conditions.
+
+1. **Price differences.** Two calls with strikes $K$ and $K+h$ have a payoff difference between 0 and $h$. With constant interest rate $r$ and time $T$, their price difference must lie between 0 and the present value of $h$.
+   $$
+   0\le C(K)-C(K+h)\le h e^{-rT}.
+   $$
+   Decreasing PAVA enforces the first inequality. A fall from 5 to 3 over a strike increment of 1 passes the order check but violates the second inequality at a positive rate.
+2. **Convexity.** On an equally spaced grid, the middle call must cost at most the average of its neighbours. Buying the two outer calls and selling two middle calls gives a **butterfly spread** with a non-negative payoff. Its price must satisfy
+   $$
+   \Delta^2 C(K)= C(K-h)-2C(K)+C(K+h)\ge 0.
+   $$
+   Dividing by $h^2$ estimates curvature and leaves the sign unchanged. A negative value means the middle price sits too high.
+
+### Credit risk
+
+The **probability of default (PD)** is the chance that a borrower defaults over a specified period. We simulate one year's defaults in ten credit grades using binomial draws with increasing probabilities as credit quality falls. A sparse grade can look safer than a better grade, leading us to understate its risk.
+
+- Grade AA has 1 default among 160 loans. Grade A has 1 among 420.
+- The estimated rates fall from $0.625\%$ to $0.238\%$. Weighting by loan count pools them at $2/580=0.345\%$, the rate in the combined group.
+
+**Loss given default (LGD)** is the fraction of the amount owed that a lender loses after default. If higher loan balances relative to collateral value imply higher losses for otherwise comparable loans, we can fit an increasing LGD curve against that ratio. The simulation covers PD only.
+
+### Sentiment calibration and fractional Kelly sizing
+
+Suppose a language model ranks earnings reports by how likely a stock is to rise. We simulate its score $u$ from a standard normal distribution and draw a binary outcome with probability $p^*=s(1.2u)$ of a rise.
+
+The raw forecast $s(2.6u)$ ranks reports in the right order but gives more extreme probabilities.
+
+We use a simplified even-money bet to isolate the cost of overconfidence. A signed fraction $f$ of current wealth gives wealth multipliers $1+f$ on a rise and $1-f$ otherwise. A negative fraction bets on a fall.
+
+For a rise probability $0<p<1$, the **Kelly criterion** maximizes expected log growth. Set the derivative to zero.
+
+$$
+\begin{aligned}
+g(f) &= p\log(1+f)+(1-p)\log(1-f),\\
+g'(f) &= \frac{p}{1+f}-\frac{1-p}{1-f}=0
+\quad\Longrightarrow\quad f^*=2p-1.
+\end{aligned}
+$$
+
+**Fractional Kelly** uses $f=c(2\hat p-1)$. At $\hat p=0.60$, full Kelly stakes 20% of wealth and half Kelly stakes 10%. The simulation caps the stake at 95% in either direction.
+
+These are simulated binary payoffs. Actual trades can have unequal gains and losses, fees and correlated outcomes.
+
+For each of 50 samples we fit on 600 events and evaluate on 2,000 fresh events. We clip the raw and calibrated forecasts to $[0.005,0.995]$ to avoid infinite log odds or log losses.
+
+- **PAVA** fits the binary outcomes against the raw probabilities. We interpolate linearly because new events can fall between scores.
+- **Platt scaling** uses the raw log odds $\log(\hat p/(1-\hat p))$ as the score. Before clipping, those log odds equal $2.6u$, so a fitted slope of $1.2/2.6$ would recover the true relationship.
+- **Oracle** uses the known $p^*$ as a benchmark. We measure average natural log growth per bet in [nats](../what-is-a-nat/).
+
+We also group test probabilities into ten equal-width bins. The **expected calibration error (ECE)** averages the absolute gap between the mean forecast and the observed frequency in each occupied bin, weighted by the share of events in that bin.
+
+### Execution costs
+
+**Slippage** is the extra cost of trading relative to a reference price. We express it in basis points, where one basis point is 0.01% of the price. We measure order size as a percentage of average daily trading volume (ADV).
+
+We simulate 12 size groups with a mean cost proportional to the square root of order size. We add more noise to groups with fewer trades and lower the 24% group by 2.3 basis points relative to the 18% group. A router that takes these means literally could favour larger orders because they appear cheaper.
+
+### Results on the four simulations
+
+The price panel joins fitted quotes by straight lines. The credit and slippage panels draw steps centred on the observed groups, with larger dots for groups carrying more weight.
+
+```{python}
+#| label: fig-finance
+#| code-summary: "Reproduce the four simulations and the checks on option prices"
+#| fig-cap: "Decreasing PAVA removes the upward call-price reversal, leaving four failures of convexity. Loan counts and trade counts weight the credit and slippage fits. The growth curves average 50 independent test samples."
+#| fig-alt: "The sharpest remaining bend in call prices is at strike 112.5. Adjacent credit grades and order sizes share fitted rates. The raw sentiment forecast earns less log growth at full Kelly than either calibrated forecast."
+def bs_call(S, K, T, r, sigma):
+    d1 = (np.log(S / K) + (r + 0.5 * sigma**2) * T) / (sigma * np.sqrt(T))
+    d2 = d1 - sigma * np.sqrt(T)
+    return S * norm.cdf(d1) - K * np.exp(-r * T) * norm.cdf(d2)
+
+
+rng_fin = np.random.default_rng(42)
+
+# 1. Option call prices with vertical-spread inversion and butterfly kink
+S0, T_opt, r_opt = 100.0, 0.25, 0.04
+strikes = np.linspace(80.0, 120.0, 17)
+mny = np.log(strikes / S0)
+iv_true = 0.21 - 0.35 * mny + 0.85 * mny**2
+c_true = bs_call(S0, strikes, T_opt, r_opt, iv_true)
+c_noisy = c_true + rng_fin.normal(0.0, 0.06, size=strikes.size)
+# Raise the quote at 112.5 above the one at 110. Also perturb the quote at 95.
+c_noisy[13] = c_noisy[12] + 0.24
+c_noisy[6] += 0.30
+c_pava = IsotonicPAVA(increasing=False).fit(strikes, c_noisy).predict(strikes)
+d2_pava = np.diff(c_pava, n=2)  # Uniform spacing, so only the sign matters here.
+butterfly_idx = np.flatnonzero(d2_pava < -1e-10) + 1
+max_drop = np.diff(strikes) * np.exp(-r_opt * T_opt)
+n_vert_raw = int(np.sum(np.diff(c_noisy) > 0))
+n_vert_pava = int(np.sum(np.diff(c_pava) > 0))
+n_steep = int(np.sum(-np.diff(c_pava) > max_drop + 1e-10))
+assert (n_vert_raw, n_vert_pava, n_steep) == (1, 0, 0)
+np.testing.assert_allclose(strikes[butterfly_idx], [85, 87.5, 95, 112.5])
+
+# 2. Credit PD across 10 rating buckets with skewed exposure counts
+grades = ["AAA", "AA", "A", "BBB+", "BBB", "BB", "B+", "B", "CCC+", "CCC"]
+idx_g = np.arange(len(grades), dtype=float)
+pd_true = np.array([0.0005, 0.0012, 0.0028, 0.006, 0.011, 0.025, 0.055, 0.105, 0.19, 0.30])
+exposures = np.array([180, 160, 420, 680, 740, 520, 310, 190, 65, 35], dtype=float)
+defaults = rng_fin.binomial(exposures.astype(int), pd_true).astype(float)
+pd_emp = defaults / exposures
+pd_pava = IsotonicPAVA(increasing=True).fit(idx_g, pd_emp, sample_weight=exposures).predict(idx_g, mode="step")
+n_pd_inv = int(np.sum(np.diff(pd_emp) < 0))
+np.testing.assert_allclose(pd_pava[1:3], 2 / 580)
+
+# 3. Sentiment signal calibration -> fractional Kelly log growth (50 seeds)
+fractions = np.linspace(0.0, 1.5, 31)
+n_seeds, n_cal, n_test = 50, 600, 2_000
+growth = {k: np.zeros((n_seeds, fractions.size)) for k in ["raw", "pava", "platt", "oracle"]}
+ece_raw, ece_pava = [], []
+
+
+def log_growth_even(p_hat, y, c):
+    # Positive f bets on a rise. Negative f bets on a fall.
+    # The outcome sign is +1 for a rise and -1 otherwise. log1p(r) is log(1+r).
+    f = np.clip(c * (2.0 * p_hat - 1.0), -0.95, 0.95)
+    ret = f * (2.0 * y - 1.0)
+    return float(np.mean(np.log1p(ret)))
+
+
+for s in range(n_seeds):
+    rs = np.random.default_rng(1000 + s)
+    sc = rs.standard_normal(n_cal)
+    pc_true = expit(1.2 * sc)
+    yc = (rs.random(n_cal) < pc_true).astype(float)
+    pc_raw = np.clip(expit(2.6 * sc), 0.005, 0.995)
+
+    st = rs.standard_normal(n_test)
+    pt_true = expit(1.2 * st)
+    yt = (rs.random(n_test) < pt_true).astype(float)
+    pt_raw = np.clip(expit(2.6 * st), 0.005, 0.995)
+
+    iso_s = IsotonicPAVA().fit(pc_raw, yc)
+    pt_pava = np.clip(iso_s.predict(pt_raw, mode="linear"), 0.005, 0.995)
+
+    platt_s = fit_platt_ce(np.log(pc_raw / (1.0 - pc_raw)), yc)
+    pt_platt = np.clip(platt_s(np.log(pt_raw / (1.0 - pt_raw))), 0.005, 0.995)
+
+    for j, c in enumerate(fractions):
+        growth["raw"][s, j] = log_growth_even(pt_raw, yt, c)
+        growth["pava"][s, j] = log_growth_even(pt_pava, yt, c)
+        growth["platt"][s, j] = log_growth_even(pt_platt, yt, c)
+        growth["oracle"][s, j] = log_growth_even(pt_true, yt, c)
+
+    # Track 10-bin test ECE for raw vs PAVA
+    for p_arr, acc in [(pt_raw, ece_raw), (pt_pava, ece_pava)]:
+        bins = np.minimum((p_arr * 10).astype(int), 9)
+        gap = sum(np.sum(bins == b) * abs(yt[bins == b].mean() - p_arr[bins == b].mean()) for b in np.unique(bins))
+        acc.append(gap / n_test)
+
+mean_g = {k: v.mean(axis=0) for k, v in growth.items()}
+
+# 4. Execution slippage curve vs participation rate q = shares / ADV
+q_pct = np.array([0.5, 1.0, 2.0, 3.5, 5.0, 7.5, 10.0, 14.0, 18.0, 24.0, 30.0, 38.0])
+slip_true = 14.0 * np.sqrt(q_pct / 10.0)
+fill_counts = np.array([420, 380, 310, 260, 210, 145, 95, 62, 40, 26, 18, 12], dtype=float)
+slip_emp = slip_true + rng_fin.normal(0.0, 22.0 / np.sqrt(fill_counts))
+slip_emp[9] = slip_emp[8] - 2.3  # sparse-bucket inversion
+slip_pava = IsotonicPAVA(increasing=True).fit(q_pct, slip_emp, sample_weight=fill_counts).predict(q_pct, mode="step")
+
+np.testing.assert_allclose(slip_pava[8:11], 21.39435, atol=1e-5)
+fig, axes = plt.subplots(2, 2, figsize=(11.8, 7.8))
+ax_opt, ax_pd, ax_kel, ax_exe = axes.ravel()
+
+# Panel A: Call price monotonicity
+ax_opt.plot(strikes, c_true, color=INK, lw=1.5, ls="--", label="Simulated call price")
+ax_opt.scatter(strikes, c_noisy, s=34, color=PINK, zorder=4, label=f"Noisy quotes ({n_vert_raw} rev.)")
+ax_opt.plot(strikes, c_pava, color=PURPLE, lw=2.1, label=f"Decreasing PAVA ({n_vert_pava} rev.)")
+if butterfly_idx.size > 0:
+    # Mark the interior strike with the most negative discrete second difference.
+    k_mark = int(np.argmin(d2_pava)) + 1
+    ax_opt.scatter([strikes[k_mark]], [c_pava[k_mark]], s=72, facecolors="none", edgecolors=AMBER, lw=1.8, zorder=6)
+    ax_opt.annotate(
+        f"Lowest second difference\n(K={strikes[k_mark]:.1f}, Δ²C={d2_pava[k_mark - 1]:.2f})",
+        xy=(strikes[k_mark], c_pava[k_mark]),
+        xytext=(strikes[k_mark] - 5, c_pava[k_mark] + 7.0),
+        fontsize=7.6, color=AMBER,
+        arrowprops=dict(arrowstyle="->", color=AMBER, lw=1.0),
+    )
+ax_opt.set_xlabel("Strike K")
+ax_opt.set_ylabel("Call price C(K) ($)")
+ax_opt.set_title("Call prices and the convexity check")
+ax_opt.legend(loc="upper right", fontsize=7.6, frameon=True, facecolor="white", edgecolor=RULE)
+ax_opt.grid(color=RULE, lw=0.6, alpha=0.6)
+
+# Panel B: Credit PD curve
+ax_pd.plot(idx_g, 100 * pd_true, color=INK, lw=1.4, ls="--", label="True PD")
+ax_pd.scatter(idx_g, 100 * pd_emp, s=16 + 0.14 * exposures, color=PINK, alpha=0.8, zorder=4,
+              label=f"Empirical PD ({n_pd_inv} rev.)")
+ax_pd.step(idx_g, 100 * pd_pava, where="mid", color=TEAL, lw=2.2, label="Weighted PAVA")
+ax_pd.set_xticks(idx_g)
+ax_pd.set_xticklabels(grades, rotation=30, fontsize=8.2)
+ax_pd.set_ylabel("Default probability (%)")
+ax_pd.set_title("Default rates by credit grade")
+ax_pd.legend(loc="upper left", fontsize=7.6, frameon=True, facecolor="white", edgecolor=RULE)
+ax_pd.grid(color=RULE, lw=0.6, alpha=0.6)
+
+# Panel C: Sentiment calibration -> fractional Kelly
+ax_kel.axhline(0.0, color=RULE, lw=1.1)
+ax_kel.plot(fractions, mean_g["oracle"], color=INK, lw=1.6, ls="--", label="Oracle p*")
+ax_kel.plot(fractions, mean_g["platt"], color=AMBER, lw=1.9, label="Platt calibrated")
+ax_kel.plot(fractions, mean_g["pava"], color=PURPLE, lw=2.1, label="PAVA calibrated")
+ax_kel.plot(fractions, mean_g["raw"], color=PINK, lw=2.0, label="Raw overconfident")
+ax_kel.set_xlabel("Kelly fraction c")
+ax_kel.set_ylabel("Mean log growth (nats / bet)")
+ax_kel.set_title("Fractional Kelly on simulated sentiment scores")
+ax_kel.legend(loc="lower left", fontsize=7.6, frameon=True, facecolor="white", edgecolor=RULE)
+ax_kel.grid(color=RULE, lw=0.6, alpha=0.6)
+
+# Panel D: Execution slippage
+ax_exe.plot(q_pct, slip_true, color=INK, lw=1.4, ls="--", label="Square-root impact")
+ax_exe.scatter(q_pct, slip_emp, s=16 + 0.25 * fill_counts, color=PINK, alpha=0.8, zorder=4, label="Mean slippage")
+ax_exe.step(q_pct, slip_pava, where="mid", color=BLUE, lw=2.2, label="Weighted PAVA")
+ax_exe.set_xlabel("Order size (% of ADV)")
+ax_exe.set_ylabel("Expected slippage (bps)")
+ax_exe.set_title("Slippage by order size")
+ax_exe.legend(loc="lower right", fontsize=7.6, frameon=True, facecolor="white", edgecolor=RULE)
+ax_exe.grid(color=RULE, lw=0.6, alpha=0.6)
+
+plt.tight_layout(h_pad=2.4, w_pad=2.2)
+plt.show()
+
+# Print exact summary stats for prose cross-check
+full_kelly_idx = int(np.argmin(np.abs(fractions - 1.0)))
+half_kelly_idx = int(np.argmin(np.abs(fractions - 0.5)))
+neg_raw = np.where(mean_g["raw"][1:] < 0.0)[0]
+c_zero_raw = float(fractions[neg_raw[0] + 1]) if neg_raw.size else float("nan")
+fin_rows = [
+    {"Quantity": "Raw call vertical reversals", "Value": f"{n_vert_raw}"},
+    {"Quantity": "PAVA call vertical reversals", "Value": f"{n_vert_pava}"},
+    {"Quantity": "PAVA call drops beyond the spread bound", "Value": f"{n_steep}"},
+    {"Quantity": "PAVA negative second differences", "Value": f"{butterfly_idx.size}"},
+    {"Quantity": "Pooled AA and A default rate", "Value": f"{pd_pava[1]:.3%}"},
+    {"Quantity": "Pooled slippage at 18%, 24% and 30% of ADV", "Value": f"{slip_pava[8]:.2f} bps"},
+    {"Quantity": "Test ECE (raw -> PAVA, 50-seed mean)", "Value": f"{np.mean(ece_raw):.3f} -> {np.mean(ece_pava):.3f}"},
+    {"Quantity": "Log growth @ c=1.0, raw (nats/bet)", "Value": f"{mean_g['raw'][full_kelly_idx]:+.4f}"},
+    {"Quantity": "Log growth @ c=1.0, PAVA (nats/bet)", "Value": f"{mean_g['pava'][full_kelly_idx]:+.4f}"},
+    {"Quantity": "Log growth @ c=1.0, Platt (nats/bet)", "Value": f"{mean_g['platt'][full_kelly_idx]:+.4f}"},
+    {"Quantity": "Log growth @ c=1.0, oracle (nats/bet)", "Value": f"{mean_g['oracle'][full_kelly_idx]:+.4f}"},
+    {"Quantity": "Log growth @ c=0.5, raw (nats/bet)", "Value": f"{mean_g['raw'][half_kelly_idx]:+.4f}"},
+    {"Quantity": "Log growth @ c=0.5, PAVA (nats/bet)", "Value": f"{mean_g['pava'][half_kelly_idx]:+.4f}"},
+    {"Quantity": "First grid fraction with raw growth < 0", "Value": f"{c_zero_raw:.2f}"},
+]
+display(Markdown(pd.DataFrame(fin_rows).to_markdown(index=False, disable_numparse=True)))
+```
+
+1. **Options.** The one upward price reversal disappears and no fitted drop is too steep on this grid. Four negative second differences remain. At strikes 110, 112.5 and 115, the fitted prices are approximately 1.045, 1.045 and 0.332. The middle price sits above the average of its neighbours, giving $\Delta^2 C\approx-0.71$.
+2. **Credit.** Grades AA and A share the fitted rate of $0.345\%$. A pooled estimate for two grades can hide a real difference between them.
+3. **Sentiment.** Test ECE falls from 0.119 to 0.039 with PAVA. At full Kelly, mean log growth per bet rises from 0.0508 to 0.1122. Platt reaches 0.1203 and the oracle 0.1218. Raw growth first turns negative on the grid at $c=1.15$.
+4. **Execution.** The 18%, 24% and 30% groups pool at 21.39 basis points. The fit no longer makes the larger orders look cheaper.
+
+Why does the raw forecast beat PAVA at half Kelly, 0.1060 against 0.0872? The logistic function has slope $1/4$ at zero, so for scores close to zero we have $2s(au)-1\approx au/2$.
+
+- Halving the raw stake gives a local slope of $2.6/4=0.65$, close to the oracle's **full** Kelly slope of $1.2/2=0.60$.
+- Halving the oracle's stake gives a local slope of $1.2/4=0.30$. Its mean log growth at half Kelly is 0.0860, close to PAVA's 0.0872.
+
+The slope calculation applies to the raw and oracle curves. In all 50 samples, the fitted PAVA curve is flat near $u=0$.
+
+The partial cancellation depends on the simulated probabilities and even-money payoffs. See [Bet Half, and Average the Two Forecasts](../favorable-games-bet-half/) for another example.
+
+### Caveats and failure modes
+
+- **Non-stationarity.** The observed frequency at a given score can change with market conditions. A plateau fitted last year can then be wrong this year. Evaluate [recalibration](../recalibration-and-decisions/) on later periods using log loss or mean squared probability error.
+- **Thresholds.** A change in a plateau's height can flip every decision in the block at once. At the 60% threshold in the opening example, changing the weight moved both estimates from 55% to 70%.
+- **In-sample calibration.** Before clipping, every fitted block predicts its weighted event rate. ECE on the fitting data is zero when we use matching weights and bin equal predictions together. Test ECE can be large.
+- **Several no-arbitrage constraints.** We need both spread bounds and convexity at every expiry. Across expiries we also need calendar consistency. A forward price is the price agreed today for delivery at expiry. With deterministic rates and proportional dividends, we compare calls at the same ratio of strike to forward price. The call price divided by the present value of the forward price must not fall as expiry moves out. Fitting each expiry separately misses this [calendar condition](https://arxiv.org/abs/1204.0646).
+- **Joint fitting.** On a common grid, minimizing squared changes under these [linear restrictions](https://arxiv.org/abs/2008.09454) gives a quadratic program. One way to solve it is the alternating direction method of multipliers (ADMM), which splits the calculation into smaller problems and updates multipliers to make the solutions agree. A pass of 1D PAVA enforces only one ordering.
+- **Sparse tails.** A block with only successes predicts 1. A later failure then has infinite log loss unless we adjust the forecast. Clipping limits that loss, but holding the last estimate flat gives us no evidence about more extreme scores.
+
+## Takeaway
+
+Isotonic regression keeps weighted least squares and restricts the order of the estimates. A plateau can move up or down until its weighted residuals sum to zero, so its height is the weighted mean. PAVA finds those means in linear time after sorting. In the synthetic calibration example, step and linear predictions agreed at every observed score but differed between scores. In the option example, decreasing PAVA removed the upward price reversal and left four failures of convexity. Check the fitted order, the rule between scores and the constraints the application needs.
+
+Pool. Adjacent. Violations. Check. Residuals. Test. Predictions. On. New. Data.
+
+## References
+
+- Barlow, R. E., Bartholomew, D. J., Bremner, J. M., & Brunk, H. D. (1972). *Statistical Inference under Order Restrictions*. Wiley.
+- Breeden, D. T., & Litzenberger, R. H. (1978). [Prices of state-contingent claims implicit in option prices](https://doi.org/10.1086/296025). *Journal of Business* 51(4), 621–651.
+- Cohen, S. N., Reisinger, C., & Wang, S. (2020). [Detecting and repairing arbitrage in traded option prices](https://arxiv.org/abs/2008.09454).
+- Gatheral, J., & Jacquier, A. (2014). [Arbitrage-free SVI volatility surfaces](https://arxiv.org/abs/1204.0646). *Quantitative Finance* 14(1), 59–71.
+- Kelly, J. L. (1956). A new interpretation of information rate. *Bell System Technical Journal* 35(4), 917–926.
+- Platt, J. C. (1999). [Probabilistic outputs for support vector machines and comparisons to regularized likelihood methods](https://home.cs.colorado.edu/~mozer/Teaching/syllabi/6622/papers/Platt1999.pdf). In *Advances in Large Margin Classifiers*, MIT Press, 61–74.
+- Ramsay, J. O. (1988). Monotone regression splines in action. *Statistical Science* 3(4), 425–441.
+- Riihimäki, J., & Vehtari, A. (2010). [Gaussian processes with monotonicity information](https://proceedings.mlr.press/v9/riihimaki10a.html).
+- Robertson, T., Wright, F. T., & Dykstra, R. L. (1988). *Order Restricted Statistical Inference*. Wiley.
+- scikit-learn. [`sklearn.isotonic.IsotonicRegression`](https://scikit-learn.org/stable/modules/generated/sklearn.isotonic.IsotonicRegression.html) documentation.
+- Tree constraints in [XGBoost](https://xgboost.readthedocs.io/en/stable/tutorials/monotonic.html), [LightGBM](https://lightgbm.readthedocs.io/en/latest/Parameters.html#monotone_constraints) and [scikit-learn](https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.HistGradientBoostingRegressor.html).
+- Zadrozny, B., & Elkan, C. (2002). [Transforming classifier scores into accurate multiclass probability estimates](https://doi.org/10.1145/775047.775151). *KDD*, 694–699.
+- [Calibrated Decisions, Part 2: Calibration and Proper Scoring Rules](../calibration-and-proper-scoring-rules/) — definitions, proper scoring rules, and reliability diagrams.
+- [Calibrated Decisions, Part 3: Recalibration and Decisions](../recalibration-and-decisions/) — Platt, LOESS, and isotonic recalibration under shift and decision thresholds.
+- [Favorable Games, Part 8.6: Bet Half, and Average the Two Forecasts](../favorable-games-bet-half/) — fractional Kelly sizing on overconfident forecasts.
+- [From First Principles to Interior Point Methods](../convex-optimization-interior-point-methods/) — convex sets, KKT conditions, and duality.
+- [What Is a Nat?](../what-is-a-nat/) — natural logarithms, likelihood, and log loss in nats.
