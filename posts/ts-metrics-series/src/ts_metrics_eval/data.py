@@ -1,0 +1,609 @@
+"""The data of the series: where each file comes from, and how to read it.
+
+``load(name)`` returns one series and ``load_collection(name)`` a list of them.
+Both look for the file under ``data/raw/<name>/``, try to download it when it is
+missing, and fall back on a synthetic stand-in when that fails. The stand-in has
+the length and the rough shape of the real series, and ``source`` says which one
+you got, so that no page can pass synthetic numbers off as real ones.
+
+    python -m ts_metrics_eval.data            # download what is missing, check hashes
+    python -m ts_metrics_eval.data --accept   # record the hashes of what is there
+"""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import json
+import os
+import sys
+import urllib.request
+import zipfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from . import DATA, RAW
+from .seeds import rng
+from .synth import Spec, generate, intermittent
+
+MANIFEST = DATA / "manifest.json"
+# Set TSM_OFFLINE=1 to forbid downloads, for instance in a test.
+OFFLINE = "TSM_OFFLINE"
+
+
+@dataclass(frozen=True)
+class Source:
+    """One download: its address, its terms, and whom to credit."""
+
+    files: tuple[tuple[str, str], ...]  # (file name, address)
+    licence: str
+    credit: str
+    about: str
+
+
+RDATASETS = "https://vincentarelbundock.github.io/Rdatasets/csv"
+BROWNLEE = "https://raw.githubusercontent.com/jbrownlee/Datasets/master"
+ZENODO = "https://zenodo.org/api/records"
+R_TERMS = "GPL-2 or later (R's own datasets package), via Rdatasets"
+FORECAST_TERMS = "GPL-3 (R package forecast), via Rdatasets"
+TSDL_TERMS = "none stated; Time Series Data Library, via a public mirror"
+
+SOURCES: dict[str, Source] = {
+    "airpassengers": Source(
+        (("AirPassengers.csv", f"{RDATASETS}/datasets/AirPassengers.csv"),),
+        R_TERMS,
+        "Box, Jenkins and Reinsel (1976), Time Series Analysis, series G",
+        "international airline passengers per month, in thousands, 1949 to 1960",
+    ),
+    "lynx": Source(
+        (("lynx.csv", f"{RDATASETS}/datasets/lynx.csv"),),
+        R_TERMS,
+        "Campbell and Walker (1977); Hudson's Bay Company records",
+        "Canadian lynx trapped per year in the Mackenzie River district, 1821 to 1934",
+    ),
+    "sunspots": Source(
+        (("sunspots.csv", f"{RDATASETS}/datasets/sunspots.csv"),),
+        R_TERMS,
+        "Andrews and Herzberg (1985); Swiss Federal Observatory and Tokyo Observatory",
+        "mean relative sunspot number per month, 1749 to 1983",
+    ),
+    "wineind": Source(
+        (("wineind.csv", f"{RDATASETS}/forecast/wineind.csv"),),
+        FORECAST_TERMS,
+        "Australian Bureau of Statistics, via the Time Series Data Library",
+        "Australian wine sales per month by makers, in bottles of up to 1 litre, "
+        "1980 to 1994",
+    ),
+    "woolyrnq": Source(
+        (("woolyrnq.csv", f"{RDATASETS}/forecast/woolyrnq.csv"),),
+        FORECAST_TERMS,
+        "Australian Bureau of Statistics, via the Time Series Data Library",
+        "Australian woollen yarn made per quarter, in tonnes, 1965 to 1994",
+    ),
+    "taylor": Source(
+        (("taylor.csv", f"{RDATASETS}/forecast/taylor.csv"),),
+        FORECAST_TERMS,
+        "Taylor (2003), J. Operational Research Society 54; National Grid",
+        "electricity demand in England and Wales per half hour, in megawatts, "
+        "5 June to 27 August 2000",
+    ),
+    "births": Source(
+        (
+            (
+                "daily-total-female-births.csv",
+                f"{BROWNLEE}/daily-total-female-births.csv",
+            ),
+        ),
+        TSDL_TERMS,
+        "Newton (1988), TIMESLAB",
+        "girls born per day in California, 1959",
+    ),
+    "melbourne": Source(
+        (("daily-min-temperatures.csv", f"{BROWNLEE}/daily-min-temperatures.csv"),),
+        TSDL_TERMS,
+        "Australian Bureau of Meteorology",
+        "lowest temperature of the day in Melbourne, in degrees Celsius, 1981 to 1990",
+    ),
+    "shampoo": Source(
+        (("shampoo.csv", f"{BROWNLEE}/shampoo.csv"),),
+        TSDL_TERMS,
+        "Makridakis, Wheelwright and Hyndman (1998), Forecasting: Methods and "
+        "Applications",
+        "sales of a shampoo per month over three years",
+    ),
+    "etth1": Source(
+        (
+            (
+                "ETTh1.csv",
+                "https://raw.githubusercontent.com/zhouhaoyi/ETDataset/main/ETT-small/ETTh1.csv",
+            ),
+        ),
+        "CC BY-ND 4.0",
+        "Zhou et al. (2021), Informer, AAAI",
+        "oil temperature and six load readings of an electricity transformer in "
+        "China per hour, July 2016 to June 2018",
+    ),
+    "jena": Source(
+        (
+            (
+                "mpi_roof_2020a.zip",
+                "https://www.bgc-jena.mpg.de/wetter/data/mpi_roof_2020a.zip",
+            ),
+            (
+                "mpi_roof_2020b.zip",
+                "https://www.bgc-jena.mpg.de/wetter/data/mpi_roof_2020b.zip",
+            ),
+        ),
+        "CC BY 4.0",
+        "Max Planck Institute for Biogeochemistry, Jena, weather station on the roof",
+        "21 weather readings every 10 minutes in Jena, Germany, 2020",
+    ),
+    "m4_hourly": Source(
+        (
+            (
+                "m4_hourly_dataset.zip",
+                f"{ZENODO}/4656589/files/m4_hourly_dataset.zip/content",
+            ),
+        ),
+        "CC BY 4.0",
+        "Makridakis, Spiliotis and Assimakopoulos (2020); Monash Time Series "
+        "Forecasting Repository (Godahewa et al. 2021)",
+        "the 414 hourly series of the M4 competition",
+    ),
+    "m4_weekly": Source(
+        (
+            (
+                "m4_weekly_dataset.zip",
+                f"{ZENODO}/4656522/files/m4_weekly_dataset.zip/content",
+            ),
+        ),
+        "CC BY 4.0",
+        "Makridakis, Spiliotis and Assimakopoulos (2020); Monash Time Series "
+        "Forecasting Repository (Godahewa et al. 2021)",
+        "the 359 weekly series of the M4 competition",
+    ),
+    "m4_yearly": Source(
+        (
+            (
+                "m4_yearly_dataset.zip",
+                f"{ZENODO}/4656379/files/m4_yearly_dataset.zip/content",
+            ),
+        ),
+        "CC BY 4.0",
+        "Makridakis, Spiliotis and Assimakopoulos (2020); Monash Time Series "
+        "Forecasting Repository (Godahewa et al. 2021)",
+        "the 23,000 yearly series of the M4 competition",
+    ),
+    "car_parts": Source(
+        (
+            (
+                "car_parts_dataset_without_missing_values.zip",
+                f"{ZENODO}/4656021/files/car_parts_dataset_without_missing_values.zip/content",
+            ),
+        ),
+        "CC BY 4.0",
+        "Hyndman et al. (2008), Forecasting with Exponential Smoothing; Monash "
+        "Time Series Forecasting Repository (Godahewa et al. 2021)",
+        "monthly sales of 2,674 car parts, January 1998 to March 2002",
+    ),
+}
+
+
+@dataclass
+class Series:
+    """One time series, with what a forecaster needs to know about it.
+
+    Attributes:
+        name: Key in ``SOURCES``.
+        y: The observations, oldest first.
+        period: Seasonal period m, in steps; 1 when there is none.
+        step: What one step is: "month", "year", "quarter", "day", "hour", ...
+        start: Date of the first observation, as text.
+        unit: Unit of ``y``.
+        source: "download" for the real file, "synthetic" for the stand-in.
+        covariates: Other series on the same clock, by name.
+        missing: Positions of ``y`` that the source left empty and ``load`` filled
+            with the last value before them; ``None`` when there were none.
+    """
+
+    name: str
+    y: np.ndarray
+    period: int
+    step: str
+    start: str
+    unit: str
+    source: str = "download"
+    covariates: dict[str, np.ndarray] = field(default_factory=dict)
+    missing: np.ndarray | None = None
+
+    def __len__(self) -> int:
+        return len(self.y)
+
+
+# ------------------------------------------------------------------ download
+
+
+def raw_path(name: str, file: str) -> Path:
+    return RAW / name / file
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def read_manifest() -> dict:
+    return json.loads(MANIFEST.read_text()) if MANIFEST.exists() else {}
+
+
+def fetch(name: str, *, quiet: bool = False) -> bool:
+    """Download the files of one source that are missing. Return whether all are there."""
+    source = SOURCES[name]
+    for file, url in source.files:
+        path = raw_path(name, file)
+        if path.exists():
+            continue
+        if os.environ.get(OFFLINE):
+            return False
+        path.parent.mkdir(parents=True, exist_ok=True)
+        request = urllib.request.Request(
+            url, headers={"User-Agent": "ts-metrics-eval/1.0 (data fetch)"}
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response:
+                body = response.read()
+        except OSError as problem:
+            if not quiet:
+                print(f"{name}: could not download {file} ({problem})", file=sys.stderr)
+            return False
+        # Write under a temporary name: a half-written file must not look complete.
+        partial = path.with_suffix(path.suffix + ".part")
+        partial.write_bytes(body)
+        partial.replace(path)
+    return True
+
+
+def check(name: str) -> list[str]:
+    """Compare the files of one source with the manifest. Return the complaints."""
+    recorded = read_manifest().get(name, {}).get("files", {})
+    problems = []
+    for file, _ in SOURCES[name].files:
+        path = raw_path(name, file)
+        if not path.exists():
+            problems.append(f"{name}/{file} is missing")
+        elif file not in recorded:
+            problems.append(f"{name}/{file} is not in the manifest")
+        elif recorded[file]["sha256"] != sha256(path):
+            problems.append(f"{name}/{file} differs from the manifest")
+    return problems
+
+
+def write_manifest() -> None:
+    """Record address, size, hash and terms of every file that is there."""
+    manifest = {}
+    for name, source in SOURCES.items():
+        files = {}
+        for file, url in source.files:
+            path = raw_path(name, file)
+            if path.exists():
+                files[file] = {
+                    "url": url,
+                    "bytes": path.stat().st_size,
+                    "sha256": sha256(path),
+                }
+        manifest[name] = {
+            "about": source.about,
+            "credit": source.credit,
+            "licence": source.licence,
+            "files": files,
+        }
+    MANIFEST.parent.mkdir(parents=True, exist_ok=True)
+    MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n")
+
+
+# ------------------------------------------------------------------- parsing
+
+
+def _column(path: Path, column: str) -> np.ndarray:
+    with path.open(newline="") as handle:
+        return np.array([float(row[column]) for row in csv.DictReader(handle)])
+
+
+def _zip_text(path: Path, encoding: str = "utf-8") -> str:
+    """Return the text of the only member of a zip, without unpacking it to disk."""
+    with zipfile.ZipFile(path) as archive:
+        (member,) = archive.namelist()
+        return archive.read(member).decode(encoding, errors="replace")
+
+
+def read_tsf(text: str) -> list[np.ndarray]:
+    """Read the series of a Monash ``.tsf`` file. Missing values become NaN.
+
+    A data line holds the attributes and then the values, separated by colons:
+    ``T1:1998-01-01 00-00-00:0,2,0,1``.
+    """
+    series, in_data = [], False
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.lower().startswith("@data"):
+            in_data = True
+        elif in_data:
+            values = line.rsplit(":", 1)[1].split(",")
+            series.append(np.array([np.nan if v == "?" else float(v) for v in values]))
+    return series
+
+
+JENA_TARGET = "T (degC)"
+# The oil temperature of the transformer, as the ETT files name the column.
+ETT_TARGET = "OT"  # codespell:ignore ot
+
+
+def read_jena(paths: list[Path]) -> tuple[list[str], np.ndarray, np.ndarray]:
+    """Read the 10-minute Jena files.
+
+    Returns:
+        The channel names, the hour of the year that each row belongs to, and an
+        (n, 21) array of readings. A stamp closes its ten minutes, so 00:10 to
+        01:00 make up hour 0.
+    """
+    names: list[str] = []
+    hours, rows = [], []
+    for path in paths:
+        reader = csv.reader(io.StringIO(_zip_text(path, "latin-1")))
+        header = next(reader)
+        names = [h.strip() for h in header[1:]]
+        for row in reader:
+            if not row:
+                continue
+            stamp = np.datetime64(
+                f"{row[0][6:10]}-{row[0][3:5]}-{row[0][0:2]}T{row[0][11:19]}"
+            )
+            since = stamp - np.datetime64("2020-01-01T00:00:00")
+            hours.append((int(since / np.timedelta64(1, "m")) - 10) // 60)
+            rows.append([float(v) for v in row[1:]])
+    values = np.array(rows)
+    # The station writes -9999 for a reading it did not take.
+    values[values <= -9000] = np.nan
+    return names, np.array(hours), values
+
+
+def hourly_mean(hours: np.ndarray, values: np.ndarray) -> np.ndarray:
+    """Average the readings of each clock hour. An hour without readings is NaN."""
+    keep = hours >= 0
+    hours, values = hours[keep], values[keep]
+    n = int(hours.max()) + 1
+    seen = ~np.isnan(values)
+    total = np.zeros((n, values.shape[1]))
+    count = np.zeros((n, values.shape[1]))
+    np.add.at(total, hours, np.where(seen, values, 0.0))
+    np.add.at(count, hours, seen)
+    return np.where(count > 0, total / np.maximum(count, 1), np.nan)
+
+
+def carry_forward(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Fill each missing value with the last one observed before it.
+
+    This uses the past only. Interpolating across a gap would use the value after
+    it, which a forecast made inside the gap could not have known.
+
+    Returns:
+        The filled array and the positions that were filled. Missing values before
+        the first observation take that first observation.
+    """
+    x = np.asarray(x, float)
+    missing = np.isnan(x)
+    if not missing.any():
+        return x, np.array([], dtype=int)
+    last = np.maximum.accumulate(np.where(missing, -1, np.arange(len(x))))
+    first = int(np.argmax(~missing))
+    return x[np.where(last < 0, first, last)], np.flatnonzero(missing)
+
+
+# ------------------------------------------------------------------- loading
+
+# name -> (column, period, step, start, unit)
+_SINGLE = {
+    "airpassengers": ("value", 12, "month", "1949-01", "thousand passengers"),
+    "lynx": ("value", 1, "year", "1821", "lynx trapped"),
+    "sunspots": ("value", 12, "month", "1749-01", "sunspot number"),
+    "wineind": ("value", 12, "month", "1980-01", "units sold"),
+    "woolyrnq": ("value", 4, "quarter", "1965-Q1", "tonnes"),
+    "taylor": ("x", 48, "half hour", "2000-06-05", "megawatts"),
+    "births": ("Births", 7, "day", "1959-01-01", "births"),
+    "melbourne": ("Temp", 365, "day", "1981-01-01", "degrees Celsius"),
+    "shampoo": ("Sales", 12, "month", "year 1, month 1", "sales"),
+}
+
+
+def load(name: str) -> Series:
+    """Return one series: the real file when it can be had, else a stand-in."""
+    have = fetch(name, quiet=True)
+    if not have:
+        print(
+            f"{name}: no file and no download, using a synthetic stand-in",
+            file=sys.stderr,
+        )
+        return _stand_in(name)
+    if name in _SINGLE:
+        column, period, step, start, unit = _SINGLE[name]
+        y = _column(raw_path(name, SOURCES[name].files[0][0]), column)
+        return Series(name, y, period, step, start, unit)
+    if name == "etth1":
+        path = raw_path(name, "ETTh1.csv")
+        columns = ["HUFL", "HULL", "MUFL", "MULL", "LUFL", "LULL"]
+        return Series(
+            name,
+            _column(path, ETT_TARGET),
+            24,
+            "hour",
+            "2016-07-01",
+            "degrees Celsius",
+            covariates={c: _column(path, c) for c in columns},
+        )
+    if name == "jena":
+        names, hours, values = read_jena(
+            [raw_path(name, f) for f, _ in SOURCES[name].files]
+        )
+        hourly = hourly_mean(hours, values)
+        target = names.index(JENA_TARGET)
+        y, missing = carry_forward(hourly[:, target])
+        return Series(
+            name,
+            y,
+            24,
+            "hour",
+            "2020-01-01",
+            "degrees Celsius",
+            covariates={
+                n: carry_forward(hourly[:, j])[0]
+                for j, n in enumerate(names)
+                if j != target
+            },
+            missing=missing,
+        )
+    raise KeyError(name)
+
+
+# name -> (period, forecast horizon of the competition, step)
+_COLLECTIONS = {
+    "m4_hourly": (24, 48, "hour"),
+    "m4_weekly": (1, 13, "week"),
+    "m4_yearly": (1, 6, "year"),
+    "car_parts": (12, 12, "month"),
+}
+
+
+@dataclass
+class Collection:
+    """Many series of one kind, of possibly different lengths."""
+
+    name: str
+    series: list[np.ndarray]
+    period: int
+    horizon: int
+    step: str
+    source: str = "download"
+
+    def __len__(self) -> int:
+        return len(self.series)
+
+
+def load_collection(name: str) -> Collection:
+    """Return a set of series: the real file when it can be had, else a stand-in."""
+    period, horizon, step = _COLLECTIONS[name]
+    if fetch(name, quiet=True):
+        text = _zip_text(raw_path(name, SOURCES[name].files[0][0]), "latin-1")
+        return Collection(name, read_tsf(text), period, horizon, step)
+    print(
+        f"{name}: no file and no download, using a synthetic stand-in", file=sys.stderr
+    )
+    gen = rng("stand-in", name)
+    if name == "car_parts":
+        return Collection(
+            name, intermittent(2674, 51, name), period, horizon, step, "synthetic"
+        )
+    count = {"m4_hourly": 414, "m4_weekly": 359, "m4_yearly": 2000}[name]
+    series = []
+    for i in range(count):
+        length = int(gen.integers(8 * max(period, 4), 40 * max(period, 4)))
+        spec = Spec(
+            n=length,
+            period=period,
+            level=float(np.exp(gen.uniform(np.log(20), np.log(20000)))),
+            trend=float(gen.normal(0, 0.002)),
+            season=float(gen.uniform(0.05, 0.4)) if period > 1 else 0.0,
+            noise=float(gen.uniform(0.02, 0.1)),
+            ar=float(gen.uniform(0.3, 0.95)),
+        )
+        series.append(np.maximum(generate(spec, name, i).y, 0.0))
+    return Collection(name, series, period, horizon, step, "synthetic")
+
+
+# ---------------------------------------------------------------- stand-ins
+
+# What the stand-in of each series is made of. Lengths and periods match the real
+# files; levels and swings are rough. They keep the pipeline and the tests running
+# without a network, and nothing more.
+_STAND_INS = {
+    "airpassengers": Spec(
+        n=144, period=12, level=120, trend=0.02, season=0.18, noise=0.03, ar=0.6,
+        multiplicative=True,
+    ),
+    "lynx": Spec(n=114, period=10, level=1500, season=0.9, noise=0.35, ar=0.5),
+    "sunspots": Spec(n=2820, period=132, level=50, season=0.8, noise=0.3, ar=0.8),
+    "wineind": Spec(n=176, period=12, level=22000, trend=0.001, season=0.35, noise=0.08),
+    "woolyrnq": Spec(n=119, period=4, level=6500, trend=-0.002, season=0.1, noise=0.06),
+    "taylor": Spec(n=4032, period=48, level=30000, season=0.25, noise=0.01, ar=0.9),
+    "births": Spec(n=365, period=7, level=42, trend=0.0004, season=0.03, noise=0.17),
+    "melbourne": Spec(n=3650, period=365, level=11, season=0.45, noise=0.25, ar=0.6),
+    "shampoo": Spec(n=36, period=12, level=200, trend=0.06, noise=0.25),
+    "etth1": Spec(
+        n=17420, period=24, level=15, season=0.15, noise=0.04, ar=0.97,
+        changepoints=((0.55, -0.5),), hetero=2.0,
+    ),
+    "jena": Spec(n=8782, period=24, level=10, season=0.35, noise=0.06, ar=0.97),
+}  # fmt: skip
+
+
+def _stand_in(name: str) -> Series:
+    spec = _STAND_INS[name]
+    made = generate(spec, "stand-in", name)
+    y = made.y
+    if name in {"airpassengers", "lynx", "sunspots", "births", "shampoo"}:
+        y = np.maximum(y, 0.0)
+    if name == "births":
+        y = np.round(y)
+    covariates = {}
+    if name == "jena":
+        # A few channels that follow the temperature, and one that does not.
+        gen = rng("stand-in", name, "covariates")
+        covariates = {
+            "Tdew (degC)": y - 4 + gen.normal(0, 1.0, len(y)),
+            "Tpot (K)": y + 283.5 + gen.normal(0, 0.1, len(y)),
+            "p (mbar)": 990 + 8 * generate(Spec(n=len(y), ar=0.99), name, "p").y / 100,
+            "rh (%)": np.clip(
+                75 - 2 * (y - y.mean()) + gen.normal(0, 5, len(y)), 5, 100
+            ),
+        }
+    if name == "etth1":
+        gen = rng("stand-in", name, "covariates")
+        covariates = {
+            c: 5 + gen.normal(0, 1, len(y))
+            for c in ["HUFL", "HULL", "MUFL", "MULL", "LUFL", "LULL"]
+        }
+    period = 1 if name == "lynx" else (12 if name == "sunspots" else spec.period)
+    if name in _SINGLE:
+        _, period, step, start, unit = _SINGLE[name]
+    else:
+        step, start, unit = "hour", "synthetic", "degrees Celsius"
+    return Series(name, y, period, step, start, unit, "synthetic", covariates)
+
+
+# --------------------------------------------------------------------- main
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    accept = "--accept" in args
+    failed = [name for name in SOURCES if not fetch(name)]
+    if accept or not MANIFEST.exists():
+        write_manifest()
+        print(f"wrote {MANIFEST.relative_to(DATA.parent)}")
+    problems = [p for name in SOURCES if name not in failed for p in check(name)]
+    for name in failed:
+        print(f"{name}: not downloaded; its pages would use a synthetic stand-in")
+    for problem in problems:
+        print(problem)
+    if problems:
+        print("Run with --accept to take the files as they are.")
+    if not failed and not problems:
+        print(f"data: {len(SOURCES)} sources match the manifest")
+    return 1 if failed or problems else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

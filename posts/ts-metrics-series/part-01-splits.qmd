@@ -1,0 +1,213 @@
+---
+title: "Test a Forecast on the Past Without Showing It the Future"
+subtitle: "Part 1 of 10: splits"
+description: "Rolling-origin evaluation on the airline passenger series: 61 origins, an expanding and a sliding window, a gap, and eight shortcuts that let a model see the future, each with the share of the error it hides."
+date: "2027-01-01"
+order: 1
+categories: [Evaluation, Statistics]
+tags: [rolling-origin, cross-validation, leakage, backtesting, time-series]
+image: "figs/part-01.png"
+jupyter: ts-metrics-series-blog
+---
+
+![Test a Forecast on the Past Without Showing It the Future](figs/part-01.png){fig-alt="Two panels. Left: six folds of a rolling-origin test on the years 1949 to 1960, each a long bar of training months followed by a short bar of twelve test months, the split moving one year later from fold to fold. Right: the share of the error that each of eight shortcuts hides, from 0% for a scaler fitted to all months and 1% for random 5-fold with a ridge on lags, through 14% to 27% for interpolated holes, a whole-series seasonal index, rows split without a gap, a two-sided trend filter and 5-fold with trees on lags, to 41% for 5-fold with trees on calendar features."}
+
+{{< meta series-nav >}}
+
+**How do we test a forecaster on data we already have, without letting it see the answers?**
+
+A weather forecast is judged fairly every day, because tomorrow has not happened when the forecast is made. A saved series is different: tomorrow sits in the same file as today, and one careless step reads it. We set up the fair test on a classic series, then measure what eight such steps are worth.
+
+```{python}
+#| label: setup
+import sys
+
+sys.path.insert(0, "src")
+from ts_metrics_eval import report
+from ts_metrics_eval.report import num, pct
+
+p = report.load("part01")
+series, setup, leaks = p["series"], p["setup"], p["leaks"]
+expanding, sliding = p["scores"]["expanding"], p["scores"]["sliding"]
+
+
+def hidden(key):
+    """Share of the honest error that a shortcut hides."""
+    return 1 - leaks[key]["reported"] / leaks[key]["honest"]
+
+
+report.notice(p)
+```
+
+## Data
+
+- **Series.** International airline passengers per month, January 1949 to December 1960: `{python} series["n"]` values, in thousands. Box and Jenkins printed it as Series G of their textbook, to show how to model a season.
+- **Shape.** It climbs from `{python} int(series["first"])` to `{python} int(series["last"])`, with a summer peak that grows with the level.
+- **Question.** How wrong will a forecast of the next 12 months be? An airline orders aircraft and hires crews on that number. Too low strands passengers, too high flies empty seats.
+- **Fit.** A trend and a season are what break a careless test, and the series is short enough to refit a model at every month.
+
+## Rolling origin
+
+The **origin** $T$ is the last month the model may see. One **fold** is one origin:
+
+1. Fit on the months up to $T$.
+2. Forecast months $T+1,\dots,T+H$. $H$ is the **horizon**.
+3. Compare with what happened.
+
+Then move $T$ forward and repeat. With 8 values, $H=2$ and a first origin at 4, the folds train on values 1–4, 1–5 and 1–6, and test on 5–6, 6–7 and 7–8.
+
+- **Expanding window**: train on every month up to $T$. The default.
+- **Sliding window**: train on the last $W$ months. For series whose old years no longer look like the new ones.
+- **Gap** $g$: skip $g$ months after the origin. Set it to the delay with which your data arrive.
+
+Fold $k$ has origin $T_k$, and
+
+$$
+\text{train}_k=\{t: T_k-W<t\le T_k\},\qquad \text{test}_k=\{T_k+g+1,\dots,T_k+g+H\}.
+$$
+
+The score is the **mean absolute error** over $K$ folds, where $y_t$ is the outcome and $\hat y_t$ the forecast:
+
+$$
+\text{MAE}=\frac{1}{KH}\sum_{k=1}^{K}\sum_{h=1}^{H}\left|y_{T_k+g+h}-\hat y_{T_k+g+h}\right|.
+$$
+
+$K$ folds cost $K$ fits. If a fit is slow, refit at every tenth origin and forecast from all of them.
+
+```{python}
+#| label: folds
+#| echo: true
+#| code-fold: false
+from ts_metrics_eval import backtest, baselines, data, splits
+from ts_metrics_eval.models import LagModel
+
+y = data.load("airpassengers").y
+folds = splits.rolling_origin(len(y), horizon=12, initial=72)
+result = backtest.run(
+    y,
+    {
+        "seasonal naive": lambda train, h: baselines.seasonal_naive(train, h, 12),
+        "ridge on lags": lambda train, h: LagModel(12, 12).forecast(train, h),
+    },
+    folds,
+    period=12,
+)
+print(len(result.origins), "folds, MAE", round(result.mae("ridge on lags"), 1))
+```
+
+Three forecasters, each refitted at all `{python} setup["folds"]` origins:
+
+- **Seasonal naive**: the value 12 months earlier.
+- **Ridge on lags**: a ridge regression of next month on the last 12 months, fed its own forecasts to go further.
+- **Trees on lags**: gradient-boosted trees on the same inputs.
+
+```{python}
+#| label: tbl-windows
+#| tbl-cap: "Mean absolute error in thousand passengers, 12 months ahead, over 61 origins from December 1954. The last two columns are the best and worst fold of the expanding window."
+rows = [
+    [
+        p["models"][key],
+        num(expanding[key]["mae"], 1),
+        num(sliding[key]["mae"], 1),
+        num(expanding[key]["fold_low"], 1),
+        num(expanding[key]["fold_high"], 1),
+    ]
+    for key in ("snaive", "ridge", "trees")
+]
+report.table(rows, ["Forecaster", "Expanding", "Sliding, 72 months", "Best fold", "Worst fold"])
+```
+
+- The ridge scores `{python} num(expanding["ridge"]["mae"], 1)`, and its folds run from `{python} num(expanding["ridge"]["fold_low"], 1)` to `{python} num(expanding["ridge"]["fold_high"], 1)`. One split could have reported either.
+- The trees do no better than the seasonal naive forecast. A tree cannot forecast a value above any it has seen, and this series keeps climbing.
+
+Try it:
+
+1. Drag *Origin*. *This fold* moves; *all folds* does not.
+2. Choose *Trees on lags*. The forecast dots stay under the last peak.
+3. Raise *Gap* to 6. The error grows, because the forecast now starts seven months out.
+
+```{ojs}
+//| echo: false
+import {origins} from "./widgets/part01.js"
+```
+
+```{ojs}
+//| echo: false
+origins({Plot, file: FileAttachment("artifacts/widgets/part01.json")})
+```
+
+## Leaks
+
+A **leak** is any number in a forecast that depends on data after the origin. There are three doors.
+
+- **Rows.** Random $k$-fold trains on months after the test months.
+- **Labels.** A row made at month $s$ to forecast $h$ steps ahead has its label at $s+h$. It may be trained on only if $s+h\le T$. Splitting the rows by $s$ leaves $h-1$ labels after the origin, so leave out the last $h-1$ rows.
+- **Preprocessing.** A scaler, an imputer, a seasonal index, a trend filter and a feature selector are fitted too. Fit them inside the fold.
+
+We ran each shortcut next to its honest version, on the same origins.
+
+```{python}
+#| label: tbl-leaks
+#| tbl-cap: "Mean absolute error in thousand passengers, honest and as the shortcut reports it. The random rows average 20 draws."
+names = {
+    "kfold_ridge": ("Random 5-fold, ridge on lags", 1),
+    "kfold_trees": ("Random 5-fold, trees on lags", 1),
+    "kfold_calendar": ("Random 5-fold, trees on month number and month of year", 1),
+    "no_gap": ("Rows split by month made, no gap, direct ridge", 12),
+    "scaler": ("Scaler fitted to all months, ridge", 12),
+    "seasonal": ("Seasonal index from all months, ridge", 12),
+    "trend": ("Centred 12-month trend filter", 12),
+    "interpolation": ("A fifth of the months missing, interpolated from both sides", 1),
+}
+rows = [
+    [name, steps, num(leaks[k]["honest"], 1), num(leaks[k]["reported"], 1), pct(hidden(k))]
+    for k, (name, steps) in names.items()
+]
+report.table(rows, ["Shortcut", "Months ahead", "Honest", "Reported", "Hidden"])
+```
+
+- Random 5-fold hides `{python} pct(hidden("kfold_ridge"))` of the ridge's error and `{python} pct(hidden("kfold_trees"))` to `{python} pct(hidden("kfold_calendar"))` of the trees'. For a regression on lags whose errors are uncorrelated, $k$-fold is valid (Bergmeir, Hyndman and Koo 2018). The trees get months on both sides of each test month, and never have to reach past the values they know.
+- The scaler hides nothing. The ridge rescales its own inputs, so the mean and spread of the whole series cancel. That is algebra, not a rule: the seasonal index and the trend filter hide `{python} pct(hidden("seasonal"))` and `{python} pct(hidden("trend"))`.
+
+## A test for leaks
+
+Replace the months after the origin with noise and forecast again. A forecast that moves has used them.
+
+```{python}
+#| label: blind
+#| echo: true
+#| code-fold: false
+def forecast(series, origin):
+    return LagModel(12, 12).forecast(series[: origin + 1], 12)
+
+
+splits.assert_future_blind(forecast, y, origin=100, horizon=12)
+print("the ridge on lags does not see past its origin")
+```
+
+The check failed the seasonal index and the trend filter, and passed the scaler, whose forecasts do not move.
+
+## Checklist
+
+1. Take $H$ and $g$ from the decision: how far ahead it looks, and how late its data arrive.
+2. Use many origins, and report the spread over folds beside the mean.
+3. Split by time. Keep random $k$-fold for models you have shown it is safe for.
+4. Drop training rows whose labels lie after the origin.
+5. Fit every preprocessing step inside the fold.
+6. Run the noise test on the whole pipeline.
+
+## Takeaway
+
+A forecast can be tested on the past only if nothing in it depends on data after its origin. On the 144 months of the airline series, a ridge regression on 12 lags had a mean absolute error of 19.0 thousand passengers over 61 origins, and between 9.6 and 36.5 on one origin alone. Random 5-fold hid 1% of that model's one-step error but 27% to 41% of the error of boosted trees, which cannot forecast beyond the values they were trained on. A seasonal index and a centred trend filter fitted to the whole series hid 17% and 25%; a whole-series scaler hid nothing, because the ridge standardises its inputs. These shares belong to one trending series.
+
+{{< meta series-nav >}}
+
+Origins. Move. Forward. Training. Stops. There. Leaks. Flatter. Test. Blindness.
+
+## References
+
+- Box, G. E. P. and Jenkins, G. M. (1976). *Time Series Analysis: Forecasting and Control*, revised edition. Holden-Day. Series G. The file is R's `AirPassengers`, from [Rdatasets](https://vincentarelbundock.github.io/Rdatasets/).
+- Tashman, L. J. (2000). [Out-of-sample tests of forecasting accuracy: an analysis and review](https://doi.org/10.1016/S0169-2070(00)00065-0). *International Journal of Forecasting* 16(4), 437–450.
+- Bergmeir, C., Hyndman, R. J. and Koo, B. (2018). [A note on the validity of cross-validation for evaluating autoregressive time series prediction](https://doi.org/10.1016/j.csda.2017.11.003). *Computational Statistics & Data Analysis* 120, 70–83.
+- Hyndman, R. J. and Athanasopoulos, G. (2021). [Forecasting: Principles and Practice](https://otexts.com/fpp3/tscv.html), 3rd edition, section 5.10.
+- scikit-learn. [`TimeSeriesSplit`](https://scikit-learn.org/stable/modules/generated/sklearn.model_selection.TimeSeriesSplit.html), whose `gap` leaves rows out before each test block.

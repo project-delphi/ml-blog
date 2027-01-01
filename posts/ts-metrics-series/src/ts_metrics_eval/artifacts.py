@@ -1,0 +1,109 @@
+"""Read and write the saved results that the pages and the widgets show.
+
+An experiment writes JSON under ``artifacts/``. The pages only read these files, so
+a render never fits a model. Every file carries a ``meta`` block that says which
+data went in and whether any of it was a synthetic stand-in.
+
+Numbers are rounded to a few significant digits on the way out. That keeps the
+files small and makes a rerun on the same machine write the same bytes.
+"""
+
+from __future__ import annotations
+
+import json
+import platform
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from . import ARTIFACTS, __version__
+from .data import SOURCES, Collection, Series, read_manifest
+
+DIGITS = 5
+
+
+def _round(value: float, digits: int) -> float | int | None:
+    if not np.isfinite(value):
+        return None
+    if value == 0:
+        return 0
+    out = float(f"{value:.{digits}g}")
+    return int(out) if out.is_integer() and abs(out) < 1e15 else out
+
+
+def clean(value: Any, digits: int = DIGITS) -> Any:
+    """Turn arrays and NumPy scalars into rounded JSON values. NaN becomes null."""
+    if isinstance(value, dict):
+        return {str(k): clean(v, digits) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [clean(v, digits) for v in value]
+    if isinstance(value, np.ndarray):
+        if value.dtype.kind in "iub":
+            return value.tolist()
+        return clean(value.tolist(), digits)
+    if isinstance(value, bool | np.bool_):
+        return bool(value)
+    if isinstance(value, int | np.integer):
+        return int(value)
+    if isinstance(value, float | np.floating):
+        return _round(float(value), digits)
+    return value
+
+
+def describe(*data: Series | Collection) -> dict:
+    """Return the ``meta`` block for an artifact built from these data."""
+    import scipy
+    import sklearn
+    import statsmodels
+
+    manifest = read_manifest()
+    used = {}
+    for item in data:
+        source = SOURCES[item.name]
+        used[item.name] = {
+            "source": item.source,
+            "about": source.about,
+            "licence": source.licence,
+            "credit": source.credit,
+            "sha256": [
+                manifest.get(item.name, {}).get("files", {}).get(file, {}).get("sha256")
+                for file, _ in source.files
+            ]
+            if item.source == "download"
+            else [],
+        }
+    return {
+        "package": __version__,
+        "python": platform.python_version(),
+        "numpy": np.__version__,
+        "scipy": scipy.__version__,
+        "scikit-learn": sklearn.__version__,
+        "statsmodels": statsmodels.__version__,
+        "data": used,
+    }
+
+
+def path_of(name: str) -> Path:
+    """Where the artifact called ``name`` lives; ``name`` may contain a folder."""
+    return ARTIFACTS / f"{name}.json"
+
+
+def save(name: str, payload: dict, digits: int = DIGITS) -> Path:
+    """Write one artifact. Returns its path."""
+    path = path_of(name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(clean(payload, digits), ensure_ascii=False, separators=(",", ":"))
+    path.write_text(text + "\n", encoding="utf-8")
+    return path
+
+
+def load(name: str) -> dict:
+    """Read one artifact."""
+    return json.loads(path_of(name).read_text(encoding="utf-8"))
+
+
+def synthetic(payload: dict) -> list[str]:
+    """Return the names of the data sets that were synthetic stand-ins."""
+    data = payload.get("meta", {}).get("data", {})
+    return [name for name, info in data.items() if info.get("source") == "synthetic"]
