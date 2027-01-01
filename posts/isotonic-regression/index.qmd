@@ -1,0 +1,886 @@
+---
+title: "Isotonic Regression"
+subtitle: "From convex projection and PAVA to financial calibration"
+description: "Isotonic regression minimizes ordinary weighted squared error over the monotone cone. The KKT dual reduces to cumulative residuals and the greatest convex minorant, the stack-based Pool Adjacent Violators Algorithm solves it in O(n) sorted time, and financial workflows pair it with explicit caveats around plateaus, shift, and multi-dimensional arbitrage."
+author: "Ravi Kalia"
+date: "2027-01-01"
+categories: [Statistics, Calibration, Optimization, Finance]
+image: "./cover.png"
+tags: [isotonic regression, PAVA, convex optimization, KKT conditions, calibration, Platt scaling, I-splines, implied volatility, credit risk, Kelly criterion]
+jupyter: isotonic-blog
+resources:
+  - widgets.js
+  - requirements.txt
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    code-fold: true
+    number-sections: true
+    css: post.css
+---
+
+![Isotonic Regression](./cover.png){fig-alt="Left: projection of an infeasible point onto the two-dimensional monotone cone z1 <= z2 under equal and unequal weights. Right: cumulative sum diagram, its greatest convex minorant, and the non-negative KKT dual multipliers peaking inside active plateaus."}
+
+A reliability table for a classifier, an empirical default rate by credit rating, or a noisy cross-section of call option prices often contains a rank reversal: a higher score shows a lower empirical rate. Isotonic regression removes those reversals by minimizing ordinary weighted squared error subject to one constraint—that the fitted values never decrease. It introduces no special loss function and no feature transformation, only a projection onto a closed convex cone.
+
+This framework connects the geometry of the monotone cone and its KKT dual multipliers to the stack-based Pool Adjacent Violators Algorithm (PAVA), compares step PAVA against interpolation and smooth alternatives, and maps out where monotonicity repairs financial calibration and where it breaks.
+
+```{python}
+#| label: setup
+#| echo: false
+import time
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from IPython.display import Markdown
+from scipy.interpolate import BSpline
+from scipy.optimize import minimize, nnls
+from scipy.special import expit
+from scipy.stats import norm
+from sklearn.isotonic import IsotonicRegression
+
+plt.rcParams.update(
+    {
+        "figure.dpi": 140,
+        "savefig.dpi": 140,
+        "figure.facecolor": "white",
+        "axes.facecolor": "white",
+        "font.size": 9.5,
+        "axes.titlesize": 10.5,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "axes.edgecolor": "#D8DBE2",
+        "axes.labelcolor": "#1F2430",
+        "xtick.color": "#5F6672",
+        "ytick.color": "#5F6672",
+    }
+)
+
+INK, MUTED, RULE = "#1F2430", "#5F6672", "#D8DBE2"
+PURPLE, TEAL, AMBER, PINK, BLUE, GREEN = (
+    "#4A3AA7",
+    "#1D6E6E",
+    "#9A5B00",
+    "#A8437A",
+    "#0072B2",
+    "#009E73",
+)
+```
+
+## Problem and geometry
+
+Given ordered responses $y_1, \dots, y_n \in \mathbb{R}$ (sorted by a scalar feature $x_1 \le \dots \le x_n$) and strictly positive weights $w_1, \dots, w_n > 0$, isotonic regression solves
+
+$$
+\min_{z \in \mathbb{R}^n} \; \frac{1}{2} \sum_{i=1}^n w_i (z_i - y_i)^2
+\qquad \text{subject to} \qquad
+z_1 \le z_2 \le \dots \le z_n.
+$$
+
+Define the **monotone cone**
+
+$$
+\mathcal{K} = \{z \in \mathbb{R}^n : z_1 \le z_2 \le \dots \le z_n\}
+= \{z \in \mathbb{R}^n : D z \le 0\},
+$$
+
+where $D \in \mathbb{R}^{(n-1) \times n}$ has entries $D_{k,k} = 1$, $D_{k,k+1} = -1$, and zero elsewhere.
+
+- **Convex cone.** If $u, v \in \mathcal{K}$ and $\alpha, \beta \ge 0$, then $\alpha u + \beta v \in \mathcal{K}$.
+- **Metric projection.** In the weighted inner product $\langle u, v \rangle_W = u^\top W v$ with $W = \operatorname{diag}(w_1, \dots, w_n)$, the objective is $\frac{1}{2}\|z - y\|_W^2$. The solution is the unique $W$-orthogonal projection $z^* = \Pi_{\mathcal{K}, W}(y)$.
+- **Existence and uniqueness.** Because $W \succ 0$, the objective is strictly convex, and $\mathcal{K}$ is nonempty, closed, and convex. There is always a unique global minimizer.
+- **No special loss required.** The loss stays weighted least squares. In fact, Barlow et al. (1972) showed that the same $z^*$ solves the constrained minimization for any separable Bregman divergence (including Bernoulli cross-entropy and Poisson deviance), because the KKT conditions depend only on partial sums of $w_i(y_i - z_i)$.
+
+For the general convex optimality framework behind projections and dual multipliers, see [From First Principles to Interior Point Methods](../convex-optimization-interior-point-methods/).
+
+### KKT conditions and the cumulative-residual dual
+
+Introduce dual multipliers $\lambda_1, \dots, \lambda_{n-1} \ge 0$ for the $n - 1$ inequality constraints $z_k - z_{k+1} \le 0$, with boundary conventions $\lambda_0 = \lambda_n = 0$. The Lagrangian is
+
+$$
+\mathcal{L}(z, \lambda)
+= \frac{1}{2} \sum_{i=1}^n w_i (z_i - y_i)^2
++ \sum_{k=1}^{n-1} \lambda_k (z_k - z_{k+1}).
+$$
+
+Setting $\partial \mathcal{L} / \partial z_i = 0$ yields the Karush–Kuhn–Tucker (KKT) conditions, which are necessary and sufficient because the problem is convex with linear constraints:
+
+1. **Stationarity:** $w_i(z_i - y_i) + \lambda_i - \lambda_{i-1} = 0$ for $i = 1, \dots, n$.
+2. **Primal feasibility:** $z_1 \le z_2 \le \dots \le z_n$.
+3. **Dual feasibility:** $\lambda_k \ge 0$ for $k = 1, \dots, n - 1$.
+4. **Complementary slackness:** $\lambda_k (z_k - z_{k+1}) = 0$ for $k = 1, \dots, n - 1$.
+
+Summing the stationarity condition from $i = 1$ to $k$ telescopes the multipliers and expresses $\lambda_k$ directly as a **cumulative weighted residual**:
+
+$$
+\lambda_k = \sum_{i=1}^k w_i (y_i - z_i) \ge 0 \quad (k = 1, \dots, n - 1),
+\qquad
+\sum_{i=1}^n w_i (y_i - z_i) = 0.
+$$
+
+Two structural properties follow immediately:
+
+- **Block-mean optimality.** Whenever $z_k < z_{k+1}$ (a strict jump), complementary slackness forces $\lambda_k = 0$. Taking the difference $\lambda_b - \lambda_{a-1} = 0$ across any maximal constant block (plateau) $B = \{a, \dots, b\}$ gives $\sum_{i \in B} w_i (y_i - z_i) = 0$, so every point in $B$ equals the weighted mean
+  $$
+  z_i = \bar{y}_B = \frac{\sum_{j \in B} w_j y_j}{\sum_{j \in B} w_j}.
+  $$
+- **No prefix-mean violation inside a plateau.** For any prefix $\{a, \dots, k\} \subset B$ ending strictly before $b$, dual feasibility requires $\lambda_k = \sum_{i=a}^k w_i (y_i - \bar{y}_B) \ge 0$, which rearranges to
+  $$
+  \frac{\sum_{i=a}^k w_i y_i}{\sum_{i=a}^k w_i} \ge \bar{y}_B.
+  $$
+  Every prefix of an active plateau sits at or above the block mean; otherwise splitting the block at $k$ would satisfy monotonicity and lower the loss.
+
+### Greatest convex minorant view
+
+Define the **cumulative sum diagram (CSD)** as the polyline through $P_0 = (0, 0)$ and
+
+$$
+P_k = \left(\sum_{i=1}^k w_i, \; \sum_{i=1}^k w_i y_i\right), \qquad k = 1, \dots, n.
+$$
+
+Its segment slopes are the raw values $y_i$. Replace $y_i$ with $z_i$ to form the fitted polyline $Q_k = (\sum_{i=1}^k w_i, \sum_{i=1}^k w_i z_i)$.
+
+- Primal feasibility ($z_1 \le \dots \le z_n$) says the slopes of $Q$ never decrease, so $Q$ is **convex**.
+- Dual feasibility ($\lambda_k = P_{k,y} - Q_{k,y} \ge 0$) says $Q$ lies on or below $P$ at every vertex (**minorant**).
+- Complementary slackness says $Q$ touches $P$ at every knot where its slope increases, making $Q$ the **greatest convex minorant (GCM)** of the CSD.
+
+### Geometric illustration
+
+We use two synthetic examples to inspect the cone and dual geometry:
+
+- In $\mathbb{R}^2$, the infeasible vector $y = (0.85, 0.25)$ stands in for any adjacent pair that reverses order. We project it onto $z_1 \le z_2$ under equal weights $w = (1, 1)$ and unequal weights $w = (3, 1)$ to show how weights tilt the projection direction along $(1/w_1, -1/w_2)$ (Euclidean slope $-w_1 / w_2 = -3$) while preserving $W$-orthogonality.
+- In $\mathbb{R}^8$, the synthetic vector `y_toy = [0.15, 0.58, 0.34, 0.31, 0.68, 0.52, 0.80, 0.90]` with unit weights illustrates the CSD, its GCM, and the cumulative dual multipliers $\lambda_k$. A wrong projection would leave a negative dual multiplier or misprice a pooled block mean.
+
+```{python}
+#| label: fig-geometry-csd
+#| fig-cap: "Left: weighted least-squares projection of y = (0.85, 0.25) onto the 2D monotone cone z_1 <= z_2. Right: cumulative sum diagram (CSD) and its greatest convex minorant (GCM) for the 8-point synthetic vector; vertical gaps equal the non-negative KKT multipliers lambda_k."
+def pava_simple(y, w=None):
+    w = np.ones_like(y, dtype=float) if w is None else np.asarray(w, dtype=float)
+    stack = []
+    for i, (yi, wi) in enumerate(zip(y, w)):
+        stack.append([i, i, wi, wi * yi])
+        while len(stack) >= 2 and stack[-2][3] / stack[-2][2] >= stack[-1][3] / stack[-1][2]:
+            b = stack.pop()
+            stack[-1][1] = b[1]
+            stack[-1][2] += b[2]
+            stack[-1][3] += b[3]
+    z = np.empty_like(y, dtype=float)
+    for start, end, sw, swy in stack:
+        z[start : end + 1] = swy / sw
+    return z
+
+
+y_toy = np.array([0.15, 0.58, 0.34, 0.31, 0.68, 0.52, 0.80, 0.90])
+w_toy = np.ones_like(y_toy)
+z_toy = pava_simple(y_toy, w_toy)
+lam_toy = np.cumsum(w_toy * (y_toy - z_toy))[:-1]
+
+fig, (ax0, ax1) = plt.subplots(1, 2, figsize=(11.2, 4.4))
+
+# Panel 1: 2D monotone cone projection
+grid = np.linspace(0.0, 1.0, 200)
+ax0.fill_between(grid, grid, 1.0, color=PURPLE, alpha=0.10, label=r"Monotone cone $\mathcal{K}: z_1 \leq z_2$")
+ax0.plot(grid, grid, color=PURPLE, lw=2.0, label=r"Boundary $z_1 = z_2$")
+
+y_pt = np.array([0.85, 0.25])
+z_eq = np.array([0.55, 0.55])
+z_wt = np.array([0.70, 0.70])  # weights (3, 1) -> (3*0.85 + 1*0.25)/4 = 0.70
+
+ax0.plot([y_pt[0], z_eq[0]], [y_pt[1], z_eq[1]], color=TEAL, lw=2.0, ls="--")
+ax0.plot([y_pt[0], z_wt[0]], [y_pt[1], z_wt[1]], color=AMBER, lw=2.0, ls=":")
+
+ax0.scatter(*y_pt, s=75, color=PINK, zorder=5, label=r"$y = (0.85, 0.25)$")
+ax0.scatter(*z_eq, s=70, color=TEAL, zorder=5, label=r"$w=(1,1)\Rightarrow (0.55, 0.55)$")
+ax0.scatter(*z_wt, s=70, color=AMBER, marker="s", zorder=5, label=r"$w=(3,1)\Rightarrow (0.70, 0.70)$")
+
+# Equal-weight right-angle mark on the diagonal
+u = np.array([1.0, 1.0]) / np.sqrt(2.0)
+n_dir = np.array([1.0, -1.0]) / np.sqrt(2.0)
+sq = 0.045
+corner = np.array([z_eq + sq * u, z_eq + sq * u + sq * n_dir, z_eq + sq * n_dir])
+ax0.plot(corner[:, 0], corner[:, 1], color=TEAL, lw=1.2)
+
+ax0.annotate(r"Euclidean $\perp$", xy=(0.70, 0.40), xytext=(0.50, 0.22),
+             fontsize=8.5, color=TEAL, arrowprops=dict(arrowstyle="->", color=TEAL, lw=1.0))
+ax0.annotate(r"$W$-orthogonal" "\n" r"slope $-3$", xy=(0.79, 0.43), xytext=(0.76, 0.14),
+             fontsize=8.5, color=AMBER, ha="center", arrowprops=dict(arrowstyle="->", color=AMBER, lw=1.0))
+
+ax0.set_xlim(0.0, 1.02)
+ax0.set_ylim(0.0, 1.02)
+ax0.set_aspect("equal")
+ax0.set_xlabel(r"$z_1$")
+ax0.set_ylabel(r"$z_2$")
+ax0.set_title(r"2D projection onto $\mathcal{K} = \{z_1 \leq z_2\}$")
+ax0.legend(loc="upper left", fontsize=7.8, frameon=True, facecolor="white", edgecolor=RULE)
+ax0.grid(color=RULE, lw=0.6, alpha=0.6)
+
+# Panel 2: Cumulative Sum Diagram & Greatest Convex Minorant
+W_cum = np.concatenate([[0.0], np.cumsum(w_toy)])
+P_cum = np.concatenate([[0.0], np.cumsum(w_toy * y_toy)])
+Q_cum = np.concatenate([[0.0], np.cumsum(w_toy * z_toy)])
+
+ax1.plot(W_cum, P_cum, color=MUTED, lw=1.9, marker="o", ms=5, label="CSD: cumulative raw sum")
+ax1.plot(W_cum, Q_cum, color=PURPLE, lw=2.3, marker="s", ms=4.5, label="GCM: cumulative PAVA fit")
+
+for k in range(1, len(y_toy)):
+    gap = P_cum[k] - Q_cum[k]
+    if gap > 1e-10:
+        ax1.plot([W_cum[k], W_cum[k]], [Q_cum[k], P_cum[k]], color=PINK, lw=2.4, zorder=4)
+        ax1.text(
+            W_cum[k] - 0.14,
+            P_cum[k] + 0.19,
+            rf"$\lambda_{k}={gap:.2f}$",
+            fontsize=7.9,
+            color=PINK,
+            ha="right",
+            va="bottom",
+            bbox=dict(boxstyle="round,pad=0.14", fc="white", ec="none", alpha=0.88),
+        )
+        ax1.plot([W_cum[k] - 0.12, W_cum[k] - 0.02], [P_cum[k] + 0.17, 0.5 * (Q_cum[k] + P_cum[k])],
+                 color=PINK, lw=0.8, alpha=0.75)
+    else:
+        ax1.scatter([W_cum[k]], [Q_cum[k]], s=55, facecolors="none", edgecolors=GREEN, lw=1.8, zorder=6)
+
+ax1.scatter([], [], s=55, facecolors="none", edgecolors=GREEN, lw=1.8, label=r"Active knot ($\lambda_k = 0$)")
+ax1.set_xticks(range(len(y_toy) + 1))
+ax1.set_xlabel(r"Cumulative weight $W_k = \sum_{i \leq k} w_i$")
+ax1.set_ylabel(r"Cumulative weighted response")
+ax1.set_title("CSD, greatest convex minorant, and dual gaps")
+ax1.legend(loc="upper left", fontsize=8.0, frameon=True, facecolor="white", edgecolor=RULE)
+ax1.grid(color=RULE, lw=0.6, alpha=0.6)
+
+plt.tight_layout(w_pad=2.4)
+plt.show()
+```
+
+Two pooled plateaus appear in the 8-point vector: $\{2, 3, 4\}$ averages $(0.58, 0.34, 0.31)$ to $0.41$, and $\{5, 6\}$ averages $(0.68, 0.52)$ to $0.60$. The dual multipliers hit zero at knots $k = 1, 4, 6, 7$ (every slope increase) and remain strictly positive at $k = 2, 3, 5$.
+
+## Pool Adjacent Violators Algorithm
+
+The GCM construction turns directly into the **Pool Adjacent Violators Algorithm (PAVA)**. We maintain a stack of contiguous blocks covering the prefix processed so far, enforcing one loop invariant: **block weighted means strictly increase from bottom to top of the stack**.
+
+When a new observation $(y_i, w_i)$ arrives:
+
+1. Push it onto the stack as a singleton block `(start=i, end=i, sum_w=w_i, sum_wy=w_i * y_i)`.
+2. While the stack has at least two blocks and the previous block's mean is at least the top block's mean, pop the top block and merge its counts into the previous block.
+
+Because merging only happens when a block violates monotonicity against its left neighbor, the stack invariant holds after each step. By induction, every block matches the GCM tangent slope, so when the scan finishes, the stack satisfies all four KKT conditions.
+
+### Complexity
+
+- **Sorted input time:** $O(n)$. Each observation is pushed onto the stack once. Every merge reduces the stack size by 1, so the inner `while` loop executes at most $n - 1$ merges in total across the entire pass.
+- **Unsorted input time:** $O(n \log n)$, dominated by sorting on $x$. Tied $x$ values must be aggregated into a single weighted point before the stack pass, because identical inputs force identical fitted values.
+- **Space:** $O(n)$ for the stack (at most $n$ blocks) and output arrays.
+- **Prediction lookup:** $O(\log m)$ via binary search (`np.searchsorted`) over the $m \le n$ distinct sorted knots, bounded by $O(\log n)$.
+
+### Pure NumPy implementation
+
+This implementation uses only NumPy for the core solver and lookup. It handles unsorted inputs, ties in $x$, heterogeneous positive weights, both step and piecewise-linear evaluation, and constant clamping outside $[x_{\min}, x_{\max}]$.
+
+```{python}
+#| label: pava-impl
+#| code-fold: false
+def pava_sorted(y, w=None):
+    """Stack-based PAVA on already-sorted observations.
+
+    Solves min_{z_1 <= ... <= z_n} sum_i w_i (z_i - y_i)^2 in O(n) time and space.
+    Returns fitted values z and block boundaries (start, end, mean).
+    """
+    y = np.asarray(y, dtype=np.float64)
+    n = y.size
+    if n == 0:
+        return y.copy(), []
+    if w is None:
+        w = np.ones(n, dtype=np.float64)
+    else:
+        w = np.asarray(w, dtype=np.float64)
+        if w.shape != y.shape or np.any(w <= 0):
+            raise ValueError("Weights must match y in shape and be strictly positive.")
+
+    # Pre-allocated arrays keep stack pushes/pops in plain Python floats without object churn.
+    starts = np.empty(n, dtype=np.int64)
+    ends = np.empty(n, dtype=np.int64)
+    sum_w = np.empty(n, dtype=np.float64)
+    sum_wy = np.empty(n, dtype=np.float64)
+    top = -1
+
+    for i in range(n):
+        top += 1
+        starts[top] = i
+        ends[top] = i
+        sum_w[top] = w[i]
+        sum_wy[top] = w[i] * y[i]
+
+        # Merge adjacent blocks whenever the left mean meets or exceeds the right mean.
+        while top > 0 and (sum_wy[top - 1] / sum_w[top - 1]) >= (sum_wy[top] / sum_w[top]):
+            sum_w[top - 1] += sum_w[top]
+            sum_wy[top - 1] += sum_wy[top]
+            ends[top - 1] = ends[top]
+            top -= 1
+
+    z = np.empty(n, dtype=np.float64)
+    blocks = []
+    for k in range(top + 1):
+        mean = sum_wy[k] / sum_w[k]
+        z[starts[k] : ends[k] + 1] = mean
+        blocks.append((int(starts[k]), int(ends[k]), float(mean)))
+    return z, blocks
+
+
+def kkt_residuals(y, z, w=None):
+    """Compute primal, dual, and complementary-slackness residuals."""
+    y = np.asarray(y, dtype=np.float64)
+    z = np.asarray(z, dtype=np.float64)
+    w = np.ones_like(y) if w is None else np.asarray(w, dtype=np.float64)
+    lam = np.cumsum(w * (y - z))[:-1] if y.size > 1 else np.empty(0)
+    primal_viol = float(np.max(z[:-1] - z[1:])) if y.size > 1 else 0.0
+    min_dual = float(np.min(lam)) if lam.size else 0.0
+    comp_slack = float(np.max(np.abs(lam * (z[:-1] - z[1:])))) if lam.size else 0.0
+    total_sum = float(np.sum(w * (y - z)))
+    return {
+        "max_primal_violation": primal_viol,
+        "min_dual_multiplier": min_dual,
+        "max_comp_slackness": comp_slack,
+        "total_weighted_residual": total_sum,
+    }
+
+
+class IsotonicPAVA:
+    """1D isotonic regression supporting unsorted inputs, ties, weights, and O(log n) lookup."""
+
+    def __init__(self, increasing=True):
+        self.increasing = increasing
+
+    def fit(self, x, y, sample_weight=None):
+        x = np.asarray(x, dtype=np.float64)
+        y = np.asarray(y, dtype=np.float64)
+        w = np.ones_like(y) if sample_weight is None else np.asarray(sample_weight, dtype=np.float64)
+        if np.any(w <= 0):
+            raise ValueError("sample_weight must be strictly positive.")
+
+        # Sort by x in O(n log n), then collapse tied x values into one weighted point.
+        order = np.argsort(x, kind="mergesort")
+        x_s, y_s, w_s = x[order], y[order], w[order]
+        ux, inv = np.unique(x_s, return_inverse=True)
+        w_agg = np.bincount(inv, weights=w_s)
+        wy_agg = np.bincount(inv, weights=w_s * y_s)
+        y_agg = wy_agg / w_agg
+
+        sign = 1.0 if self.increasing else -1.0
+        z_agg, self.blocks_ = pava_sorted(sign * y_agg, w_agg)
+        self.x_ = ux
+        self.y_ = sign * z_agg
+        return self
+
+    def predict(self, x_new, mode="linear"):
+        """Evaluate at x_new in O(log m) time with flat clamping outside [x_min, x_max]."""
+        xq = np.asarray(x_new, dtype=np.float64)
+        if mode == "linear":
+            return np.interp(xq, self.x_, self.y_, left=self.y_[0], right=self.y_[-1])
+        if mode == "step":
+            idx = np.clip(np.searchsorted(self.x_, xq, side="right") - 1, 0, self.x_.size - 1)
+            return self.y_[idx]
+        raise ValueError("mode must be 'linear' or 'step'.")
+```
+
+### Verification against scikit-learn and timing
+
+We verify `IsotonicPAVA` against `sklearn.isotonic.IsotonicRegression(out_of_bounds="clip")` on synthetic unsorted datasets with duplicates, heterogeneous weights, and edge cases, then check KKT residuals and runtime scaling for sorted versus unsorted inputs. The synthetic test data uses Gaussian draws purely to check numerical agreement and wall-clock scaling.
+
+```{python}
+#| label: verify-sklearn
+rng = np.random.default_rng(2027)
+
+cases = []
+# 1. Random unsorted with repeated x values and positive weights
+x_dup = rng.integers(-25, 26, size=1000).astype(float) / 5.0
+y_dup = expit(0.8 * x_dup) + rng.normal(0.0, 0.35, size=1000)
+w_dup = rng.uniform(0.2, 5.0, size=1000)
+cases.append(("Unsorted, ties, weights (inc)", x_dup, y_dup, w_dup, True))
+cases.append(("Unsorted, ties, weights (dec)", x_dup, -y_dup, w_dup, False))
+
+# 2. Edge cases
+cases.append(("Already monotone", np.arange(50, dtype=float), np.linspace(-2, 3, 50), None, True))
+cases.append(("Strictly reversed", np.arange(50, dtype=float), np.linspace(5, -5, 50), None, True))
+cases.append(("Constant target", np.arange(20, dtype=float), np.full(20, 0.42), None, True))
+cases.append(("Single observation", np.array([1.5]), np.array([-3.2]), np.array([2.0]), True))
+
+x_eval = np.linspace(-8.0, 8.0, 200)
+rows = []
+for label, xc, yc, wc, inc in cases:
+    ours = IsotonicPAVA(increasing=inc).fit(xc, yc, sample_weight=wc)
+    skl = IsotonicRegression(increasing=inc, out_of_bounds="clip").fit(xc, yc, sample_weight=wc)
+    diff_fit = float(np.max(np.abs(ours.predict(xc, mode="linear") - skl.predict(xc))))
+    diff_grid = float(np.max(np.abs(ours.predict(x_eval, mode="linear") - skl.predict(x_eval))))
+    rows.append(
+        {
+            "Case": label,
+            "Blocks": str(len(ours.blocks_)),
+            "Max abs. diff (train)": f"{diff_fit:.2e}",
+            "Max abs. diff (grid)": f"{diff_grid:.2e}",
+        }
+    )
+
+# KKT check on a 500-point random weighted sample
+y_chk = rng.normal(np.linspace(0, 1, 500), 0.5)
+w_chk = rng.uniform(0.1, 4.0, 500)
+z_chk, blk_chk = pava_sorted(y_chk, w_chk)
+kkt_chk = kkt_residuals(y_chk, z_chk, w_chk)
+
+md_cases = pd.DataFrame(rows).to_markdown(index=False, disable_numparse=True)
+md_kkt = pd.DataFrame([
+    {"KKT check (n = 500 weighted)": "max(z_k - z_{k+1}) [primal <= 0]", "Value": f"{kkt_chk['max_primal_violation']:.2e}"},
+    {"KKT check (n = 500 weighted)": "min(lambda_k) [dual >= 0]", "Value": f"{kkt_chk['min_dual_multiplier']:.2e}"},
+    {"KKT check (n = 500 weighted)": "max abs. lambda_k (z_k - z_{k+1})", "Value": f"{kkt_chk['max_comp_slackness']:.2e}"},
+    {"KKT check (n = 500 weighted)": "sum w_i (y_i - z_i)", "Value": f"{kkt_chk['total_weighted_residual']:.2e}"},
+]).to_markdown(index=False, disable_numparse=True)
+
+display(Markdown(md_cases + "\n\n" + md_kkt))
+```
+
+Across all six test cases, `IsotonicPAVA` matches `sklearn.isotonic.IsotonicRegression` to machine precision (maximum absolute difference at most $10^{-14}$), and all four KKT residuals on the weighted $n = 500$ instance stay near $10^{-13}$ or smaller.
+
+```{python}
+#| label: tbl-timing
+sizes = [2_000, 10_000, 50_000, 200_000]
+timing_rows = []
+for n in sizes:
+    xs = rng.normal(size=n)
+    ys = np.sin(xs) + rng.normal(scale=0.5, size=n)
+    y_presorted = ys[np.argsort(xs)]
+
+    t0 = time.perf_counter()
+    z_s, b_s = pava_sorted(y_presorted)
+    t_sorted = (time.perf_counter() - t0) * 1e3
+
+    t0 = time.perf_counter()
+    iso = IsotonicPAVA().fit(xs, ys)
+    t_unsorted = (time.perf_counter() - t0) * 1e3
+
+    q = rng.uniform(-4, 4, size=10_000)
+    t0 = time.perf_counter()
+    _ = iso.predict(q, mode="step")
+    t_lookup = (time.perf_counter() - t0) * 1e3
+
+    timing_rows.append(
+        {
+            "n": f"{n:,}",
+            "Blocks": len(b_s),
+            "Sorted PAVA (ms)": f"{t_sorted:.1f}",
+            "Unsorted fit (ms)": f"{t_unsorted:.1f}",
+            "10k step lookups (ms)": f"{t_lookup:.2f}",
+        }
+    )
+
+display(Markdown(pd.DataFrame(timing_rows).to_markdown(index=False, disable_numparse=True)))
+```
+
+Growing $n$ by $100\times$ (from $2{,}000$ to $200{,}000$) scales the pure-Python loop in `pava_sorted` roughly linearly with $n$, while $10{,}000$ binary-search lookups stay near a millisecond. Production libraries such as scikit-learn run the same stack loop in Cython to remove interpreter overhead.
+
+## Visual and interactive comparison
+
+We now compare four monotone estimators on a synthetic calibration dataset of $n = 60$ observations drawn uniformly over $x \in [-3, 3]$ with Gaussian noise $\sigma = 0.10$:
+
+$$
+p^*(x) = 0.04 + 0.92\,\sigma\big(1.35(x + 0.35)\big)^{2.2},
+\qquad
+y_i = p^*(x_i) + \varepsilon_i,
+\quad
+\varepsilon_i \overset{\mathrm{iid}}{\sim} \mathcal{N}(0, 0.10^2).
+$$
+
+This synthetic process stands in for a miscalibrated model score (such as raw log-odds from a tree ensemble) paired with noisy realized rates. The exponent $2.2$ bends the lower tail flat and steepens the upper rise, creating an asymmetry where a symmetric two-parameter logistic curve suffers systematic bias. A wrong calibration curve misplaces decision thresholds and distorts position sizes outside the training window $[-3, 3]$.
+
+The four estimators are:
+
+1. **Step PAVA** — right-continuous piecewise constant fit, clamped flat outside $[x_{\min}, x_{\max}]$.
+2. **Linear-interpolated PAVA** — connects adjacent `(x_i, z_i)` pairs linearly (matching `sklearn.isotonic.IsotonicRegression.predict`), also clamped flat outside $[x_{\min}, x_{\max}]$.
+3. **Platt scaling** — fits $\sigma(a x + b)$ by minimizing Bernoulli cross-entropy (with tiny $L_2$ regularization $10^{-4}$).
+4. **Monotone cubic I-spline** (Ramsay 1988) — fits $b_0 + \sum_j b_j I_j(x)$ subject to $b_j \ge 0$ via non-negative least squares (`scipy.optimize.nnls`), using tail sums of clamped cubic B-splines so each basis function rises smoothly ($C^2$) from $0$ to $1$. Outside $[-3, 3]$ this clamped spline also flattens out.
+
+```{python}
+#| label: fig-comparison
+#| fig-cap: "Left: raw noisy data (n = 60, sigma = 0.10) over [-3, 3] with step PAVA, linear interpolation, Platt scaling, and a clamped monotone cubic I-spline. Shaded margins show extrapolation outside the training sample. Right: pointwise error f_hat(x) - p*(x), exposing PAVA step sawtooths, Platt's asymmetry bias, and flat-clamp drift in the margins."
+def true_skew(x):
+    return 0.04 + 0.92 * np.power(expit(1.35 * (x + 0.35)), 2.2)
+
+
+def fit_platt_ce(x, y, reg=1e-4):
+    yc = np.clip(y, 0.0, 1.0)
+
+    def obj(params):
+        a, b = params
+        z = a * x + b
+        # Stable Bernoulli cross-entropy for continuous targets in [0, 1]
+        loss = np.sum(np.logaddexp(0.0, z) - yc * z) + 0.5 * reg * (a * a + b * b)
+        p = expit(z)
+        grad = np.array([np.sum((p - yc) * x) + reg * a, np.sum(p - yc) + reg * b])
+        return loss, grad
+
+    res = minimize(obj, x0=np.array([1.0, 0.0]), jac=True, method="BFGS")
+    a_hat, b_hat = res.x
+    return lambda q: expit(a_hat * np.asarray(q) + b_hat)
+
+
+def make_ispline_design(x, x_min, x_max, n_interior=5, degree=3):
+    """Telescoping B-spline tail sums give C^{degree-1} monotone I-splines in [0, 1]."""
+    interior = np.linspace(x_min, x_max, n_interior + 2)[1:-1]
+    knots = np.concatenate([np.repeat(x_min, degree + 1), interior, np.repeat(x_max, degree + 1)])
+    n_b = knots.size - degree - 1
+    xc = np.clip(x, x_min, x_max)
+    B = BSpline.design_matrix(xc, knots, degree).toarray()
+    # Drop B_0 (absorbed into the free intercept); reverse cumsum gives tail sums.
+    return np.cumsum(B[:, n_b - 1 : 0 : -1], axis=1)[:, ::-1]
+
+
+def fit_ispline(x, y, x_min=-3.0, x_max=3.0, n_interior=5, lam=1e-2):
+    X_mat = make_ispline_design(x, x_min, x_max, n_interior=n_interior)
+    m = X_mat.shape[1]
+    # Center y for a free intercept b0, then solve regularized NNLS on non-negative weights.
+    y_mean = float(np.mean(y))
+    X_mean = X_mat.mean(axis=0)
+    A = np.vstack([X_mat - X_mean, np.sqrt(lam) * np.eye(m)])
+    rhs = np.concatenate([y - y_mean, np.zeros(m)])
+    beta, _ = nnls(A, rhs)
+    b0 = y_mean - float(X_mean @ beta)
+    return lambda q: b0 + make_ispline_design(np.asarray(q), x_min, x_max, n_interior=n_interior) @ beta
+
+
+rng_cmp = np.random.default_rng(7)
+n_cmp = 60
+sigma_cmp = 0.10
+u = (np.arange(n_cmp) + rng_cmp.random(n_cmp)) / n_cmp
+x_cmp = -3.0 + 6.0 * u
+y_cmp = true_skew(x_cmp) + rng_cmp.normal(0.0, sigma_cmp, size=n_cmp)
+
+iso_cmp = IsotonicPAVA().fit(x_cmp, y_cmp)
+platt_fn = fit_platt_ce(x_cmp, y_cmp)
+ispline_fn = fit_ispline(x_cmp, y_cmp, x_min=-3.0, x_max=3.0, n_interior=5, lam=1e-2)
+
+x_grid = np.linspace(-4.2, 4.2, 600)
+y_true = true_skew(x_grid)
+y_step = iso_cmp.predict(x_grid, mode="step")
+y_lin = iso_cmp.predict(x_grid, mode="linear")
+y_platt = platt_fn(x_grid)
+y_spline = ispline_fn(x_grid)
+
+fig, (ax0, ax1) = plt.subplots(1, 2, figsize=(11.8, 4.4))
+
+for ax in (ax0, ax1):
+    ax.axvspan(-4.2, x_cmp[0], color=MUTED, alpha=0.10, zorder=0)
+    ax.axvspan(x_cmp[-1], 4.2, color=MUTED, alpha=0.10, zorder=0)
+
+ax0.scatter(x_cmp, y_cmp, s=22, color=MUTED, alpha=0.6, label="Raw data (n = 60)", zorder=2)
+ax0.plot(x_grid, y_true, color=INK, lw=1.6, ls="--", label="True curve", zorder=3)
+ax0.plot(x_grid, y_step, color=PURPLE, lw=2.1, label=f"Step PAVA ({len(iso_cmp.blocks_)} blocks)", zorder=4)
+ax0.plot(x_grid, y_lin, color=TEAL, lw=1.7, ls=":", label="Linear PAVA", zorder=4)
+ax0.plot(x_grid, y_platt, color=AMBER, lw=1.9, label="Platt scaling", zorder=3)
+ax0.plot(x_grid, y_spline, color=BLUE, lw=1.9, label="Cubic I-spline", zorder=4)
+ax0.text(-3.6, 1.07, "Extrap.", fontsize=8.0, color=MUTED, ha="center")
+ax0.text(3.6, 1.07, "Extrap.", fontsize=8.0, color=MUTED, ha="center")
+ax0.set_xlim(-4.2, 4.2)
+ax0.set_ylim(-0.18, 1.18)
+ax0.set_xlabel("Uncalibrated score x")
+ax0.set_ylabel("Response y")
+ax0.set_title("Monotone fits on asymmetric synthetic data")
+ax0.legend(loc="lower right", fontsize=7.6, frameon=True, facecolor="white", edgecolor=RULE)
+ax0.grid(color=RULE, lw=0.6, alpha=0.6)
+
+ax1.axhline(0.0, color=INK, lw=1.0, ls="--")
+ax1.plot(x_grid, y_step - y_true, color=PURPLE, lw=1.8, label="Step PAVA error")
+ax1.plot(x_grid, y_lin - y_true, color=TEAL, lw=1.6, ls=":", label="Linear PAVA error")
+ax1.plot(x_grid, y_platt - y_true, color=AMBER, lw=1.8, label="Platt error")
+ax1.plot(x_grid, y_spline - y_true, color=BLUE, lw=1.8, label="I-spline error")
+ax1.set_xlim(-4.2, 4.2)
+ax1.set_xlabel("Uncalibrated score x")
+ax1.set_ylabel(r"Estimation error $\hat{f}(x) - p^*(x)$")
+ax1.set_title("Step artifacts, bias, and flat-clamp drift")
+ax1.legend(loc="best", fontsize=7.6, frameon=True, facecolor="white", edgecolor=RULE)
+ax1.grid(color=RULE, lw=0.6, alpha=0.6)
+
+plt.tight_layout(w_pad=2.2)
+plt.show()
+
+# Quantitative summary table on train, noiseless interior, and extrapolation margins
+mask_int = (x_grid >= x_cmp[0]) & (x_grid <= x_cmp[-1])
+mask_ext = (x_grid < -3.1) | (x_grid > 3.1)
+
+
+def rmse(a, b):
+    return float(np.sqrt(np.mean((a - b) ** 2)))
+
+
+cmp_rows = []
+for name, fn, extrap in [
+    (f"Step PAVA ({len(iso_cmp.blocks_)} blocks)", lambda q: iso_cmp.predict(q, mode="step"), "No (clamps flat)"),
+    ("Linear PAVA", lambda q: iso_cmp.predict(q, mode="linear"), "No (clamps flat)"),
+    ("Platt scaling", platt_fn, "Yes (logistic tail)"),
+    ("Cubic I-spline", ispline_fn, "No (clamped knots)"),
+]:
+    cmp_rows.append(
+        {
+            "Estimator": name,
+            "Train RMSE vs y": f"{rmse(fn(x_cmp), y_cmp):.3f}",
+            "Interior RMSE vs p*": f"{rmse(fn(x_grid[mask_int]), y_true[mask_int]):.3f}",
+            "Extrap. RMSE vs p*": f"{rmse(fn(x_grid[mask_ext]), y_true[mask_ext]):.3f}",
+            "Extrapolates": extrap,
+        }
+    )
+
+display(Markdown(pd.DataFrame(cmp_rows).to_markdown(index=False, disable_numparse=True)))
+```
+
+In the visual comparison, `Step PAVA` drops train RMSE against noisy `y` to $0.066$ by fitting 19 plateaus, while the cubic I-spline cuts noiseless interior RMSE from $0.048$ (step) and $0.040$ (linear) to $0.019$. Outside $[-3, 3]$, Platt scaling keeps tracking the true asymptotes ($0.031$ RMSE) while PAVA clamps flat ($0.076$); the clamped I-spline stays near $0.033$ here only because the synthetic target itself flattens near $0.04$ and $0.96$ past $\pm 3$.
+
+### Interactive sandbox
+
+Use the controls to vary sample size $n$, noise level $\sigma$, sample seed, and the true shape (**Asymmetric**, **3-level step**, or **Logistic**). Notice how the **3-level step** favors PAVA, **Logistic** favors Platt (especially in the shaded extrapolation margins), and **Asymmetric** favors the cubic I-spline at moderate $n$. The lower panel plots the KKT multipliers $\lambda_k = \sum_{i \le k}(y_i - z_i) \ge 0$ directly beneath the plateaus that generate them.
+
+::: {#widget-pava}
+:::
+
+```{=html}
+<script src="widgets.js"></script>
+```
+
+## Modern monotone alternatives
+
+1D PAVA is the right baseline when one scalar score drives a calibration map and no parametric smoothness assumption is warranted. When smoothness, tail extrapolation, or multiple features matter, other shape-constrained models take over:
+
+| Method | Input dim. | Smoothness | Extrapolation | Optimization / Cost | Typical use |
+|:--|:--|:--|:--|:--|:--|
+| **1D PAVA (isotonic regression)** | 1D | Piecewise constant (or piecewise linear) | None (clamps flat) | Exact stack scan, $O(n)$ sorted / $O(n \log n)$ unsorted | Post-hoc classifier calibration, sparse 1D bucket pooling |
+| **Monotone linear regression (QP)** | $d$-D | Linear (global) | Linear | Convex QP with $\beta_j \ge 0$ (or $D\beta \ge 0$) | Interpretable factor loadings, constrained linear scorecards |
+| **Monotone GAMs / I-splines** | 1D or additive $d$-D | $C^1$–$C^2$ smooth splines | Bounded / constant at clamped knots (or linear tails) | NNLS or penalized QP (`scam`, `pygam`) | Smooth PD/LGD curves, dose–response, smooth score calibration |
+| **Monotone GBDTs** (`monotone_constraints`) | $d$-D with interactions | Stepwise trees | Constant outside split range | Greedy split bounds in LightGBM, XGBoost, HistGradientBoosting | Credit underwriting, pricing tables, tabular risk scoring |
+| **Lattice / constrained neural nets** | $d$-D | Piecewise multilinear or smooth | Controlled by bounds or linear tails | SGD with projected non-negative weights or lattice simplex constraints | High-dimensional ranking, regulated banking/insurance models |
+| **Monotone Gaussian processes** | Low-to-mod $d$-D | $C^\infty$ / Matérn with posterior bands | Reverts toward prior mean | Approximate inference (virtual derivative observations, EP/Laplace) | Small-data physical or financial curves needing uncertainty bands |
+
+- **1D PAVA vs. I-splines:** On small calibration sets ($n < 200$) drawn from a smooth trend, I-splines avoid step noise and plateau cliffs; on true step-like regimes or large calibration sets ($n \gg 1{,}000$), PAVA converges without knot choices.
+- **Additive vs. interacting dimensions:** Monotone GAMs stay easy to audit and enforce exact global monotonicity per feature, whereas monotone GBDTs and lattice networks capture feature interactions (for instance, loan-to-value interacting with credit score).
+- **Uncertainty quantification:** PAVA gives a point projection without confidence bands. Monotone GPs return calibrated epistemic intervals when sparse tail points carry real decision cost.
+
+## Financial applications and caveats
+
+In quantitative finance, monotonicity is often a structural law—no-arbitrage, risk ordering, or market impact—rather than a regularization preference. Four synthetic financial scenarios model standard desk workflows where a wrong fit carries direct P&L or capital cost.
+
+1. **Implied volatility smile and call-price monotonicity.** Under zero static arbitrage, discounted European call prices $C(K)$ must satisfy $-e^{-rT} \le \partial C/\partial K \le 0$ (no vertical-spread arbitrage) and $\partial^2 C/\partial K^2 \ge 0$ (no butterfly arbitrage, per Breeden and Litzenberger 1978). We synthesize $17$ strikes $K \in [80, 120]$ with spot $S_0 = 100$, $T = 0.25$, $r = 0.04$, and a skewed implied volatility smile $\sigma(K)$, then add bid–ask quote noise of $\$0.06$ plus two distorted quotes that trigger a vertical-spread reversal ($C(K_{j+1}) > C(K_j)$) and a butterfly hump. A wrong quote produces negative digital option prices and spurious arbitrage signals. Antitonic PAVA (`increasing=False`) eliminates every vertical-spread violation, yet does *not* guarantee convexity in $K$—a subtle butterfly kink remains where discrete second differences turn negative.
+2. **Credit PD and LGD curves.** Regulators and risk desks require monotone probability of default (PD) across ordered credit grades (AAA through CCC) and monotone loss given default (LGD) against loan-to-value or decreasing seniority. We simulate $10$ rating buckets with realistic skewed exposure counts (heavy in BBB–BB, sparse in AA and CCC) and binomial defaults. A raw empirical inversion in a sparse bucket understates risk capital and breaks tier ordering. Weighted PAVA pools sparse inverted buckets with neighbors proportionally to exposure count.
+3. **Calibrating ML/NLP sentiment signals before fractional Kelly sizing.** A sentiment classifier trained on earnings text can rank events well while remaining badly overconfident. We simulate $n_{\text{cal}} = 600$ calibration events and $n_{\text{test}} = 2{,}000$ out-of-sample events (repeated across $50$ seeds) where latent score $s \sim \mathcal{N}(0, 1)$, true probability $p^*(s) = \sigma(1.2 s)$, and the raw model reports $\hat{p}_{\text{raw}}(s) = \sigma(2.6 s)$ on an even-money binary payoff ($b = 1$). Position size follows fractional Kelly $f = c \cdot (2\hat{p} - 1)$ clipped to $[-0.95, 0.95]$ (with $\hat{p}$ clipped to $[0.005, 0.995]$ to avoid infinite log loss), measuring expected log growth per bet in [nats](../what-is-a-nat/). Overconfident probabilities sharply reduce full-Kelly growth and turn negative above roughly $c = 1.13$; see [Bet Half, and Average the Two Forecasts](../favorable-games-bet-half/) for the complementary stake-halving view and [Calibrated Decisions, Part 3](../recalibration-and-decisions/) for why calibration maps must be scored out-of-sample.
+4. **Monotonic execution and slippage curves.** Expected market impact $\mathbb{E}[\Delta p \mid q]$ increases with participation ratio $q = \text{order size}/\text{ADV}$, often following a concave square-root law $\eta \sigma_d \sqrt{q}$. We synthesize $12$ order-size buckets with heterogeneous fill counts and noisy transaction-cost analysis (TCA) realizations exhibiting a sample inversion at large $q$. An execution router fed an inverted slippage curve sends oversized child orders down a venue or schedule that looks artificially cheap. Weighted PAVA restores monotonicity across size buckets.
+
+```{python}
+#| label: fig-finance
+#| fig-cap: "Four synthetic financial applications of weighted 1D PAVA. Top-left: call prices C(K) repaired for vertical-spread arbitrage while leaving a marked butterfly kink (negative discrete density). Top-right: 10-bucket credit PD curve pooled by exposure count. Bottom-left: mean out-of-sample log growth per bet (50 seeds) under fractional Kelly sizing. Bottom-right: execution slippage curve vs order size/ADV."
+def bs_call(S, K, T, r, sigma):
+    d1 = (np.log(S / K) + (r + 0.5 * sigma**2) * T) / (sigma * np.sqrt(T))
+    d2 = d1 - sigma * np.sqrt(T)
+    return S * norm.cdf(d1) - K * np.exp(-r * T) * norm.cdf(d2)
+
+
+rng_fin = np.random.default_rng(42)
+
+# 1. Option call prices with vertical-spread inversion and butterfly kink
+S0, T_opt, r_opt = 100.0, 0.25, 0.04
+strikes = np.linspace(80.0, 120.0, 17)
+mny = np.log(strikes / S0)
+iv_true = 0.21 - 0.35 * mny + 0.85 * mny**2
+c_true = bs_call(S0, strikes, T_opt, r_opt, iv_true)
+c_noisy = c_true + rng_fin.normal(0.0, 0.06, size=strikes.size)
+# Inject one pronounced vertical reversal (strikes[12] vs strikes[13]) and one butterfly hump (strikes[6])
+c_noisy[13] = c_noisy[12] + 0.24
+c_noisy[6] += 0.30
+c_pava = IsotonicPAVA(increasing=False).fit(strikes, c_noisy).predict(strikes, mode="step")
+d2_pava = np.diff(c_pava, n=2)  # proportional to digital/butterfly curvature for uniform strike grid
+butterfly_idx = np.where(d2_pava < -1e-6)[0] + 1
+n_vert_raw = int(np.sum(np.diff(c_noisy) > 0))
+n_vert_pava = int(np.sum(np.diff(c_pava) > 0))
+
+# 2. Credit PD across 10 rating buckets with skewed exposure counts
+grades = ["AAA", "AA", "A", "BBB+", "BBB", "BB", "B+", "B", "CCC+", "CCC"]
+idx_g = np.arange(len(grades), dtype=float)
+pd_true = np.array([0.0005, 0.0012, 0.0028, 0.006, 0.011, 0.025, 0.055, 0.105, 0.19, 0.30])
+exposures = np.array([180, 160, 420, 680, 740, 520, 310, 190, 65, 35], dtype=float)
+defaults = rng_fin.binomial(exposures.astype(int), pd_true).astype(float)
+pd_emp = defaults / exposures
+# Ensure a realistic sparse-bucket inversion for demonstration if random draw stayed monotone
+if np.all(np.diff(pd_emp) >= 0):
+    pd_emp[1] = 0.0
+    defaults[1] = 0.0
+    pd_emp[8] = max(0.0, pd_emp[7] - 0.03)
+    defaults[8] = round(pd_emp[8] * exposures[8])
+    pd_emp = defaults / exposures
+pd_pava = IsotonicPAVA(increasing=True).fit(idx_g, pd_emp, sample_weight=exposures).predict(idx_g, mode="step")
+n_pd_inv = int(np.sum(np.diff(pd_emp) < 0))
+
+# 3. Sentiment signal calibration -> fractional Kelly log growth (50 seeds)
+fractions = np.linspace(0.0, 1.5, 31)
+n_seeds, n_cal, n_test = 50, 600, 2_000
+growth = {k: np.zeros((n_seeds, fractions.size)) for k in ["raw", "pava", "platt", "oracle"]}
+ece_raw, ece_pava = [], []
+
+
+def log_growth_even(p_hat, y, c):
+    # Symmetric even-money bet: bet fraction f = c * (2*p_hat - 1) on the favored side.
+    # For y in {0, 1}, outcome sign is +1 if bet matches y else -1.
+    f = np.clip(c * (2.0 * p_hat - 1.0), -0.95, 0.95)
+    ret = f * (2.0 * y - 1.0)
+    return float(np.mean(np.log1p(ret)))
+
+
+for s in range(n_seeds):
+    rs = np.random.default_rng(1000 + s)
+    sc = rs.standard_normal(n_cal)
+    pc_true = expit(1.2 * sc)
+    yc = (rs.random(n_cal) < pc_true).astype(float)
+    pc_raw = np.clip(expit(2.6 * sc), 0.005, 0.995)
+
+    st = rs.standard_normal(n_test)
+    pt_true = expit(1.2 * st)
+    yt = (rs.random(n_test) < pt_true).astype(float)
+    pt_raw = np.clip(expit(2.6 * st), 0.005, 0.995)
+
+    iso_s = IsotonicPAVA().fit(pc_raw, yc)
+    pt_pava = np.clip(iso_s.predict(pt_raw, mode="linear"), 0.005, 0.995)
+
+    platt_s = fit_platt_ce(np.log(pc_raw / (1.0 - pc_raw)), yc)
+    pt_platt = np.clip(platt_s(np.log(pt_raw / (1.0 - pt_raw))), 0.005, 0.995)
+
+    for j, c in enumerate(fractions):
+        growth["raw"][s, j] = log_growth_even(pt_raw, yt, c)
+        growth["pava"][s, j] = log_growth_even(pt_pava, yt, c)
+        growth["platt"][s, j] = log_growth_even(pt_platt, yt, c)
+        growth["oracle"][s, j] = log_growth_even(pt_true, yt, c)
+
+    # Track 10-bin test ECE for raw vs PAVA
+    for p_arr, acc in [(pt_raw, ece_raw), (pt_pava, ece_pava)]:
+        bins = np.minimum((p_arr * 10).astype(int), 9)
+        gap = sum(np.sum(bins == b) * abs(yt[bins == b].mean() - p_arr[bins == b].mean()) for b in np.unique(bins))
+        acc.append(gap / n_test)
+
+mean_g = {k: v.mean(axis=0) for k, v in growth.items()}
+
+# 4. Execution slippage curve vs participation rate q = shares / ADV
+q_pct = np.array([0.5, 1.0, 2.0, 3.5, 5.0, 7.5, 10.0, 14.0, 18.0, 24.0, 30.0, 38.0])
+slip_true = 14.0 * np.sqrt(q_pct / 10.0)
+fill_counts = np.array([420, 380, 310, 260, 210, 145, 95, 62, 40, 26, 18, 12], dtype=float)
+slip_emp = slip_true + rng_fin.normal(0.0, 22.0 / np.sqrt(fill_counts))
+slip_emp[9] = slip_emp[8] - 2.3  # sparse-bucket inversion
+slip_pava = IsotonicPAVA(increasing=True).fit(q_pct, slip_emp, sample_weight=fill_counts).predict(q_pct, mode="step")
+
+fig, axes = plt.subplots(2, 2, figsize=(11.8, 7.8))
+ax_opt, ax_pd, ax_kel, ax_exe = axes.ravel()
+
+# Panel A: Call price monotonicity
+ax_opt.plot(strikes, c_true, color=INK, lw=1.5, ls="--", label="True BS call price")
+ax_opt.scatter(strikes, c_noisy, s=34, color=PINK, zorder=4, label=f"Noisy quotes ({n_vert_raw} rev.)")
+ax_opt.step(strikes, c_pava, where="post", color=PURPLE, lw=2.1, label=f"Antitonic PAVA ({n_vert_pava} rev.)")
+if butterfly_idx.size > 0:
+    # Mark the interior strike with the most negative discrete second difference.
+    k_mark = int(np.argmin(d2_pava)) + 1
+    ax_opt.scatter([strikes[k_mark]], [c_pava[k_mark]], s=72, facecolors="none", edgecolors=AMBER, lw=1.8, zorder=6)
+    ax_opt.annotate(
+        f"Strongest kink\n(K={strikes[k_mark]:.1f}, Δ²C={d2_pava[k_mark - 1]:.2f})",
+        xy=(strikes[k_mark], c_pava[k_mark]),
+        xytext=(strikes[k_mark] + 4.5, c_pava[k_mark] + 4.6),
+        fontsize=7.6, color=AMBER,
+        arrowprops=dict(arrowstyle="->", color=AMBER, lw=1.0),
+    )
+ax_opt.set_xlabel("Strike K")
+ax_opt.set_ylabel("Call price C(K) ($)")
+ax_opt.set_title("Option smile: vertical repair, butterfly left")
+ax_opt.legend(loc="upper right", fontsize=7.6, frameon=True, facecolor="white", edgecolor=RULE)
+ax_opt.grid(color=RULE, lw=0.6, alpha=0.6)
+
+# Panel B: Credit PD curve
+ax_pd.plot(idx_g, 100 * pd_true, color=INK, lw=1.4, ls="--", label="True PD")
+ax_pd.scatter(idx_g, 100 * pd_emp, s=16 + 0.14 * exposures, color=PINK, alpha=0.8, zorder=4,
+              label=f"Empirical PD ({n_pd_inv} rev.)")
+ax_pd.step(idx_g, 100 * pd_pava, where="mid", color=TEAL, lw=2.2, label="Weighted PAVA")
+ax_pd.set_xticks(idx_g)
+ax_pd.set_xticklabels(grades, rotation=30, fontsize=8.2)
+ax_pd.set_ylabel("Default probability (%)")
+ax_pd.set_title("Credit PD curve (bubble size = exposures)")
+ax_pd.legend(loc="upper left", fontsize=7.6, frameon=True, facecolor="white", edgecolor=RULE)
+ax_pd.grid(color=RULE, lw=0.6, alpha=0.6)
+
+# Panel C: Sentiment calibration -> fractional Kelly
+ax_kel.axhline(0.0, color=RULE, lw=1.1)
+ax_kel.plot(fractions, mean_g["oracle"], color=INK, lw=1.6, ls="--", label="Oracle p*")
+ax_kel.plot(fractions, mean_g["platt"], color=AMBER, lw=1.9, label="Platt calibrated")
+ax_kel.plot(fractions, mean_g["pava"], color=PURPLE, lw=2.1, label="PAVA calibrated")
+ax_kel.plot(fractions, mean_g["raw"], color=PINK, lw=2.0, label="Raw overconfident")
+ax_kel.set_xlabel("Kelly fraction c")
+ax_kel.set_ylabel("Mean log growth (nats / bet)")
+ax_kel.set_title("Sentiment signal: fractional Kelly (50 seeds)")
+ax_kel.legend(loc="lower left", fontsize=7.6, frameon=True, facecolor="white", edgecolor=RULE)
+ax_kel.grid(color=RULE, lw=0.6, alpha=0.6)
+
+# Panel D: Execution slippage
+ax_exe.plot(q_pct, slip_true, color=INK, lw=1.4, ls="--", label="Square-root impact")
+ax_exe.scatter(q_pct, slip_emp, s=16 + 0.25 * fill_counts, color=PINK, alpha=0.8, zorder=4, label="TCA bucket mean")
+ax_exe.step(q_pct, slip_pava, where="mid", color=BLUE, lw=2.2, label="Weighted PAVA")
+ax_exe.set_xlabel("Order size (% of ADV)")
+ax_exe.set_ylabel("Expected slippage (bps)")
+ax_exe.set_title("Execution impact (bubble size = fills)")
+ax_exe.legend(loc="lower right", fontsize=7.6, frameon=True, facecolor="white", edgecolor=RULE)
+ax_exe.grid(color=RULE, lw=0.6, alpha=0.6)
+
+plt.tight_layout(h_pad=2.4, w_pad=2.2)
+plt.show()
+
+# Print exact summary stats for prose cross-check
+full_kelly_idx = int(np.argmin(np.abs(fractions - 1.0)))
+half_kelly_idx = int(np.argmin(np.abs(fractions - 0.5)))
+neg_raw = np.where(mean_g["raw"][1:] < 0.0)[0]
+c_zero_raw = float(fractions[neg_raw[0] + 1]) if neg_raw.size else float("nan")
+fin_rows = [
+    {"Quantity": "Raw call vertical reversals", "Value": f"{n_vert_raw}"},
+    {"Quantity": "PAVA call vertical reversals", "Value": f"{n_vert_pava}"},
+    {"Quantity": "PAVA call butterfly kinks (d2 < 0)", "Value": f"{butterfly_idx.size}"},
+    {"Quantity": "Credit PD empirical reversals", "Value": f"{n_pd_inv}"},
+    {"Quantity": "Test ECE (raw -> PAVA, 50-seed mean)", "Value": f"{np.mean(ece_raw):.3f} -> {np.mean(ece_pava):.3f}"},
+    {"Quantity": "Log growth @ c=1.0, raw (nats/bet)", "Value": f"{mean_g['raw'][full_kelly_idx]:+.4f}"},
+    {"Quantity": "Log growth @ c=1.0, PAVA (nats/bet)", "Value": f"{mean_g['pava'][full_kelly_idx]:+.4f}"},
+    {"Quantity": "Log growth @ c=1.0, Platt (nats/bet)", "Value": f"{mean_g['platt'][full_kelly_idx]:+.4f}"},
+    {"Quantity": "Log growth @ c=1.0, oracle (nats/bet)", "Value": f"{mean_g['oracle'][full_kelly_idx]:+.4f}"},
+    {"Quantity": "Log growth @ c=0.5, raw (nats/bet)", "Value": f"{mean_g['raw'][half_kelly_idx]:+.4f}"},
+    {"Quantity": "Log growth @ c=0.5, PAVA (nats/bet)", "Value": f"{mean_g['pava'][half_kelly_idx]:+.4f}"},
+    {"Quantity": "First grid fraction with raw growth < 0", "Value": f"{c_zero_raw:.2f}"},
+]
+display(Markdown(pd.DataFrame(fin_rows).to_markdown(index=False, disable_numparse=True)))
+```
+
+In the options panel, antitonic PAVA removes the single vertical-spread reversal ($1 \to 0$), yet discrete second differences stay negative at $4$ interior strikes because monotonicity alone does not enforce convexity. In the sentiment simulation (50-seed mean), overconfident raw scores cut full-Kelly ($c = 1.0$) log growth from $+0.1218$ (oracle) to $+0.0508$ and turn negative by $c = 1.15$, whereas out-of-sample PAVA cuts test ECE from $0.119$ to $0.039$ and lifts full-Kelly growth to $+0.1122$ (Platt reaches $+0.1203$ because the true link is logistic). At half-Kelly ($c = 0.5$), raw beats PAVA ($+0.1060$ vs. $+0.0872$) because halving the stake happens to offset roughly $2.2\times$ logit overconfidence, whereas calibrating first and then staking half leaves capital idle.
+
+### Caveats and failure modes
+
+1. **Non-stationarity breaks knots out-of-sample.** PAVA locks block boundaries and plateau levels to the calibration window. Under regime shifts—volatility spikes, credit-cycle turns, or signal alpha decay—both the conditional expectation $P(Y = 1 \mid x)$ and the score distribution shift. Monitor rolling out-of-sample proper scores (log loss, Brier) rather than trusting frozen knots.
+2. **Plateau distortion on decision thresholds.** Every pooled block assigns a single constant height to an entire interval $[x_a, x_b]$. Any hard trading hurdle, margin cutoff, credit approval line, or leverage cap sitting near a plateau flips all observations in that block together when a few calibration labels change. Because every block mean equals the mean of its calibration labels, PAVA achieves zero Expected Calibration Error (ECE) on its own calibration data, so calibration metrics must always be evaluated on unseen data ([Calibrated Decisions, Part 3](../recalibration-and-decisions/)).
+3. **Multi-dimensional no-arbitrage requires QP or ADMM, not 1D PAVA.** A full option surface $C(K, T)$ requires simultaneous monotonicity in strike $K$, monotonicity in maturity $T$ (calendar-spread no-arbitrage for undiscounted forward-moneyness calls), and convexity in $K$ (butterfly no-arbitrage; Gatheral and Jacquier 2014). Total order fails in $d \ge 2$: running 1D PAVA slice-by-slice along $K$ can introduce calendar violations along $T$, and alternating passes without a shared projection step need not minimize the $L_2$ distance. Enforcing joint surface constraints requires a quadratic program (QP), ADMM, or Dykstra's alternating projection onto the intersection of convex cones.
+4. **Tail variance and flat extrapolation.** In sparse extremes, PAVA can pool observations into extreme step values ($0$ or $1$ for binary targets), blowing up log loss and Kelly stakes unless outputs are clipped or regularized toward a smooth prior. Outside $[x_{\min}, x_{\max}]$, both PAVA and clamped I-splines flatten completely, leaving tail risk unextrapolated.
+
+## Takeaway
+
+Isotonic regression is the unique weighted $L_2$ projection onto the monotone cone $\mathcal{K} = \{z \in \mathbb{R}^n : z_1 \le \dots \le z_n\}$. Its KKT multipliers equal cumulative weighted residuals $\lambda_k = \sum_{i=1}^k w_i(y_i - z_i) \ge 0$, vanishing at jumps between plateaus and identifying the fit with the greatest convex minorant of the cumulative sum diagram. Stack-based PAVA computes this projection in $O(n)$ sorted time ($O(n \log n)$ unsorted), $O(n)$ space, and $O(\log n)$ lookup, matching `sklearn.isotonic.IsotonicRegression` to machine precision on unsorted, tied, and weighted tests. It repairs vertical option reversals, pools sparse credit and execution buckets, and recalibrates overconfident sentiment signals before Kelly sizing—stopping at threshold cliffs, regime drift, flat extrapolation, and multi-dimensional no-arbitrage.
+
+Constraints. Alone. Project. Residuals. Accumulate. Stacks. Pool. Linearly. Plateaus. Still. Drift.
+
+## References
+
+- Barlow, R. E., Bartholomew, D. J., Bremner, J. M., & Brunk, H. D. (1972). *Statistical Inference under Order Restrictions*. Wiley.
+- Breeden, D. T., & Litzenberger, R. H. (1978). Prices of state-contingent claims implicit in option prices. *Journal of Business* 51(4), 621–651.
+- Gatheral, J., & Jacquier, A. (2014). Arbitrage-free SVI volatility surfaces. *Quantitative Finance* 14(1), 59–71.
+- Kelly, J. L. (1956). A new interpretation of information rate. *Bell System Technical Journal* 35(4), 917–926.
+- Platt, J. C. (1999). [Probabilistic outputs for support vector machines and comparisons to regularized likelihood methods](https://doi.org/10.7551/mitpress/1113.003.0008). In *Advances in Large Margin Classifiers*, MIT Press, 61–74.
+- Ramsay, J. O. (1988). Monotone regression splines in action. *Statistical Science* 3(4), 425–441.
+- Robertson, T., Wright, F. T., & Dykstra, R. L. (1988). *Order Restricted Statistical Inference*. Wiley.
+- scikit-learn. [`sklearn.isotonic.IsotonicRegression`](https://scikit-learn.org/stable/modules/generated/sklearn.isotonic.IsotonicRegression.html) documentation.
+- Zadrozny, B., & Elkan, C. (2002). [Transforming classifier scores into accurate multiclass probability estimates](https://doi.org/10.1145/775047.775151). *KDD*, 694–699.
+- [Calibrated Decisions, Part 2: Calibration and Proper Scoring Rules](../calibration-and-proper-scoring-rules/) — definitions, proper scoring rules, and reliability diagrams.
+- [Calibrated Decisions, Part 3: Recalibration and Decisions](../recalibration-and-decisions/) — Platt, LOESS, and isotonic recalibration under shift and decision thresholds.
+- [Favorable Games, Part 8.6: Bet Half, and Average the Two Forecasts](../favorable-games-bet-half/) — fractional Kelly sizing on overconfident forecasts.
+- [From First Principles to Interior Point Methods](../convex-optimization-interior-point-methods/) — convex sets, KKT conditions, and duality.
+- [What a Nat Is](../what-is-a-nat/) — natural logarithms, likelihood, and log loss in nats.
