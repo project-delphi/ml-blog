@@ -1,0 +1,107 @@
+---
+title: "Domain and Range of AI Agent Eval Metrics"
+subtitle: "Inputs, valid bounds, and edge cases for startup metrics"
+description: "An agent dashboard mixes pass rates, judge scores, latencies, and costs. Treating them as interchangeable numbers breaks decisions. Every metric is a function whose domain fixes valid inputs and whose range fixes possible outputs."
+author: "Ravi Kalia"
+date: "2026-12-31"
+categories: [Evaluation, Agents]
+image: "./cover.png"
+tags: [evals, agents, metrics, domain, range, startups]
+format:
+  html:
+    toc: true
+    number-sections: true
+---
+
+![Left: five range types covering startup AI agent evaluation metrics. Right: pass@k and pass^k for independent trials with per-trial success probability p = 0.8.](./cover.png)
+
+An agent dashboard prints a completion rate of 0.80, a judge score of 4.1, a p95 latency of 6.4 seconds, and a cost of $0.35 next to one another. Comparing or averaging those numbers treats them as interchangeable, yet they accept different inputs and occupy different scales. Every evaluation metric is a function: its **domain** fixes what inputs produce a score, and its **range** fixes what values can come back.
+
+Startups shipping AI agents rarely lack metrics; they usually misread thresholds, retry numbers, and division-by-zero failures. Knowing the domain and range of a metric separates valid comparisons from broken dashboards.
+
+## Domain and range
+
+Let $T$ be a fixed suite of $n \ge 1$ tasks. One agent run produces a **trace** $\tau$: the prompt, tool calls, tool observations, and final output. When a task runs for $m \ge 1$ trials, let $c_i \in \{0, 1, \dots, m\}$ be the number of passing trials on task $i$.
+
+- **Domain:** the set of valid inputs for which the metric is defined (one trace, a pair of labels, $m$ trials on a task, or a suite of $n$ tasks). Inputs outside the domain leave the metric undefined.
+- **Range:** the set of values the metric can return across its domain. Range distinguishes yes/no verdicts, bounded ratios, ordered rubric labels, signed agreement scores, and unbounded costs or durations.
+
+For pipeline design and judge calibration, see [How Prompt Evaluation Pipelines Work](../prompt-evaluation-pipelines/index.qmd) and [Wiring an Eval Pipeline to the Claude API](../claude-api-eval-pipeline/index.qmd). For the agent loop that produces a trace $\tau$, see [LLM Agents from First Principles](../llm-agents-from-first-principles/index.qmd).
+
+## Startup metric table
+
+A startup typically tracks reliability, tool execution, safety against hallucination, human workload, judge trust, and unit economics.
+
+| Metric | Domain (valid inputs) | Range | Undefined when |
+|:--|:--|:--|:--|
+| Task pass $y(\tau)$ | One trace $\tau$ and check or rubric | $\{0, 1\}$ | Timeout or judge refusal |
+| Completion rate | $n \ge 1$ verdicts in $\{0, 1\}^n$ | $\{0, \frac{1}{n}, \dots, 1\} \subset [0, 1]$ | $n = 0$ |
+| $\text{pass@}k$ | $m$ trials, $c$ passes, $1 \le k \le m$ | $[0, 1]$ | $k > m$ or $m = 0$ |
+| $\text{pass}^k$ | $m$ trials, $c$ passes, $1 \le k \le m$ | $[0, 1]$ | $k > m$ or $m = 0$ |
+| Tool-call accuracy | $r \ge 1$ tool calls and schema or reference | $\{0, \frac{1}{r}, \dots, 1\} \subset [0, 1]$ | $r = 0$ |
+| Groundedness (binary / claim rate) | Context and $s \ge 1$ factual claims | $\{0, 1\}$ or $\{0, \frac{1}{s}, \dots, 1\}$ | $s = 0$ (e.g., refusal) |
+| Escalation / containment rate | $n \ge 1$ user sessions | $\{0, \frac{1}{n}, \dots, 1\} \subset [0, 1]$ | $n = 0$ |
+| Judge–human Cohen's $\kappa$ | $n \ge 1$ paired labels with $p_e < 1$ | $[-1, 1]$ | $p_e = 1$ (constant labels) |
+| LLM-judge Likert score | One output and rubric | $\{1, 2, 3, 4, 5\}$ | Unparseable judge reply |
+| Latency (p50 / p95) | $n \ge 1$ timed runs | $[0, \infty)$ seconds | $n = 0$ (timeouts right-censor runs) |
+| Cost per run | One trace with token and tool fees | $[0, \infty)$ USD | Missing usage logs |
+| Cost per resolved task | $n \ge 1$ traces with $c \ge 1$ passes | $[0, \infty)$ USD | $c = 0$ (no task passes) |
+
+## Metrics by range
+
+Grouping metrics by range shows what arithmetic is safe to run on them.
+
+- **Binary $\{0, 1\}$.** Task pass and binary groundedness answer one yes/no question per trace. A judge refusal or harness timeout is missing data, not an automatic `0`; track error rate separately or state that timeouts map to failure.
+- **Bounded ratios $[0, 1]$.** Completion rate, tool-call accuracy, claim-level groundedness, containment, and escalation all divide successes by attempts. Containment equals $1 - \text{escalation}$ only when non-escalated sessions resolve; abandoned sessions push containment lower.
+- **Ordinal scales $\{1, 2, 3, 4, 5\}$.** A 1–5 Likert judge score orders outputs, but the gap between 3 and 4 rarely equals the gap between 1 and 2. Prefer binary pass/fail rules with explicit rubric anchors; if you keep a 1–5 scale, track distributions and medians alongside means.
+- **Signed agreement $[-1, 1]$.** Cohen's $\kappa = (p_o - p_e) / (1 - p_e)$ measures whether an automated judge agrees with human reviewers beyond chance agreement $p_e$. Values near $1$ mean strong agreement, $0$ means chance, and negative values mean worse than chance; the achievable minimum depends on the class marginals. On small, single-class test sets where $p_e = 1$, raw agreement can read 100% while $\kappa$ divides by zero.
+- **Half-unbounded $[0, \infty)$.** Latency, cost per run, and cost per resolved task have a floor at $0$ and no finite ceiling. Report p95 latency rather than mean latency, because tool retries create a heavy right tail. Compare cost per resolved task, not cost per token: a cheaper model whose completion rate drops from 0.80 to 0.40 doubles cost per resolved task when run cost stays equal.
+
+## Reliability over repeated trials
+
+Agents are stochastic, so one pass on a task does not measure reliability. Two metrics share the range $[0, 1]$ and the same trial data yet answer opposite product questions.
+
+- **$\text{pass@}k$** (Chen et al., 2021) is the probability that at least one of $k$ independent trials succeeds. Given $m \ge k$ trials with $c$ passes, the unbiased estimator is
+
+$$
+\widehat{\text{pass@}k} = 1 - \frac{\binom{m - c}{k}}{\binom{m}{k}}.
+$$
+
+- **$\text{pass}^k$** (Yao et al., 2024) is the probability that all $k$ independent trials succeed. For a task with true pass probability $p \in [0, 1]$, $\text{pass}^k = p^k$ while $\text{pass@}k = 1 - (1 - p)^k$. The unbiased estimator from $m \ge k$ trials is
+
+$$
+\widehat{\text{pass}^k} = \frac{\binom{c}{k}}{\binom{m}{k}}.
+$$
+
+For every $k \ge 1$ and $p \in [0, 1]$:
+
+$$
+\text{pass}^k \le \text{pass@}1 \le \text{pass@}k.
+$$
+
+The right panel of the cover figure evaluates these exact formulas across $k = 1, \dots, 8$ for a synthetic per-trial success rate of $p = 0.8$ (no empirical dataset is plotted). At $k = 1$, both metrics equal $0.80$. At $k = 8$, $\text{pass@}8$ reaches $0.999997$ while $\text{pass}^8$ falls to $0.168$.
+
+- Use $\text{pass@}k$ for coding or research agents where a user or test suite selects one working attempt.
+- Use $\text{pass}^k$ for customer-facing agents (support, refunds, bookings) where one wrong run damages trust.
+
+## Undefined inputs and comparison traps
+
+- **Different denominators.** A 0.82 completion rate on 50 easy tasks is not directly comparable to 0.78 on 200 hard tasks. Compare ratios only on the same task suite, and report $n$.
+- **Mismatched $k$.** Never compare $\text{pass@}5$ from one release with $\text{pass@}1$ from another, or $\text{pass}^4$ with $\text{pass}^8$. Raising $k$ pushes $\text{pass@}k$ up and $\text{pass}^k$ down with no change in the model.
+- **Zero-pass cost.** Cost per resolved task divides total spend by passing count $c$. When $c = 0$ and spend is positive, the ratio diverges instead of returning zero.
+- **Empty tool or claim counts.** Tool-call accuracy is undefined when a task triggers no tools ($r = 0$). Groundedness is undefined when a safe refusal contains no factual claims ($s = 0$). Filter those cases into their own bucket before averaging.
+- **Timeout censoring.** A 30-second timeout caps observed latency in $(0, 30]$. Reporting p95 without the timeout rate hides stalled runs.
+
+## Takeaway
+
+Every agent eval metric is a function: its domain sets valid inputs and its range sets possible outputs. Startup dashboards mix binary verdicts ($\{0, 1\}$), bounded ratios ($[0, 1]$), ordinal scores ($\{1, 2, 3, 4, 5\}$), signed agreement ($[-1, 1]$), and half-unbounded latency and cost ($[0, \infty)$). For independent trials with success probability $p \in [0, 1]$ and $k \ge 1$, $\text{pass}^k = p^k \le p = \text{pass@}1 \le 1 - (1 - p)^k = \text{pass@}k$; at $p = 0.8$ and $k = 8$, they reach $0.168$ and $0.999997$. Raw ratios mislead across differing denominators, and Cohen's $\kappa$, tool accuracy, groundedness, and cost per resolved task are undefined at $p_e = 1$, $r = 0$, $s = 0$, or $c = 0$.
+
+Domains. Fix. Inputs. Ranges. Bound. Scores. Retry. Curves. Diverge. Costs. Divide.
+
+## References
+
+- Chen, M. et al. (2021). [Evaluating Large Language Models Trained on Code](https://arxiv.org/abs/2107.03374). arXiv:2107.03374.
+- Yao, S., Shinn, N., Razavi, P., and Narasimhan, K. (2024). [$\tau$-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains](https://arxiv.org/abs/2406.12045). arXiv:2406.12045.
+- [How Prompt Evaluation Pipelines Work](../prompt-evaluation-pipelines/index.qmd).
+- [Wiring an Eval Pipeline to the Claude API](../claude-api-eval-pipeline/index.qmd).
+- [LLM Agents from First Principles](../llm-agents-from-first-principles/index.qmd).
