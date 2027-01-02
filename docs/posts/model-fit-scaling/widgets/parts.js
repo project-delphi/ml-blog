@@ -102,6 +102,8 @@ export const quiet = {background: "transparent", color: MUTED, fontSize: "11px",
 
 /** Reliability diagram: mean forecast against what happened, a dot for every bin. */
 export function reliability(Plot, {bins, domain, labels, width, height = 204}) {
+  // A group outside the frame has no dot: the line runs out of the chart towards it.
+  const inside = bins.filter((d) => [d.f, d.y].every((v) => v >= domain[0] && v <= domain[1]));
   return Plot.plot({
     width,
     height,
@@ -119,7 +121,7 @@ export function reliability(Plot, {bins, domain, labels, width, height = 204}) {
         strokeDasharray: "6 4",
       }),
       Plot.line(bins, {x: "f", y: "y", stroke: "var(--w-c5)", strokeWidth: 2, clip: true}),
-      Plot.dot(bins, {
+      Plot.dot(inside, {
         x: "f",
         y: "y",
         r: (d) => 2.5 + 9 * Math.sqrt(d.share),

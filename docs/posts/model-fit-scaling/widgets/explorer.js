@@ -1,4 +1,4 @@
-// The sweep explorer: one widget for all six posts.
+// The explorer: one widget for all six posts.
 //
 // An {ojs} cell hands over Observable Plot and the data files, and gets back an element:
 //
@@ -33,9 +33,9 @@ const CHARGES = {
 // The rows a line is scored on, short enough for its end. The menu has the whole name.
 const ROWS = {
   train: "Training",
-  test: "Fresh rows",
-  cv5: "5-fold",
-  cv2: "2-fold",
+  cv5: "Dev rows",
+  cv2: "Dev rows",
+  test: "Test rows",
   expanding: "Expanding",
   rolling: "Rolling",
   purged: "Purged",
@@ -236,19 +236,25 @@ function nameEnds(chart, ends, taken) {
 /** Markers of double descent: a perfect fit to the training rows, a peak on the others. */
 function turns({perfect, held: {peak}}) {
   const marks = [];
-  const fits = "fits all training rows", tops = "held-out peak";
+  const fits = "fits all training rows", tops = "peak";
   if (perfect !== null) marks.push({p: perfect, text: peak === perfect ? `${fits}, ${tops}` : fits});
   if (peak !== null && peak !== perfect) marks.push({p: peak, text: tops});
   return marks;
 }
 
 /** A range that shows the chosen curve whole and cuts what runs away above it. */
-function lossRange({split, held, best, regression}, key) {
+function lossRange({split, held, best, charges, regression}, key) {
   const seen = [...held[key], ...(best[key] ?? [])].filter(finite);
   const low = Math.min(...seen), high = Math.max(...seen);
   // On training rows the loss of a perfect fit has no end, so the range hangs from the top.
   if (split === "train") return regression ? [high - 2, high + 1] : [high / 40, 2.5 * high];
-  if (regression) return [low - 0.35 * (Math.min(high, low + 2) - low) - 0.1, Math.min(high, low + 2) + 0.1];
+  if (regression) {
+    // Room for the coloured lines too, where they run far under the chosen curve.
+    const middle = (values) => values.filter(finite).sort((a, b) => a - b)[values.filter(finite).length >> 1];
+    const coloured = Object.keys(CHARGES).filter((name) => charges[name]).map((name) => middle(charges[name]));
+    const floor = Math.max(low - 2, Math.min(low, ...coloured.filter(finite))), top = Math.min(high, low + 2);
+    return [floor - 0.35 * (top - low) - 0.1, top + 0.1];
+  }
   return [low * 0.5, Math.max(low * 2, Math.min(high, low * 16)) * 1.15];
 }
 
@@ -256,6 +262,48 @@ function lossRange({split, held, best, regression}, key) {
 function scored({split, held, inside}, key) {
   const chosen = {name: ROWS[split], values: held[key], color: INK, wide: true};
   return split === "train" ? [chosen] : [{name: ROWS.train, values: inside[key], color: MUTED}, chosen];
+}
+
+// What a choice in the menus and the coloured lines mean, for a reader who meets them outside
+// the text.
+const EXPLAIN = {
+  "synth-rbf": "No weighted sum of the features can match this outcome.",
+  "ff-explain":
+    "The real features are six factor returns of the same month: the five of Fama and French (2015), and momentum, " +
+    "the return of recent winners minus that of recent losers. They explain the outcome but cannot forecast it.",
+  twin: "The outcomes are simulated, so the best possible score is known (dashed line).",
+  shuffled: "The outcomes are shuffled, so there is nothing to learn.",
+  permuted: "Shuffled copies are real features with their rows in random order.",
+  knockoff: "Knockoff copies are noise features correlated with the real ones (Candès et al. 2018).",
+  orthogonal: "Orthogonal noise is uncorrelated with the real features.",
+  walk: "Slow-moving noise keeps 98% of last month’s value.",
+  aic: "AIC, AICc and BIC are the training loss plus a penalty for every parameter.",
+  loo: "PSIS-LOO estimates the loss of each row as if the model had not seen it.",
+  oob: "The out-of-bag loss scores each row with the trees that never saw it.",
+};
+
+/** The note under the charts: what was averaged, and what the current choices mean. */
+function remarks({data, sweep, charges, classes, regression}, family) {
+  const needed = (name) => charges[name] || [data.dataset, sweep.labels, sweep.kind].includes(name);
+  // The probabilities of a leaf sum to 1, so one of them is not free.
+  const times = classes > 2 ? `, times the ${classes - 1} free probabilities in each leaf` : "";
+  const runs = `Averages over ${sweep.seeds} ${sweep.seeds === 1 ? "run" : "runs"}`, rows = data.n.toLocaleString("en-US");
+  // Every month of a time series is forecast, so only the training scores use all of them at once.
+  const criteria = ["aic", "loo", "oob"].some((name) => charges[name]) ? " and the coloured lines" : "";
+  return [
+    "expanding" in data.splits
+      ? `${runs} of ${rows} months. The training scores${criteria} come from one fit to all of them.`
+      : `${runs}, ${rows} training rows.`,
+    "α and β are fitted to the forecasts that are scored.",
+    ...Object.keys(EXPLAIN).filter(needed).map((name) => EXPLAIN[name]),
+    classes > 2 ? `With ${classes} classes, the Brier score is the sum of ${classes} squared errors, and every class has an α of its own.` : "",
+    family === "mle" && !regression ? "Where the training loss can reach 0, a penalty of 0.0001 keeps the weights finite." : "",
+    family === "forest" ? `For a forest, d is the average number of leaves of a tree${times}.` : "",
+    "The condition number says how strongly a fit without a penalty can magnify noise.",
+    data.smoke ? "Smoke run: toy sizes, not results." : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 /** What the coloured lines and the triangles stand for, if the model has any. */
@@ -337,7 +385,7 @@ function reliabilityChart(Plot, view, index, width) {
   const labels = view.regression
     ? ["mean forecast", "mean outcome"]
     : view.classes > 2
-      ? ["confidence in top class", "share right"]
+      ? ["confidence", "accuracy"]
       : ["forecast", "share of yes"];
   return reliability(Plot, {bins: read(view.held.curve[index]), domain, labels, width});
 }
@@ -390,7 +438,7 @@ function table(view) {
 }
 
 /** Build the widget. `start` may set dataset, family, split, path, variant and p. */
-export function explorer({Plot, files, start = {}, title = "Sweep explorer"}) {
+export function explorer({Plot, files, start = {}, title = "Scores as features are added"}) {
   const names = Object.keys(files);
   const state = {
     dataset: names[0],
@@ -426,10 +474,10 @@ export function explorer({Plot, files, start = {}, title = "Sweep explorer"}) {
 
   /** Keep the reader's choices where they exist in this data set, and fill in the rest. */
   function settle(data) {
+    // Begin with the test rows, or with the first split of a time series, which has none.
     const splits = Object.keys(data.splits);
-    if (!splits.includes(state.split) || state.split === "train") {
-      state.split = splits.includes(state.split) ? state.split : splits.find((s) => s !== "train");
-    }
+    const first = splits.includes("test") ? "test" : splits.find((s) => s !== "train");
+    if (!splits.includes(state.split)) state.split = first;
     const paths = Object.keys(PATHS).filter((path) => data.sweeps.some((s) => s.path === path));
     if (!paths.includes(state.path)) state.path = paths[0];
     const sweeps = data.sweeps.filter((s) => s.path === state.path).sort((a, b) => place(a) - place(b));
@@ -471,7 +519,7 @@ export function explorer({Plot, files, start = {}, title = "Sweep explorer"}) {
       select("Scored on", data.splits, state.split, set("split")),
     );
     if (Object.keys(options).length > 1) {
-      const what = state.path === "signal" ? "Order of the features" : "Noise columns";
+      const what = state.path === "signal" ? "Order of the features" : "Noise features";
       row.push(select(what, options, state.variant, set("variant")));
     }
     controls.replaceChildren(...row);
@@ -481,7 +529,7 @@ export function explorer({Plot, files, start = {}, title = "Sweep explorer"}) {
   }
 
   function redraw() {
-    const {p, regression, sweep, data, charges} = view;
+    const {p, regression, sweep, charges} = view;
     const {full, wide} = room(charts);
     drawnAt = full;
     const half = wide ? Math.floor((full - 16) / 2) : full;
@@ -489,6 +537,7 @@ export function explorer({Plot, files, start = {}, title = "Sweep explorer"}) {
     const loss = lossChart(Plot, view, half), second = secondChart(Plot, view, half);
     const slope = slopeChart(Plot, view, third);
     const [colours, triangles] = notes(charges);
+    const away = view.held.alpha.filter(finite).every((v) => v < -2 || v > 4); // as in slopeChart
     const spots = {reliability: element("div"), split: element("div")};
     const tiles = element("div", {class: "widget-stats fs-tiles"});
     charts.replaceChildren(
@@ -507,17 +556,11 @@ export function explorer({Plot, files, start = {}, title = "Sweep explorer"}) {
         "div",
         {class: "fs-row fs-three"},
         panel("Reliability", "dashed line: calibrated", spots.reliability, "reliability"),
-        panel("Recalibration", "calibrated: α = 0, β = 1", slope, "slope"),
+        panel("Recalibration", away ? "calibrated: β = 1; α is off the scale" : "calibrated: α = 0, β = 1", slope, "slope"),
         panel(regression ? "Squared error, split" : "Brier score, split", "resolution lowers it", spots.split, "split"),
       ),
       tiles,
-      element(
-        "p",
-        {class: "widget-note"},
-        `Averages over ${sweep.seeds} ${sweep.seeds === 1 ? "run" : "runs"}, ` +
-          `${data.n.toLocaleString("en-US")} training rows.` +
-          (data.smoke ? " Smoke run: toy sizes, not results." : ""),
-      ),
+      element("p", {class: "widget-note"}, remarks(view, state.family)),
       table(view),
     );
     live = (index) => {
@@ -525,7 +568,8 @@ export function explorer({Plot, files, start = {}, title = "Sweep explorer"}) {
       spots.reliability.replaceChildren(reliabilityChart(Plot, view, index, third));
       spots.split.replaceChildren(splitChart(Plot, view, index, third));
       const {held, inside} = view, key = regression ? "log_score" : "log_loss";
-      const gap = finite(held[key][index]) && finite(inside[key][index]) ? held[key][index] - inside[key][index] : null;
+      const learned = inside[key][index];
+      const gap = finite(held[key][index]) && finite(learned) ? held[key][index] - learned : null;
       reading.textContent =
         `${p[index].toLocaleString("en-US")} ` +
         `(${sweep.real[index].toLocaleString("en-US")} real, ${sweep.noise[index].toLocaleString("en-US")} noise)`;
@@ -538,10 +582,10 @@ export function explorer({Plot, files, start = {}, title = "Sweep explorer"}) {
               tile(show(held.accuracy[index]), "accuracy"),
               tile(show(held.auc[index]), "AUC"),
             ]),
-        tile(show(gap), "gap to training rows"),
-        tile(show(held.alpha[index]), "α"),
+        tile(show(gap), finite(learned) ? `more than the training loss, ${show(learned)}` : "gap to the training loss"),
+        tile(show(held.alpha[index]), view.classes > 2 ? "α, typical size" : "α"),
         tile(show(held.beta[index]), "β"),
-        ...(charges.d ? [tile(show(charges.d[index]), "effective parameters")] : []),
+        ...(charges.d ? [tile(show(charges.d[index]), "effective parameters d")] : []),
         tile(show(sweep.condition[index]), "condition number"),
       );
     };
