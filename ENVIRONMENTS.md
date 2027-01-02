@@ -757,7 +757,7 @@ and the landing page is `series/model-fit-scaling/index.qmd`. The pages pin the 
 **`model-fit-scaling-blog`** over `.venv-model-fit-scaling`:
 
 ```bash
-uv venv .venv-model-fit-scaling --python 3.12
+UV_PYTHON_PREFERENCE=only-managed uv venv .venv-model-fit-scaling --python 3.12
 uv pip install --python .venv-model-fit-scaling/bin/python -r posts/model-fit-scaling/requirements.txt
 .venv-model-fit-scaling/bin/python -m ipykernel install --user --name model-fit-scaling-blog
 ```

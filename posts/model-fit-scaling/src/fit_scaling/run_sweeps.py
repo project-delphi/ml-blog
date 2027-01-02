@@ -1,12 +1,15 @@
 """Run the sweeps and write the artifacts that the pages read.
 
     python -m fit_scaling.run_sweeps --dataset synth-logit mnist
-    python -m fit_scaling.run_sweeps --smoke          # everything, at toy size
-    python -m fit_scaling.run_sweeps --list           # what there is, and its state
-    python -m fit_scaling.run_sweeps --export         # rebuild the widget files only
+    python -m fit_scaling.run_sweeps --smoke --replace  # everything, at toy size
+    python -m fit_scaling.run_sweeps --list             # what there is, and its state
+    python -m fit_scaling.run_sweeps --export           # rebuild the widget files only
 
 Finished pieces are kept in ``artifacts/parts/``, so an interrupted run carries on where it
 stopped. A piece is computed again when its settings, the code or the data have changed.
+
+The pages read one set of results, so a smoke run takes the place of a full one. It stops
+before it does that, unless ``--replace`` says that this is fine.
 """
 
 from __future__ import annotations
@@ -145,7 +148,7 @@ def sweep(dataset: str, smoke: bool, workers: int) -> None:
         }
         facts = {"pieces": len(listed), "seeds": max(p.seed for p in listed) + 1}
         if again := experiments.recalibrated(dataset, smoke):
-            code = Path(recalibration.__file__).read_text()
+            code = artifacts.recalibration_print(dataset, smoke)
             jobs = [
                 (run_recalibration, piece, smoke, _place(dataset, piece, smoke, code))
                 for piece in again
@@ -186,6 +189,9 @@ def main() -> None:
     parser.add_argument("--dataset", nargs="+", choices=everything, default=everything)
     parser.add_argument("--smoke", action="store_true", help="toy sizes, a few minutes")
     parser.add_argument(
+        "--replace", action="store_true", help="let a smoke run replace full results"
+    )
+    parser.add_argument(
         "--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2)
     )
     parser.add_argument(
@@ -197,6 +203,15 @@ def main() -> None:
         for dataset, state in artifacts.state(everything).items():
             print(f"{dataset:14s} {state}")
         return
+    if options.smoke and not (options.replace or options.export):
+        record = artifacts.recorded()
+        full = [d for d in options.dataset if d in record and not record[d]["smoke"]]
+        if full:
+            parser.error(
+                f"a smoke run would replace the full results of {', '.join(full)}. Add "
+                "--replace (make smoke REPLACE=1) to let it. Afterwards, "
+                "`git restore artifacts` brings the committed results back"
+            )
     for dataset in options.dataset:
         if options.export:
             if dataset != "ff-zoo":

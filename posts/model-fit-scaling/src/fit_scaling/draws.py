@@ -45,7 +45,10 @@ def _pair(x: np.ndarray, n: int) -> tuple[np.ndarray, np.ndarray]:
 def _junk(
     piece: Piece, base: np.ndarray, covariance: np.ndarray | None = None
 ) -> np.ndarray:
-    """The noise columns that this piece can need, the same ones for every path."""
+    """The noise columns that this piece can need.
+
+    They are drawn row by row, so two paths whose largest sizes differ get different ones.
+    """
     if piece.path == "signal":
         return np.empty((len(base), 0))
     size = max(piece.ps)

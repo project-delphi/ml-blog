@@ -52,21 +52,38 @@ SPLITS = {
 
 
 def fingerprint(dataset: str) -> str:
-    """A hash of the code and the data behind one data set's numbers.
+    """A hash of the code and the data behind one data set's sweep."""
+    monthly = dataset.startswith("ff")
+    source = "finance" if monthly else dataset
+    modules = (*SHARED, "finance" if monthly else "draws")
+    return _hash(modules, str(read_manifest()["tables"].get(source)))
+
+
+def recalibration_print(dataset: str, smoke: bool) -> str | None:
+    """The same for the losses that are recalibrated after the sweep, where there are any.
+
+    It is kept apart, so that a change there does not ask for the whole sweep again.
+    """
+    from .experiments import recalibrated
+
+    pieces = recalibrated(dataset, smoke)
+    return _hash(("recalibration",), repr(pieces)) if pieces else None
+
+
+def _hash(modules: tuple[str, ...], more: str) -> str:
+    """A hash of some modules of this package and of whatever else decides a result.
 
     Comments, docstrings and layout do not count, so tidying a module leaves it alone.
     """
-    monthly = dataset.startswith("ff")
     digest = hashlib.sha256()
-    for name in (*SHARED, "finance" if monthly else "draws"):
+    for name in modules:
         tree = ast.parse((Path(__file__).parent / f"{name}.py").read_text())
         for node in ast.walk(tree):
             body = getattr(node, "body", None)
             if isinstance(body, list) and body and _is_docstring(body[0]):
                 body[:] = body[1:] or [ast.Pass()]
         digest.update(ast.dump(tree).encode())
-    source = "finance" if monthly else dataset
-    digest.update(str(read_manifest()["tables"].get(source)).encode())
+    digest.update(more.encode())
     return digest.hexdigest()[:16]
 
 
@@ -95,6 +112,8 @@ def note_run(dataset: str, smoke: bool, **facts: object) -> None:
         "versions": {name: version(name) for name in LIBRARIES},
         **facts,
     }
+    if again := recalibration_print(dataset, smoke):
+        entry["recalibration"] = again
     record = {**recorded(), dataset: entry}
     check(record, "run")
     text = json.dumps(record, indent=2, sort_keys=True) + "\n"
@@ -114,6 +133,8 @@ def state(datasets: list[str]) -> dict[str, str]:
             out[dataset] = "out of date: the code or the data changed since it was made"
         elif entry["plan"] != plan(dataset, entry["smoke"]):
             out[dataset] = "out of date: the list of experiments changed"
+        elif entry.get("recalibration") != recalibration_print(dataset, entry["smoke"]):
+            out[dataset] = "out of date: the recalibration changed since it was made"
         else:
             out[dataset] = "smoke run" if entry["smoke"] else "full run"
     return out

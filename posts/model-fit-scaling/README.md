@@ -25,12 +25,19 @@ From this folder:
 ```bash
 make setup         # Python 3.12, the pinned packages and the pages' Jupyter kernel
 make data          # download the data and compare them with the manifest (42 MB)
-make smoke         # every sweep at toy size, about five minutes
 make test render check-links
 ```
 
-`make render` writes a stand-alone copy of the pages to `_site/`. A page that shows a smoke
-run says so at the top. For the real numbers:
+`make render` writes a stand-alone copy of the pages to `_site/`, from the stored results. To
+try every step on small samples first, in about six minutes:
+
+```bash
+make smoke test render REPLACE=1
+git restore artifacts            # bring the full results back
+```
+
+A smoke run takes the place of the full results, so it stops without `REPLACE=1`, and the pages
+say at the top that their numbers mean nothing. For the real numbers:
 
 ```bash
 make sweeps                          # everything
@@ -57,8 +64,8 @@ after a sweep.
   they share an axis.
 - **Seeds.** Every random draw has a seed made from its name, so a piece computed twice
   comes out the same.
-- **Provenance.** `run.json` holds a hash of the numerical code. A test fails when the code
-  changes and the results do not.
+- **Provenance.** `run.json` holds a hash of the numerical code, and one of the recalibration
+  that follows the sweeps. A test fails when the code changes and the results do not.
 
 ## Data
 
@@ -77,12 +84,12 @@ The stored results are scores, and averages over groups of rows. They hold no ro
 and no dates, so no source can be rebuilt from them.
 
 French and FRED revise their files. When a download no longer matches the manifest,
-`make data` stops and says so. `python -m fit_scaling.data --accept` takes the new version,
-after which the finance sweeps have to run again.
+`make data` stops and says so. `python -m fit_scaling.data --accept finance` downloads and
+takes the new version, after which the finance sweeps have to run again.
 
 ## Add a data set
 
 1. Add its files to `SOURCES` in `data.py`, and a function that turns them into arrays.
 2. Say in `draws.py` which rows rank the features, which train and which test.
 3. List its pieces in `experiments.py`, with a title.
-4. Run `make smoke test`, then `make sweeps DATASET=<name>`.
+4. Run `make smoke test DATASET=<name>`, then `make sweeps DATASET=<name>`.

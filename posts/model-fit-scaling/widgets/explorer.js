@@ -437,6 +437,13 @@ function table(view) {
   );
 }
 
+/** The distance from the training loss, and the words that say which way it goes. */
+export function gapWords(loss, learned) {
+  if (!finite(loss) || !finite(learned)) return ["none", "gap to the training loss"];
+  const way = loss < learned ? "less" : "more";
+  return [show(Math.abs(loss - learned)), `${way} than the training loss, ${show(learned)}`];
+}
+
 /** Build the widget. `start` may set dataset, family, split, path, variant and p. */
 export function explorer({Plot, files, start = {}, title = "Scores as features are added"}) {
   const names = Object.keys(files);
@@ -568,8 +575,6 @@ export function explorer({Plot, files, start = {}, title = "Scores as features a
       spots.reliability.replaceChildren(reliabilityChart(Plot, view, index, third));
       spots.split.replaceChildren(splitChart(Plot, view, index, third));
       const {held, inside} = view, key = regression ? "log_score" : "log_loss";
-      const learned = inside[key][index];
-      const gap = finite(held[key][index]) && finite(learned) ? held[key][index] - learned : null;
       reading.textContent =
         `${p[index].toLocaleString("en-US")} ` +
         `(${sweep.real[index].toLocaleString("en-US")} real, ${sweep.noise[index].toLocaleString("en-US")} noise)`;
@@ -582,7 +587,7 @@ export function explorer({Plot, files, start = {}, title = "Scores as features a
               tile(show(held.accuracy[index]), "accuracy"),
               tile(show(held.auc[index]), "AUC"),
             ]),
-        tile(show(gap), finite(learned) ? `more than the training loss, ${show(learned)}` : "gap to the training loss"),
+        ...(view.split === "train" ? [] : [tile(...gapWords(held[key][index], inside[key][index]))]),
         tile(show(held.alpha[index]), view.classes > 2 ? "α, typical size" : "α"),
         tile(show(held.beta[index]), "β"),
         ...(charges.d ? [tile(show(charges.d[index]), "effective parameters d")] : []),

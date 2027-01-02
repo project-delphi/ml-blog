@@ -22,14 +22,14 @@ def preset(name):
     return {key: float(v) for key, v in re.findall(r"(\w+): (-?[\d.]+)", line)}
 
 
-def from_lab(folder, expression):
-    """The value of a JavaScript expression that may use the lab's ``measure`` and ``PRESETS``."""
+def from_widget(folder, expression, names="measure, PRESETS", file=LAB):
+    """The value of a JavaScript expression that may use some names of a widget's file."""
     # Older versions of Node.js need to be told that these files are modules.
     (folder / "package.json").write_text('{"type": "module"}')
     for source in LAB.parent.glob("*.js"):
         shutil.copy(source, folder)
     script = f"""
-    import {{measure, PRESETS}} from {json.dumps((folder / LAB.name).as_uri())};
+    import {{{names}}} from {json.dumps((folder / file.name).as_uri())};
     console.log(JSON.stringify({expression}));
     """
     done = subprocess.run(
@@ -53,7 +53,7 @@ def test_lab_noise_preset_is_what_theory_gives():
 @needs_node
 def test_lab_arithmetic(tmp_path):
     """The lab's integrals match quadrature for the optimal and a spoiled forecast."""
-    got = from_lab(
+    got = from_widget(
         tmp_path,
         "Object.fromEntries(Object.entries(PRESETS).map(([k, at]) => [k, measure(at)]))",
     )
@@ -71,7 +71,7 @@ def test_lab_arithmetic(tmp_path):
 @needs_node
 def test_lab_presets_do_what_the_overview_says(tmp_path):
     """Overconfidence costs only reliability. Noise features also cost ranking and resolution."""
-    got = from_lab(
+    got = from_widget(
         tmp_path,
         "Object.fromEntries(Object.entries(PRESETS).map(([k, at]) => [k, measure(at)]))",
     )
@@ -94,7 +94,7 @@ def test_lab_presets_do_what_the_overview_says(tmp_path):
 @needs_node
 def test_lab_recalibrates_at_every_slider_position(tmp_path):
     """Newton's steps used to run away at extreme forecasts, and the tiles said "none"."""
-    got = from_lab(
+    got = from_widget(
         tmp_path,
         "[0.3, 1, 1.65, 2.5, 3].flatMap((scale) => [0, 0.5, 1.9, 3].flatMap((noise) =>"
         " [-2, 0, 2].map((shift) => ({scale, noise, shift, ...measure({scale, noise, shift})}))))",
@@ -105,3 +105,20 @@ def test_lab_recalibrates_at_every_slider_position(tmp_path):
         if at["noise"] == 0:
             assert at["beta"] == pytest.approx(1 / at["scale"], abs=1e-6)
             assert at["alpha"] == pytest.approx(-at["shift"] / at["scale"], abs=1e-6)
+
+
+@needs_node
+def test_the_gap_tile_says_which_way_it_goes(tmp_path):
+    """Leaky folds can score below the training loss, and then the tile says "less"."""
+    explorer = LAB.with_name("explorer.js")
+    got = from_widget(
+        tmp_path,
+        "[gapWords(0.9, 0.7), gapWords(0.689, 0.7), gapWords(null, 0.7)]",
+        "gapWords",
+        explorer,
+    )
+    assert got == [
+        ["0.200", "more than the training loss, 0.700"],
+        ["0.011", "less than the training loss, 0.700"],
+        ["none", "gap to the training loss"],
+    ]

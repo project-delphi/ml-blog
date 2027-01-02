@@ -96,9 +96,13 @@ def sampled(draws: np.ndarray) -> dict[str, float]:
 
 
 def _count(space: glm.RowSpace) -> int:
-    """Free parameters of an unpenalised fit: the rank of the design, and an intercept."""
-    varying = int((np.ptp(space.train, axis=0) > 0).sum())
-    return min(varying, len(space.train) - 1) + 1
+    """Free parameters of an unpenalised fit: the rank of the design, and an intercept.
+
+    A column that repeats others, or adds them up, gives the fit nothing new to choose. The
+    rank is the one that ``design_facts`` stores and that least squares charges for.
+    """
+    values = np.linalg.eigvalsh(space.train.T @ space.train)
+    return int((values > values[-1] * 1e-10).sum()) + 1
 
 
 def _binary_glm(

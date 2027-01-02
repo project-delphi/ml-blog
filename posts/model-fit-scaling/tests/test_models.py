@@ -121,6 +121,27 @@ def test_bigger_models_pay_more():
         assert criteria.aicc(0.5, d, 100) > criteria.aic(0.5, d, 100)
 
 
+@pytest.mark.parametrize("task", ["binary", "classes", "regression"])
+def test_columns_that_repeat_others_are_not_parameters(task, rng):
+    """A copy, a sum and a constant change neither the fit nor what any criterion charges."""
+    x = rng.normal(size=(150, 4))
+    more = np.column_stack([x, x[:, 0], x[:, 1] + x[:, 2], np.ones(150)])
+    score = x[:, 0] + rng.normal(size=150)
+    y, classes = {
+        "binary": ((score > 0).astype(int), 2),
+        "classes": (np.digitize(score, [-0.7, 0.7]), 3),
+        "regression": (score, 2),
+    }[task]
+    lean, wide = (
+        models.fit("mle", task, z, y, 0, SMALL, classes).facts for z in (x, more)
+    )
+    assert lean["d"] == pytest.approx(
+        5 * (classes - 1)
+    )  # four weights and an intercept
+    for name in ("d", "aic", "aicc", "bic"):
+        assert wide[name] == pytest.approx(lean[name], rel=1e-4), name
+
+
 def test_mallows_cp_is_unbiased_for_fresh_outcomes(rng):
     """Averaged over many samples, Cp equals the error on new outcomes at the same rows."""
     x, noise = rng.normal(size=(60, 10)), 2.0

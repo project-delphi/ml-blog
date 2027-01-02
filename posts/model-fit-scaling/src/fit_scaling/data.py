@@ -116,14 +116,17 @@ def table_hash(arrays: dict[str, np.ndarray]) -> str:
 
 
 def fetch(name: str, accept: bool = False) -> dict[str, Path]:
-    """Download the files of one data set unless they are here, and check every hash."""
+    """Download the files of one data set unless they are here, and check every hash.
+
+    With ``accept`` they are downloaded again, and what arrives goes into the manifest.
+    """
     source, manifest = SOURCES[name], read_manifest()
     folder = DATA / "raw" / name
     folder.mkdir(parents=True, exist_ok=True)
     paths = {}
     for file, url in source["files"].items():
         path, key = folder / file, f"{name}/{file}"
-        if not path.exists():
+        if accept or not path.exists():
             with urllib.request.urlopen(url, timeout=120) as reply:
                 body = reply.read()
             part = path.with_suffix(path.suffix + ".part")

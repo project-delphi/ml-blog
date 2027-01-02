@@ -1,7 +1,8 @@
 # The whole series, from an empty environment to the rendered pages:
 #
-#   make setup data smoke test render check-links   # a few minutes, at toy size
-#   make sweeps covers test render check-links      # the real numbers, about five hours on eight cores
+#   make setup data test render check-links      # the stored results, in a few minutes
+#   make smoke test render REPLACE=1             # every step again, on small samples
+#   make sweeps covers test render check-links   # the real numbers, about five hours on eight cores
 #
 # These targets build a stand-alone copy in _site/. The pages of the published blog come from
 # `make render` two folders up.
@@ -35,9 +36,11 @@ setup:
 data:
 	$(RUN) fit_scaling.data
 
-# Everything at toy size: it checks the whole chain, and its numbers mean nothing.
+# Everything at toy size: it checks the whole chain, and its numbers mean nothing. They take the
+# place of the full results, so this stops unless REPLACE=1 says that it may. Afterwards
+# `git restore artifacts` brings the committed results back.
 smoke:
-	$(RUN) fit_scaling.run_sweeps --smoke $(OPTIONS)
+	$(RUN) fit_scaling.run_sweeps --smoke $(if $(REPLACE),--replace) $(OPTIONS)
 
 # The real thing. An interrupted run carries on where it stopped.
 sweeps:

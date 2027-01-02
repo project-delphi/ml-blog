@@ -1,6 +1,7 @@
 """The stored results have the promised shape, belong to this code, and obey their own laws."""
 
 import copy
+import io
 import json
 import re
 import tomllib
@@ -10,7 +11,15 @@ import numpy as np
 import pandas as pd
 import pytest
 from conftest import HOME
-from fit_scaling import artifacts, diagnostics, draws, experiments
+from fit_scaling import (
+    artifacts,
+    data,
+    diagnostics,
+    draws,
+    experiments,
+    run_sweeps,
+    theory,
+)
 from fit_scaling.sweeps import Piece, grow
 
 SCHEMAS = sorted((HOME / "artifacts" / "schemas").glob("*.schema.json"))
@@ -98,6 +107,80 @@ def test_results_belong_to_this_code():
     assert not wrong
 
 
+@pytest.mark.parametrize("key", ["fingerprint", "plan", "recalibration"])
+def test_a_change_to_any_part_of_the_record_marks_the_results(key, monkeypatch):
+    """The sweep, the list of its pieces, and the recalibration that follows it."""
+    record = artifacts.recorded()
+    old = {**record["adult"], key: "0" * 16}
+    monkeypatch.setattr(artifacts, "recorded", lambda: {**record, "adult": old})
+    states = artifacts.state(["adult", "housing"])
+    assert states["adult"].startswith("out of date")
+    assert states["housing"].endswith("run")
+
+
+def test_the_recalibration_is_recorded_where_there_is_one():
+    record = artifacts.recorded()
+    marked = {name for name, entry in record.items() if "recalibration" in entry}
+    assert marked == set(experiments.RECALIBRATED)
+
+
+@pytest.mark.parametrize("dataset", theory.DATASETS)
+def test_stored_theory_is_what_the_code_gives(dataset):
+    """On the sizes up to 200, which is where the formulas take little time."""
+    stored = artifacts.load(dataset, "theory")
+    n = experiments.pieces(dataset, smoke(dataset))[0].n
+    for path, rows in stored[stored["p"] <= min(200, n // 5)].groupby("path"):
+        base = None if path == "signal" else 10
+        ps = [int(p) for p in rows["p"]]
+        fresh = theory.along_path(draws.world(dataset), ps, n, base)
+        for name in rows.columns.drop(["path", "p"]):
+            np.testing.assert_allclose(rows[name], fresh[name], rtol=1e-3)
+
+
+def test_a_smoke_run_does_not_replace_full_results_unasked(monkeypatch, capsys):
+    """The toy numbers would take the place of the ones that the pages quote."""
+    record = {"adult": {"smoke": False}, "mnist": {"smoke": True}}
+    monkeypatch.setattr(artifacts, "recorded", lambda: record)
+    done = []
+    monkeypatch.setattr(run_sweeps, "sweep", lambda name, *rest: done.append(name))
+
+    def run(*words):
+        monkeypatch.setattr("sys.argv", ["run_sweeps", *words])
+        run_sweeps.main()
+
+    with pytest.raises(SystemExit):
+        run("--smoke", "--dataset", "mnist", "adult")
+    assert not done
+    assert "full results of adult." in capsys.readouterr().err
+    run("--smoke", "--dataset", "mnist", "housing")
+    run("--smoke", "--replace", "--dataset", "adult")
+    run("--dataset", "ff-zoo")
+    assert done == ["mnist", "housing", "adult", "ff-zoo"]
+
+
+def test_accepting_new_data_downloads_it_again(monkeypatch, tmp_path):
+    """A revised source reaches the manifest although the old file is still on disk."""
+    served = {"body": b"first"}
+    monkeypatch.setattr(data, "DATA", tmp_path)
+    monkeypatch.setattr(data, "MANIFEST", tmp_path / "manifest.json")
+    source = {"files": {"rows.csv": "https://example.org/rows.csv"}, "about": "a test"}
+    monkeypatch.setattr(data, "SOURCES", {"toy": source})
+    monkeypatch.setattr(
+        data.urllib.request, "urlopen", lambda *_, **__: io.BytesIO(served["body"])
+    )
+
+    def known():
+        return data.read_manifest()["files"]["toy/rows.csv"]["sha256"]
+
+    path = data.fetch("toy")["rows.csv"]
+    served["body"], before = b"revised", known()
+    data.fetch("toy")
+    assert (path.read_bytes(), known()) == (b"first", before)
+    data.fetch("toy", accept=True)
+    assert path.read_bytes() == b"revised"
+    assert known() == data.file_hash(path) != before
+
+
 @pytest.mark.parametrize("dataset", DATASETS)
 def test_tables_hold_the_planned_sizes(dataset):
     """Every seed and every size of the plan is there, except sizes beyond the real columns."""
@@ -115,7 +198,7 @@ def test_pins_agree():
     extras = project["optional-dependencies"]
     direct = {*project["dependencies"], *extras["pages"], *extras["test"]}
     pinned = set((HOME / "requirements.txt").read_text().split())
-    assert {re.sub(r"\\s", "", pin).lower() for pin in direct} <= {
+    assert {re.sub(r"\s", "", pin).lower() for pin in direct} <= {
         p.lower() for p in pinned
     }
 

@@ -4,7 +4,7 @@
 #   docker build -f posts/model-fit-scaling/Dockerfile -t model-fit-scaling .
 #   docker run --name fit model-fit-scaling           # tests, then the pages, then their links
 #   docker cp fit:/blog/posts/model-fit-scaling/_site .
-#   docker run --rm model-fit-scaling make smoke      # every sweep at toy size
+#   docker run --rm model-fit-scaling make smoke REPLACE=1   # every sweep at toy size
 FROM python:3.12-slim-bookworm
 
 # LightGBM needs libgomp1, and the tests of the widgets need Node.js.
