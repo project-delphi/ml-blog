@@ -113,12 +113,13 @@ def test_the_gap_tile_says_which_way_it_goes(tmp_path):
     explorer = LAB.with_name("explorer.js")
     got = from_widget(
         tmp_path,
-        "[gapWords(0.9, 0.7), gapWords(0.689, 0.7), gapWords(null, 0.7)]",
+        "[[0.9, 0.7], [0.689, 0.7], [0.6930, 0.6933], [null, 0.7]].map((d) => gapWords(...d))",
         "gapWords",
         explorer,
     )
     assert got == [
         ["0.200", "more than the training loss, 0.700"],
         ["0.011", "less than the training loss, 0.700"],
+        ["0.000", "away from the training loss, 0.693"],
         ["none", "gap to the training loss"],
     ]

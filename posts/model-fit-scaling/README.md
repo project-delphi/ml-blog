@@ -84,12 +84,13 @@ The stored results are scores, and averages over groups of rows. They hold no ro
 and no dates, so no source can be rebuilt from them.
 
 French and FRED revise their files. When a download no longer matches the manifest,
-`make data` stops and says so. `python -m fit_scaling.data --accept finance` downloads and
-takes the new version, after which the finance sweeps have to run again.
+`make data` stops and says so. To take the new version, move `data/raw/finance` away and run
+`python -m fit_scaling.data --accept finance`. The finance sweeps then have to run again.
 
 ## Add a data set
 
 1. Add its files to `SOURCES` in `data.py`, and a function that turns them into arrays.
 2. Say in `draws.py` which rows rank the features, which train and which test.
 3. List its pieces in `experiments.py`, with a title.
-4. Run `make smoke test DATASET=<name>`, then `make sweeps DATASET=<name>`.
+4. Try it with `make smoke DATASET=<name>`, then run `make sweeps`. A change to `draws.py`
+   marks every data set except the finance ones as out of date, so they all run again.

@@ -158,8 +158,8 @@ def test_a_smoke_run_does_not_replace_full_results_unasked(monkeypatch, capsys):
     assert done == ["mnist", "housing", "adult", "ff-zoo"]
 
 
-def test_accepting_new_data_downloads_it_again(monkeypatch, tmp_path):
-    """A revised source reaches the manifest although the old file is still on disk."""
+def test_new_data_never_overwrite_a_file(monkeypatch, tmp_path):
+    """Once the old file has been moved away, ``accept`` takes the revised one."""
     served = {"body": b"first"}
     monkeypatch.setattr(data, "DATA", tmp_path)
     monkeypatch.setattr(data, "MANIFEST", tmp_path / "manifest.json")
@@ -174,8 +174,12 @@ def test_accepting_new_data_downloads_it_again(monkeypatch, tmp_path):
 
     path = data.fetch("toy")["rows.csv"]
     served["body"], before = b"revised", known()
-    data.fetch("toy")
-    assert (path.read_bytes(), known()) == (b"first", before)
+    for accept in (False, True):
+        data.fetch("toy", accept)
+        assert (path.read_bytes(), known()) == (b"first", before)
+    path.rename(tmp_path / "old.csv")
+    with pytest.raises(data.ChangedData):
+        data.fetch("toy")
     data.fetch("toy", accept=True)
     assert path.read_bytes() == b"revised"
     assert known() == data.file_hash(path) != before

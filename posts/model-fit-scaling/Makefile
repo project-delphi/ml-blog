@@ -40,7 +40,7 @@ data:
 # place of the full results, so this stops unless REPLACE=1 says that it may. Afterwards
 # `git restore artifacts` brings the committed results back.
 smoke:
-	$(RUN) fit_scaling.run_sweeps --smoke $(if $(REPLACE),--replace) $(OPTIONS)
+	$(RUN) fit_scaling.run_sweeps --smoke $(if $(filter 1,$(REPLACE)),--replace) $(OPTIONS)
 
 # The real thing. An interrupted run carries on where it stopped.
 sweeps:

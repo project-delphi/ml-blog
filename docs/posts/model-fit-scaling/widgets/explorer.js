@@ -440,8 +440,9 @@ function table(view) {
 /** The distance from the training loss, and the words that say which way it goes. */
 export function gapWords(loss, learned) {
   if (!finite(loss) || !finite(learned)) return ["none", "gap to the training loss"];
-  const way = loss < learned ? "less" : "more";
-  return [show(Math.abs(loss - learned)), `${way} than the training loss, ${show(learned)}`];
+  const gap = show(Math.abs(loss - learned));
+  const way = Number(gap) === 0 ? "away from" : loss < learned ? "less than" : "more than";
+  return [gap, `${way} the training loss, ${show(learned)}`];
 }
 
 /** Build the widget. `start` may set dataset, family, split, path, variant and p. */
@@ -587,7 +588,11 @@ export function explorer({Plot, files, start = {}, title = "Scores as features a
               tile(show(held.accuracy[index]), "accuracy"),
               tile(show(held.auc[index]), "AUC"),
             ]),
-        ...(view.split === "train" ? [] : [tile(...gapWords(held[key][index], inside[key][index]))]),
+        ...(view.split !== "train"
+          ? [tile(...gapWords(held[key][index], inside[key][index]))]
+          : regression
+            ? [tile(show(held[key][index]), "log loss")]
+            : []),
         tile(show(held.alpha[index]), view.classes > 2 ? "α, typical size" : "α"),
         tile(show(held.beta[index]), "β"),
         ...(charges.d ? [tile(show(charges.d[index]), "effective parameters d")] : []),

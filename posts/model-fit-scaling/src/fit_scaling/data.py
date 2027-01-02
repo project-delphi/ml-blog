@@ -9,7 +9,7 @@ check that counts is on the cached table, which is cut at a fixed last month: a 
 download gives the same table unless the publisher has revised the past.
 
     python -m fit_scaling.data             # fetch what is missing and check it all
-    python -m fit_scaling.data --accept    # adopt what the sources serve today
+    python -m fit_scaling.data --accept    # adopt files that differ from the manifest
 """
 
 from __future__ import annotations
@@ -118,7 +118,7 @@ def table_hash(arrays: dict[str, np.ndarray]) -> str:
 def fetch(name: str, accept: bool = False) -> dict[str, Path]:
     """Download the files of one data set unless they are here, and check every hash.
 
-    With ``accept`` they are downloaded again, and what arrives goes into the manifest.
+    A file that is here is never replaced, not even with ``accept``: move it away first.
     """
     source, manifest = SOURCES[name], read_manifest()
     folder = DATA / "raw" / name
@@ -126,7 +126,7 @@ def fetch(name: str, accept: bool = False) -> dict[str, Path]:
     paths = {}
     for file, url in source["files"].items():
         path, key = folder / file, f"{name}/{file}"
-        if accept or not path.exists():
+        if not path.exists():
             with urllib.request.urlopen(url, timeout=120) as reply:
                 body = reply.read()
             part = path.with_suffix(path.suffix + ".part")
@@ -362,7 +362,11 @@ def main() -> None:
     parser.add_argument(
         "names", nargs="*", default=[], help=f"from {', '.join(SOURCES)}"
     )
-    parser.add_argument("--accept", action="store_true", help="record today's hashes")
+    parser.add_argument(
+        "--accept",
+        action="store_true",
+        help="adopt files on disk that differ from the manifest",
+    )
     options = parser.parse_args()
     for name in options.names or SOURCES:
         arrays = table(name, options.accept)
