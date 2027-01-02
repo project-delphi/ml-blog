@@ -81,7 +81,11 @@ async function connect() {
   throw new Error("Chrome did not start");
 }
 
-const socketUrl = await connect();
+// A failure before the report begins still has to take Chrome and its profile down.
+const socketUrl = await connect().catch((error) => {
+  console.error(error.message);
+  stop(2);
+});
 const socket = new WebSocket(socketUrl);
 const waiting = new Map();
 const report = {url, headings: [], errors: [], failed: [], tiles: {}, steps: [], faults: []};
@@ -115,7 +119,10 @@ socket.onmessage = (event) => {
   }
 };
 const requests = new Map();
-await opened;
+await opened.catch(() => {
+  console.error("no connection to Chrome's debugging port");
+  stop(2);
+});
 
 function send(method, params = {}) {
   const id = nextId++;

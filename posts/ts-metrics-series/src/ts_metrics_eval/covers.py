@@ -241,7 +241,9 @@ def part04() -> None:
         fontweight="bold",
         va="center",
     )
-    left.set_title("Two 80% intervals that both hold 83% of days")
+    # In the order of the two labels above: the long-run average, then the ridge.
+    held = [report.pct(table[k]["0.8"]["coverage"], 1) for k in ("climate", "ridge")]
+    left.set_title(f"Two 80% intervals that hold {held[0]} and {held[1]} of days")
 
     births = p["table"]["births"]
     names = [

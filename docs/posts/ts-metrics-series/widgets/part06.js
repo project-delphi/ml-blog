@@ -34,8 +34,13 @@ export function windowErrors(curves, metric, steps) {
   );
 }
 
-/** Methods from the lowest error to the highest. */
-export const ranking = (means) => Object.entries(means).sort((a, b) => a[1] - b[1]);
+/**
+ * Methods from the lowest error to the highest. At steps 24 and 48 the naive and the
+ * seasonal naive state the same value and tie. The seasonal one then comes first, as
+ * it does on the page, which asks what beats it.
+ */
+export const ranking = (means) =>
+  Object.entries(means).sort((a, b) => a[1] - b[1] || (b[0] === "snaive") - (a[0] === "snaive"));
 
 export async function horizons({Plot, file, start = {}}) {
   const data = await read(file);

@@ -596,6 +596,25 @@ def test_part_6_the_rmse_over_a_stretch_pools_the_squares():
     assert one["a"] == pytest.approx(by_step["rmse"][2], rel=1e-12)
 
 
+def test_part_6_a_tie_goes_to_the_seasonal_naive():
+    """At steps 24 and 48 the two baselines state the same value. The page names one."""
+    w, p = artifacts.load("widgets/part06"), artifacts.load("part06")
+    for block in w["blocks"].values():
+        for metric in ("mae", "rmse"):
+            naive, snaive = (block["curves"][k][metric] for k in ("naive", "snaive"))
+            assert naive[23] == snaive[23] and naive[47] == snaive[47]
+    means = {k: c["mae"][23] for k, c in w["blocks"]["all"]["curves"].items()}
+    assert list(means)[:2] == ["naive", "snaive"]  # the file lists the naive first
+    order, other = js(
+        ("part06.js", "ranking", means),
+        ("part06.js", "ranking", {"b": 1.0, "snaive": 1.0, "a": 1.0, "c": 0.5}),
+    )
+    assert [key for key, _ in order[:2]] == ["snaive", "naive"]
+    assert [key for key, _ in other] == ["c", "snaive", "b", "a"]
+    run = next(r for r in p["winners"]["runs"] if r["first"] <= 24 <= r["last"])
+    assert run["method"] == "snaive"
+
+
 def test_part_8_the_widget_scores_equal_the_pages():
     w, p = artifacts.load("widgets/part08"), artifacts.load("part08")
     assert w["lambdas"] == p["lambdas"] and w["ways"] == p["ways"]
