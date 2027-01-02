@@ -100,7 +100,7 @@ def table(
     rows: Sequence[Sequence[object]],
     header: Sequence[str],
     align: str | None = None,
-    bold: int | None = None,
+    bold: int | Sequence[tuple[int, int]] | None = None,
 ) -> Markdown:
     """Return a Markdown table. Cells are printed as given: format numbers first.
 
@@ -108,7 +108,8 @@ def table(
         rows: The body, one sequence per row.
         header: The column headings. Every column needs one.
         align: One letter per column, "l" or "r". Default: text left, rest right.
-        bold: Index of a row to print in bold (the reference row).
+        bold: Index of a row to print in bold (the reference row), or the
+            (row, column) pairs of the cells to print in bold.
     """
     if any(not str(h).strip() for h in header):
         raise ValueError("every column needs a heading")
@@ -126,9 +127,15 @@ def table(
         + " | ".join(marks[a].format("-" * w) for a, w in zip(align, widths))
         + " |",
     ]
+    whole_row = bold if isinstance(bold, int) else None
+    marked = set() if bold is None or isinstance(bold, int) else set(map(tuple, bold))
     for i, row in enumerate(rows):
         cells = [str(c) for c in row]
-        if bold is not None and i == bold:
+        if i == whole_row:
             cells = [f"**{c}**" for c in cells]
+        else:
+            cells = [
+                f"**{c}**" if (i, j) in marked and c else c for j, c in enumerate(cells)
+            ]
         lines.append("| " + " | ".join(cells) + " |")
     return Markdown("\n".join(lines))

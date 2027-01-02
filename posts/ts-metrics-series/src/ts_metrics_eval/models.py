@@ -52,6 +52,8 @@ class LagModel:
             a series with a trend, because a tree cannot forecast a value that is
             larger than any it has seen.
         name: Seeds the boosted trees.
+        horizons: For a direct model, the horizons to fit. ``None`` fits every
+            one. ``predict`` returns NaN at a horizon that has no model.
     """
 
     lags: int
@@ -62,6 +64,7 @@ class LagModel:
     alpha: float = 1.0
     difference: bool = False
     name: str = "lag-model"
+    horizons: tuple[int, ...] | None = None
     fitted: dict = field(default_factory=dict, repr=False)
 
     # ------------------------------------------------------------ the table
@@ -110,6 +113,8 @@ class LagModel:
         train = np.asarray(train, float)
         origin = len(train) - 1
         steps = [1] if self.strategy == "recursive" else range(1, horizon + 1)
+        if self.strategy == "direct" and self.horizons is not None:
+            steps = [h for h in self.horizons if h <= horizon]
         self.fitted = {}
         for h in steps:
             X, label, when = self.table(train, h)
@@ -128,6 +133,8 @@ class LagModel:
             return np.array(
                 [
                     base + self.fitted[h].predict(self.row(history, s, h))[0]
+                    if h in self.fitted
+                    else np.nan
                     for h in range(1, horizon + 1)
                 ]
             )
@@ -211,6 +218,110 @@ def arima(
         ).fit()
         ahead = fit.get_forecast(horizon)
     return np.asarray(ahead.predicted_mean, float), np.asarray(ahead.se_mean, float)
+
+
+def arima_params(
+    train: np.ndarray,
+    order: tuple[int, int, int],
+    seasonal_order: tuple[int, int, int, int] = (0, 0, 0, 0),
+) -> np.ndarray:
+    """Fit a (seasonal) ARIMA model and return its parameters."""
+    from statsmodels.tsa.arima.model import ARIMA
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit = ARIMA(
+            np.asarray(train, float), order=order, seasonal_order=seasonal_order
+        ).fit()
+    return np.asarray(fit.params, float)
+
+
+def arima_apply(
+    history: np.ndarray,
+    params: np.ndarray,
+    horizon: int,
+    order: tuple[int, int, int],
+    seasonal_order: tuple[int, int, int, int] = (0, 0, 0, 0),
+) -> np.ndarray:
+    """Forecast from ``history`` with parameters that were fitted earlier.
+
+    Nothing is estimated here. The Kalman filter runs over ``history`` to find the
+    state at its end, so ``history`` only needs to be long enough for that.
+    """
+    from statsmodels.tsa.arima.model import ARIMA
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        model = ARIMA(
+            np.asarray(history, float), order=order, seasonal_order=seasonal_order
+        )
+        return np.asarray(model.smooth(params).forecast(horizon), float)
+
+
+def arima_apply_every(
+    history: np.ndarray,
+    params: np.ndarray,
+    steps: tuple[int, ...],
+    order: tuple[int, int, int],
+    seasonal_order: tuple[int, int, int, int] = (0, 0, 0, 0),
+) -> np.ndarray:
+    """Forecast from every time in ``history`` at once, with fitted parameters.
+
+    Row t holds the forecasts of y[t + h], for each h in ``steps``, made with
+    y[0], ..., y[t]. One pass of the Kalman filter gives the state a[t] at every
+    t, and the forecast h steps on is Z T^h a[t]: T moves the state one step, and
+    Z reads the series off it. The first rows, where the filter has seen little
+    of the series, are poor and should be dropped.
+    """
+    from statsmodels.tsa.arima.model import ARIMA
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        model = ARIMA(
+            np.asarray(history, float), order=order, seasonal_order=seasonal_order
+        )
+        kalman = model.filter(params).filter_results
+    reads, moves = kalman.design[:, :, 0], kalman.transition[:, :, 0]
+    state = kalman.filtered_state  # one column per time
+    return np.column_stack(
+        [(reads @ np.linalg.matrix_power(moves, h) @ state)[0] for h in steps]
+    )
+
+
+def _ets_model(train: np.ndarray, period: int):
+    import pandas as pd
+    from statsmodels.tsa.exponential_smoothing.ets import ETSModel
+
+    # The starting level, slope and season come from the first seasons of the
+    # series by a fixed rule, so the only parameters are the smoothing weights and
+    # they carry over to another stretch of the series.
+    return ETSModel(
+        pd.Series(np.asarray(train, float)),
+        error="add",
+        trend="add",
+        damped_trend=True,
+        seasonal="add",
+        seasonal_periods=period,
+        initialization_method="heuristic",
+    )
+
+
+def ets_params(train: np.ndarray, period: int) -> np.ndarray:
+    """Fit additive damped-trend exponential smoothing; return its weights."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit = _ets_model(train, period).fit(disp=False, maxiter=2000)
+    return np.asarray(fit.params, float)
+
+
+def ets_apply(
+    history: np.ndarray, params: np.ndarray, horizon: int, period: int
+) -> np.ndarray:
+    """Forecast from ``history`` with smoothing weights that were fitted earlier."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = _ets_model(history, period).smooth(params)
+        return np.asarray(result.forecast(horizon), float)
 
 
 def ar_least_squares(

@@ -27,9 +27,17 @@ def forward(y: np.ndarray, lam: float) -> np.ndarray:
 
 
 def inverse(w: np.ndarray, lam: float) -> np.ndarray:
-    """Undo ``forward``. Applied to a mean on the w scale, it gives a median of y."""
+    """Undo ``forward``. Applied to a mean on the w scale, it gives a median of y.
+
+    A value of w below the range of the transform comes back as 0. With
+    ``lam = 1`` there is no transform to speak of, and w + 1 comes back as it is.
+    """
     w = np.asarray(w, float)
-    return np.exp(w) if lam == 0 else np.maximum(lam * w + 1, 0.0) ** (1 / lam)
+    if lam == 0:
+        return np.exp(w)
+    if lam == 1:
+        return w + 1.0
+    return np.maximum(lam * w + 1, 0.0) ** (1 / lam)
 
 
 def inverse_mean(mean: np.ndarray, sd: np.ndarray, lam: float) -> np.ndarray:

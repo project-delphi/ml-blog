@@ -237,24 +237,101 @@ export function ranks(row) {
   return out;
 }
 
+/** Rules under which a higher number is better. */
+const HIGHER = {best: true};
+
+/** Rows in which every method has a finite (and, for ratios, positive) error. */
+export function completeRows(errors, rule) {
+  const ok = (row) => row.every((v) => v !== null && Number.isFinite(v) && (rule !== "gmean" || v > 0));
+  return errors.filter(ok);
+}
+
+/** One number per method from complete rows, under a rule. */
+function apply(rows, rule, baseline) {
+  const each = [...Array(rows[0].length).keys()];
+  if (rule === "mean") return each.map((j) => mean(rows.map((row) => row[j])));
+  if (rule === "median") return each.map((j) => median(rows.map((row) => row[j])));
+  if (rule === "gmean") return each.map((j) => Math.exp(mean(rows.map((row) => Math.log(row[j] / row[baseline])))));
+  if (rule === "rank") {
+    const ranked = rows.map(ranks);
+    return each.map((j) => mean(ranked.map((row) => row[j])));
+  }
+  if (rule === "best") {
+    // The share of series on which the method has the lowest error; ties are split.
+    const won = each.map(() => 0);
+    for (const row of rows) {
+      const low = Math.min(...row);
+      const tied = row.filter((v) => v === low).length;
+      row.forEach((v, j) => {
+        if (v === low) won[j] += 1 / tied;
+      });
+    }
+    return won.map((v) => v / rows.length);
+  }
+  throw new Error(rule);
+}
+
+/** The method a rule puts first. A tie goes to the method listed first. */
+export function first(values, higher) {
+  let best = 0;
+  for (let j = 1; j < values.length; j++) if (higher ? values[j] > values[best] : values[j] < values[best]) best = j;
+  return best;
+}
+
 /**
  * One number per method from a table of errors with a row per series.
- * Rows with an undefined entry are left out; `used` says how many were kept.
+ * Rows with an undefined entry are left out; `used` says how many were kept, and
+ * `order` lists the methods from best to worst.
  */
 export function aggregate(errors, rule, baseline = 0) {
-  const methods = errors[0].length;
-  const ok = (row) => row.every((v) => v !== null && Number.isFinite(v));
-  let rows = errors.filter(ok);
-  if (rule === "gmean") rows = rows.filter((row) => row.every((v) => v > 0));
-  const column = (j) => rows.map((row) => row[j]);
-  const each = [...Array(methods).keys()];
-  let values;
-  if (rule === "mean") values = each.map((j) => mean(column(j)));
-  else if (rule === "median") values = each.map((j) => median(column(j)));
-  else if (rule === "gmean") values = each.map((j) => Math.exp(mean(rows.map((row) => Math.log(row[j] / row[baseline])))));
-  else if (rule === "rank") {
-    const ranked = rows.map(ranks);
-    values = each.map((j) => mean(ranked.map((row) => row[j])));
-  } else throw new Error(rule);
-  return {values, used: rows.length};
+  const rows = completeRows(errors, rule);
+  const values = apply(rows, rule, baseline);
+  const higher = Boolean(HIGHER[rule]);
+  const order = values.map((v, j) => j).sort((a, b) => (higher ? values[b] - values[a] : values[a] - values[b]) || a - b);
+  return {values, used: rows.length, order, higher};
+}
+
+/** The generator of seeds.py: the same numbers in the page and in the widget. */
+export function mulberry32(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * The bootstrap over series: draw them again with repeats, and apply the rule.
+ * `first`: the share of samples in which each method came first. `low`, `high`:
+ * the 5% and 95% points of each method's number.
+ */
+export function bootstrap(errors, rule, baseline = 0, draws = 1000, seed = 1) {
+  const rows = completeRows(errors, rule);
+  const n = rows.length, methods = rows[0].length;
+  const higher = Boolean(HIGHER[rule]);
+  const draw = mulberry32(seed);
+  const wins = new Array(methods).fill(0);
+  const values = [];
+  for (let b = 0; b < draws; b++) {
+    const picked = Array.from({length: n}, () => rows[Math.floor(draw() * n)]);
+    const got = apply(picked, rule, baseline);
+    values.push(got);
+    wins[first(got, higher)] += 1;
+  }
+  const column = (j) => values.map((row) => row[j]).sort((a, b) => a - b);
+  const ordered = [...Array(methods).keys()].map(column);
+  return {
+    first: wins.map((w) => w / draws),
+    low: ordered.map((c) => c[Math.floor(0.05 * (draws - 1))]),
+    high: ordered.map((c) => c[Math.ceil(0.95 * (draws - 1))]),
+  };
+}
+
+/** The share of a sum that its `count` largest entries carry. */
+export function topShare(values, count) {
+  const sorted = [...values].sort((a, b) => b - a);
+  return sum(sorted.slice(0, count)) / sum(sorted);
 }

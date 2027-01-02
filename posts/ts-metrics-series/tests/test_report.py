@@ -54,3 +54,13 @@ def test_notice_is_empty_unless_a_stand_in_was_used():
     assert report.notice(real).data == ""
     assert "lynx" in report.notice(real, fake).data
     assert "callout-warning" in report.notice(fake).data
+
+
+def test_table_prints_chosen_cells_in_bold():
+    text = report.table(
+        [["x", "1", "5"], ["y", "2", ""]], ["A", "B", "C"], bold=[(0, 1), (1, 2)]
+    ).data
+    body = text.splitlines()[2:]
+    assert body[0] == "| x | **1** | 5 |"
+    # An empty cell is left empty: bold marks around nothing would print as stars.
+    assert body[1] == "| y | 2 |  |"

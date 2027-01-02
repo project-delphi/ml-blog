@@ -218,3 +218,81 @@ def test_ratios_that_are_undefined_are_left_out():
     with_zero = aggregate.geometric_mean_relative(errors, 1)
     assert with_zero[0] == pytest.approx(np.sqrt(8.0))
     assert stats.gmean([2.0, 4.0]) == pytest.approx(with_zero[0])
+
+
+# ------------------------------------------------- fit once, apply many times
+
+
+def daily(n: int = 24 * 40) -> np.ndarray:
+    """A series with a daily pattern and noise that carries over."""
+    spec = Spec(n=n, period=24, level=10, season=0.3, noise=0.05, ar=0.8)
+    return generate(spec, "apply").y
+
+
+def test_a_direct_model_fits_only_the_steps_it_is_given():
+    y = daily()
+    model = models.LagModel(
+        lags=6, period=24, harmonics=1, strategy="direct", horizons=(1, 4, 9)
+    )
+    forecast = model.forecast(y, 6)  # step 9 lies past the horizon
+    assert sorted(model.fitted) == [1, 4]
+    assert np.isfinite(forecast[[0, 3]]).all()
+    assert np.isnan(forecast[[1, 2, 4, 5]]).all()
+    every = models.LagModel(lags=6, period=24, harmonics=1, strategy="direct")
+    np.testing.assert_allclose(every.forecast(y, 6)[[0, 3]], forecast[[0, 3]])
+
+
+ORDER, SEASONAL = (1, 0, 1), (0, 1, 1, 24)
+
+
+def test_arima_applied_where_it_was_fitted_repeats_the_fit():
+    y = daily()
+    params = models.arima_params(y, ORDER, SEASONAL)
+    mean, _ = models.arima(y, 12, ORDER, SEASONAL)
+    np.testing.assert_allclose(
+        models.arima_apply(y, params, 12, ORDER, SEASONAL), mean, rtol=1e-6, atol=1e-6
+    )
+
+
+def test_arima_apply_estimates_nothing():
+    # The same parameters on a later stretch: no value after its end is used,
+    # and the forecast follows the stretch, not the one the parameters came from.
+    y = daily()
+    params = models.arima_params(y[:600], ORDER, SEASONAL)
+    stretch = y[300:800]
+    forecast = models.arima_apply(stretch, params, 24, ORDER, SEASONAL)
+    assert forecast.shape == (24,)
+    assert np.mean(np.abs(forecast - y[800:824])) < np.mean(
+        np.abs(y[800 - 24 : 800] - y[800:824])
+    ) + 0.5 * np.std(y)
+    changed = stretch.copy()
+    changed[-1] += 1.0
+    assert not np.allclose(
+        models.arima_apply(changed, params, 24, ORDER, SEASONAL), forecast
+    )
+
+
+def test_arima_from_every_origin_matches_one_origin_at_a_time():
+    y = daily()
+    params = models.arima_params(y[:600], ORDER, SEASONAL)
+    steps = (1, 6, 24)
+    every = models.arima_apply_every(y[:900], params, steps, ORDER, SEASONAL)
+    assert every.shape == (900, 3)
+    for origin in (500, 640, 899):
+        one = models.arima_apply(y[: origin + 1], params, 24, ORDER, SEASONAL)
+        np.testing.assert_allclose(
+            every[origin], one[[h - 1 for h in steps]], rtol=1e-6, atol=1e-6
+        )
+
+
+def test_ets_applied_where_it_was_fitted_repeats_the_fit():
+    y = daily()
+    params = models.ets_params(y, 24)
+    again = models.ets_apply(y, params, 12, 24)
+    assert again.shape == (12,)
+    assert np.isfinite(again).all()
+    # The weights carry over to another stretch, and only its own values count.
+    later = models.ets_apply(y[200:700], params, 12, 24)
+    assert np.mean(np.abs(later - y[700:712])) < 3 * np.std(y)
+    moved = models.ets_apply(y[200:700] + 5.0, params, 12, 24)
+    np.testing.assert_allclose(moved, later + 5.0, rtol=1e-6, atol=1e-6)

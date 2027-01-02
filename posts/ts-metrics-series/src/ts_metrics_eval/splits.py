@@ -149,14 +149,18 @@ def assert_future_blind(
     copy whose values after the origin are replaced by noise. A procedure that
     respects the origin returns the same numbers both times. This catches any leak,
     whatever its cause: a scaler fitted on all rows, a label that overlaps the
-    test block, a smoother that looks ahead.
+    test block, a smoother that looks ahead, an input read at the hour it forecasts.
+
+    ``y`` may be a table with one row per time and one column per reading. Then
+    every column is replaced after the origin.
     """
     y = np.asarray(y, float)
     scrambled = y.copy()
-    spread = float(np.nanstd(y[: origin + 1])) or 1.0
-    scrambled[origin + 1 :] = float(np.nanmean(y[: origin + 1])) + 10 * spread * rng(
-        "future-blind", *names
-    ).standard_normal(len(y) - origin - 1)
+    past = y[: origin + 1]
+    spread = np.nanstd(past, axis=0)
+    spread = np.where(spread > 0, spread, 1.0)
+    noise = rng("future-blind", *names).standard_normal(y[origin + 1 :].shape)
+    scrambled[origin + 1 :] = np.nanmean(past, axis=0) + 10 * spread * noise
     first = np.asarray(forecast(y, origin), float)
     second = np.asarray(forecast(scrambled, origin), float)
     if first.shape != (horizon,) or second.shape != (horizon,):

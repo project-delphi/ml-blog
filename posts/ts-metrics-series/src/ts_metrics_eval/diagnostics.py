@@ -43,6 +43,63 @@ def white_band(n: int, level: float = 0.95) -> float:
     return float(stats.norm.ppf(0.5 + level / 2) / np.sqrt(n))
 
 
+def long_run_variance(x: np.ndarray, lags: int) -> float:
+    """Variance of sqrt(n) times the mean of an autocorrelated series.
+
+    s = c[0] + 2 * sum over k = 1..lags of w[k] c[k],    w[k] = 1 - k / (lags + 1)
+
+    c[k] is the autocovariance at lag k. The weights w (Newey and West, 1987) keep
+    s from going negative. With ``lags = 0`` it is the plain variance c[0].
+    """
+    if lags < 0:
+        raise ValueError("lags must not be negative")
+    x = np.asarray(x, float)
+    n = len(x)
+    x = x - x.mean()
+    s = float(x @ x) / n
+    for k in range(1, min(lags, n - 1) + 1):
+        s += 2 * (1 - k / (lags + 1)) * float(x[k:] @ x[:-k]) / n
+    return s
+
+
+def effective_length(x: np.ndarray, lags: int) -> float:
+    """How many independent values the n autocorrelated values of x are worth.
+
+    The mean of x has variance s / n, with s the long-run variance. A mean of m
+    independent values of the same spread has variance c[0] / m. Equating the two
+    gives m = n c[0] / s.
+    """
+    x = np.asarray(x, float)
+    return len(x) * float(np.var(x)) / long_run_variance(x, lags)
+
+
+def diebold_mariano(loss_a: np.ndarray, loss_b: np.ndarray, lags: int) -> dict:
+    """Test that two forecasts have the same mean loss (Diebold and Mariano, 1995).
+
+    d[t] = loss_a[t] - loss_b[t], one value per origin. The statistic is
+    mean(d) / sqrt(s / n), with s the long-run variance of d over ``lags`` lags,
+    and it is compared with a standard normal. ``lags = 0`` is the paired test
+    that takes the d[t] to be independent.
+
+    Returns:
+        The mean difference, its standard error, the statistic and the two-sided
+        p-value, under the keys ``mean``, ``se``, ``statistic`` and ``p``.
+    """
+    d = np.asarray(loss_a, float) - np.asarray(loss_b, float)
+    mean = float(d.mean())
+    se = float(np.sqrt(long_run_variance(d, lags) / len(d)))
+    if se > 0:
+        statistic = mean / se
+    else:  # every difference is the same
+        statistic = 0.0 if mean == 0 else float(np.copysign(np.inf, mean))
+    return {
+        "mean": mean,
+        "se": se,
+        "statistic": statistic,
+        "p": float(2 * stats.norm.sf(abs(statistic))),
+    }
+
+
 def mean_correlation(errors: np.ndarray) -> float:
     """Average correlation between the columns of an (n, k) array of errors."""
     corr = np.corrcoef(np.asarray(errors, float), rowvar=False)

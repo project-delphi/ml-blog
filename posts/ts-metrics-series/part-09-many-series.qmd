@@ -1,0 +1,198 @@
+---
+title: "Which Method Is Best Across Many Series?"
+subtitle: "Part 9 of 11: many series"
+description: "Hundreds of errors become one verdict through a rule, and the rule is a choice. On 359 weekly series seven rules crowned three methods. On 2,674 car parts, forecasting no sales had the lowest MAE. And cutting long histories to 13 years reversed the order of two methods."
+date: "2027-01-01"
+order: 9
+categories: [Evaluation, Statistics]
+tags: [aggregation, intermittent-demand, bootstrap, cold-start, time-series]
+image: "figs/part-09.png"
+jupyter: ts-metrics-series-blog
+---
+
+![Which Method Is Best Across Many Series?](figs/part-09.png){fig-alt="Two bar charts. Left: for 359 weekly series, the method that each of seven rules puts first, and the share of 1,000 bootstrap samples in which it stays first. Mean MAE: SES, 64.1%. Median MAE: theta, 63.2%. Mean scaled MAE: theta, 91.4%. Median scaled MAE: drift, 54.1%. Geometric mean of ratios: theta, 52.5%. Mean rank: theta, 99.4%. Series won: drift, 94.6%. Right: the mean absolute error of six forecasts of the monthly sales of 2,674 car parts. Forecasting nothing is lowest at 0.39, then SES 0.57, the mean of the history 0.64, last month 0.65, Croston 0.71 and the 90% point of the history 1.53."}
+
+{{< meta series-nav >}}
+
+**One series gives one error. A retailer has thousands of series and one choice to make: the method that runs on all of them. How do thousands of errors become one verdict?**
+
+They have to be averaged somehow, and there are several honest ways to do it. The ways disagree. We show where on three public collections, and what to report so that the disagreement can be seen.
+
+```{python}
+#| label: setup
+import sys
+
+import numpy as np
+
+sys.path.insert(0, "src")
+from ts_metrics_eval import aggregate, report
+from ts_metrics_eval.report import num, pct
+
+p = report.load("part09")
+w = report.load("widgets/part09")
+R, Z, S = p["rules"], p["zeros"], p["short"]
+weekly, hourly = R["m4_weekly"], R["m4_hourly"]
+names = p["sets"]["m4_weekly"]["labels"]
+
+
+def errors(name, error):
+    """The table a rule is applied to, from the numbers the widget reads."""
+    stored = w["sets"][name]
+    mae = np.array(stored["mae"], float)
+    return mae / np.array(stored["scale"], float)[:, None] if error == "scaled" else mae
+
+
+def fine(value, rule):
+    """Four digits that matter, as the widget prints them."""
+    if rule == "best":
+        return pct(value, 1)
+    size = abs(value)
+    return num(value, 0 if size >= 1000 else 1 if size >= 100 else 2 if size >= 10 else 3 if size >= 1 else 4)
+
+
+report.notice(p)
+```
+
+## Data
+
+- **M4 weekly and hourly.** `{python} p["sets"]["m4_weekly"]["series"]` weekly and `{python} p["sets"]["m4_hourly"]["series"]` hourly series from the M4 forecasting competition. Each keeps its last 13 weeks or 48 hours for the test.
+- **Car parts.** The monthly sales of `{python} f"{Z['series']:,}"` car parts over `{python} Z["months"]` months. `{python} pct(Z["zero_share"])` of the months are zero.
+- **M4 yearly.** `{python} f"{S['series']:,}"` yearly series, with `{python} S["shortest"]` to `{python} S["longest"]` years before the test.
+- **Question.** One method must run on every series. Which one?
+
+## The rule picks the winner
+
+$e_{ij}$ is the MAE of method $j$ on the test values of series $i$, and there are $N$ series. A rule turns $e_{1j},\dots,e_{Nj}$ into one number.
+
+- **Mean** or **median** of $e_{ij}$, in the unit of the series.
+- **Scaled.** Divide $e_{ij}$ by $q_i$, the scale of [Part 2](part-02-baselines-scaled-errors.qmd), then take the mean or the median.
+- **Geometric mean of ratios** to the naive forecast, method $b$: $\exp\big(\tfrac1N\sum_i\log(e_{ij}/e_{ib})\big)$.
+- **Mean rank** within each series, and the **share of series** on which the method is best.
+
+Four cheap methods forecast M4 weekly: the naive and the drift of Part 2, SES (simple exponential smoothing, a weighted average that favours recent values) and theta (SES plus half the fitted trend).
+
+```{python}
+#| label: tbl-rules
+#| tbl-cap: "M4 weekly under seven rules. Bold: the method that the rule puts first. Last column: the share of 1,000 bootstrap samples in which it stays first."
+shown = [
+    ("Mean MAE", "mae", "mean"),
+    ("Median MAE", "mae", "median"),
+    ("Mean scaled MAE", "scaled", "mean"),
+    ("Median scaled MAE", "scaled", "median"),
+    ("Geometric mean of ratios", "mae", "gmean"),
+    ("Mean rank", "mae", "rank"),
+    ("Share of series won", "mae", "best"),
+]
+rows, bold = [], []
+for i, (label, error, rule) in enumerate(shown):
+    v = aggregate.summarise(errors("m4_weekly", error), rule)
+    r = weekly[error][rule]
+    rows.append([label] + [fine(x, rule) for x in v["values"]] + [f"{names[r['winner']]}, {pct(r['winner_first'], 1)}"])
+    bold.append((i, v["order"][0] + 1))
+firm = [weekly[error][rule]["winner_first"] for _, error, rule in shown]
+report.table(rows, ["Rule", "Naive", "Drift", "SES", "Theta", "Stays first"], align="lrrrrl", bold=bold)
+```
+
+Three methods win somewhere. The **bootstrap** says how firm each verdict is: draw 359 series from the 359, with repeats, 1,000 times, and apply the rule to each sample.
+
+- **Weak.** `{python} sum(f < 2 / 3 for f in firm)` of the seven winners stay first in `{python} pct(min(firm), 1)` to `{python} pct(max(f for f in firm if f < 2 / 3), 1)` of the samples.
+- **Firm, and opposed.** Mean rank crowns theta in `{python} pct(weekly["mae"]["rank"]["winner_first"], 1)` of the samples, and the share won crowns the drift in `{python} pct(weekly["mae"]["best"]["winner_first"], 1)`. Both are right. The drift is best on `{python} pct(weekly["mae"]["best"]["values"][1])` of the series and worst on `{python} pct(weekly["mae"]["worst"][1])`, more than any other method each way.
+- **Ratios.** Averaged arithmetically, the drift's error is `{python} pct(p["ratio"]["a_over_b"] - 1, 1)` above the naive's, and the naive's is `{python} pct(p["ratio"]["b_over_a"] - 1, 1)` above the drift's. The geometric mean is `{python} num(p["ratio"]["geometric"], 3)`, whichever goes on top.
+
+Try it:
+
+1. As it opens, SES leads the mean MAE of M4 weekly.
+2. Choose *Mean rank*, then *Series won*: two firm verdicts, two methods.
+3. Choose *M4 hourly* and *Mean*. Read the last tile.
+4. Choose *Scaled MAE*, and read it again.
+
+```{ojs}
+//| echo: false
+import {manySeries} from "./widgets/part09.js"
+```
+
+```{ojs}
+//| echo: false
+manySeries({Plot, file: FileAttachment("artifacts/widgets/part09.json")})
+```
+
+- **Hourly, in its own unit.** The hourly series have levels from `{python} num(p["sets"]["m4_hourly"]["smallest_level"], 0)` to `{python} f"{p['sets']['m4_hourly']['largest_level']:,.0f}"`. Ten of them carry `{python} pct(hourly["mae"]["top"])` of the seasonal naive's summed MAE, and it stays first in `{python} pct(hourly["mae"]["mean"]["winner_first"], 1)` of the samples.
+- **Hourly, scaled.** The ten largest carry `{python} pct(hourly["scaled"]["top"])`, and it stays first in `{python} "all 1,000" if hourly["scaled"]["mean"]["winner_first"] == 1 else pct(hourly["scaled"]["mean"]["winner_first"], 1) + " of the"` samples.
+
+## Mostly zeros
+
+Six forecasts of the car parts' last `{python} Z["horizon"]` months, where the demand was `{python} f"{Z['demand']:,.0f}"` parts:
+
+```{python}
+#| label: tbl-zeros
+#| tbl-cap: "Car parts. Bold: the best in the column."
+M = Z["methods"]
+keys = list(M)
+rows = [
+    [Z["labels"][k], num(M[k]["mae"]), pct(M[k]["won"]), num(M[k]["rmse"]), num(M[k]["pinball"], 3), f"{M[k]['total']:,.0f}"]
+    for k in keys
+]
+best = {
+    1: min(keys, key=lambda k: M[k]["mae"]),
+    2: max(keys, key=lambda k: M[k]["won"]),
+    3: min(keys, key=lambda k: M[k]["rmse"]),
+    4: min(keys, key=lambda k: M[k]["pinball"]),
+    5: min(keys, key=lambda k: abs(M[k]["total"] - Z["demand"])),
+}
+report.table(
+    rows,
+    ["Forecast", "MAE", "Series won", "RMSE", "Pinball at 0.9", "Parts forecast"],
+    bold=[(keys.index(k), j) for j, k in best.items()],
+)
+```
+
+- **MAE crowns nothing.** MAE is lowest at the median ([Part 3](part-03-point-metrics.qmd)), and the median month of `{python} pct(Z["median_zero"])` of the series is zero. Forecasting no sales wins.
+- **Percent errors break.** MAPE divides by the outcome, so it exists for `{python} pct(Z["mape_defined"])` of the months. sMAPE is 200% wherever one of forecast and outcome is zero and the other is not: `{python} pct(M["mean"]["smape_200"])` of the months for the mean of the history.
+- **Ask the decision.** A budget needs the total, which is a mean: score squared error, and SES leads. A stock level is a quantile: score pinball loss ([Part 4](part-04-quantiles-intervals.qmd)), and the 90% point of the history leads, with nothing last.
+
+## Short histories
+
+A new product has no past. To see what that costs, take the `{python} f"{S['long']:,}"` yearly series with `{python} S["long_from"]` years or more, and keep only their last few.
+
+```{python}
+#| label: tbl-short
+#| tbl-cap: "Drift and theta: geometric mean of the MAE relative to the naive. Bold: the better. Last two columns: the naive's scaled MAE, its mean and its largest value."
+rows, bold = [], []
+for i, kept in enumerate(reversed(S["kept"])):
+    c = S["cut"][kept]
+    a = c["against"]
+    rows.append(["All" if kept == "all" else kept, num(a["drift"], 3), num(a["theta"], 3), num(c["scaled_mean"]), num(c["scaled_largest"], 0)])
+    bold.append((i, 1 if a["drift"] < a["theta"] else 2))
+report.table(rows, ["Years kept", "Drift", "Theta", "Naive, scaled", "Largest"], align="rrrrr", bold=bold)
+```
+
+- **The order turns over.** With 20 years or more the drift is ahead. With 13 or fewer, theta is. A slope from a few points is noisy, and theta takes only half of its own.
+- **The score moves.** The naive forecast ignores the cut, so its errors are the same in every row. Its scaled MAE still falls from `{python} num(S["cut"]["all"]["scaled_mean"])` to `{python} num(S["cut"]["6"]["scaled_mean"])`: the steps of the last 6 years are `{python} num(S["cut"]["6"]["step_ratio"])` times those of the whole history (median).
+- **In the wild.** Over all `{python} f"{S['series']:,}"`, the drift beats the naive by `{python} pct(1 - S["real"]["40-"]["against"]["drift"])` on histories of 40 years or more, and by `{python} pct(1 - S["real"]["13-19"]["against"]["drift"])` on those under 20.
+
+## Checklist
+
+1. Name the rule behind every ranking, and show a second rule beside it.
+2. Scale each series' error before averaging, or the largest series decide.
+3. Average ratios with the geometric mean.
+4. Bootstrap the series, and report how often the winner stays first.
+5. On sparse demand, take the metric from the decision: squared error for a total, pinball loss for a stock level.
+6. Score short histories as their own group. Cut long ones to make more.
+7. Compute every scale over the same number of recent points.
+
+## Takeaway
+
+Many errors become one verdict through a rule, and the rule is a choice. On 359 weekly series, seven rules crowned three methods. A bootstrap over the series showed four verdicts to be weak, and two firm ones to disagree. On 414 hourly series, ten series carried 60% of the summed MAE, and 8% once each error was scaled. On 2,674 car parts, forecasting no sales had the lowest MAE. Cutting 6,935 yearly histories to their last 13 years reversed the order of drift and theta.
+
+{{< meta series-nav >}}
+
+Many. Series. One. Verdict. Rules. Differ. Scale. First. Bootstrap. Zeros. Mislead.
+
+## References
+
+- Makridakis, S., Spiliotis, E. and Assimakopoulos, V. (2020). [The M4 Competition: 100,000 time series and 61 forecasting methods](https://doi.org/10.1016/j.ijforecast.2019.04.014). *International Journal of Forecasting* 36(1), 54–74.
+- Fleming, P. J. and Wallace, J. J. (1986). [How not to lie with statistics: the correct way to summarize benchmark results](https://doi.org/10.1145/5666.5673). *Communications of the ACM* 29(3), 218–221. The geometric mean for ratios.
+- Efron, B. (1979). [Bootstrap methods: another look at the jackknife](https://doi.org/10.1214/aos/1176344552). *The Annals of Statistics* 7(1), 1–26.
+- Hyndman, R. J. and Billah, B. (2003). [Unmasking the Theta method](https://doi.org/10.1016/S0169-2070(01)00143-1). *International Journal of Forecasting* 19(2), 287–290.
+- Croston, J. D. (1972). [Forecasting and stock control for intermittent demands](https://doi.org/10.1057/jors.1972.50). *Journal of the Operational Research Society* 23(3), 289–303.
+- Data: Godahewa, R., Bergmeir, C., Webb, G., Hyndman, R. and Montero-Manso, P. (2020). Monash Time Series Forecasting Repository: [M4 weekly](https://doi.org/10.5281/zenodo.4656522), [M4 hourly](https://doi.org/10.5281/zenodo.4656589), [M4 yearly](https://doi.org/10.5281/zenodo.4656379) and [car parts](https://doi.org/10.5281/zenodo.4656021), CC BY 4.0.

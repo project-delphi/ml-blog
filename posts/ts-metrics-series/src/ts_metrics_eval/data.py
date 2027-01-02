@@ -42,6 +42,10 @@ class Source:
     licence: str
     credit: str
     about: str
+    # Sent as the User-Agent. The default names this package.
+    agent: str = "ts-metrics-eval/1.0 (data fetch)"
+    # False when a later download of the same address returns other bytes.
+    stable: bool = True
 
 
 RDATASETS = "https://vincentarelbundock.github.io/Rdatasets/csv"
@@ -223,6 +227,61 @@ class Series:
         return len(self.y)
 
 
+# Part 11: two portfolios of ten S&P 500 stocks, each with its Yahoo symbol.
+# The ten largest companies in the index by market value at the end of 2006, ...
+STOCKS_2006 = {
+    "XOM": "Exxon Mobil",
+    "GE": "General Electric",
+    "MSFT": "Microsoft",
+    "C": "Citigroup",
+    "BAC": "Bank of America",
+    "T": "AT&T",
+    "PG": "Procter & Gamble",
+    "WMT": "Walmart",
+    "JNJ": "Johnson & Johnson",
+    "PFE": "Pfizer",
+}
+# ... and the ten largest at the end of 2026 among those listed since 2007. Three
+# larger ones were not listed yet: Broadcom, Meta Platforms and Tesla.
+STOCKS_2026 = {
+    "AAPL": "Apple",
+    "GOOGL": "Alphabet",
+    "MSFT": "Microsoft",
+    "NVDA": "NVIDIA",
+    "AMZN": "Amazon",
+    "LLY": "Eli Lilly",
+    "BRK-B": "Berkshire Hathaway",
+    "WMT": "Walmart",
+    "JPM": "JPMorgan Chase",
+    "MU": "Micron Technology",
+}
+STOCK_DAYS = ("2007-01-01", "2027-01-01")  # the end is exclusive: 20 years
+
+
+def _yahoo(symbol: str) -> str:
+    start, end = (int(np.datetime64(day, "s").astype("int64")) for day in STOCK_DAYS)
+    return (
+        f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
+        f"?period1={start}&period2={end}&interval=1d&events=div,split"
+        "&includeAdjustedClose=true"
+    )
+
+
+SOURCES["stocks"] = Source(
+    tuple(
+        (f"{symbol}.json", _yahoo(symbol))
+        for symbol in dict.fromkeys([*STOCKS_2006, *STOCKS_2026])
+    ),
+    "Yahoo's terms of service: personal use, no redistribution",
+    "Yahoo Finance, chart service",
+    "adjusted closing prices of 18 S&P 500 stocks per trading day, 2007 to 2026",
+    # The service answers a browser and turns away a client it does not know.
+    agent="Mozilla/5.0",
+    # A dividend paid later rescales every earlier adjusted close.
+    stable=False,
+)
+
+
 # ------------------------------------------------------------------ download
 
 
@@ -248,9 +307,7 @@ def fetch(name: str, *, quiet: bool = False) -> bool:
         if os.environ.get(OFFLINE):
             return False
         path.parent.mkdir(parents=True, exist_ok=True)
-        request = urllib.request.Request(
-            url, headers={"User-Agent": "ts-metrics-eval/1.0 (data fetch)"}
-        )
+        request = urllib.request.Request(url, headers={"User-Agent": source.agent})
         try:
             with urllib.request.urlopen(request, timeout=120) as response:
                 body = response.read()
@@ -266,7 +323,11 @@ def fetch(name: str, *, quiet: bool = False) -> bool:
 
 
 def check(name: str) -> list[str]:
-    """Compare the files of one source with the manifest. Return the complaints."""
+    """Compare the files of one source with the manifest. Return the complaints.
+
+    A source that is not ``stable`` may differ from the manifest: its address
+    returns other bytes on another day. ``changed`` lists those files.
+    """
     recorded = read_manifest().get(name, {}).get("files", {})
     problems = []
     for file, _ in SOURCES[name].files:
@@ -275,9 +336,21 @@ def check(name: str) -> list[str]:
             problems.append(f"{name}/{file} is missing")
         elif file not in recorded:
             problems.append(f"{name}/{file} is not in the manifest")
-        elif recorded[file]["sha256"] != sha256(path):
+        elif SOURCES[name].stable and recorded[file]["sha256"] != sha256(path):
             problems.append(f"{name}/{file} differs from the manifest")
     return problems
+
+
+def changed(name: str) -> list[str]:
+    """The files of a source that are there but differ from the manifest."""
+    recorded = read_manifest().get(name, {}).get("files", {})
+    return [
+        file
+        for file, _ in SOURCES[name].files
+        if raw_path(name, file).exists()
+        and file in recorded
+        and recorded[file]["sha256"] != sha256(raw_path(name, file))
+    ]
 
 
 def write_manifest() -> None:
@@ -583,6 +656,89 @@ def _stand_in(name: str) -> Series:
     return Series(name, y, period, step, start, unit, "synthetic", covariates)
 
 
+# ------------------------------------------------------------------- stocks
+
+
+@dataclass
+class Prices:
+    """Adjusted closing prices of several stocks on the same trading days.
+
+    Attributes:
+        symbols: The Yahoo symbols, in the order of the columns.
+        names: The company names, in the same order.
+        days: The trading days, as ISO dates.
+        close: Adjusted closes, one row per day and one column per stock. An
+            adjusted close already holds dividends and splits, so the ratio of two
+            of them is a total return.
+        source: "download" for the real files, "synthetic" for the stand-in.
+    """
+
+    symbols: list[str]
+    names: list[str]
+    days: list[str]
+    close: np.ndarray
+    source: str = "download"
+    name: str = "stocks"
+
+    def __len__(self) -> int:
+        return len(self.days)
+
+
+def read_chart(path: Path) -> tuple[list[str], np.ndarray]:
+    """Read one file of the chart service: the days and the adjusted closes."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    chart = json.loads(path.read_text())["chart"]["result"][0]
+    zone = ZoneInfo(chart["meta"]["exchangeTimezoneName"])
+    days = [
+        datetime.fromtimestamp(stamp, zone).date().isoformat()
+        for stamp in chart["timestamp"]
+    ]
+    close = chart["indicators"]["adjclose"][0]["adjclose"]
+    # A missing close would turn the next return into a move over two days.
+    missing = [day for day, value in zip(days, close) if value is None]
+    if missing:
+        raise ValueError(f"{path.name}: no adjusted close on {missing[:5]}")
+    return days, np.array(close, float)
+
+
+def load_prices(stocks: dict[str, str]) -> Prices:
+    """Return the prices of the given stocks: the real files, else a stand-in."""
+    symbols, names = list(stocks), list(stocks.values())
+    if not fetch("stocks", quiet=True):
+        print(
+            "stocks: no files and no download, using a synthetic stand-in",
+            file=sys.stderr,
+        )
+        return _stand_in_prices(symbols, names)
+    columns, days = [], None
+    for symbol in symbols:
+        these, close = read_chart(raw_path("stocks", f"{symbol}.json"))
+        if days is not None and these != days:
+            raise ValueError(f"{symbol}: its trading days differ from the others'")
+        days = these
+        columns.append(close)
+    return Prices(symbols, names, days, np.column_stack(columns))
+
+
+def _stand_in_prices(symbols: list[str], names: list[str]) -> Prices:
+    """Made-up prices with a shared market move, for a machine without a network."""
+    start, end = (np.datetime64(day) for day in STOCK_DAYS)
+    days = np.arange(start, end)
+    days = days[np.is_busday(days)]
+    gen = rng("stand-in", "stocks")
+    market = gen.normal(0.0003, 0.009, len(days))
+    market[400:520] -= 0.006  # one long fall
+    out = []
+    for symbol in symbols:
+        own = rng("stand-in", "stocks", symbol).normal(0.0001, 0.012, len(days))
+        out.append(100 * np.exp(np.cumsum(market + own)))
+    return Prices(
+        symbols, names, [str(d) for d in days], np.column_stack(out), "synthetic"
+    )
+
+
 # --------------------------------------------------------------------- main
 
 
@@ -594,6 +750,12 @@ def main(argv: list[str] | None = None) -> int:
         write_manifest()
         print(f"wrote {MANIFEST.relative_to(DATA.parent)}")
     problems = [p for name in SOURCES if name not in failed for p in check(name)]
+    for name, source in SOURCES.items():
+        if not source.stable and changed(name):
+            print(
+                f"{name}: {len(changed(name))} files differ from the manifest, as "
+                "a new download of this source does; --accept records them"
+            )
     for name in failed:
         print(f"{name}: not downloaded; its pages would use a synthetic stand-in")
     for problem in problems:
