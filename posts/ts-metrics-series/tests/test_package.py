@@ -477,6 +477,74 @@ def test_without_files_the_prices_are_a_flagged_stand_in(offline):
     assert np.array_equal(prices.close, data.load_prices(data.STOCKS_2006).close)
 
 
+def _runs(node, path=""):
+    """Yield every run of numbers in a saved file: a list, or a table's rows and columns."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            yield from _runs(value, f"{path}.{key}")
+        return
+    try:
+        block = np.array(node, dtype=float)
+    except (TypeError, ValueError):
+        block = None
+    if block is not None and block.ndim == 1:
+        yield path, block
+    elif block is not None and block.ndim == 2:
+        yield from ((f"{path}[{i}]", row) for i, row in enumerate(block))
+        yield from ((f"{path}[:, {j}]", column) for j, column in enumerate(block.T))
+    elif isinstance(node, list):
+        for i, value in enumerate(node):
+            yield from _runs(value, f"{path}[{i}]")
+
+
+def _closest(ours: np.ndarray, theirs: np.ndarray) -> float:
+    """The largest |correlation| between a column of one table and a column of the other."""
+    both = np.corrcoef(ours, theirs, rowvar=False)
+    return float(np.abs(both[: ours.shape[1], ours.shape[1] :]).max())
+
+
+def test_no_saved_array_gives_back_the_prices_of_one_stock():
+    """The prices may not be passed on, so try to get them back from Part 11's files.
+
+    A saved array gives a stock away when a straight line takes it to that stock's
+    own prices, to their logs or to its returns. The portfolio's path comes closest,
+    at a correlation of 0.989 with Berkshire's price. A copy reaches 1.
+    """
+    every = {**data.STOCKS_2006, **data.STOCKS_2026}
+    if not all(data.raw_path("stocks", f"{symbol}.json").exists() for symbol in every):
+        pytest.skip("the prices are not on this machine")
+    prices = data.load_prices(every)
+    row = {day: i for i, day in enumerate(prices.days)}
+    page, widget = artifacts.load("part11"), artifacts.load("widgets/part11")
+    assert page["meta"]["data"]["stocks"]["source"] == "download"
+    assert page["wealth"]["hindsight"]["days"] == page["wealth"]["chosen"]["days"]
+    tried = 0
+    for saved, days in (
+        (page, page["wealth"]["chosen"]["days"]),
+        (widget, widget["days"]),
+    ):
+        at = np.array([row[day] for day in days])
+        close = prices.close[at]
+        theirs = [close, np.log(close)]
+        for horizon in widget["horizons"].values():
+            if at.max() + horizon < len(prices):
+                gross = prices.close[at + horizon] / close
+                theirs += [gross, np.log(gross)]
+        theirs = np.column_stack(theirs)
+        ours = np.column_stack(
+            [run for _, run in _runs(saved) if len(run) == len(days) and np.ptp(run)]
+        )
+        tried += ours.shape[1]
+        assert _closest(ours, theirs) < 0.999
+        # From one day of the list to the next: the return a monthly table would hold.
+        step = close[1:] / close[:-1]
+        assert _closest(ours[1:], np.column_stack([step, np.log(step)])) < 0.999
+        # The test has to catch a copy: one stock's path, rounded as a file rounds it.
+        copy = artifacts.stored(close[:, :1] / prices.close[0, 0])
+        assert _closest(copy, theirs) > 0.999999
+    assert tried > 100  # the portfolio's path and return, every quantile, PIT and CRPS
+
+
 # ------------------------------------------------------- an experiment, twice
 
 

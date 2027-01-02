@@ -81,7 +81,9 @@ What the tests cover:
   downloading. The page then says so in a notice, and `meta.data` in the artifact records
   `"source": "synthetic"`. Do not commit artifacts built that way.
 - **The stock prices may not be passed on.** `data/raw/stocks/` stays out of git, and
-  Part 11's artifacts hold returns of the whole portfolio only.
+  Part 11's artifacts hold returns of the whole portfolio only. `test_package.py` tries
+  to get one stock's prices back from every array in them, with a straight line. Run it
+  before the first push of any new array: a pushed file cannot be taken back.
 - **An inline expression must not sit inside `$…$`.** Quarto escapes its decimal point.
 - **`ruff --fix` deletes an import it thinks unused.** `covers.py` imports colours that
   only some figures use; that line carries `# noqa: E402, F401`.
