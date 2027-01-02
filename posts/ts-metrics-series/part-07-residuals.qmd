@@ -1,0 +1,196 @@
+---
+title: "What Is Left in the Errors?"
+subtitle: "Part 7 of 11: residuals"
+description: "Errors that can be predicted are a forecast left unfinished. On 7,321 hourly errors, a ridge that saw two hours left the day behind, and SARIMA failed the test over a bar worth 0.9% of its squared error. Errors several steps ahead overlap: 7,321 of them counted as 384, and a lead from Part 6 went from p = 0.022 to p = 0.19."
+date: "2027-01-01"
+order: 7
+categories: [Evaluation, Statistics]
+tags: [residuals, autocorrelation, ljung-box, diebold-mariano, time-series]
+image: "figs/part-07.png"
+jupyter: ts-metrics-series-blog
+---
+
+![What Is Left in the Errors?](figs/part-07.png){fig-alt="Three bar charts of the autocorrelation of forecast errors at lags of 1 to 48 hours, each with a dashed band. Left: the true model of a made-up series, 1 hour ahead. Every bar is within 0.03 of zero, and the band is at plus and minus 0.023. Middle: the same model 24 hours ahead. The bars start at 0.95 and fall to zero at lag 24, where a band at plus and minus 0.089 begins and holds every later bar. Right: a ridge regression on the last 2 hours of Jena's temperature, 1 hour ahead. The bars peak near 0.26 at lags 24 and 48, far outside the band."}
+
+{{< meta series-nav >}}
+
+**A backtest leaves thousands of errors behind. Do they still hold a pattern the model could have used? And are they as many as they look?**
+
+An error that can be predicted from earlier errors is a forecast left unfinished. We look for that in the **autocorrelations** of the errors. The same numbers then say how much evidence a backtest holds.
+
+```{python}
+#| label: setup
+import sys
+
+import numpy as np
+from scipy import stats
+
+sys.path.insert(0, "src")
+from ts_metrics_eval import diagnostics, report
+from ts_metrics_eval.report import num, pct
+
+p = report.load("part07")
+w = report.load("widgets/part07")
+s, T, C = p["setup"], p["table"], p["correction"]
+K = s["tested"]
+
+
+def read(key, step=1, lags=K):
+    """What the widget shows for one forecast, from the numbers the widget reads."""
+    stored = w["by"][key][str(step)]
+    n, r = stored["n"], np.array(stored["acf"], float)
+    band = diagnostics.overlap_band(r, n, step)
+    judged = r[step - 1 : lags]  # the lags at which two forecasts share no hour
+    at = step + int(np.argmax(np.abs(judged)))
+    return {
+        "n": n,
+        "r": r,
+        "band": band,
+        "outside": int(np.sum(np.abs(judged) > band)),
+        "plain": int(np.sum(np.abs(judged) > diagnostics.white_band(n))),
+        "judged": len(judged),
+        "lag": at,
+        "top": float(r[at - 1]),
+        "q": diagnostics.ljung_box_of(r[:lags], n)[0],
+        "p": diagnostics.ljung_box_of(r[:lags], n)[1],
+        "worth": diagnostics.effective_length_of(r[:lags], n),
+    }
+
+
+def small(value):
+    """A p-value, as the tables print it."""
+    return "< 0.001" if value < 0.001 else num(value, 3 if value < 0.1 else 2)
+
+
+one = {k: read(k) for k in p["labels"]}
+truth = {h: read("truth", h) for h in s["steps"]}
+report.notice(p)
+```
+
+## Data
+
+- **Jena.** The hourly temperature of [Part 6](part-06-horizons.qmd). Five methods forecast from each of `{python} f"{s['origins']:,}"` consecutive hours, 1, 6 and 24 hours ahead: the naive and the seasonal naive, a ridge on the last 2 hours, and Part 6's SARIMA and its ridge, which sees the last 24 hours and the hour of the day.
+- **A made-up series** of the same length: a daily pattern plus noise $u_t=0.97\,u_{t-1}+\varepsilon_t$, with a fresh shock $\varepsilon_t$ each hour. Its best forecast is known, so it checks the tools.
+- **Question.** What do the errors still hold?
+
+## One-step errors
+
+$e_t$ is the forecast minus the outcome, one hour ahead, and there are $n$ of them. The autocorrelation at lag $k$ is the correlation of an error with the error $k$ hours earlier:
+
+$$
+r_k=\frac{\sum_{t=k+1}^{n}(e_t-\bar e)(e_{t-k}-\bar e)}{\sum_{t=1}^{n}(e_t-\bar e)^2}
+$$
+
+- **Band.** If nothing is left, 95% of the $r_k$ fall within $\pm1.96/\sqrt n$: here ±`{python} num(one["truth"]["band"], 3)`.
+- **Test.** The Ljung–Box statistic $Q=n(n+2)\sum_{k=1}^{K}r_k^2/(n-k)$ joins $K$ lags. If nothing is left, it follows a chi-squared distribution with $K$ degrees of freedom: near 48 for $K=48$, and above `{python} num(stats.chi2.ppf(0.95, K), 1)` one time in 20.
+- **Size.** Subtracting $r_k\,e_{t-k}$ from the forecast lowers its mean squared error by the fraction $r_k^2$.
+
+```{python}
+#| label: tbl-left
+#| tbl-cap: "One-step errors over 48 lags. Q is near 48 when nothing is left."
+rows = [
+    [
+        p["labels"][k],
+        "–" if k == "truth" else num(T[k]["1"]["mae"], 3),
+        f"{d['outside']} of {d['judged']}",
+        f"{num(d['top'])} at lag {d['lag']}",
+        pct(d["top"] ** 2, 1),
+        f"{d['q']:,.0f}",
+    ]
+    for k, d in one.items()
+]
+report.table(rows, ["Forecast", "MAE, °C", "Outside the band", "Largest bar", "Its $r_k^2$", "$Q$"], align="lrrrrr")
+```
+
+- **The tools work.** The true model leaves `{python} one["truth"]["outside"]` bars outside the band, where noise alone gives about `{python} num(0.05 * K, 1)`. Its p-value is `{python} num(one["truth"]["p"])`.
+- **The day is left.** The ridge on 2 hours has bars of `{python} num(one["short"]["r"][23])` and `{python} num(one["short"]["r"][47])` at lags 24 and 48: its error returns a day later. Shown the day, it goes from an MAE of `{python} num(T["short"]["1"]["mae"], 3)` °C to `{python} num(T["ridge"]["1"]["mae"], 3)`.
+- **Significant is not large.** SARIMA fails the test too. With `{python} f"{one['sarima']['n']:,}"` errors the band is narrow, and its largest bar is worth `{python} pct(one["sarima"]["top"] ** 2, 1)` of the squared error.
+- **Checked.** Take $r_k$ from the first half of the errors and correct the second half. The 2-hour ridge's squared error falls by `{python} pct(C["short"]["1"]["got"], 1)`, where $r_k^2$ promised `{python} pct(C["short"]["1"]["promised"], 1)`.
+
+## Errors that overlap
+
+Several hours ahead, even the best forecast has correlated errors. On the made-up series, the true model misses hour $t$, forecast $h$ hours earlier, by the $h$ shocks it could not see: $\sum_{j=0}^{h-1}0.97^j\,\varepsilon_{t-j}$. Its miss for hour $t-k$ shares $h-k$ of them. So for $k<h$
+
+$$
+\rho_k=0.97^k\,\frac{1-0.97^{2(h-k)}}{1-0.97^{2h}},
+$$
+
+and $\rho_k=0$ from lag $h$ on.
+
+- **Measured.** $r_1$ is `{python} num(truth[6]["r"][0], 3)` at 6 hours ahead, where the formula gives `{python} num(p["theory"]["6"]["first"], 3)`, and `{python} num(truth[24]["r"][0], 3)` at 24, where it gives `{python} num(p["theory"]["24"]["first"], 3)`.
+- **The test is for one step.** At 24 hours ahead it rejects the true model, with $Q$ at `{python} f"{truth[24]['q']:,.0f}"`.
+- **From lag $h$ on, widen the band** to $\pm1.96\sqrt{(1+2\sum_{j=1}^{h-1}r_j^2)/n}$, Bartlett's formula: ±`{python} num(truth[24]["band"], 3)` at 24 hours ahead. The plain band flags `{python} truth[24]["plain"]` of the true model's `{python} truth[24]["judged"]` bars there. The wide one flags `{python} "none" if truth[24]["outside"] == 0 else truth[24]["outside"]`.
+
+Try it:
+
+1. As it opens, the true model one hour ahead: `{python} one["truth"]["outside"]` bars outside, and a p-value of `{python} num(one["truth"]["p"], 3)`.
+2. Choose *Ridge, 2 hours*. The bars peak at lags 24 and 48.
+3. Choose *SARIMA*: a p-value below 0.001, over a largest bar worth `{python} pct(one["sarima"]["top"] ** 2, 1)`.
+4. Choose *True model* and *24*. The green bars are the overlap, and nothing leaves the band after them.
+5. Choose *SARIMA* again. The bar at lag 24 is `{python} num(read("sarima", 24)["top"])`. Yesterday's error is known when today's forecast is made, and it is worth `{python} pct(read("sarima", 24)["top"] ** 2, 1)`.
+
+```{ojs}
+//| echo: false
+import {residuals} from "./widgets/part07.js"
+```
+
+```{ojs}
+//| echo: false
+residuals({Plot, file: FileAttachment("artifacts/widgets/part07.json")})
+```
+
+## Counting the evidence
+
+The mean of $n$ correlated values has variance $V/n$, where $V$ is the **long-run variance**:
+
+$$
+V=c_0+2\sum_{k=1}^{L}\Big(1-\frac{k}{L+1}\Big)c_k
+$$
+
+$c_k$ is the autocovariance at lag $k$, and the weights, from Newey and West, keep $V$ positive. Independent values give $c_0/n$, so the $n$ values count as $n\,c_0/V$.
+
+- **Fewer than they look.** The true model's `{python} f"{truth[24]['n']:,}"` errors 24 hours ahead count as `{python} num(truth[24]["worth"], 0)` for the mean error, and as `{python} num(T["truth"]["24"]["worth_abs"], 0)` for the MAE.
+- **Two methods.** $d_t$ is the gap between two methods' losses at origin $t$. The Diebold–Mariano statistic $\bar d/\sqrt{V/n}$ is compared with a standard normal. Part 6 made `{python} f"{p['compare']['sarima-trees_dir']['n']:,}"` forecasts of `{python} s["horizon"]` hours, `{python} s["spacing"]` hours apart, so each shares hours with the next `{python} -(-s["horizon"] // s["spacing"]) - 1`.
+
+```{python}
+#| label: tbl-compare
+#| tbl-cap: "Part 6's methods, on the MAE of each 48-hour forecast. Last three columns: the p-value with L lags."
+shown = ["0", "6", "24"]
+rows = [
+    [f"{p['compare_labels'][c['a']]} over {p['compare_labels'][c['b']].lower()}", num(-c["by_lags"]["0"]["mean"])]
+    + [small(c["by_lags"][lags]["p"]) for lags in shown]
+    for c in p["compare"].values()
+]
+lead = p["compare"]["sarima-trees_dir"]["by_lags"]
+report.table(rows, ["Lead", "Gap in MAE, °C"] + [f"$L={lags}$" for lags in shown], align="lrrrr")
+```
+
+- **A lead not yet shown.** Take the forecasts as independent, $L=0$, and SARIMA's lead over the direct trees has a p-value of `{python} small(lead["0"]["p"])`. Count the shared hours, and it is `{python} small(lead["6"]["p"])`. Its lead over the ridge holds.
+- **Across series.** Forecast each of the station's `{python} p["together"]["readings"]` readings by the same hour yesterday. The sizes of their errors have a mean correlation of `{python} num(p["together"]["mean_correlation"])`, so their average is as noisy as one over `{python} num(p["together"]["worth"], 1)` independent readings.
+
+## Checklist
+
+1. Plot the autocorrelations of the one-step errors, with the band.
+2. Read a bar at the season's lag as a missing input.
+3. Before acting on a small p-value, read $r_k^2$.
+4. For errors $h$ steps ahead, look from lag $h$ on, with the wider band.
+5. Give every average score a standard error from $V$, with $L$ covering the shared hours.
+6. Compare two methods on the same origins, with the Diebold–Mariano test.
+7. Count correlated series as fewer.
+
+## Takeaway
+
+Errors that can be predicted are a forecast left unfinished. On 7,321 one-step errors of Jena's temperature, a ridge that saw 2 hours left bars of 0.25 and 0.26 at lags of one and two days. SARIMA failed the Ljung–Box test as well, over a bar worth 0.9% of its squared error. Several steps ahead, errors overlap: the true model's errors 24 hours ahead had an autocorrelation of 0.95 at lag 1, and 7,321 of them counted as 384. Counting the overlap moved the p-value of SARIMA's lead over the direct trees from 0.022 to 0.19.
+
+{{< meta series-nav >}}
+
+Errors. Remember. Bars. Point. Significant. Small. Steps. Overlap. Evidence. Shrinks.
+
+## References
+
+- Ljung, G. M. and Box, G. E. P. (1978). [On a measure of lack of fit in time series models](https://doi.org/10.1093/biomet/65.2.297). *Biometrika* 65(2), 297–303.
+- Bartlett, M. S. (1946). [On the theoretical specification and sampling properties of autocorrelated time-series](https://doi.org/10.2307/2983611). *Supplement to the Journal of the Royal Statistical Society* 8(1), 27–41. The band past the overlap.
+- Newey, W. K. and West, K. D. (1987). [A simple, positive semi-definite, heteroskedasticity and autocorrelation consistent covariance matrix](https://doi.org/10.2307/1913610). *Econometrica* 55(3), 703–708.
+- Diebold, F. X. and Mariano, R. S. (1995). [Comparing predictive accuracy](https://doi.org/10.1080/07350015.1995.10524599). *Journal of Business & Economic Statistics* 13(3), 253–263.
+- Harvey, D., Leybourne, S. and Newbold, P. (1997). [Testing the equality of prediction mean squared errors](https://doi.org/10.1016/S0169-2070(96)00719-4). *International Journal of Forecasting* 13(2), 281–291. A correction to the test for few origins.
+- Jena: Max Planck Institute for Biogeochemistry, [weather station on the institute's roof](https://www.bgc-jena.mpg.de/wetter/), readings of 2020, CC BY 4.0.

@@ -1,0 +1,154 @@
+---
+title: "How Far Ahead Does the Model Help?"
+subtitle: "Part 6 of 11: horizons"
+description: "One error for a 48-hour forecast hides where the model helps. On hourly temperature the models are six times better than the same hour yesterday at hour 1, and none beats it from hour 21 to hour 24. The error at each step, two ways to forecast many steps, and the hour the forecast was made."
+date: "2027-01-01"
+order: 6
+categories: [Evaluation, Statistics]
+tags: [horizon, multi-step, recursive, direct, time-series]
+image: "figs/part-06.png"
+jupyter: ts-metrics-series-blog
+---
+
+![How Far Ahead Does the Model Help?](figs/part-06.png){fig-alt="Two charts. Left: the mean absolute error of five forecasts of Jena's hourly temperature at each of 48 hours ahead. The same hour yesterday is flat near 2.6 degrees for 24 hours and then jumps to 3.5. A ridge, two tree models and SARIMA start near 0.4 and climb to meet it between hour 14 and hour 21. On the second day SARIMA is lowest, near 3.2, and the recursive trees are highest, at 4.0. Right: the ridge's error 12 hours ahead by when the forecast was made: night 3.29, morning 2.58, afternoon 2.01, evening 2.25."}
+
+{{< meta series-nav >}}
+
+**A model forecasts the next 48 hours, and the backtest returns one error. Is hour 40 as good as hour 1?**
+
+It is not, and one number cannot say so. The next hour is nearly known: it will be close to this one. Hour 40 is weather that has not formed yet. We score every step on its own and ask where the model stops helping.
+
+```{python}
+#| label: setup
+import sys
+
+import numpy as np
+
+sys.path.insert(0, "src")
+from ts_metrics_eval import report
+from ts_metrics_eval.report import num, pct
+
+p = report.load("part06")
+s, S, L = p["setup"], p["summary"], p["labels"]
+hour = p["origin_hour"]
+clock = np.array(p["target_hour"]["ridge_rec"])
+# Averaged over the 48 steps from the stored curves, as the widget does it.
+over = {k: float(np.mean(p["curves"][k]["mae"])) for k in L}
+
+
+def stretches(key):
+    """The steps at which a method is no better than the seasonal naive."""
+    runs = S[key]["behind"]["runs"]
+    return ", ".join(f"{a}–{b}" for a, b in runs) if runs else ""
+
+
+def stops(key):
+    """The first step at which a method is no better than the seasonal naive."""
+    runs = S[key]["behind"]["runs"]
+    return runs[0][0] if runs else "undefined"  # a stand-in may have none
+
+
+# Last, so that the cell shows it: a cell shows the value of its last line only.
+report.notice(p)
+```
+
+## Data
+
+- **Jena.** The air temperature on the roof of the Max Planck Institute for Biogeochemistry in Jena, Germany, averaged over each hour of 2020: `{python} f"{s['n']:,}"` hours, from `{python} num(s["low"], 1)` to `{python} num(s["high"], 1)` °C.
+- **Forecasts.** From `{python} f"{s['origins']:,}"` origins, `{python} s["step"]` hours apart, each method forecasts the next `{python} s["horizon"]` hours. The models are refitted every four weeks.
+- **Fit.** The day repeats, so the seasonal naive forecast of [Part 2](part-02-baselines-scaled-errors.qmd), the same hour yesterday, is a real opponent.
+- **Question.** At which of the 48 steps does each method beat it?
+
+## The error at each step
+
+$T_1,\dots,T_K$ are the origins, $y_t$ the outcome and $\hat y_{T_k+h}$ the forecast made at $T_k$ for $h$ steps later. The error at step $h$ averages over origins only:
+
+$$
+\text{MAE}_h=\frac{1}{K}\sum_{k=1}^{K}\left|y_{T_k+h}-\hat y_{T_k+h}\right|.
+$$
+
+That is 48 numbers for each method, a curve in place of a score. Ridge and trees read the last `{python} s["lags"]` hours. SARIMA and ETS are the classical seasonal models.
+
+```{python}
+#| label: tbl-steps
+#| tbl-cap: "MAE in °C at five of the 48 steps and over all 48. Bold: the lowest. Last column: the steps at which the method is no better than the seasonal naive."
+shown = ["1", "6", "12", "24", "48"]
+columns = [[S[k]["at"][h] for k in L] for h in shown] + [[over[k] for k in L]]
+rows = [
+    [L[k]] + [num(S[k]["at"][h]) for h in shown] + [num(over[k]), stretches(k)]
+    for k in L
+]
+bold = [
+    (i, j + 1) for j, column in enumerate(columns) for i, v in enumerate(column) if v == min(column)
+]
+report.table(
+    rows, ["Method", "1", "6", "12", "24", "48", "All 48", "No better at"], align="lrrrrrrl", bold=bold
+)
+```
+
+- **Hour 1.** The ridge, the trees and SARIMA are near `{python} num(S["ridge_rec"]["at"]["1"])`, six times better than the seasonal naive's `{python} num(S["snaive"]["at"]["1"])`.
+- **Hours 14 to 24.** The ridge stops helping at hour `{python} stops("ridge_rec")`, SARIMA at hour `{python} stops("sarima")`, the direct trees at hour `{python} stops("trees_dir")`. From there to hour 24 nothing beats the same hour yesterday.
+- **Hour 25.** The seasonal naive's value is now two days old. Its error jumps from `{python} num(p["curves"]["snaive"]["mae"][23])` to `{python} num(p["curves"]["snaive"]["mae"][24])`, and SARIMA and the direct trees beat it again at every step to hour 48.
+- **All 48.** SARIMA is `{python} pct(1 - over["sarima"] / over["snaive"])` better on average. That is true of the average and false of hours 20 to 24.
+
+## Recursive and direct
+
+A regression on the last 24 hours can reach 48 steps in two ways.
+
+- **Recursive.** Fit one model of the next hour. Forecast hour 1, feed that forecast in as if it had been observed, forecast hour 2, and so on. One fit. Each step inherits the errors of the steps before it.
+- **Direct.** Fit one model per step: model $h$ maps the last 24 hours to the value $h$ hours later. `{python} s["fits"]["direct"]` fits at every refit. No forecast is fed back.
+
+What the curves say:
+
+- **Ridge.** The two are never more than `{python} num(p["direct"]["ridge"]["gap"])` °C apart. A linear model fed its own forecasts is still a linear map of the last 24 hours, which is what the direct ridge fits.
+- **Trees.** Direct is better from hour `{python} p["direct"]["trees"]["from"]` on, and at hour 48 it is `{python} num(S["trees_dir"]["at"]["48"])` against `{python} num(S["trees_rec"]["at"]["48"])`. A tree fed its own forecasts reads what training never showed it: forecasts in place of observations.
+- **The sign.** MAE has no sign. The mean error at each step has one: at hour 48 the ridge is `{python} num(-S["ridge_rec"]["bias"]["48"])` °C too cold on average, and SARIMA `{python} num(abs(S["sarima"]["bias"]["48"]), 3)` °C off.
+- **Why cold.** The ridge pulls a far forecast toward the average of the history it was fitted on. At `{python} p["pull"]["warmer"]["n"]` origins the last week was warmer than that history, and there its hour-48 forecasts were `{python} num(-p["pull"]["warmer"]["bias"]["ridge_rec"])` °C too cold. At the other `{python} p["pull"]["colder"]["n"]` they were `{python} num(p["pull"]["colder"]["bias"]["ridge_rec"])` °C too warm.
+
+## The hour of the origin
+
+Step 12 from midnight lands at noon. Step 12 from noon lands at midnight. The same step is a different problem, and $\text{MAE}_{12}$ averages them.
+
+Try it:
+
+1. As it opens, all 48 steps are averaged, and SARIMA leads.
+2. Drag *To step* to 12. Every model but ETS is about a third below the seasonal naive.
+3. Drag *From step* to 21 and *To step* to 24. Nothing beats it.
+4. Set both to 12, then choose *Night* and *Afternoon*, and find the ridge in the table.
+
+```{ojs}
+//| echo: false
+import {horizons} from "./widgets/part06.js"
+```
+
+```{ojs}
+//| echo: false
+horizons({Plot, file: FileAttachment("artifacts/widgets/part06.json")})
+```
+
+- **The ridge at step 12.** `{python} num(hour["night"]["mae"]["ridge_rec"][11])` °C from night origins, which is worse than the seasonal naive's `{python} num(hour["night"]["mae"]["snaive"][11])`. From afternoon origins it is `{python} num(hour["afternoon"]["mae"]["ridge_rec"][11])`, against `{python} num(hour["afternoon"]["mae"]["snaive"][11])`.
+- **The reason.** The afternoon is harder to forecast than the night. Over all steps, the ridge's error is `{python} num(clock.min())` °C for forecasts of `{python} f"{int(clock.argmin()):02d}"`:00 and `{python} num(clock.max())` °C for forecasts of `{python} f"{int(clock.argmax()):02d}"`:00.
+- **The design.** Origins 24 hours apart would all fall at one hour of the day, and the backtest would see one of these cases only. Ours are `{python} s["step"]` hours apart, and 7 shares no factor with 24, so the origins cycle through every hour of the day.
+
+## Checklist
+
+1. Score each step on its own and plot the curve. Report the average last.
+2. Draw the seasonal naive on the same plot, and read off the step at which the model stops beating it.
+3. If a recursive model's curve lifts away at far steps, try direct, and pay one fit per step.
+4. Plot the mean error at each step too. A slope there is a drift.
+5. Spread the origins over the cycle, and split the curve by the origin's hour.
+
+## Takeaway
+
+One error for a 48-hour forecast averages steps that have little in common. On Jena's hourly temperature the models are six times better than the same hour yesterday at hour 1, and none beats it from hour 21 to hour 24. On the second day its value is two days old, and SARIMA leads again. A recursive ridge and a direct one score the same. Direct trees beat recursive trees, 2.68 °C to 2.93 °C, for 48 fits in place of one. And the ridge's error 12 hours ahead is 3.29 °C for forecasts made at night and 2.01 °C for those made in the afternoon.
+
+{{< meta series-nav >}}
+
+Steps. Scored. Separately. Near. Easy. Far. Hard. Yesterday. Returns. Origins. Spread.
+
+## References
+
+- Ben Taieb, S., Bontempi, G., Atiya, A. F. and Sorjamaa, A. (2012). [A review and comparison of strategies for multi-step ahead time series forecasting based on the NN5 forecasting competition](https://doi.org/10.1016/j.eswa.2012.01.039). *Expert Systems with Applications* 39(8), 7067–7083.
+- Marcellino, M., Stock, J. H. and Watson, M. W. (2006). [A comparison of direct and iterated multistep AR methods for forecasting macroeconomic time series](https://doi.org/10.1016/j.jeconom.2005.07.020). *Journal of Econometrics* 135(1–2), 499–526.
+- Chevillon, G. (2007). [Direct multi-step estimation and forecasting](https://doi.org/10.1111/j.1467-6419.2007.00518.x). *Journal of Economic Surveys* 21(4), 746–785.
+- Jena: Max Planck Institute for Biogeochemistry, [weather station on the institute's roof](https://www.bgc-jena.mpg.de/wetter/), readings of 2020, CC BY 4.0.

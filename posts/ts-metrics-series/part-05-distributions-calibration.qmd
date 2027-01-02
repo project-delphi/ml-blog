@@ -1,0 +1,136 @@
+---
+title: "Is the Whole Distribution Right?"
+subtitle: "Part 5 of 11: distributions"
+description: "CRPS and the log score put one number on a whole forecast distribution, and the PIT histogram shows what is wrong with it. On a series with quiet and loud stretches, one spread for every day covered 79.8% at the 80% level: 99.3% of the quiet days and 60.3% of the loud ones."
+date: "2027-01-01"
+order: 5
+categories: [Evaluation, Statistics, Calibration]
+tags: [crps, log-score, pit-histogram, calibration, time-series]
+image: "figs/part-05.png"
+jupyter: ts-metrics-series-blog
+---
+
+![Is the Whole Distribution Right?](figs/part-05.png){fig-alt="Three histograms of where outcomes fell inside their forecast distributions, for a forecast that uses one spread on every day. On all days the 80% interval holds 79.8% of outcomes and the histogram is roughly level. On quiet days it holds 99.3% and the histogram is a hump in the middle. On loud days it holds 60.3% and the histogram is piled up at both ends."}
+
+{{< meta series-nav >}}
+
+**Tomorrow's forecast is a whole distribution: every value, with its probability. How do we tell whether it is the right one?**
+
+One outcome cannot tell. Many can, in two ways. A score puts one number on the whole distribution, so that two forecasts can be ranked. A histogram shows what is wrong with a forecast: too narrow, too wide, or off-centre.
+
+```{python}
+#| label: setup
+import sys
+
+sys.path.insert(0, "src")
+from ts_metrics_eval import report
+from ts_metrics_eval.report import num, pct
+
+p = report.load("part05")
+syn, ett, ex = p["synthetic"], p["etth1"], p["example"]
+S, E = syn["table"], ett["table"]
+report.notice(p)
+```
+
+## Data
+
+- **A made-up series.** `{python} f"{syn['n']:,}"` days with a weekly pattern and noise that carries over from day to day. In two stretches of 600 days the noise is three times as loud. We made it, so we know the true distribution of every next day: a normal with a known centre and spread. No forecast beats it on average.
+- **ETTh1.** The oil temperature of an electricity transformer in China, every hour from July 2016 to June 2018: `{python} f"{ett['n']:,}"` hours, from Zhou et al. (2021). Its licence allows no derived copies, so this page shows scores only.
+- **Question.** What does each tool notice? The made-up series has a right answer to compare with. The transformer shows the same faults in real data.
+
+## Two scores: CRPS and the log score
+
+The forecast has distribution function $F$ and density $f$. The outcome is $y$.
+
+- **CRPS** $= \int \bigl(F(x) - \mathbf{1}\{x \ge y\}\bigr)^2 dx$. It is twice the pinball loss of [Part 4](part-04-quantiles-intervals.qmd), averaged over every level $\tau$ from 0 to 1. Its unit is the unit of the series, and for a forecast of one number it is the absolute error.
+- **Log score** $= -\log f(y)$, in [nats](../what-is-a-nat/index.qmd): the negative log likelihood.
+- Both are lowest, on average, for the true distribution.
+
+A normal forecast with centre 0, and two outcomes:
+
+```{python}
+#| label: tbl-example
+#| tbl-cap: "Two normal forecasts with centre 0, scored on a near outcome and a far one."
+rows = [
+    [num(ex[k]["sd"], 1), num(ex[k]["outcome"], 1), num(ex[k]["crps"]), num(ex[k]["logs"])]
+    for k in ("honest_0.5", "sure_0.5", "honest_4", "sure_4")
+]
+report.table(rows, ["Spread", "Outcome", "CRPS", "Log score"])
+```
+
+- Near the centre, the narrow forecast scores a little better on both.
+- On the far miss, halving the spread adds `{python} pct(ex["sure_4"]["crps"] / ex["honest_4"]["crps"] - 1)` to the CRPS and multiplies the log score by `{python} num(ex["sure_4"]["logs"] / ex["honest_4"]["logs"], 1)`. The log score charges far more for a confident miss.
+
+## One picture: the PIT histogram
+
+The PIT of a forecast is $u = F(y)$: how far up its own distribution the outcome fell. If the forecasts are right, $u$ is equally likely to be anywhere between 0 and 1, and a histogram of many $u$ is flat.
+
+Try it, on the made-up series:
+
+1. Drag *Stretch the spread* to ×0.50. The bars pile up at both ends: too narrow.
+2. Drag it to ×2.00. A hump in the middle: too wide.
+3. Back at ×1.00, drag *Shift the centre* to +3.0. A slope: off-centre.
+4. Back at 0, choose *One, from all past errors*, then *Quiet* and *Loud*.
+
+```{ojs}
+//| echo: false
+import {distributions} from "./widgets/part05.js"
+```
+
+```{ojs}
+//| echo: false
+distributions({Plot, file: FileAttachment("artifacts/widgets/part05.json")})
+```
+
+## Right on the whole, wrong in each half
+
+Step 4 uses one spread for every day: the root mean square of all past errors, as [Part 4](part-04-quantiles-intervals.qmd) advised.
+
+- Its 80% interval holds `{python} pct(S["one"]["all"]["coverage"], 1)` of all outcomes: `{python} pct(S["one"]["quiet"]["coverage"], 1)` on quiet days and `{python} pct(S["one"]["loud"]["coverage"], 1)` on loud ones.
+- One spread averages the quiet days with the loud. It is too wide for the first and too narrow for the second.
+- Its CRPS is `{python} pct(S["one"]["all"]["crps"] / S["oracle"]["all"]["crps"] - 1, 1)` above the true forecast's. With a spread from the last `{python} syn["window"]` errors it is `{python} pct(S["rolling"]["all"]["crps"] / S["oracle"]["all"]["crps"] - 1, 1)` above, and the interval holds `{python} pct(S["rolling"]["quiet"]["coverage"], 1)` of the quiet days and `{python} pct(S["rolling"]["loud"]["coverage"], 1)` of the loud ones.
+
+The transformer: a ridge on the last 24 hours forecasts the next hour, over `{python} f"{ett['scored']:,}"` hours. An hour is *rough* if the errors of the 24 hours before it were larger than usual (above their median), and *calm* otherwise.
+
+```{python}
+#| label: tbl-etth1
+#| tbl-cap: "Next-hour forecasts of ETTh1 with three spreads. Coverage is that of the 80% interval."
+rows = [
+    [
+        ett["labels"][k].replace("Spread from the", "The").replace("One spread, from all", "All"),
+        num(E[k]["all"]["crps"], 3),
+        num(E[k]["all"]["logs"], 3),
+        pct(E[k]["all"]["coverage"], 1),
+        pct(E[k]["calm"]["coverage"], 1),
+        pct(E[k]["rough"]["coverage"], 1),
+    ]
+    for k in ("one", "week", "day")
+]
+report.table(rows, ["Spread from", "CRPS", "Log score", "Coverage", "Calm hours", "Rough hours"])
+```
+
+- **All past errors** is too wide. The errors shrank, from a root mean square of `{python} num(ett["rms"]["first"])` in the first half to `{python} num(ett["rms"]["second"])` in the second, and the spread remembers the first.
+- **The last day** has the best CRPS and the worst log score. Its spread falls as low as `{python} num(ett["extremes"]["day"]["min_sd"])` °C, and its worst miss lies `{python} num(ett["extremes"]["day"]["max_z"], 0)` spreads from the centre. The last week's worst is `{python} num(ett["extremes"]["week"]["max_z"], 0)`.
+
+## Checklist
+
+1. Rank distribution forecasts by CRPS. Add the log score when a confident miss is costly.
+2. Draw the PIT histogram. Piled ends: too narrow. A hump: too wide. A slope: off-centre.
+3. Repeat both on slices that were known at the origin: calm and rough, weekday and holiday, season.
+4. Take the spread from recent errors, and test the length of the window.
+5. For an ensemble, the PIT is the share of members below the outcome.
+
+## Takeaway
+
+CRPS and the log score each put one number on a whole forecast distribution, and the true distribution has the lowest of both on average. CRPS is in the unit of the series. The log score charges far more for a confident miss. The PIT histogram shows the fault: piled ends for too narrow, a hump for too wide, a slope for off-centre. A forecast can pass on the whole and fail in every part. On a made-up series, one spread for all days covered 79.8% at the 80% level: 99.3% of the quiet days and 60.3% of the loud ones. A spread from the last 30 errors covered 79% of both.
+
+{{< meta series-nav >}}
+
+Distributions. Scores. Rank. Pictures. Diagnose. Slices. Reveal. Spread. Follows. Recent. Errors.
+
+## References
+
+- Gneiting, T. and Raftery, A. E. (2007). [Strictly proper scoring rules, prediction, and estimation](https://doi.org/10.1198/016214506000001437). *Journal of the American Statistical Association* 102(477), 359–378. CRPS and the log score.
+- Gneiting, T., Balabdaoui, F. and Raftery, A. E. (2007). [Probabilistic forecasts, calibration and sharpness](https://doi.org/10.1111/j.1467-9868.2007.00587.x). *Journal of the Royal Statistical Society B* 69(2), 243–268. The shapes of the PIT histogram.
+- Dawid, A. P. (1984). [Statistical theory: the prequential approach](https://doi.org/10.2307/2981683). *Journal of the Royal Statistical Society A* 147(2), 278–292. The PIT as a check on forecasts.
+- Zhou, H., Zhang, S., Peng, J., Zhang, S., Li, J., Xiong, H. and Zhang, W. (2021). [Informer: beyond efficient transformer for long sequence time-series forecasting](https://doi.org/10.1609/aaai.v35i12.17325). *AAAI* 35(12), 11106–11115. The [ETT data](https://github.com/zhouhaoyi/ETDataset), CC BY-ND 4.0.

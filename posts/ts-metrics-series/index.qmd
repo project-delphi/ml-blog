@@ -1,0 +1,189 @@
+---
+title: "How Do We Know a Forecast Is Good?"
+subtitle: "Forecast evaluation: a practical guide in 11 parts"
+description: "Eleven checks for a forecast, in the order to run them: a fair test on the past, a reference that costs nothing, the right error, the interval, the whole distribution, the horizon, the errors left over, the inputs, many series, a test of the metrics themselves, and one decision that uses them all. Each comes with data to download, a widget and a checklist."
+date: "2027-01-01"
+series-length: "11 parts"
+categories: [Series, Evaluation, Statistics]
+tags: [forecasting, backtesting, scoring-rules, calibration, time-series]
+image: "./cover.png"
+jupyter: ts-metrics-series-blog
+---
+
+![How Do We Know a Forecast Is Good?](./cover.png){fig-alt="Two panels. Left: six folds of a rolling-origin test on the years 1949 to 1960, each a long bar of training months followed by a short bar of twelve test months, the split moving one year later from fold to fold. Right: the share of the error that each of eight shortcuts hides, from 0% for a scaler fitted to all months and 1% for random 5-fold with a ridge on lags, through 14% to 27% for interpolated holes, a whole-series seasonal index, rows split without a gap, a two-sided trend filter and 5-fold with trees on lags, to 41% for 5-fold with trees on calendar features."}
+
+{{< meta series-nav >}}
+
+**A backtest says the new model misses next month's sales by 20 units on average. Is that good enough to use?**
+
+The number cannot say on its own. We would first ask how the test was run, what a forecast that costs nothing scores on the same test, whether 20 is the right kind of error for the decision, and whether it holds three months ahead as well as one. This guide asks those questions in order, one short part each. Every part has one or two data sets, a widget to try, and a checklist to take away.
+
+```{python}
+#| label: setup
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, "src")
+from ts_metrics_eval import data, report
+from ts_metrics_eval.report import num, pct
+
+P = {n: report.load(f"part{n:02d}") for n in range(1, 12)}
+pages = sorted(Path(".").glob("part-*.qmd"))
+assert len(pages) == len(P)
+# What the Data section says in words.
+assert len(data.SOURCES) == 14 + 1 and len(data.STOCKS_2006) == 10
+assert data.STOCK_DAYS == ("2007-01-01", "2027-01-01")
+
+
+def title(path):
+    """The title a part gives itself."""
+    return re.search(r'^title: "(.*)"$', path.read_text(encoding="utf-8"), re.M).group(1)
+
+
+def small(value):
+    """A p-value, as Part 7 prints it."""
+    return "< 0.001" if value < 0.001 else num(value, 3 if value < 0.1 else 2)
+
+
+# A stand-in need not show what the table below says in words.
+real = report.real(*P.values())
+report.notice(*P.values())
+```
+
+## Data
+
+- **Fourteen public data sets**, from `{python} P[2]["series"]["shampoo"]["n"]` months of shampoo sales to the `{python} f"{P[9]['short']['series']:,}"` yearly series of the M4 competition, and twenty years of stock prices (@tbl-data).
+- **A made-up series** whose best forecast is known, for the parts that test the tools themselves: 5, 7, 8 and 10.
+- **Every number** on a page comes from saved results, and the code beside the pages rebuilds them.
+
+## The eleven parts
+
+Each part asks one question. The last column is one thing its data said.
+
+```{python}
+#| label: tbl-parts
+#| tbl-cap: "The parts, and one result from each."
+leaks = P[1]["leaks"]
+
+
+def hidden(key):
+    """Share of the honest error that a shortcut hides (Part 1)."""
+    return 1 - leaks[key]["reported"] / leaks[key]["honest"]
+
+
+S2, units = P[2]["series"], P[3]["units"]
+assert len(P[2]["baselines"]) == 4
+assert not real or units["celsius"]["mape"] is None  # infinite: two days at 0.0 °C
+births, one = P[4]["table"]["births"], P[5]["synthetic"]["table"]["one"]
+S6 = P[6]["summary"]
+behind = [S6[k]["behind"]["runs"] for k in S6 if k != "snaive"]
+runs = [found[0] for found in behind if found]
+assert not real or (len(runs) == len(behind) and all(end == 24 for _, end in runs))
+from_hour = max((start for start, _ in runs), default="undefined")
+lead, inputs = P[7]["compare"]["sarima-trees_dir"]["by_lags"], P[8]["inputs"]
+hourly = P[9]["rules"]["m4_hourly"]
+spread = P[10]["faults"]["one"]["coverage"]
+w10 = report.load("widgets/part10")
+fault = w10["faults"]["one"]
+rang = fault["power"]["whole"][fault["shown"]][w10["metrics"].index("coverage")]
+T = P[11]["table"]["chosen"]
+
+found = {
+    1: f"Random 5-fold hid {pct(hidden('kfold_trees'))} to {pct(hidden('kfold_calendar'))} of the error of boosted trees.",
+    2: f"A ridge with a MASE of {num(S2['lynx']['mase']['ridge'])} beat the best of four baselines by {pct(1 - S2['lynx']['relative'])}. One with {num(S2['woolyrnq']['mase']['ridge'])} lost to it by {pct(S2['woolyrnq']['relative'] - 1)}.",
+    3: f"The same forecasts had a MAPE that was infinite in °C, {num(units['fahrenheit']['mape'], 1)}% in °F and {num(units['kelvin']['mape'], 2)}% in K.",
+    4: f"An 80% interval from a tree model's training residuals held {pct(births['trees_fit']['0.8']['coverage'], 1)} of the outcomes, and {pct(births['trees_past']['0.8']['coverage'], 1)} with the spread from earlier errors.",
+    5: f"One spread held {pct(one['all']['coverage'], 1)} of all days at the 80% level: {pct(one['quiet']['coverage'], 1)} of the quiet ones and {pct(one['loud']['coverage'], 1)} of the loud ones.",
+    6: f"At hour 1 a ridge missed by {num(S6['ridge_rec']['at']['1'])} °C and the same hour yesterday by {num(S6['snaive']['at']['1'])} °C. From hour {from_hour} to hour 24 no model beat it.",
+    7: f"SARIMA's lead over boosted trees had a p-value of {small(lead['0']['p'])} with the forecasts taken as independent, and {small(lead['6']['p'])} with their shared hours counted.",
+    8: f"Four readings taken at the origin improved a ridge by {pct(-inputs['against_own']['past'], 1)}. The same readings taken at the hour being forecast improved it by {pct(-inputs['against_own']['future'], 1)}: a leak.",
+    9: f"Ten of {P[9]['sets']['m4_hourly']['series']} hourly series carried {pct(hourly['mae']['top'])} of the summed MAE, and {pct(hourly['scaled']['top'])} once each error was scaled.",
+    10: f"Coverage raised an alarm on {pct(rang)} of series for an 80% interval that held {pct(spread['calm'], 1)} of the calm hours and {pct(spread['loud'], 1)} of the loud ones.",
+    11: f"An 80% interval from the last year's returns held {pct(T['one']['month']['0.8']['coverage'])} of the months. With the stocks taken as unrelated it held {pct(T['independent']['month']['0.8']['coverage'])}.",
+}
+assert P[9]["top"] == 10 and P[10]["setup"]["level"] == 0.8
+rows = [[str(n), f"[{title(path)}]({path.name})", found[n]] for n, path in enumerate(pages, 1)]
+report.table(rows, ["Part", "Title", "One result"], align="rll")
+```
+
+## One checklist
+
+Before trusting a forecast's score:
+
+1. **Split by time.** Use many origins, and fit every step inside the fold ([Part 1](part-01-splits.qmd)).
+2. **Beat what costs nothing.** Score the naive forecasts on the same folds ([Part 2](part-02-baselines-scaled-errors.qmd)).
+3. **Match the error to the cost of a miss.** MAE for a median, RMSE for a mean, and no MAPE near zero ([Part 3](part-03-point-metrics.qmd)).
+4. **Forecast an interval.** Report coverage with width, and take the spread from out-of-sample errors ([Part 4](part-04-quantiles-intervals.qmd)).
+5. **Check the whole distribution.** Use CRPS, and the PIT histogram on slices ([Part 5](part-05-distributions-calibration.qmd)).
+6. **Score each step ahead** on its own, beside the seasonal naive ([Part 6](part-06-horizons.qmd)).
+7. **Read the errors.** A pattern left in them is a missing input, and errors that overlap count as fewer ([Part 7](part-07-residuals.qmd)).
+8. **Check what the model was shown.** Every input known at the origin, every score on the scale of the series ([Part 8](part-08-covariates-transforms.qmd)).
+9. **Across many series,** scale each error, name the rule and bootstrap the series ([Part 9](part-09-many-series.qmd)).
+10. **Test the metric.** Plant a fault, and count how often it is noticed ([Part 10](part-10-stress-tests.qmd)).
+11. **Then decide.** [Part 11](part-11-portfolio.qmd) runs the list on one question: where ten stocks will be in a year.
+
+## Run it
+
+The series folder holds a small package, `ts_metrics_eval`: the metrics, the splits, the baselines and a check for leaks, each with tests.
+
+```bash
+cd posts/ts-metrics-series
+make setup       # a virtual environment with pinned versions
+make data        # download the public files and check their hashes
+make artifacts   # run the eleven experiments
+make test        # metric identities, leak checks, the numbers on every page
+```
+
+`make data` fetches the files of @tbl-data. Without a network, a made-up stand-in replaces each data set, and its page says so.
+
+```{python}
+#| label: tbl-data
+#| tbl-cap: "The data, the parts that use them, and their terms."
+short = {
+    "airpassengers": "Airline passengers",
+    "lynx": "Lynx",
+    "sunspots": "Sunspots",
+    "wineind": "Wine sales",
+    "woolyrnq": "Woollen yarn",
+    "births": "Daily births",
+    "melbourne": "Melbourne lows",
+    "shampoo": "Shampoo sales",
+    "etth1": "ETTh1",
+    "jena": "Jena weather",
+    "m4_hourly": "M4 hourly",
+    "m4_weekly": "M4 weekly",
+    "m4_yearly": "M4 yearly",
+    "car_parts": "Car parts",
+    "stocks": "Stock prices",
+}
+used = {}
+for n, payload in P.items():
+    for name in payload["meta"]["data"]:
+        used.setdefault(name, []).append(str(n))
+# A source that no part reads has no place in the table, or in the package.
+assert set(used) == set(data.SOURCES) == set(short)
+rows = [
+    [short[name], source.about[0].upper() + source.about[1:], ", ".join(used[name]), source.licence]
+    for name, source in data.SOURCES.items()
+]
+report.table(rows, ["Data", "What it is", "Parts", "Terms"], align="llll")
+```
+
+## Takeaway
+
+A score means little until we know how the test was run, what a free forecast scores, and what the error rewards. Each shortcut in this guide had a price on real data. Random 5-fold hid up to 41% of an error. An 80% interval from training residuals held 19.5% of the outcomes. A leaked input passed for a gain of 12.1%. One spread held 99.3% of quiet days and 60.3% of loud ones, and looked right on the whole. None of these shows in one average, which is why the checks come as a list.
+
+{{< meta series-nav >}}
+
+Split. Compare. Match. Cover. Calibrate. Horizon. Residuals. Inputs. Aggregate. Stress. Decide.
+
+## References
+
+- Hyndman, R. J. and Athanasopoulos, G. (2021). [Forecasting: Principles and Practice](https://otexts.com/fpp3/), 3rd edition. OTexts.
+- Tashman, L. J. (2000). [Out-of-sample tests of forecasting accuracy: an analysis and review](https://doi.org/10.1016/S0169-2070(00)00065-0). *International Journal of Forecasting* 16(4), 437–450.
+- Hyndman, R. J. and Koehler, A. B. (2006). [Another look at measures of forecast accuracy](https://doi.org/10.1016/j.ijforecast.2006.03.001). *International Journal of Forecasting* 22(4), 679–688.
+- Gneiting, T. and Raftery, A. E. (2007). [Strictly proper scoring rules, prediction, and estimation](https://doi.org/10.1198/016214506000001437). *Journal of the American Statistical Association* 102(477), 359–378.
+- Diebold, F. X. and Mariano, R. S. (1995). [Comparing predictive accuracy](https://doi.org/10.1080/07350015.1995.10524599). *Journal of Business & Economic Statistics* 13(3), 253–263.
+
+Each part lists the sources of its own data and methods.

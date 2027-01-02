@@ -1,0 +1,135 @@
+---
+title: "How Wide Should the Interval Be?"
+subtitle: "Part 4 of 11: intervals"
+description: "An interval has two jobs: hold the share of outcomes it promises, and be narrow. Coverage, width, the pinball loss and the interval score on two daily series, where an 80% interval taken from a tree model's training residuals held 19.5% of the outcomes."
+date: "2027-01-01"
+order: 4
+categories: [Evaluation, Statistics, Calibration]
+tags: [prediction-intervals, pinball-loss, interval-score, coverage, time-series]
+image: "figs/part-04.png"
+jupyter: ts-metrics-series-blog
+---
+
+![How Wide Should the Interval Be?](figs/part-04.png){fig-alt="Two panels. Left: sixty daily low temperatures in Melbourne with two shaded 80% intervals around them, a wide flat one from the long-run average, 10.8 degrees wide, which holds 83.9% of the days, and a narrow one from a ridge model that follows the days, 6.2 degrees wide, which holds 82.5%. Right: bars of the share of outcomes inside an 80% interval for daily births: ridge 83.0%, trees with a spread from the fit 19.5%, trees with a spread from past errors 83.0%, long-run average 81.5%."}
+
+{{< meta series-nav >}}
+
+**A forecast says "between 35 and 50 births tomorrow, 80% sure". Tomorrow brings 52. Was the forecast wrong?**
+
+One day cannot say: an 80% interval is meant to miss one day in five. Over many days there are two things to check. The interval should hold the share of outcomes it promises, and it should be as narrow as it can while doing so.
+
+```{python}
+#| label: setup
+import sys
+
+sys.path.insert(0, "src")
+from ts_metrics_eval import report
+from ts_metrics_eval.report import num, pct
+
+p = report.load("part04")
+S, T, L = p["series"], p["table"], p["labels"]
+mel, bir = T["melbourne"], T["births"]
+report.notice(p)
+```
+
+## Data
+
+- **Births.** Girls born per day in California in 1959: `{python} S["births"]["n"]` days, between `{python} num(S["births"]["low"], 0)` and `{python} num(S["births"]["high"], 0)`, mean `{python} num(S["births"]["mean"], 0)`.
+- **Melbourne lows.** The daily lows of [Part 3](part-03-point-metrics.qmd): `{python} f"{S['melbourne']['n']:,}"` days.
+- **Question.** Which interval forecast is better, and is any of them honest? Coverage needs hundreds of forecasts, and daily series give them. Every forecast is for the next day: a normal distribution with a centre and a spread. We score the last `{python} S["births"]["origins"]` days of births and the last `{python} f"{S['melbourne']['origins']:,}"` of Melbourne.
+
+## Pinball loss: the score of a quantile
+
+A quantile forecast $q$ at level $\tau$ says: the outcome $y$ falls below $q$ with probability $\tau$. Its score:
+
+$$
+\rho_\tau(y, q) = \begin{cases} \tau\,(y - q) & \text{if } y \ge q \\ (1-\tau)\,(q - y) & \text{if } y < q \end{cases}
+$$
+
+- Lower is better.
+- At $\tau = 0.9$, an outcome above $q$ costs nine times as much as one the same distance below. Outcome 50: the forecast 48 scores $0.9 \times 2 = 1.8$, and 52 scores $0.1 \times 2 = 0.2$.
+- On average it is lowest at the true quantile, so shading a forecast gains nothing.
+- At $\tau = 0.5$ it is half the absolute error.
+
+## Coverage, width, and one score for both
+
+An interval $[l, u]$ at level $1-\alpha$ is two quantiles, at $\alpha/2$ and $1-\alpha/2$.
+
+- **Coverage**: the share of outcomes inside. It should be $1-\alpha$.
+- **Width**: the mean of $u - l$. Narrower is more useful.
+- **Interval score**: $(u-l) + \frac{2}{\alpha}(l-y)^+ + \frac{2}{\alpha}(y-u)^+$, where $(x)^+$ is $x$ if positive and 0 otherwise. It is the width, plus $2/\alpha$ times the distance of a miss, and equals $2/\alpha$ times the sum of the pinball losses of the two ends.
+
+Outcome 50, $\alpha = 0.2$:
+
+- $[40, 48]$ misses by 2: $8 + 10 \times 2 = 28$.
+- $[38, 52]$ covers: 14.
+- $[0, 100]$ covers: 100.
+
+Four forecasts of the Melbourne lows, all asked for 80%:
+
+```{python}
+#| label: tbl-melbourne
+#| tbl-cap: "80% intervals for the Melbourne lows, one day ahead, over 2,800 days. Width and score are in degrees Celsius."
+rows = [
+    [
+        L[k],
+        num(mel[k]["mae"]),
+        pct(mel[k]["0.8"]["coverage"], 1),
+        num(mel[k]["0.8"]["width"]),
+        num(mel[k]["0.8"]["score"]),
+    ]
+    for k in ("ridge", "climate", "trees_fit", "trees_past")
+]
+report.table(rows, ["Forecast", "MAE of the centre", "Coverage", "Mean width", "Interval score"])
+```
+
+- **Ridge**: a ridge regression on the last seven days, the day one year before the target, and the time of year as two sine and cosine pairs. For births, the seven days only.
+- **Long-run average**: the mean and standard deviation of all earlier days. Its coverage is close to the ridge's, its interval is `{python} pct(mel["climate"]["0.8"]["width"] / mel["ridge"]["0.8"]["width"] - 1)` wider, and its score `{python} pct(mel["climate"]["0.8"]["score"] / mel["ridge"]["0.8"]["score"] - 1)` worse. Coverage alone cannot tell the two apart.
+
+## Where the spread comes from
+
+The trees (gradient boosting on the same inputs) forecast the centre almost as well as the ridge. Their interval fails on its spread.
+
+- **From the fit.** The standard deviation of the training residuals. Trees fit their training days far better than they forecast new ones, so this spread is too small. Coverage: `{python} pct(mel["trees_fit"]["0.8"]["coverage"], 1)` for Melbourne, `{python} pct(bir["trees_fit"]["0.8"]["coverage"], 1)` for births.
+- **From past errors.** The root mean square of the errors at earlier origins, each made before its outcome was known. Coverage: `{python} pct(mel["trees_past"]["0.8"]["coverage"], 1)` and `{python} pct(bir["trees_past"]["0.8"]["coverage"], 1)`.
+
+Try it:
+
+1. Choose *Trees, spread from the fit*. Coverage falls to 19.5%.
+2. Drag *Spread* to ×5.66. The interval score is at its lowest.
+3. Drag on to ×8.00. Coverage keeps rising, and the score gets worse.
+
+```{ojs}
+//| echo: false
+import {intervals} from "./widgets/part04.js"
+```
+
+```{ojs}
+//| echo: false
+intervals({Plot, file: FileAttachment("artifacts/widgets/part04.json")})
+```
+
+## Checklist
+
+1. Report coverage and width together.
+2. Rank interval forecasts by the interval score, or by the pinball loss of each quantile.
+3. Take the spread from errors made out of sample, never from training residuals.
+4. Score the long-run average's interval too. It is the one to beat.
+5. Count the misses on each side. The ridge's 80% interval for births missed `{python} pct(bir["ridge"]["0.8"]["below"])` of days below and `{python} pct(bir["ridge"]["0.8"]["above"])` above, where each should be 10%.
+6. Count the forecasts. If misses are independent, a measured coverage has a standard error of $\sqrt{p(1-p)/n}$: `{python} num(100 * S["births"]["se"]["0.8"], 1)` points for $p = 0.8$ and `{python} S["births"]["origins"]` days, `{python} num(100 * S["melbourne"]["se"]["0.8"], 1)` for `{python} f"{S['melbourne']['origins']:,}"`.
+
+## Takeaway
+
+An interval forecast is honest when it holds the share of outcomes it promises and useful when it is narrow. The interval score charges for both: the width, plus two over alpha times every miss. On 2,800 days of Melbourne lows, a ridge and the long-run average both covered about 83% at the 80% level, but the average's interval was 74% wider and scored 13.6 against 8.2. Boosted trees whose spread came from their training residuals covered 53%, and 19.5% on daily births. The same trees covered 83% once the spread came from their earlier out-of-sample errors.
+
+{{< meta series-nav >}}
+
+Intervals. Promise. Coverage. Narrow. Wins. Score. Charges. Both. Spread. From. Outside.
+
+## References
+
+- Gneiting, T. and Raftery, A. E. (2007). [Strictly proper scoring rules, prediction, and estimation](https://doi.org/10.1198/016214506000001437). *Journal of the American Statistical Association* 102(477), 359–378. The interval score.
+- Gneiting, T., Balabdaoui, F. and Raftery, A. E. (2007). [Probabilistic forecasts, calibration and sharpness](https://doi.org/10.1111/j.1467-9868.2007.00587.x). *Journal of the Royal Statistical Society B* 69(2), 243–268.
+- Koenker, R. and Bassett, G. (1978). [Regression quantiles](https://doi.org/10.2307/1913643). *Econometrica* 46(1), 33–50. The pinball loss.
+- Winkler, R. L. (1972). [A decision-theoretic approach to interval estimation](https://doi.org/10.1080/01621459.1972.10481224). *Journal of the American Statistical Association* 67(337), 187–191.
+- Births: Newton, H. J. (1988). *TIMESLAB: A Time Series Analysis Laboratory*. Wadsworth. Melbourne lows: Australian Bureau of Meteorology. Both through the Time Series Data Library and a [public mirror](https://github.com/jbrownlee/Datasets).
