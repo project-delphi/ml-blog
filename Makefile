@@ -51,7 +51,8 @@ kernels-stub: install
 	          ripleys-k-blog tabular-fm-blog jepa-series-blog bayesian-shrinkage-blog world-models-series-blog \
 	          bayes-pays-blog bma-blog linear-scm-blog ensembles-blog mixtures-of-experts-blog \
 	          how-machines-speak-blog nystrom-blog dimension-blog rbf-kernels-blog \
-	          loss-functions-as-relus-blog kernels-vs-estimators-blog isotonic-blog blog-base; do \
+	          loss-functions-as-relus-blog kernels-vs-estimators-blog isotonic-blog \
+	          model-fit-scaling-blog blog-base; do \
 	  if .venv/bin/python -c "import sys;from jupyter_client.kernelspec import KernelSpecManager as K;sys.exit(0 if '$$k' in K().find_kernel_specs() else 1)"; then \
 	    echo "kept     $$k (already registered)"; \
 	  else \

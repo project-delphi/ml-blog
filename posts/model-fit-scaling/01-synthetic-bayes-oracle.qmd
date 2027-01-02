@@ -1,0 +1,230 @@
+---
+title: "The Cost of a Feature When the Truth Is Known"
+subtitle: "Part 1 of 5: synthetic data"
+description: "On synthetic data we know the best possible score, so we can measure what a model loses because it has to learn its weights. A weak real feature turns out to cost as much as a column of random numbers. With 1,000 rows, logistic regression does best with about 20 of 4,000 real features."
+date: "2027-01-01"
+categories: [Evaluation, Statistics]
+tags: [log-loss, calibration-slope, overfitting, double-descent, logistic-regression, ridge]
+image: "figs/01-cover.png"
+jupyter: model-fit-scaling-blog
+---
+
+![The Cost of a Feature When the Truth Is Known](figs/01-cover.png){fig-alt="Mean squared error of a linear regression on test rows, from 1 feature to 4,000, on logarithmic axes. One line grows the model with real features and is lowest at 50 of them. The other adds columns of random numbers to ten real features and only rises. Both climb to a sharp peak at 1,000 features, the number of training rows, and fall again without coming back to the lowest point."}
+
+{{< meta series-nav >}}
+
+**When does a feature help more than its weight costs to learn?**
+
+A new feature brings information, but also needs a weight. We learn that weight from data, so it comes out a little wrong, and wrong weights make worse forecasts. If the feature says little, we lose more than we gain.
+
+What does it cost to learn one number? Suppose half of all customers renew a subscription, but we do not know that. We count renewals among ${n=1{,}000}$ customers. The share we find has a standard error of ${\sqrt{0.5\times0.5/n}=0.016}$, so it may well be 51.6%.
+
+If we forecast 51.6% for new customers, our log loss is ${-\log 0.516}$ on renewals and ${-\log 0.484}$ on the others, or 0.69366 on average. The true 50% would score 0.69315. Learning this number costs 0.0005 nats.
+
+Classical theory says that every weight in a model costs the same, ${1/(2n)=0.0005}$ nats. Does that hold for a large model?
+
+## Data
+
+To measure the cost, we must know the best possible score. For real data nobody knows it, so we make up ours:
+
+- **Features** $x_1,\dots,x_{4000}$ stand for facts about a customer. Each is normal with mean 0 and variance 1, and has correlation 0.5 with the next.
+- **Outcome** $y$ is 1 if the customer renews. This has probability $\sigma\big(\sum_j w_jx_j\big)$, where ${\sigma(z)=1/(1+e^{-z})}$. The true weights ${w_j=0.8/j}$ shrink from 0.8 to 0.4, 0.27 and so on.
+- **Rows.** We fit to 1,000 *training rows*, score on 4,000 *test rows*, and repeat with 10 random seeds. We deliver no model, so we need no [dev rows](00-overview.qmd).
+
+The model grows in one of two ways. **Signal only** adds the real features, strongest first. **Noise only** keeps the first ten and adds noise features, or random numbers.
+
+```{python}
+#| label: setup
+#| code-summary: "Load the saved results"
+import sys
+
+sys.path.insert(0, "src")
+import matplotlib.pyplot as plt
+import pandas as pd
+
+from fit_scaling import report
+from fit_scaling.artifacts import load
+
+report.style()
+report.notice("synth-logit", "synth-linear", "synth-rbf")
+```
+
+## Gain and cost
+
+We know the true weights, so we can compute the best possible log loss. It is 0.5491 with 10 features, 0.5422 with 20 and 0.5376 with 50. On average, each of features 11 to 20 saves 0.0007 nats, more than the 0.0005 that its weight costs. Each of features 21 to 50 saves only 0.0002. About 20 features should therefore be best.
+
+```{python}
+#| label: fig-price
+#| fig-cap: "Logistic regression without a penalty, on test rows. Bands span the 10 seeds. Dotted: theory for large models (Sur and Candès 2019)."
+#| fig-alt: "Two panels against the number of features, from 1 to 300. Left: log loss falls to a minimum near 20 features and then rises steeply, almost equally fast for real features and for noise, while the best possible loss stays nearly flat. Right: the calibration slope falls from 1 towards 0.2 along both paths. Dotted theory curves run through the measured lines."
+#| code-summary: "Plot log loss and calibration slope against p"
+#| column: page
+FEATURES = [1, 2, 5, 10, 20, 50, 100, 300]
+PATHS = {"signal": report.SIGNAL, "noise": report.NOISE}
+grid = load("synth-logit", family="mle", split="test", kind="gaussian")
+grid = grid[grid["p"] <= 300]
+theory = load("synth-logit", "theory")
+theory = theory[theory["p"] <= 300]
+best = load("synth-logit", "designs", kind="gaussian", seed=0)
+best = best[best["p"] <= 300]
+
+fig, (loss, slope) = plt.subplots(1, 2, figsize=(9.5, 3.6), layout="constrained")
+for path, color in PATHS.items():
+    known = theory[theory["path"] == path]
+    for ax, value, formula in ((loss, "log_loss", "log_loss"), (slope, "beta", "slope")):
+        mean = report.line(ax, grid[grid["path"] == path], value, color, label=f"{path} only")
+        ax.plot(known["p"], known[formula], color=report.INK, lw=1, ls=":")
+    known = best[best["path"] == path]
+    report.reference(loss, known["p"], known["best_log_loss"], color=color)
+loss.legend(loc="upper left")
+report.name(loss, 300, best["best_log_loss"].iloc[-1], "best possible")
+report.reference(slope, [1, 300], [1, 1])
+report.name(slope, 300, 1, "calibrated")
+report.name(slope, 300, mean[300], "both")
+loss.set(title="Log loss, nats per row", ylim=(0.5, 1.15))
+slope.set(title="Calibration slope β", ylim=(0, 1.25))
+for ax in (loss, slope):
+    report.features_axis(ax, FEATURES)
+plt.show()
+```
+
+The left panel agrees. Real features lower the loss until there are about 20, then raise it.
+
+The dashed lines mark the best possible loss. The distance from them is the **excess loss**, the cost of learning the weights. Noise features add about as much to it as weak real ones, because each needs a weight too.
+
+The classical rule holds up to about 50 features, or 20 rows per weight (@tbl-price). With fewer rows per weight, each weight costs more, as newer theory predicts (dotted). From 200 to 300 features, noise adds ${522-189=333}$ thousandths of a nat, about seven times the rule's ${151-101=50}$.
+
+```{python}
+#| label: tbl-price
+#| tbl-cap: "Excess log loss on test rows, in thousandths of a nat."
+#| code-summary: "Compare the excess loss with the classical rule"
+SIZES = [10, 20, 50, 100, 200, 300]
+designs = load("synth-logit", "designs", kind="gaussian")
+merged = grid.merge(designs, on=["path", "seed", "p"])
+merged["excess"] = merged["log_loss"] - merged["best_log_loss"]
+excess = merged.pivot_table(index="path", columns="p", values="excess")
+rows = [
+    {"Features added": "**Classical rule** for $p$ weights and an intercept"}
+    | {report.size(p): f"**{(p + 2) // 2}**" for p in SIZES}
+]
+for path in PATHS:
+    rows.append(
+        {"Features added": f"{path.capitalize()} only"}
+        | {report.size(p): f"{1000 * excess.loc[path, p]:.0f}" for p in SIZES}
+    )
+report.table(pd.DataFrame(rows), numbers=True)
+```
+
+## Overconfidence
+
+The right panel of @fig-price shows what goes wrong. At 200 real features the [calibration slope](00-overview.qmd) β is 0.38. When the model says 90%, or odds of 9 to 1, the right odds are only ${9^{0.38}=2.3}$ to 1, or 70%.
+
+Fitting has mistaken chance patterns in the training rows for signal. On test rows the patterns are gone, but their weights still push the forecasts towards 0 or 100%.
+
+## The peak at $p=n$
+
+What happens with as many weights as rows? Logistic regression cannot show us. From about 400 features on, some weights get every training row right. Doubling them moves every forecast closer to its outcome, so no set of weights is best.
+
+We therefore switch to a numeric outcome, ${y=\sum_jw_jx_j}$ plus a random error (normal, variance 1), and fit a linear regression.
+
+```{python}
+#| label: fig-descent
+#| fig-cap: "Linear regression on test rows. Solid lines are medians over 10 seeds. Dotted: theory."
+#| fig-alt: "Mean squared error from 1 feature to 4,000. Real features bring it from 1.9 down to 1.1 at 50 features, and random columns only raise it. Both lines climb to a sharp peak of almost 1,000 at 1,000 features and fall back to about 2.4 at 4,000."
+#| code-summary: "Plot squared error through p = n"
+grid = load("synth-linear", family="mle", split="test", kind="gaussian")
+theory = load("synth-linear", "theory")
+best = load("synth-linear", "designs", path="signal", seed=0)
+
+fig, ax = plt.subplots(figsize=(7.5, 3.6), layout="constrained")
+for path, color in PATHS.items():
+    known = theory[theory["path"] == path]
+    mine = grid[grid["path"] == path]
+    report.line(ax, mine, "mse", color, middle="median", label=f"{path} only")
+    ax.plot(known["p"], known["mse"], color=report.INK, lw=1, ls=":")
+ax.legend(loc="upper left")
+report.reference(ax, best["p"], best["best_mse"])
+report.name(ax, 4000, best["best_mse"].iloc[-1], "best possible", xytext=(6, -2))
+report.features_axis(ax, [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 4000])
+ax.set(title="Mean squared error", yscale="log", ylim=(0.8, 1500))
+report.plain_log(ax.yaxis, [1, 10, 100, 1000])
+plt.show()
+```
+
+Why does the curve climb faster and faster? With $p$ weights we can match any $p$ outcomes, random errors included. Only the other $n-p$ rows show whether the weights are right. In theory, learning the weights multiplies the best possible error by $n/(n-p)$. That is 2 with 500 features, and 10 with 900.
+
+At ${p=n}$ no row is left. One set of weights matches every training outcome, but these weights are huge. The error on test rows jumps to hundreds of times the best possible. This size is the **interpolation threshold**.
+
+Beyond it, many sets of weights match every outcome, and we take the one with the smallest sum of squared weights. Every added feature gives more sets to choose from, so the weights shrink, and the error falls again. With real features this is its second fall, hence the name **double descent**. It ends at 2.4, about twice its first low.
+
+## Penalties
+
+Smaller weights made the error fall again. *Ridge* asks for them at every size, by penalising large weights.
+
+```{python}
+#| label: tbl-models
+#| tbl-cap: "Log loss of logistic regression on test rows, with ten real features. *None*: there is no best fit."
+#| code-summary: "Compare the models at four sizes"
+SIZES = [10, 200, 1000, 4000]
+MODELS = {
+    "No penalty": "mle",
+    "Ridge": "ridge",
+}
+grid = load("synth-logit", split="test", path="noise", kind="gaussian")
+known = load("synth-logit", "designs", path="noise", kind="gaussian")
+floor = known.groupby("p")["best_log_loss"].mean()
+rows = [
+    {"Model": "**Best possible**"}
+    | {report.size(p): f"**{floor[p]:.3f}**" for p in SIZES}
+]
+for title, family in MODELS.items():
+    mean = grid[grid["family"] == family].groupby("p")["log_loss"].mean()
+    rows.append(
+        {"Model": title}
+        | {
+            report.size(p): "none" if family == "mle" and p > 400 else f"{mean[p]:.3f}"
+            for p in SIZES
+        }
+    )
+report.table(pd.DataFrame(rows), numbers=True)
+```
+
+With 190 noise features, the log loss without a penalty rises from 0.554 to 0.738, worse than forecasting 50% for everyone (0.693). With ridge it rises only to 0.595, less than a quarter as far.
+
+## Explorer
+
+Drag *Features p* to 300. β falls to 0.19, and the reliability curve flattens. Where the model says 97% on average, only 69% renew.
+
+```{ojs}
+//| echo: false
+import {explorer} from "./widgets/explorer.js"
+```
+
+```{ojs}
+//| echo: false
+explorer({
+  Plot,
+  files: {
+    "synth-logit": FileAttachment("artifacts/explorer/synth-logit.json"),
+    "synth-linear": FileAttachment("artifacts/explorer/synth-linear.json"),
+    "synth-rbf": FileAttachment("artifacts/explorer/synth-rbf.json"),
+  },
+  start: {path: "noise", p: 200},
+})
+```
+
+## Takeaway
+
+A feature helps when knowing its true weight would lower the log loss by more than the weight costs to learn. With $n$ training rows, that cost is about $1/(2n)$ nats in a small model, and more in a large one. On synthetic data with 1,000 training rows, a logistic regression without a penalty scored best with about 20 of 4,000 real features. With 200 it was overconfident, and a forecast of 90% should have been 70%. A ridge penalty lowered the cost. In a linear regression, the error peaked at one feature per row, then fell again, but never back to its first low.
+
+{{< meta series-nav >}}
+
+Every. Weight. Costs. Weak. Features. Seldom. Repay. Penalties. Lower. Costs.
+
+## References
+
+- Belkin, M., Hsu, D., Ma, S. and Mandal, S. (2019). [Reconciling modern machine-learning practice and the classical bias–variance trade-off](https://doi.org/10.1073/pnas.1903070116). *PNAS* 116(32).
+- Candès, E., Fan, Y., Janson, L. and Lv, J. (2018). [Panning for gold: "model-X" knockoffs for high dimensional controlled variable selection](https://doi.org/10.1111/rssb.12265). *JRSS B* 80(3).
+- Candès, E. and Sur, P. (2020). [The phase transition for the existence of the maximum likelihood estimate in high-dimensional logistic regression](https://doi.org/10.1214/18-AOS1789). *Annals of Statistics* 48(1).
+- Hastie, T., Montanari, A., Rosset, S. and Tibshirani, R. (2022). [Surprises in high-dimensional ridgeless least squares interpolation](https://doi.org/10.1214/21-AOS2133). *Annals of Statistics* 50(2).
+- Sur, P. and Candès, E. (2019). [A modern maximum-likelihood theory for high-dimensional logistic regression](https://doi.org/10.1073/pnas.1810420116). *PNAS* 116(29).

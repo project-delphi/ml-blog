@@ -750,6 +750,34 @@ uv pip install --python .venv-how-machines-speak-synth/bin/python \
   each lab's node check) and `browse_all.sh` (every page in headless Chrome under the
   `/ml-blog/` prefix, one at a time).
 
+## The Model Fit as Features Grow pages share one folder, one venv and one package
+
+The six pages are `posts/model-fit-scaling/00-overview.qmd` to `05-synthesis-playbook.qmd`,
+and the landing page is `series/model-fit-scaling/index.qmd`. The pages pin the kernel
+**`model-fit-scaling-blog`** over `.venv-model-fit-scaling`:
+
+```bash
+UV_PYTHON_PREFERENCE=only-managed uv venv .venv-model-fit-scaling --python 3.12
+uv pip install --python .venv-model-fit-scaling/bin/python -r posts/model-fit-scaling/requirements.txt
+.venv-model-fit-scaling/bin/python -m ipykernel install --user --name model-fit-scaling-blog
+```
+
+A render only reads stored results from `artifacts/`, so it takes a minute and downloads
+nothing. The sweeps behind them run first, for hours:
+
+```bash
+make -C posts/model-fit-scaling data sweeps covers test
+```
+
+- **New results do not mark a page stale**, since Quarto hashes the `.qmd` alone. Delete
+  `_freeze/posts/model-fit-scaling` after a sweep, then `make render`.
+- **An edit to the numerical code makes `test_artifacts.py` fail** until the sweeps have run
+  again. `fingerprint` in `fit_scaling/artifacts.py` says which files count.
+- **`check-posts` does not see these pages**, because none of them is an `index.qmd`. Render
+  after every edit.
+- **The folder's own `_quarto.yml` builds a stand-alone copy**, with `make render` in that
+  folder. The blog's render does not read it.
+
 ## The AlphaTensor posts run no Python and share one model
 
 `alphatensor-matmul-cube`, `alphatensor-seven-multiplications` and

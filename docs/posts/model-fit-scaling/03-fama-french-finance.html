@@ -1,0 +1,1183 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.6.40">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+<meta name="author" content="Ravi Kalia">
+<meta name="dcterms.date" content="2027-01-01">
+<meta name="description" content="We let 1,000 models forecast the US stock market from nothing but columns of random numbers, and test them on 42 years of returns. With 20 columns each, one model in seven beats the market’s Sharpe ratio, but only two have a positive Brier skill score. A model that has seen the future fools every score.">
+
+<title>Random Numbers in a Backtest – Synthetic Musings</title>
+<style>
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { display: inline-block; text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../../">
+<link href="../../favicon.png" rel="icon" type="image/png">
+<script src="../../site_libs/quarto-html/quarto.js"></script>
+<script src="../../site_libs/quarto-html/popper.min.js"></script>
+<script src="../../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-549806ee2085284f45b00abea8c6df48.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-dark-8ea72dc5fed832574809a9c94082fbbb.css" rel="prefetch" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<script src="../../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../../site_libs/bootstrap/bootstrap-a9fbfb7a887b62f4d313264b6afc3d0d.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../../site_libs/bootstrap/bootstrap-dark-784891f9eaa39f9ffae573c9e0f86e17.min.css" rel="prefetch" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<style>html{ scroll-behavior: smooth; }</style>
+<script type="module" src="../../site_libs/quarto-ojs/quarto-ojs-runtime.js"></script>
+<link href="../../site_libs/quarto-ojs/quarto-ojs.css" rel="stylesheet">
+<script>
+// MathJax 4 configuration for every page (included from _quarto.yml, which also pins
+// the MathJax version). Quarto 1.6 writes no MathJax configuration of its own.
+//
+// - The font is STIX Two, not MathJax 4's default New Computer Modern. The body face
+//   is Inter, whose x-height is unusually tall (about 0.55 em). New Computer Modern's
+//   is about 0.43 em and its strokes are thin, so inline maths read a fifth shorter
+//   and visibly lighter than the words around it. STIX Two's taller x-height and
+//   heavier strokes sit level with Inter at the sizes in theme/math.css, and a
+//   display still reads as typeset maths. (A sans maths face, Fira, matched the body
+//   more closely still but made maths and prose hard to tell apart.)
+// - The font is a separate package. Pin it to the same release as MathJax, or
+//   MathJax fetches the unversioned latest font and warns.
+// - A display wider than the column (a phone, mostly) is scaled down to fit, so an
+//   aligned derivation keeps its alignment and its equation number.
+//
+// Not "linebreak", which looks like the better choice for long one-line displays:
+// in MathJax 4.0.0 (and 4.1.3), once one display on a page has been broken, every
+// aligned/cases/matrix table typeset after it lays out with its columns overlapping
+// (k_p(x,x') printed on top of the next cell). The posts lean on aligned blocks, so
+// one broken display would garble the rest of the page on a phone.
+//
+// Size is set on Quarto's span.math wrappers (theme/math.css), never with an
+// !important font-size on mjx-container: MathJax scales a display through that
+// element's inline font-size, and an !important rule silently cancels it. With
+// matchFontHeight off, MathJax does not rescale the maths to the body face's tall
+// x-height either, so those percentages are the sizes the reader sees.
+window.MathJax = {
+  loader: {
+    paths: { "mathjax-stix2": "https://cdn.jsdelivr.net/npm/@mathjax/mathjax-stix2-font@4.0.0" },
+  },
+  output: { font: "mathjax-stix2", displayOverflow: "scale", matchFontHeight: false },
+};
+</script>
+<script src="../../widget-kit/kit.js"></script>
+
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mathjax@4.0.0/tex-chtml.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN") {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+
+<link rel="stylesheet" href="../../theme/math.css">
+<link rel="stylesheet" href="widgets/widgets.css">
+<meta property="og:title" content="Random Numbers in a Backtest – Synthetic Musings">
+<meta property="og:description" content="We let 1,000 models forecast the US stock market from nothing but columns of random numbers, and test them on 42 years of returns. With 20 columns each, one model in seven beats the market’s Sharpe ratio, but only two have a positive Brier skill score. A model that has seen the future fools every score.">
+<meta property="og:image" content="https://project-delphi.github.io/ml-blog/posts/model-fit-scaling/figs/03-cover.png">
+<meta property="og:site_name" content="Synthetic Musings">
+<meta property="og:image:height" content="630">
+<meta property="og:image:width" content="1200">
+<meta name="twitter:title" content="Random Numbers in a Backtest – Synthetic Musings">
+<meta name="twitter:description" content="We let 1,000 models forecast the US stock market from nothing but columns of random numbers, and test them on 42 years of returns. With 20 columns each, one model in seven beats the market’s Sharpe ratio, but only two have a positive Brier skill score. A model that has seen the future fools every score.">
+<meta name="twitter:image" content="https://project-delphi.github.io/ml-blog/posts/model-fit-scaling/figs/03-cover.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image-height" content="630">
+<meta name="twitter:image-width" content="1200">
+</head>
+
+<body class="nav-fixed">
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top quarto-banner">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a class="navbar-brand" href="../../index.html">
+    <span class="navbar-title">Synthetic Musings</span>
+    </a>
+  </div>
+            <div id="quarto-search" class="" title="Search"></div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" role="menu" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../../index.html"> 
+<span class="menu-text">Posts</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../about.html"> 
+<span class="menu-text">About</span></a>
+  </li>  
+</ul>
+            <ul class="navbar-nav navbar-nav-scroll ms-auto">
+  <li class="nav-item compact">
+    <a class="nav-link" href="../../index.xml"> <i class="bi bi-rss" role="img" aria-label="RSS feed">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/project-delphi/ml-blog"> <i class="bi bi-github" role="img" aria-label="GitHub">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://www.linkedin.com/in/ravi-kalia-phd"> <i class="bi bi-linkedin" role="img" aria-label="LinkedIn">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://project-delphi.github.io"> <i class="bi bi-house-fill" role="img" aria-label="Home">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+  <a href="" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode"><i class="bi"></i></a>
+</div>
+      </div> <!-- /container-fluid -->
+    </nav>
+</header>
+<!-- content -->
+<header id="title-block-header" class="quarto-title-block default page-columns page-full">
+  <div class="quarto-title-banner page-columns page-full">
+    <div class="quarto-title column-body">
+      <h1 class="title">Random Numbers in a Backtest</h1>
+            <p class="subtitle lead">Part 3 of 5: stock returns</p>
+                  <div>
+        <div class="description">
+          We let 1,000 models forecast the US stock market from nothing but columns of random numbers, and test them on 42 years of returns. With 20 columns each, one model in seven beats the market’s Sharpe ratio, but only two have a positive Brier skill score. A model that has seen the future fools every score.
+        </div>
+      </div>
+                          <div class="quarto-categories">
+                <div class="quarto-category">Evaluation</div>
+                <div class="quarto-category">Finance</div>
+              </div>
+                  </div>
+  </div>
+    
+  
+  <div class="quarto-title-meta">
+
+      <div>
+      <div class="quarto-title-meta-heading">Author</div>
+      <div class="quarto-title-meta-contents">
+               <p>Ravi Kalia </p>
+            </div>
+    </div>
+      
+      <div>
+      <div class="quarto-title-meta-heading">Published</div>
+      <div class="quarto-title-meta-contents">
+        <p class="date">January 1, 2027</p>
+      </div>
+    </div>
+    
+      
+    </div>
+    
+  
+  </header><div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#data" id="toc-data" class="nav-link active" data-scroll-target="#data"><span class="header-section-number">1</span> Data</a></li>
+  <li><a href="#passing-by-luck" id="toc-passing-by-luck" class="nav-link" data-scroll-target="#passing-by-luck"><span class="header-section-number">2</span> Passing by luck</a></li>
+  <li><a href="#a-leak-in-the-split" id="toc-a-leak-in-the-split" class="nav-link" data-scroll-target="#a-leak-in-the-split"><span class="header-section-number">3</span> A leak in the split</a></li>
+  <li><a href="#a-leak-in-the-choice-of-factors" id="toc-a-leak-in-the-choice-of-factors" class="nav-link" data-scroll-target="#a-leak-in-the-choice-of-factors"><span class="header-section-number">4</span> A leak in the choice of factors</a></li>
+  <li><a href="#real-features" id="toc-real-features" class="nav-link" data-scroll-target="#real-features"><span class="header-section-number">5</span> Real features</a></li>
+  <li><a href="#explorer" id="toc-explorer" class="nav-link" data-scroll-target="#explorer"><span class="header-section-number">6</span> Explorer</a></li>
+  <li><a href="#takeaway" id="toc-takeaway" class="nav-link" data-scroll-target="#takeaway"><span class="header-section-number">7</span> Takeaway</a></li>
+  <li><a href="#references" id="toc-references" class="nav-link" data-scroll-target="#references"><span class="header-section-number">8</span> References</a></li>
+  </ul>
+<div class="toc-actions"><ul><li><a href="https://github.com/project-delphi/ml-blog/edit/main/posts/model-fit-scaling/03-fama-french-finance.qmd" class="toc-action"><i class="bi bi-github"></i>Edit this page</a></li></ul></div></nav>
+    </div>
+<!-- main -->
+<main class="content quarto-banner-title-block page-columns page-full" id="quarto-document-content">
+
+
+
+
+
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="figs/03-cover.png" class="img-fluid figure-img" alt="One dot for each of 1,000 models made from 20 columns of random numbers, placed by Brier skill score and Sharpe ratio. The Sharpe ratios run from 0.32 to 0.83, and 141 dots lie above the line of the market at 0.61. All but two dots lie to the left of zero skill."></p>
+<figcaption>Random Numbers in a Backtest</figcaption>
+</figure>
+</div>
+<p><em><a href="../../series/model-fit-scaling/index.html">Model fit as features grow</a>:</em> <a href="../../posts/model-fit-scaling/00-overview.html">Overview</a> · <a href="../../posts/model-fit-scaling/01-synthetic-bayes-oracle.html">1.&nbsp;Synthetic</a> · <a href="../../posts/model-fit-scaling/02-vision-mnist-fmnist.html">2.&nbsp;Images</a> · <a href="../../posts/model-fit-scaling/03-fama-french-finance.html">3.&nbsp;Returns</a> · <a href="../../posts/model-fit-scaling/04-tabular-regression-classification.html">4.&nbsp;Tables</a> · <a href="../../posts/model-fit-scaling/05-synthesis-playbook.html">5.&nbsp;Playbook</a></p>
+<p><strong>Can a forecast made from random numbers pass a backtest?</strong></p>
+<p>A backtest replays history to show what you would have earned with a model. Suppose a model passes, because it would have beaten the stock market since 1984. Did it know something, or was it lucky?</p>
+<p>To see how far luck goes, we backtest models that see nothing but random numbers.</p>
+<section id="data" class="level2" data-number="1">
+<h2 data-number="1" class="anchored" data-anchor-id="data"><span class="header-section-number">1</span> Data</h2>
+<ul>
+<li><strong>Returns.</strong> Kenneth French publishes monthly returns of US stocks, their gains in percent. We use July 1963 to October 2026.</li>
+<li><strong>Outcome.</strong> Will the stock market <em>rise</em> next month? We call it a rise if the market beats Treasury bills, short loans to the US government.</li>
+</ul>
+</section>
+<section id="passing-by-luck" class="level2 page-columns page-full" data-number="2">
+<h2 data-number="2" class="anchored" data-anchor-id="passing-by-luck"><span class="header-section-number">2</span> Passing by luck</h2>
+<p>Hundreds of <em>factors</em>, features said to explain returns, have been published, and some will have passed by luck (Harvey, Liu and Zhu 2016). We replace them with random numbers, or <em>noise factors</em>. For each of seven sizes, from 2 to 200, we make 1,000 logistic regressions. They forecast every month since 1984 from weights fitted to earlier months only (<em>walk-forward</em> testing). We choose no size, so we need no <a href="../../posts/model-fit-scaling/00-overview.html">dev rows</a>.</p>
+<p>When its forecast is above 50%, a model <em>holds the market</em>, all US stocks together. Otherwise it holds Treasury bills. Three scores judge it:</p>
+<ul>
+<li><strong>Sharpe ratio</strong>: the mean <em>extra return</em> over Treasury bills, divided by its standard deviation, times <span class="math inline">\({\sqrt{12}}\)</span> for a year. To pass, a model must beat the market’s 0.61.</li>
+<li><strong>Information coefficient</strong> (IC): the correlation between forecast and return.</li>
+<li><strong>Brier skill score</strong>: the share of the Brier score that a model saves, compared with always forecasting the <em>base rate</em>, the share of past months with a rise.</li>
+</ul>
+<div id="cell-setup" class="cell" data-execution_count="1">
+<details class="code-fold">
+<summary>Load the saved results</summary>
+<div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> sys</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>sys.path.insert(<span class="dv">0</span>, <span class="st">"src"</span>)</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> matplotlib.pyplot <span class="im">as</span> plt</span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> pandas <span class="im">as</span> pd</span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> fit_scaling <span class="im">import</span> report, splits</span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> fit_scaling.artifacts <span class="im">import</span> load</span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>report.style()</span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>report.notice(<span class="st">"ff-direction"</span>, <span class="st">"ff-forecast"</span>, <span class="st">"ff-annual"</span>, <span class="st">"ff-explain"</span>, <span class="st">"ff-zoo"</span>)</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</details>
+<div id="setup" class="cell-output cell-output-display cell-output-markdown" data-execution_count="1">
+
+</div>
+</div>
+<div id="cell-fig-illusion" class="cell page-columns page-full" data-execution_count="2">
+<details class="code-fold">
+<summary>Plot the three scores against the number of noise factors</summary>
+<div class="sourceCode cell-code" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>zoo <span class="op">=</span> load(<span class="st">"ff-zoo"</span>, <span class="st">"zoo"</span>)</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>useless <span class="op">=</span> zoo[zoo[<span class="st">"how"</span>] <span class="op">==</span> <span class="st">"random"</span>]</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>market <span class="op">=</span> zoo[zoo[<span class="st">"how"</span>] <span class="op">==</span> <span class="st">"market"</span>].iloc[<span class="dv">0</span>]</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>SCORES <span class="op">=</span> {</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    <span class="st">"sharpe_hold"</span>: (<span class="st">"Sharpe ratio, a year"</span>, market[<span class="st">"sharpe_hold"</span>]),</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>    <span class="st">"ic"</span>: (<span class="st">"Information coefficient"</span>, <span class="dv">0</span>),</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>    <span class="st">"brier_skill"</span>: (<span class="st">"Brier skill score"</span>, <span class="dv">0</span>),</span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>fig, axes <span class="op">=</span> plt.subplots(<span class="dv">1</span>, <span class="dv">3</span>, figsize<span class="op">=</span>(<span class="dv">10</span>, <span class="fl">3.2</span>), layout<span class="op">=</span><span class="st">"constrained"</span>)</span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> ax, (value, (title, known)) <span class="kw">in</span> <span class="bu">zip</span>(axes, SCORES.items(), strict<span class="op">=</span><span class="va">True</span>):</span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>    low, middle, high <span class="op">=</span> (useless.groupby(<span class="st">"p"</span>)[value].quantile(q) <span class="cf">for</span> q <span class="kw">in</span> (<span class="fl">0.05</span>, <span class="fl">0.5</span>, <span class="fl">0.95</span>))</span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>    ax.fill_between(middle.index, low, high, color<span class="op">=</span>report.NOISE, alpha<span class="op">=</span><span class="fl">0.2</span>, lw<span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a>    ax.plot(middle.index, middle, color<span class="op">=</span>report.NOISE)</span>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>    report.reference(ax, [<span class="dv">2</span>, <span class="dv">200</span>], [known, known])</span>
+<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a>    report.features_axis(ax, [<span class="dv">2</span>, <span class="dv">5</span>, <span class="dv">10</span>, <span class="dv">20</span>, <span class="dv">50</span>, <span class="dv">100</span>, <span class="dv">200</span>], <span class="st">"noise factors p"</span>)</span>
+<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>    ax.set_title(title)</span>
+<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>plt.show()</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</details>
+<div class="cell-output cell-output-display page-columns page-full">
+<div id="fig-illusion" class="quarto-float quarto-figure quarto-figure-center anchored page-columns page-full" alt="Three panels against 2 to 200 noise factors. The Sharpe ratio drifts from 0.59 to 0.45 in a wide band that reaches above the market's 0.61 at every size. The information coefficient stays close to zero, in a band of plus or minus 0.07. The Brier skill score falls steadily below zero, to minus 0.72 at 200 factors.">
+<figure class="quarto-float quarto-float-fig figure page-columns page-full">
+<div aria-describedby="fig-illusion-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca" class="page-columns page-full">
+<img src="03-fama-french-finance_files/figure-html/fig-illusion-output-1.png" class="img-fluid figure-img column-page" alt="Three panels against 2 to 200 noise factors. The Sharpe ratio drifts from 0.59 to 0.45 in a wide band that reaches above the market's 0.61 at every size. The information coefficient stays close to zero, in a band of plus or minus 0.07. The Brier skill score falls steadily below zero, to minus 0.72 at 200 factors.">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-illusion-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;1: Medians, with bands that hold 90% of the models. Dashed: always holding the market, or no skill.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<p><strong>The Sharpe ratio rewards luck.</strong> With 20 noise factors, the forecasts scatter around the base rate, 57% on average, and exceed 50% in about three months of four. In those random months the model holds the market. The others add no extra return and no risk. That leaves 75% of the market’s mean and variance, and <span class="math inline">\({\sqrt{0.75}=87\%}\)</span> of its standard deviation. We expect a Sharpe ratio of <span class="math inline">\({0.61\times0.75/0.87\approx0.53}\)</span>, so close to 0.61 that luck lifts 14% of the models over it.</p>
+<p><strong>The IC does not see overconfidence.</strong> With 200 noise factors the forecasts are far too extreme. But stretching all forecasts leaves a correlation unchanged, so the IC looks the same as with 2.</p>
+<p><strong>The Brier skill score is hardest to fool</strong>, because it punishes forecasts that are too extreme. With 20 noise factors, only 2 of 1,000 models score above zero. But with 2 noise factors 119 of 1,000 do, so a small positive score proves little.</p>
+</section>
+<section id="a-leak-in-the-split" class="level2 page-columns page-full" data-number="3">
+<h2 data-number="3" class="anchored" data-anchor-id="a-leak-in-the-split"><span class="header-section-number">3</span> A leak in the split</h2>
+<p>Random numbers can also pass because of a <em>leak</em>, when the model has seen the future.</p>
+<p>Suppose we forecast the market’s return over the next 12 months. The outcomes of January and February then share 11 months, so they are almost the same. <strong>Shuffled 5-fold</strong> cross-validation deals the months to five groups at random. When January is tested, December or February is nearly always among the training months, and gives the outcome away.</p>
+<p>Three other splits leave out every month whose outcome overlaps with the test months. <strong>Expanding</strong> trains on all earlier months, and <strong>rolling</strong> on the last 19 years of them. <strong>Purged 5-fold</strong> tests a block of neighbouring months, and trains on those before and after it.</p>
+<p>We try all four on a random forest with six textbook features, from interest rates (St.&nbsp;Louis Fed) and past market returns. Then we add 194 noise factors that drift slowly, as interest rates do.</p>
+<div id="cell-fig-splits" class="cell page-columns page-full" data-execution_count="3">
+<details class="code-fold">
+<summary>Draw the splits and score a forest under each</summary>
+<div class="sourceCode cell-code" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>SCHEMES <span class="op">=</span> {</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>    <span class="st">"expanding"</span>: (<span class="st">"Expanding"</span>, report.<span class="ex">SIGNAL</span>),</span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"rolling"</span>: (<span class="st">"Rolling"</span>, report.HOLD),</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>    <span class="st">"purged"</span>: (<span class="st">"Purged"</span>, report.NOISE),</span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>    <span class="st">"shuffled"</span>: (<span class="st">"Shuffled"</span>, report.OTHER),</span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>MONTHS, FIRST, STEP, AHEAD <span class="op">=</span> <span class="dv">737</span>, <span class="dv">240</span>, <span class="dv">24</span>, <span class="dv">12</span></span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>FOLDS <span class="op">=</span> {</span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>    <span class="st">"expanding"</span>: splits.walk_forward(MONTHS, FIRST, STEP, AHEAD)[<span class="dv">12</span>],</span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>    <span class="st">"rolling"</span>: splits.walk_forward(MONTHS, FIRST, STEP, AHEAD, window<span class="op">=</span>FIRST <span class="op">-</span> <span class="dv">11</span>)[<span class="dv">12</span>],</span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>    <span class="st">"purged"</span>: splits.purged_folds(MONTHS, <span class="dv">5</span>, AHEAD, embargo<span class="op">=</span><span class="dv">12</span>)[<span class="dv">2</span>],</span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>    <span class="st">"shuffled"</span>: splits.folds(np.zeros(MONTHS), <span class="dv">5</span>, np.random.default_rng(<span class="dv">0</span>), <span class="va">False</span>)[<span class="dv">2</span>],</span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a>years <span class="op">=</span> <span class="fl">1964.5</span> <span class="op">+</span> np.arange(MONTHS) <span class="op">/</span> <span class="dv">12</span></span>
+<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a>grid <span class="op">=</span> load(<span class="st">"ff-annual"</span>, family<span class="op">=</span><span class="st">"forest"</span>, path<span class="op">=</span><span class="st">"noise"</span>)</span>
+<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a>fig, (rows, lines) <span class="op">=</span> plt.subplots(<span class="dv">1</span>, <span class="dv">2</span>, figsize<span class="op">=</span>(<span class="dv">10</span>, <span class="fl">3.4</span>), layout<span class="op">=</span><span class="st">"constrained"</span>)</span>
+<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a>ends <span class="op">=</span> {}</span>
+<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> i, (scheme, (title, color)) <span class="kw">in</span> <span class="bu">enumerate</span>(SCHEMES.items()):</span>
+<span id="cb3-20"><a href="#cb3-20" aria-hidden="true" tabindex="-1"></a>    fold <span class="op">=</span> FOLDS[scheme]</span>
+<span id="cb3-21"><a href="#cb3-21" aria-hidden="true" tabindex="-1"></a>    rows.vlines(years[fold.train], <span class="op">-</span>i <span class="op">-</span> <span class="fl">0.3</span>, <span class="op">-</span>i <span class="op">+</span> <span class="fl">0.3</span>, color<span class="op">=</span>color, lw<span class="op">=</span><span class="fl">0.7</span>)</span>
+<span id="cb3-22"><a href="#cb3-22" aria-hidden="true" tabindex="-1"></a>    rows.vlines(years[fold.test], <span class="op">-</span>i <span class="op">-</span> <span class="fl">0.3</span>, <span class="op">-</span>i <span class="op">+</span> <span class="fl">0.3</span>, color<span class="op">=</span>report.INK, lw<span class="op">=</span><span class="fl">0.7</span>)</span>
+<span id="cb3-23"><a href="#cb3-23" aria-hidden="true" tabindex="-1"></a>    ends[title] <span class="op">=</span> report.line(lines, grid[grid[<span class="st">"split"</span>] <span class="op">==</span> scheme], <span class="st">"r2"</span>, color)[<span class="dv">200</span>]</span>
+<span id="cb3-24"><a href="#cb3-24" aria-hidden="true" tabindex="-1"></a>rows.set_yticks([<span class="dv">0</span>, <span class="op">-</span><span class="dv">1</span>, <span class="op">-</span><span class="dv">2</span>, <span class="op">-</span><span class="dv">3</span>], [title <span class="cf">for</span> title, _ <span class="kw">in</span> SCHEMES.values()])</span>
+<span id="cb3-25"><a href="#cb3-25" aria-hidden="true" tabindex="-1"></a>rows.grid(visible<span class="op">=</span><span class="va">False</span>)</span>
+<span id="cb3-26"><a href="#cb3-26" aria-hidden="true" tabindex="-1"></a>rows.set_title(<span class="st">"One fold of each split"</span>)</span>
+<span id="cb3-27"><a href="#cb3-27" aria-hidden="true" tabindex="-1"></a>report.reference(lines, [<span class="dv">6</span>, <span class="dv">200</span>], [<span class="dv">0</span>, <span class="dv">0</span>])</span>
+<span id="cb3-28"><a href="#cb3-28" aria-hidden="true" tabindex="-1"></a>report.features_axis(lines, [<span class="dv">6</span>, <span class="dv">10</span>, <span class="dv">20</span>, <span class="dv">50</span>, <span class="dv">100</span>, <span class="dv">200</span>])</span>
+<span id="cb3-29"><a href="#cb3-29" aria-hidden="true" tabindex="-1"></a>lines.set_title(<span class="st">"$R^2$ of next year's return"</span>)</span>
+<span id="cb3-30"><a href="#cb3-30" aria-hidden="true" tabindex="-1"></a>report.names(lines, <span class="dv">200</span>, ends, colors<span class="op">=</span><span class="bu">dict</span>(SCHEMES.values()))</span>
+<span id="cb3-31"><a href="#cb3-31" aria-hidden="true" tabindex="-1"></a>plt.show()</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</details>
+<div class="cell-output cell-output-display page-columns page-full">
+<div id="fig-splits" class="quarto-float quarto-figure quarto-figure-center anchored page-columns page-full" alt="Left: timelines from 1964 to 2026. The expanding split trains on every month up to a gap of one year before the test months. The rolling split uses the 19 years before that gap. The purged split trains on both sides of the test block, with gaps around it. The shuffled split scatters the test months among the training months. Right: R squared for 6 to 200 features. Under the shuffled split it climbs from 0.39 to 0.80. Under the other three it stays between minus 0.4 and zero.">
+<figure class="quarto-float quarto-float-fig figure page-columns page-full">
+<div aria-describedby="fig-splits-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca" class="page-columns page-full">
+<img src="03-fama-french-finance_files/figure-html/fig-splits-output-1.png" class="img-fluid figure-img column-page" alt="Left: timelines from 1964 to 2026. The expanding split trains on every month up to a gap of one year before the test months. The rolling split uses the 19 years before that gap. The purged split trains on both sides of the test block, with gaps around it. The shuffled split scatters the test months among the training months. Right: R squared for 6 to 200 features. Under the shuffled split it climbs from 0.39 to 0.80. Under the other three it stays between minus 0.4 and zero.">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-splits-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;2: Left: coloured months train, black ones test, white ones are left out. After its test block, the purged split skips 12 more months, an <em>embargo</em> (López de Prado 2018). Right: random forests. Dashed: always forecasting the average.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<p>Under the shuffled split, <span class="math inline">\(R^2\)</span>, the share of variance explained, climbs to 0.80. Under the others it only climbs towards zero, the score of always forecasting the average.</p>
+<p>How can random numbers help? Because they drift slowly, months with similar values are close in time. The forest uses them as a calendar. It finds the neighbours of a test month and copies their outcome.</p>
+</section>
+<section id="a-leak-in-the-choice-of-factors" class="level2" data-number="4">
+<h2 data-number="4" class="anchored" data-anchor-id="a-leak-in-the-choice-of-factors"><span class="header-section-number">4</span> A leak in the choice of factors</h2>
+<p>The choice of features can leak too. We draw 1,000 noise factors and keep the five most correlated with next month’s outcome, once on past months only and once on all months.</p>
+<div class="cell" data-tbl-colwidths="[37,21,21,21]" data-execution_count="4">
+<details class="code-fold">
+<summary>Compare the two ways to choose five factors</summary>
+<div class="sourceCode cell-code" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>HOW <span class="op">=</span> {</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>    <span class="st">"market"</span>: <span class="st">"**Always the base rate**, which holds the market"</span>,</span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"honest"</span>: <span class="st">"Five factors chosen on past months"</span>,</span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>    <span class="st">"peeking"</span>: <span class="st">"Five factors chosen on all months"</span>,</span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>means <span class="op">=</span> zoo.groupby(<span class="st">"how"</span>)[<span class="bu">list</span>(SCORES)].mean()</span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>rows <span class="op">=</span> [</span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>    {<span class="st">"Forecast"</span>: title}</span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">|</span> {SCORES[v][<span class="dv">0</span>]: report.rounded(means.loc[how, v], <span class="dv">2</span>) <span class="cf">for</span> v <span class="kw">in</span> SCORES}</span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> how, title <span class="kw">in</span> HOW.items()</span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>]</span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>rows[<span class="dv">0</span>][<span class="st">"Information coefficient"</span>] <span class="op">=</span> <span class="st">"–"</span>  <span class="co"># it hardly varies, so it has no correlation</span></span>
+<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a>report.table(pd.DataFrame(rows), numbers<span class="op">=</span><span class="va">True</span>)</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</details>
+<div id="tbl-hindsight" class="cell quarto-float quarto-figure quarto-figure-center anchored" data-execution_count="4" data-tbl-colwidths="[37,21,21,21]">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-hindsight-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;1: Averages over 100 draws of 1,000 noise factors.
+</figcaption>
+<div aria-describedby="tbl-hindsight-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<div class="cell-output cell-output-display cell-output-markdown" data-execution_count="4">
+<table class="cell caption-top table table-sm table-striped small">
+<colgroup>
+<col style="width: 37%">
+<col style="width: 21%">
+<col style="width: 21%">
+<col style="width: 21%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Forecast</th>
+<th style="text-align: right;">Sharpe ratio, a year</th>
+<th style="text-align: right;">Information coefficient</th>
+<th style="text-align: right;">Brier skill score</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><strong>Always the base rate</strong>, which holds the market</td>
+<td style="text-align: right;">0.61</td>
+<td style="text-align: right;">–</td>
+<td style="text-align: right;">0.00</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Five factors chosen on past months</td>
+<td style="text-align: right;">0.51</td>
+<td style="text-align: right;">0.00</td>
+<td style="text-align: right;">−0.10</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Five factors chosen on all months</td>
+<td style="text-align: right;">0.76</td>
+<td style="text-align: right;">0.16</td>
+<td style="text-align: right;">0.04</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</figure>
+</div>
+</div>
+<p>Chosen on all months, random numbers beat the base rate and the market. Fitting the weights on past months does not help, because the choice has already seen the future.</p>
+</section>
+<section id="real-features" class="level2" data-number="5">
+<h2 data-number="5" class="anchored" data-anchor-id="real-features"><span class="header-section-number">5</span> Real features</h2>
+<p>Do real features do better? Not for next month’s market, where no model with the six textbook features has a positive Brier skill score (compare Welch and Goyal 2008).</p>
+</section>
+<section id="explorer" class="level2" data-number="6">
+<h2 data-number="6" class="anchored" data-anchor-id="explorer"><span class="header-section-number">6</span> Explorer</h2>
+<ol type="1">
+<li>Drag <em>Features p</em> from 6 to 200. R² ends at −0.07. Then choose <em>Shuffled 5-fold (leaks)</em>, and the same forest reaches 0.80.</li>
+<li>Explaining a month is easier than forecasting it. Choose <em>Industry, same month</em>, <em>Linear regression</em> and <em>Walk-forward, expanding</em>, then drag back to 6. Six published factors of the same month (Fama and French 2015) explain 36% of the variance of an industry’s returns. At 200, noise factors wipe this out.</li>
+</ol>
+<p>The menus also hold simulated returns, where the best possible score is known (dashed).</p>
+<div class="cell">
+<details class="code-fold hidden">
+<summary>Code</summary>
+<div class="sourceCode cell-code hidden" id="cb5" data-startfrom="176" data-source-offset="0"><pre class="sourceCode js code-with-copy"><code class="sourceCode javascript" style="counter-reset: source-line 175;"><span id="cb5-176"><a href="#cb5-176" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> {explorer} <span class="im">from</span> <span class="st">"./widgets/explorer.js"</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</details>
+<div class="cell-output cell-output-display">
+<div id="ojs-cell-1" data-nodetype="declaration">
+
+</div>
+</div>
+</div>
+<div class="cell">
+<details class="code-fold hidden">
+<summary>Code</summary>
+<div class="sourceCode cell-code hidden" id="cb6" data-startfrom="181" data-source-offset="0"><pre class="sourceCode js code-with-copy"><code class="sourceCode javascript" style="counter-reset: source-line 180;"><span id="cb6-181"><a href="#cb6-181" aria-hidden="true" tabindex="-1"></a><span class="fu">explorer</span>({</span>
+<span id="cb6-182"><a href="#cb6-182" aria-hidden="true" tabindex="-1"></a>  Plot<span class="op">,</span></span>
+<span id="cb6-183"><a href="#cb6-183" aria-hidden="true" tabindex="-1"></a>  <span class="dt">files</span><span class="op">:</span> {</span>
+<span id="cb6-184"><a href="#cb6-184" aria-hidden="true" tabindex="-1"></a>    <span class="st">"ff-direction"</span><span class="op">:</span> <span class="fu">FileAttachment</span>(<span class="st">"artifacts/explorer/ff-direction.json"</span>)<span class="op">,</span></span>
+<span id="cb6-185"><a href="#cb6-185" aria-hidden="true" tabindex="-1"></a>    <span class="st">"ff-forecast"</span><span class="op">:</span> <span class="fu">FileAttachment</span>(<span class="st">"artifacts/explorer/ff-forecast.json"</span>)<span class="op">,</span></span>
+<span id="cb6-186"><a href="#cb6-186" aria-hidden="true" tabindex="-1"></a>    <span class="st">"ff-annual"</span><span class="op">:</span> <span class="fu">FileAttachment</span>(<span class="st">"artifacts/explorer/ff-annual.json"</span>)<span class="op">,</span></span>
+<span id="cb6-187"><a href="#cb6-187" aria-hidden="true" tabindex="-1"></a>    <span class="st">"ff-explain"</span><span class="op">:</span> <span class="fu">FileAttachment</span>(<span class="st">"artifacts/explorer/ff-explain.json"</span>)<span class="op">,</span></span>
+<span id="cb6-188"><a href="#cb6-188" aria-hidden="true" tabindex="-1"></a>  }<span class="op">,</span></span>
+<span id="cb6-189"><a href="#cb6-189" aria-hidden="true" tabindex="-1"></a>  <span class="dt">start</span><span class="op">:</span> {<span class="dt">dataset</span><span class="op">:</span> <span class="st">"ff-annual"</span><span class="op">,</span> <span class="dt">family</span><span class="op">:</span> <span class="st">"forest"</span><span class="op">,</span> <span class="dt">path</span><span class="op">:</span> <span class="st">"noise"</span><span class="op">,</span> <span class="dt">split</span><span class="op">:</span> <span class="st">"expanding"</span><span class="op">,</span> <span class="dt">p</span><span class="op">:</span> <span class="dv">6</span>}<span class="op">,</span></span>
+<span id="cb6-190"><a href="#cb6-190" aria-hidden="true" tabindex="-1"></a>})</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</details>
+<div class="cell-output cell-output-display">
+<div id="ojs-cell-2" data-nodetype="expression">
+
+</div>
+</div>
+</div>
+</section>
+<section id="takeaway" class="level2" data-number="7">
+<h2 data-number="7" class="anchored" data-anchor-id="takeaway"><span class="header-section-number">7</span> Takeaway</h2>
+<p>A forecast made from random numbers can pass a backtest by luck. On US stock returns since 1984, 141 of 1,000 logistic regressions on 20 random columns beat the market’s Sharpe ratio. The Brier skill score is harder to fool, and only 2 of the 1,000 had a positive one. But both scores fail once a model has seen the future. When the test months helped to choose five columns out of 1,000, random numbers beat the market on both. Fit weights and choose features on past months only.</p>
+<p><em><a href="../../series/model-fit-scaling/index.html">Model fit as features grow</a>:</em> <a href="../../posts/model-fit-scaling/00-overview.html">Overview</a> · <a href="../../posts/model-fit-scaling/01-synthetic-bayes-oracle.html">1.&nbsp;Synthetic</a> · <a href="../../posts/model-fit-scaling/02-vision-mnist-fmnist.html">2.&nbsp;Images</a> · <a href="../../posts/model-fit-scaling/03-fama-french-finance.html">3.&nbsp;Returns</a> · <a href="../../posts/model-fit-scaling/04-tabular-regression-classification.html">4.&nbsp;Tables</a> · <a href="../../posts/model-fit-scaling/05-synthesis-playbook.html">5.&nbsp;Playbook</a></p>
+<p>Luck. Earns. Returns. Skill. Scores. Notice. Leaks. Fool. All.</p>
+</section>
+<section id="references" class="level2" data-number="8">
+<h2 data-number="8" class="anchored" data-anchor-id="references"><span class="header-section-number">8</span> References</h2>
+<ul>
+<li>Fama, E. and French, K. (2015). <a href="https://doi.org/10.1016/j.jfineco.2014.10.010">A five-factor asset pricing model</a>. <em>Journal of Financial Economics</em> 116(1).</li>
+<li>French, K. <a href="https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html">Data library</a>, made from the CRSP database. Tuck School of Business, Dartmouth.</li>
+<li>Harvey, C., Liu, Y. and Zhu, H. (2016). <a href="https://doi.org/10.1093/rfs/hhv059">… and the cross-section of expected returns</a>. <em>Review of Financial Studies</em> 29(1).</li>
+<li>López de Prado, M. (2018). <em>Advances in Financial Machine Learning</em>. Wiley.</li>
+<li>Welch, I. and Goyal, A. (2008). <a href="https://doi.org/10.1093/rfs/hhm014">A comprehensive look at the empirical performance of equity premium prediction</a>. <em>Review of Financial Studies</em> 21(4).</li>
+</ul>
+
+
+</section>
+
+</main> <!-- /main -->
+<script type="ojs-module-contents">
+eyJjb250ZW50cyI6W3sibWV0aG9kTmFtZSI6ImludGVycHJldCIsImNlbGxOYW1lIjoib2pzLWNlbGwtMSIsImlubGluZSI6ZmFsc2UsInNvdXJjZSI6ImltcG9ydCB7ZXhwbG9yZXJ9IGZyb20gXCIuL3dpZGdldHMvZXhwbG9yZXIuanNcIlxuIn0seyJtZXRob2ROYW1lIjoiaW50ZXJwcmV0IiwiY2VsbE5hbWUiOiJvanMtY2VsbC0yIiwiaW5saW5lIjpmYWxzZSwic291cmNlIjoiZXhwbG9yZXIoe1xuICBQbG90LFxuICBmaWxlczoge1xuICAgIFwiZmYtZGlyZWN0aW9uXCI6IEZpbGVBdHRhY2htZW50KFwiYXJ0aWZhY3RzL2V4cGxvcmVyL2ZmLWRpcmVjdGlvbi5qc29uXCIpLFxuICAgIFwiZmYtZm9yZWNhc3RcIjogRmlsZUF0dGFjaG1lbnQoXCJhcnRpZmFjdHMvZXhwbG9yZXIvZmYtZm9yZWNhc3QuanNvblwiKSxcbiAgICBcImZmLWFubnVhbFwiOiBGaWxlQXR0YWNobWVudChcImFydGlmYWN0cy9leHBsb3Jlci9mZi1hbm51YWwuanNvblwiKSxcbiAgICBcImZmLWV4cGxhaW5cIjogRmlsZUF0dGFjaG1lbnQoXCJhcnRpZmFjdHMvZXhwbG9yZXIvZmYtZXhwbGFpbi5qc29uXCIpLFxuICB9LFxuICBzdGFydDoge2RhdGFzZXQ6IFwiZmYtYW5udWFsXCIsIGZhbWlseTogXCJmb3Jlc3RcIiwgcGF0aDogXCJub2lzZVwiLCBzcGxpdDogXCJleHBhbmRpbmdcIiwgcDogNn0sXG59KVxuIn1dfQ==
+</script>
+<script type="module">
+if (window.location.protocol === "file:") { alert("The OJS runtime does not work with file:// URLs. Please use a web server to view this document."); }
+window._ojs.paths.runtimeToDoc = "../../posts/model-fit-scaling";
+window._ojs.paths.runtimeToRoot = "../..";
+window._ojs.paths.docToRoot = "../..";
+window._ojs.selfContained = false;
+window._ojs.runtime.interpretFromScriptTags();
+</script>
+<script id="quarto-html-after-body" type="application/javascript">
+window.document.addEventListener("DOMContentLoaded", function (event) {
+  const toggleBodyColorMode = (bsSheetEl) => {
+    const mode = bsSheetEl.getAttribute("data-mode");
+    const bodyEl = window.document.querySelector("body");
+    if (mode === "dark") {
+      bodyEl.classList.add("quarto-dark");
+      bodyEl.classList.remove("quarto-light");
+    } else {
+      bodyEl.classList.add("quarto-light");
+      bodyEl.classList.remove("quarto-dark");
+    }
+  }
+  const toggleBodyColorPrimary = () => {
+    const bsSheetEl = window.document.querySelector("link#quarto-bootstrap");
+    if (bsSheetEl) {
+      toggleBodyColorMode(bsSheetEl);
+    }
+  }
+  toggleBodyColorPrimary();  
+  const disableStylesheet = (stylesheets) => {
+    for (let i=0; i < stylesheets.length; i++) {
+      const stylesheet = stylesheets[i];
+      stylesheet.rel = 'prefetch';
+    }
+  }
+  const enableStylesheet = (stylesheets) => {
+    for (let i=0; i < stylesheets.length; i++) {
+      const stylesheet = stylesheets[i];
+      stylesheet.rel = 'stylesheet';
+    }
+  }
+  const manageTransitions = (selector, allowTransitions) => {
+    const els = window.document.querySelectorAll(selector);
+    for (let i=0; i < els.length; i++) {
+      const el = els[i];
+      if (allowTransitions) {
+        el.classList.remove('notransition');
+      } else {
+        el.classList.add('notransition');
+      }
+    }
+  }
+  const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+    const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+    const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+    let newTheme = '';
+    if(darkModeDefault) {
+      newTheme = isAlternate ? baseTheme : alternateTheme;
+    } else {
+      newTheme = isAlternate ? alternateTheme : baseTheme;
+    }
+    const changeGiscusTheme = () => {
+      // From: https://github.com/giscus/giscus/issues/336
+      const sendMessage = (message) => {
+        const iframe = document.querySelector('iframe.giscus-frame');
+        if (!iframe) return;
+        iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+      }
+      sendMessage({
+        setConfig: {
+          theme: newTheme
+        }
+      });
+    }
+    const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+    if (isGiscussLoaded) {
+      changeGiscusTheme();
+    }
+  }
+  const toggleColorMode = (alternate) => {
+    // Switch the stylesheets
+    const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+    manageTransitions('#quarto-margin-sidebar .nav-link', false);
+    if (alternate) {
+      enableStylesheet(alternateStylesheets);
+      for (const sheetNode of alternateStylesheets) {
+        if (sheetNode.id === "quarto-bootstrap") {
+          toggleBodyColorMode(sheetNode);
+        }
+      }
+    } else {
+      disableStylesheet(alternateStylesheets);
+      toggleBodyColorPrimary();
+    }
+    manageTransitions('#quarto-margin-sidebar .nav-link', true);
+    // Switch the toggles
+    const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+    for (let i=0; i < toggles.length; i++) {
+      const toggle = toggles[i];
+      if (toggle) {
+        if (alternate) {
+          toggle.classList.add("alternate");     
+        } else {
+          toggle.classList.remove("alternate");
+        }
+      }
+    }
+    // Hack to workaround the fact that safari doesn't
+    // properly recolor the scrollbar when toggling (#1455)
+    if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+      manageTransitions("body", false);
+      window.scrollTo(0, 1);
+      setTimeout(() => {
+        window.scrollTo(0, 0);
+        manageTransitions("body", true);
+      }, 40);  
+    }
+  }
+  const isFileUrl = () => { 
+    return window.location.protocol === 'file:';
+  }
+  const hasAlternateSentinel = () => {  
+    let styleSentinel = getColorSchemeSentinel();
+    if (styleSentinel !== null) {
+      return styleSentinel === "alternate";
+    } else {
+      return false;
+    }
+  }
+  const setStyleSentinel = (alternate) => {
+    const value = alternate ? "alternate" : "default";
+    if (!isFileUrl()) {
+      window.localStorage.setItem("quarto-color-scheme", value);
+    } else {
+      localAlternateSentinel = value;
+    }
+  }
+  const getColorSchemeSentinel = () => {
+    if (!isFileUrl()) {
+      const storageValue = window.localStorage.getItem("quarto-color-scheme");
+      return storageValue != null ? storageValue : localAlternateSentinel;
+    } else {
+      return localAlternateSentinel;
+    }
+  }
+  const darkModeDefault = false;
+  let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+  // Dark / light mode switch
+  window.quartoToggleColorScheme = () => {
+    // Read the current dark / light value 
+    let toAlternate = !hasAlternateSentinel();
+    toggleColorMode(toAlternate);
+    setStyleSentinel(toAlternate);
+    toggleGiscusIfUsed(toAlternate, darkModeDefault);
+  };
+  // Ensure there is a toggle, if there isn't float one in the top right
+  if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+    const a = window.document.createElement('a');
+    a.classList.add('top-right');
+    a.classList.add('quarto-color-scheme-toggle');
+    a.href = "";
+    a.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+    const i = window.document.createElement("i");
+    i.classList.add('bi');
+    a.appendChild(i);
+    window.document.body.appendChild(a);
+  }
+  // Switch to dark mode if need be
+  if (hasAlternateSentinel()) {
+    toggleColorMode(true);
+  } else {
+    toggleColorMode(false);
+  }
+  const icon = "";
+  const anchorJS = new window.AnchorJS();
+  anchorJS.options = {
+    placement: 'right',
+    icon: icon
+  };
+  anchorJS.add('.anchored');
+  const isCodeAnnotation = (el) => {
+    for (const clz of el.classList) {
+      if (clz.startsWith('code-annotation-')) {                     
+        return true;
+      }
+    }
+    return false;
+  }
+  const onCopySuccess = function(e) {
+    // button target
+    const button = e.trigger;
+    // don't keep focus
+    button.blur();
+    // flash "checked"
+    button.classList.add('code-copy-button-checked');
+    var currentTitle = button.getAttribute("title");
+    button.setAttribute("title", "Copied!");
+    let tooltip;
+    if (window.bootstrap) {
+      button.setAttribute("data-bs-toggle", "tooltip");
+      button.setAttribute("data-bs-placement", "left");
+      button.setAttribute("data-bs-title", "Copied!");
+      tooltip = new bootstrap.Tooltip(button, 
+        { trigger: "manual", 
+          customClass: "code-copy-button-tooltip",
+          offset: [0, -8]});
+      tooltip.show();    
+    }
+    setTimeout(function() {
+      if (tooltip) {
+        tooltip.hide();
+        button.removeAttribute("data-bs-title");
+        button.removeAttribute("data-bs-toggle");
+        button.removeAttribute("data-bs-placement");
+      }
+      button.setAttribute("title", currentTitle);
+      button.classList.remove('code-copy-button-checked');
+    }, 1000);
+    // clear code selection
+    e.clearSelection();
+  }
+  const getTextToCopy = function(trigger) {
+      const codeEl = trigger.previousElementSibling.cloneNode(true);
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+  }
+  const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+    text: getTextToCopy
+  });
+  clipboard.on('success', onCopySuccess);
+  if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+    const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+      text: getTextToCopy,
+      container: window.document.getElementById('quarto-embedded-source-code-modal')
+    });
+    clipboardModal.on('success', onCopySuccess);
+  }
+    var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+    var mailtoRegex = new RegExp(/^mailto:/);
+      var filterRegex = new RegExp("https:\/\/project-delphi\.github\.io\/ml-blog\/");
+    var isInternal = (href) => {
+        return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+    }
+    // Inspect non-navigation links and adorn them if external
+ 	var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+    for (var i=0; i<links.length; i++) {
+      const link = links[i];
+      if (!isInternal(link.href)) {
+        // undo the damage that might have been done by quarto-nav.js in the case of
+        // links that we want to consider external
+        if (link.dataset.originalHref !== undefined) {
+          link.href = link.dataset.originalHref;
+        }
+          // target, if specified
+          link.setAttribute("target", "_blank");
+          if (link.getAttribute("rel") === null) {
+            link.setAttribute("rel", "noopener");
+          }
+      }
+    }
+  function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+    const config = {
+      allowHTML: true,
+      maxWidth: 500,
+      delay: 100,
+      arrow: false,
+      appendTo: function(el) {
+          return el.parentElement;
+      },
+      interactive: true,
+      interactiveBorder: 10,
+      theme: 'quarto',
+      placement: 'bottom-start',
+    };
+    if (contentFn) {
+      config.content = contentFn;
+    }
+    if (onTriggerFn) {
+      config.onTrigger = onTriggerFn;
+    }
+    if (onUntriggerFn) {
+      config.onUntrigger = onUntriggerFn;
+    }
+    window.tippy(el, config); 
+  }
+  const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+  for (var i=0; i<noterefs.length; i++) {
+    const ref = noterefs[i];
+    tippyHover(ref, function() {
+      // use id or data attribute instead here
+      let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+      try { href = new URL(href).hash; } catch {}
+      const id = href.replace(/^#\/?/, "");
+      const note = window.document.getElementById(id);
+      if (note) {
+        return note.innerHTML;
+      } else {
+        return "";
+      }
+    });
+  }
+  const xrefs = window.document.querySelectorAll('a.quarto-xref');
+  const processXRef = (id, note) => {
+    // Strip column container classes
+    const stripColumnClz = (el) => {
+      el.classList.remove("page-full", "page-columns");
+      if (el.children) {
+        for (const child of el.children) {
+          stripColumnClz(child);
+        }
+      }
+    }
+    stripColumnClz(note)
+    if (id === null || id.startsWith('sec-')) {
+      // Special case sections, only their first couple elements
+      const container = document.createElement("div");
+      if (note.children && note.children.length > 2) {
+        container.appendChild(note.children[0].cloneNode(true));
+        for (let i = 1; i < note.children.length; i++) {
+          const child = note.children[i];
+          if (child.tagName === "P" && child.innerText === "") {
+            continue;
+          } else {
+            container.appendChild(child.cloneNode(true));
+            break;
+          }
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(container);
+        }
+        return container.innerHTML
+      } else {
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        return note.innerHTML;
+      }
+    } else {
+      // Remove any anchor links if they are present
+      const anchorLink = note.querySelector('a.anchorjs-link');
+      if (anchorLink) {
+        anchorLink.remove();
+      }
+      if (window.Quarto?.typesetMath) {
+        window.Quarto.typesetMath(note);
+      }
+      if (note.classList.contains("callout")) {
+        return note.outerHTML;
+      } else {
+        return note.innerHTML;
+      }
+    }
+  }
+  for (var i=0; i<xrefs.length; i++) {
+    const xref = xrefs[i];
+    tippyHover(xref, undefined, function(instance) {
+      instance.disable();
+      let url = xref.getAttribute('href');
+      let hash = undefined; 
+      if (url.startsWith('#')) {
+        hash = url;
+      } else {
+        try { hash = new URL(url).hash; } catch {}
+      }
+      if (hash) {
+        const id = hash.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note !== null) {
+          try {
+            const html = processXRef(id, note.cloneNode(true));
+            instance.setContent(html);
+          } finally {
+            instance.enable();
+            instance.show();
+          }
+        } else {
+          // See if we can fetch this
+          fetch(url.split('#')[0])
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.getElementById(id);
+            if (note !== null) {
+              const html = processXRef(id, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      } else {
+        // See if we can fetch a full url (with no hash to target)
+        // This is a special case and we should probably do some content thinning / targeting
+        fetch(url)
+        .then(res => res.text())
+        .then(html => {
+          const parser = new DOMParser();
+          const htmlDoc = parser.parseFromString(html, "text/html");
+          const note = htmlDoc.querySelector('main.content');
+          if (note !== null) {
+            // This should only happen for chapter cross references
+            // (since there is no id in the URL)
+            // remove the first header
+            if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+              note.children[0].remove();
+            }
+            const html = processXRef(null, note);
+            instance.setContent(html);
+          } 
+        }).finally(() => {
+          instance.enable();
+          instance.show();
+        });
+      }
+    }, function(instance) {
+    });
+  }
+      let selectedAnnoteEl;
+      const selectorForAnnotation = ( cell, annotation) => {
+        let cellAttr = 'data-code-cell="' + cell + '"';
+        let lineAttr = 'data-code-annotation="' +  annotation + '"';
+        const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+        return selector;
+      }
+      const selectCodeLines = (annoteEl) => {
+        const doc = window.document;
+        const targetCell = annoteEl.getAttribute("data-target-cell");
+        const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+        const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+        const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+        const lineIds = lines.map((line) => {
+          return targetCell + "-" + line;
+        })
+        let top = null;
+        let height = null;
+        let parent = null;
+        if (lineIds.length > 0) {
+            //compute the position of the single el (top and bottom and make a div)
+            const el = window.document.getElementById(lineIds[0]);
+            top = el.offsetTop;
+            height = el.offsetHeight;
+            parent = el.parentElement.parentElement;
+          if (lineIds.length > 1) {
+            const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+            const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+            height = bottom - top;
+          }
+          if (top !== null && height !== null && parent !== null) {
+            // cook up a div (if necessary) and position it 
+            let div = window.document.getElementById("code-annotation-line-highlight");
+            if (div === null) {
+              div = window.document.createElement("div");
+              div.setAttribute("id", "code-annotation-line-highlight");
+              div.style.position = 'absolute';
+              parent.appendChild(div);
+            }
+            div.style.top = top - 2 + "px";
+            div.style.height = height + 4 + "px";
+            div.style.left = 0;
+            let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+            if (gutterDiv === null) {
+              gutterDiv = window.document.createElement("div");
+              gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+              gutterDiv.style.position = 'absolute';
+              const codeCell = window.document.getElementById(targetCell);
+              const gutter = codeCell.querySelector('.code-annotation-gutter');
+              gutter.appendChild(gutterDiv);
+            }
+            gutterDiv.style.top = top - 2 + "px";
+            gutterDiv.style.height = height + 4 + "px";
+          }
+          selectedAnnoteEl = annoteEl;
+        }
+      };
+      const unselectCodeLines = () => {
+        const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+        elementsIds.forEach((elId) => {
+          const div = window.document.getElementById(elId);
+          if (div) {
+            div.remove();
+          }
+        });
+        selectedAnnoteEl = undefined;
+      };
+        // Handle positioning of the toggle
+    window.addEventListener(
+      "resize",
+      throttle(() => {
+        elRect = undefined;
+        if (selectedAnnoteEl) {
+          selectCodeLines(selectedAnnoteEl);
+        }
+      }, 10)
+    );
+    function throttle(fn, ms) {
+    let throttle = false;
+    let timer;
+      return (...args) => {
+        if(!throttle) { // first call gets through
+            fn.apply(this, args);
+            throttle = true;
+        } else { // all the others get throttled
+            if(timer) clearTimeout(timer); // cancel #2
+            timer = setTimeout(() => {
+              fn.apply(this, args);
+              timer = throttle = false;
+            }, ms);
+        }
+      };
+    }
+      // Attach click handler to the DT
+      const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+      for (const annoteDlNode of annoteDls) {
+        annoteDlNode.addEventListener('click', (event) => {
+          const clickedEl = event.target;
+          if (clickedEl !== selectedAnnoteEl) {
+            unselectCodeLines();
+            const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+            if (activeEl) {
+              activeEl.classList.remove('code-annotation-active');
+            }
+            selectCodeLines(clickedEl);
+            clickedEl.classList.add('code-annotation-active');
+          } else {
+            // Unselect the line
+            unselectCodeLines();
+            clickedEl.classList.remove('code-annotation-active');
+          }
+        });
+      }
+  const findCites = (el) => {
+    const parentEl = el.parentElement;
+    if (parentEl) {
+      const cites = parentEl.dataset.cites;
+      if (cites) {
+        return {
+          el,
+          cites: cites.split(' ')
+        };
+      } else {
+        return findCites(el.parentElement)
+      }
+    } else {
+      return undefined;
+    }
+  };
+  var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+  for (var i=0; i<bibliorefs.length; i++) {
+    const ref = bibliorefs[i];
+    const citeInfo = findCites(ref);
+    if (citeInfo) {
+      tippyHover(citeInfo.el, function() {
+        var popup = window.document.createElement('div');
+        citeInfo.cites.forEach(function(cite) {
+          var citeDiv = window.document.createElement('div');
+          citeDiv.classList.add('hanging-indent');
+          citeDiv.classList.add('csl-entry');
+          var biblioDiv = window.document.getElementById('ref-' + cite);
+          if (biblioDiv) {
+            citeDiv.innerHTML = biblioDiv.innerHTML;
+          }
+          popup.appendChild(citeDiv);
+        });
+        return popup.innerHTML;
+      });
+    }
+  }
+});
+</script>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+<p>Synthetic Musings, by Ravi Kalia</p>
+</div>   
+    <div class="nav-footer-center">
+      &nbsp;
+    <div class="toc-actions d-sm-block d-md-none"><ul><li><a href="https://github.com/project-delphi/ml-blog/edit/main/posts/model-fit-scaling/03-fama-french-finance.qmd" class="toc-action"><i class="bi bi-github"></i>Edit this page</a></li></ul></div></div>
+    <div class="nav-footer-right">
+<p>Built with <a href="https://quarto.org/">Quarto</a></p>
+</div>
+  </div>
+</footer>
+
+
+
+
+<script src="../../site_libs/quarto-html/zenscroll-min.js"></script>
+</body></html>

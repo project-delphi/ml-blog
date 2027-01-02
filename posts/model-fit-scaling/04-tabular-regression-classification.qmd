@@ -1,0 +1,183 @@
+---
+title: "When Metrics Disagree"
+subtitle: "Part 4 of 5: tables of people and houses"
+description: "For a neural network on census incomes, log loss chooses 4 columns and AUC chooses 200. Neither metric is wrong, and once the confidence of the large network is corrected, it wins on both. Along the way, a random forest improves when it is given random numbers."
+date: "2027-01-01"
+categories: [Evaluation, Tabular Data]
+tags: [auc, log-loss, calibration-slope, recalibration, random-forest, neural-networks, feature-selection]
+image: "figs/04-cover.png"
+jupyter: model-fit-scaling-blog
+---
+
+![When Metrics Disagree](figs/04-cover.png){fig-alt="A neural network scored on test rows as features enter, from 2 to 1,300. Left: log loss is lowest at 4 features, at 0.41, and climbs to about 0.75. Right: AUC keeps rising until 200 features, from 0.78 to 0.86."}
+
+{{< meta series-nav >}}
+
+**Log loss, AUC and accuracy grade the same forecasts. Do they choose the same number of features?**
+
+Two teams train the same neural network to forecast who earns more than $50,000. They add columns, half of them random numbers as a test, and each team keeps the number of columns that scores best in 5-fold cross-validation. The first team watches log loss and keeps 4. The second watches AUC and keeps 200.
+
+Neither has made a mistake. AUC looks only at the order of the forecasts, while log loss also checks their values. But the teams can deliver only one network. Which should it be?
+
+## Data
+
+- **Incomes.** Becker and Kohavi took 48,842 adults from a US Census Bureau survey of 1994, to compare classifiers. Of these adults, 24% earned more than $50,000.
+- **House prices**, for the explorer. Pace and Barry took 20,640 neighbourhoods from the 1990 census of California, to study how prices depend on prices nearby. The outcome is the median house value, $207,000 on average.
+
+Three of our six models follow only straight lines, so we keep the numbers and add yes/no columns, such as “age above 37” or “married”. Products of two of them, such as “married and above 37”, catch combinations. On 6,000 rows used for nothing else, *least-angle regression* ranks the columns, most helpful first, and we keep the best 650.
+
+The columns enter in that order, each followed by a noise feature, a column of random numbers. Every model is fitted to ${n=1{,}000}$ rows.
+
+```{python}
+#| label: setup
+#| code-summary: "Load the saved results"
+import sys
+
+sys.path.insert(0, "src")
+import matplotlib.pyplot as plt
+import pandas as pd
+
+from fit_scaling import report, selection
+from fit_scaling.artifacts import load
+
+report.style()
+report.notice("adult", "housing")
+```
+
+## The size each metric chooses
+
+The *size* of a model is its number of columns. Each metric chooses the size at which it is best on the [dev rows](00-overview.qmd), by 5-fold cross-validation. Test rows then show what the choice is worth.
+
+```{python}
+#| label: fig-kept
+#| fig-cap: "Columns of the income table that each metric chooses, half of them noise. Dots are medians over 10 seeds, and lines run from the lowest seed to the highest."
+#| fig-alt: "Three dots for each of six models on a logarithmic axis of columns chosen. For logistic regression all three dots sit at 20. For the ridge, Bayesian, forest and boosted models they lie within a factor of three. For the neural network, log loss sits at 4, accuracy at 150 and AUC at 200."
+#| code-summary: "Plot the size that each metric chooses"
+METRICS = {
+    "5-fold log loss": ("log loss", report.INK, "o"),
+    "5-fold AUC": ("AUC", report.OTHER, "s"),
+    "5-fold accuracy": ("accuracy", report.HOLD, "D"),
+}
+MODELS = {
+    "mle": "Logistic regression",
+    "ridge": "Ridge",
+    "bayes": "Bayesian",
+    "forest": "Random forest",
+    "boost": "Boosted trees",
+    "mlp": "Neural network",
+}
+fig, ax = plt.subplots(figsize=(8.5, 3.8), layout="constrained")
+for row, family in enumerate(MODELS):
+    picks = selection.regret("adult", family, "interleaved").groupby("rule")["p"]
+    for shift, (rule, (title, color, marker)) in enumerate(METRICS.items()):
+        y, kept = -row - 0.24 * (shift - 1), picks.get_group(rule)
+        ax.plot([kept.min(), kept.max()], [y, y], color=color, lw=1.5, alpha=0.5)
+        ax.plot(kept.median(), y, marker, color=color, ms=7, label=title)
+ax.set_yticks([-i for i in range(len(MODELS))], MODELS.values())
+ax.grid(axis="y", visible=False)
+report.features_axis(ax, [4, 10, 20, 50, 100, 200, 500, 1300], "columns chosen")
+handles, titles = ax.get_legend_handles_labels()
+ax.legend(handles[:3], titles[:3], ncols=3, loc="lower left", bbox_to_anchor=(0, 1))
+plt.show()
+```
+
+For five of the six models, it hardly matters here which metric chooses. The sizes can lie far apart, yet their average log losses on test rows differ by less than 0.006. But for the neural network, each size wins on the metric that chose it:
+
+| Neural network on test rows | Log loss | AUC |
+|:---------------------------------|-------:|-------:|
+| 4 columns, chosen by log loss | **0.41** | 0.81 |
+| 200 columns, chosen by AUC | 0.74 | **0.86** |
+
+: Two sizes of the same network. {#tbl-two-sizes}
+
+Accuracy cannot decide. From 4 columns on it stays near 81% on the dev rows, so chance picks the size, anywhere from 4 to 1,300.
+
+## What AUC leaves out
+
+The large network orders people better, so AUC prefers it. But it is overconfident. Of the people in the test rows to whom it gives 80 to 90%, only 54% earn more than $50,000.
+
+Why? Once the large network gets every training outcome right, it can lower the training loss only by growing more confident ([Part 2](02-vision-mnist-fmnist.qmd)). Log loss on new rows punishes this, while AUC cannot see it.
+
+*Recalibration* corrects the probabilities. We fit the [slope β and the intercept α](00-overview.qmd) to the dev rows, and get ${\beta=0.23}$ and ${\alpha=-0.37}$. A forecast of 85%, or odds of 5.7 to 1, then becomes ${5.7^{0.23}e^{-0.37}=1.03}$ to 1, or 51%, close to the 54% that we counted. The order of the people stays the same, and so does the AUC.
+
+```{python}
+#| label: fig-recalibrated
+#| fig-cap: "Log loss on 4,000 test rows of the income table, before and after recalibration on dev rows. The vertical scales differ."
+#| fig-alt: "Left, the neural network from 2 to 1,300 features: the raw log loss climbs from 0.41 to more than 0.7, and the recalibrated one drifts down to 0.38. Right, the random forest from 20 to 2,000 features: the raw log loss drops from 0.40 to 0.34 when 10 noise features join, then climbs back to 0.42. The recalibrated one drops from 0.37 to 0.34 and stays close to that."
+#| code-summary: "Plot the log loss before and after recalibration"
+#| column: page
+grid = load("adult", "recalibrated")
+PANELS = {
+    "Neural network, real and noise features": (
+        "mlp",
+        "interleaved",
+        [2, 4, 10, 20, 50, 100, 200, 500, 1300],
+    ),
+    "Random forest, 20 real features, then noise": (
+        "forest",
+        "noise",
+        [20, 30, 50, 100, 200, 500, 1000, 2000],
+    ),
+}
+fig, axes = plt.subplots(1, 2, figsize=(10, 3.4), layout="constrained")
+for ax, (title, (family, path, ticks)) in zip(axes, PANELS.items(), strict=True):
+    mine = grid[(grid["family"] == family) & (grid["path"] == path)]
+    raw = report.line(ax, mine, "log_loss", report.INK)
+    better = report.line(ax, mine, "recalibrated", report.HOLD)
+    report.name(ax, ticks[-1], raw[ticks[-1]], "raw")
+    report.name(ax, ticks[-1], better[ticks[-1]], "recalibrated")
+    report.features_axis(ax, ticks)
+    ax.set_title(title)
+plt.show()
+```
+
+After recalibration, the 200 columns win on log loss too, with 0.391 against 0.417 on the dev rows. Log loss had rejected the large network only because it was overconfident. The teams should deliver it, recalibrated, and report its log loss on the test rows, 0.381. Half of its columns are still random numbers, and [Part 5](05-synthesis-playbook.qmd) shows how to prune them.
+
+## Noise features that help
+
+Random numbers can even improve a model. In the right panel of @fig-recalibrated, a random forest starts with 20 real columns, and the first ten noise features lower its log loss from 0.40 to 0.34.
+
+In [Part 2](02-vision-mnist-fmnist.qmd), a forest was underconfident because its trees disagreed. Here, with the real columns alone, they agree too often. Of the people in the test rows, 81% match some training rows in all 20 columns, and every tree repeats the outcomes of those rows. The forest is overconfident (${\beta=0.55}$).
+
+Splits on noise separate matching people at random. The trees then disagree more, and their average moves towards 24%, the share of all people who earn more than $50,000. Ten noise features correct the overconfidence. More make the forest underconfident, and the log loss climbs again, but recalibration removes most of this climb.
+
+The recalibrated loss improves at first too, because an average over different trees is steadier (Mentch and Zhou 2022). A better score on dev or test rows therefore does not prove that a column carries information.
+
+## Explorer
+
+1. Drag *Features p* from 4 to 200. Log loss gets worse and AUC gets better, while the reliability curve tips away from the diagonal.
+2. Choose *House prices* and *Linear regression*, then drag *Features p* from 20 to 800. R², the share of the variance that a model explains, falls from 0.60 to −0.08. The model then does worse than always forecasting the average price.
+
+The menus also hold simulated incomes, where the best possible score is known (dashed).
+
+```{ojs}
+//| echo: false
+import {explorer} from "./widgets/explorer.js"
+```
+
+```{ojs}
+//| echo: false
+explorer({
+  Plot,
+  files: {
+    "adult": FileAttachment("artifacts/explorer/adult.json"),
+    "housing": FileAttachment("artifacts/explorer/housing.json"),
+  },
+  start: {family: "mlp", path: "interleaved", p: 4},
+})
+```
+
+## Takeaway
+
+Log loss, AUC and accuracy need not choose the same number of features. AUC sees only the order of the forecasts, while log loss also punishes probabilities that are too extreme. For a neural network on census incomes, 5-fold log loss chose 4 columns and AUC chose 200, while accuracy hardly changed with the size. With 200 columns the network ranked people better but was overconfident. Once its probabilities were recalibrated to match the outcomes, it won on log loss too. Recalibrate before you compare sizes.
+
+{{< meta series-nav >}}
+
+Metrics. Differ. Calibration. Explains. Most. Recalibrate. First. Compare. Sizes. Afterwards.
+
+## References
+
+- Becker, B. and Kohavi, R. (1996). [Adult](https://doi.org/10.24432/C5XW20). UCI Machine Learning Repository.
+- Efron, B., Hastie, T., Johnstone, I. and Tibshirani, R. (2004). [Least angle regression](https://doi.org/10.1214/009053604000000067). *Annals of Statistics* 32(2).
+- Mentch, L. and Zhou, S. (2022). [Getting better from worse: augmented bagging and a cautionary tale of variable importance](https://www.jmlr.org/papers/v23/20-1264.html). *JMLR* 23(224).
+- Pace, R. K. and Barry, R. (1997). [Sparse spatial autoregressions](https://doi.org/10.1016/S0167-7152(96)00140-X). *Statistics & Probability Letters* 33(3).
