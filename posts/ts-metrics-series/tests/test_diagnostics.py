@@ -153,3 +153,49 @@ def test_effective_count_matrix_agrees_with_the_equal_case():
     assert diagnostics.effective_count_matrix(errors) == pytest.approx(
         diagnostics.effective_count(k, rho), rel=0.03
     )
+
+
+def test_the_test_from_autocorrelations_is_the_test_from_the_values():
+    x = ar1(800, 0.3, "ljung-box-of")
+    assert diagnostics.ljung_box_of(diagnostics.acf(x, 12), len(x)) == pytest.approx(
+        diagnostics.ljung_box(x, 12)
+    )
+    with pytest.raises(ValueError, match="more lags"):
+        diagnostics.ljung_box_of(np.array([0.1, 0.2]), 100, fitted=2)
+
+
+def test_effective_length_from_autocorrelations_is_the_same_number():
+    x = ar1(1_500, 0.7, "effective-of")
+    for lags in (1, 10, 40):
+        assert diagnostics.effective_length_of(
+            diagnostics.acf(x, lags), len(x)
+        ) == pytest.approx(diagnostics.effective_length(x, lags))
+
+
+def test_overlap_band_one_step_ahead_is_the_band_of_white_noise():
+    r = np.array([0.5, 0.4, 0.3])
+    assert diagnostics.overlap_band(r, 400, 1) == diagnostics.white_band(400)
+    assert diagnostics.overlap_band(r, 400, 3) == pytest.approx(
+        diagnostics.white_band(400) * np.sqrt(1 + 2 * (0.5**2 + 0.4**2))
+    )
+    with pytest.raises(ValueError, match="at least 1"):
+        diagnostics.overlap_band(r, 400, 0)
+    with pytest.raises(ValueError, match="up to lag"):
+        diagnostics.overlap_band(r, 400, 6)
+
+
+def test_overlap_band_holds_the_errors_of_a_best_forecast_six_steps_ahead():
+    # The best forecast of white noise summed over 6 steps misses by a moving sum
+    # of 6 shocks: correlated up to lag 5, and not at all from lag 6 on.
+    step, n, lags = 6, 2_000, 30
+    plain = wide = 0
+    for i in range(300):
+        shocks = rng(f"overlap-{i}").standard_normal(n + step - 1)
+        errors = np.convolve(shocks, np.ones(step), mode="valid")
+        r = diagnostics.acf(errors, lags)
+        later = np.abs(r[step - 1 :])
+        plain += int(np.sum(later > diagnostics.white_band(n)))
+        wide += int(np.sum(later > diagnostics.overlap_band(r, n, step)))
+    judged = 300 * (lags - step + 1)
+    assert 0.03 < wide / judged < 0.07
+    assert plain / judged > 0.3

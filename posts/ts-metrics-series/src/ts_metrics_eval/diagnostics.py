@@ -29,18 +29,45 @@ def ljung_box(x: np.ndarray, lags: int, fitted: int = 0) -> tuple[float, float]:
     Returns:
         Q and its p-value.
     """
-    n = len(x)
-    r = acf(x, lags)
-    q = n * (n + 2) * float(np.sum(r**2 / (n - np.arange(1, lags + 1))))
-    dof = lags - fitted
-    if dof <= 0:
+    if lags - fitted <= 0:
         raise ValueError("need more lags than fitted parameters")
-    return q, float(stats.chi2.sf(q, dof))
+    return ljung_box_of(acf(x, lags), len(x), fitted)
+
+
+def ljung_box_of(r: np.ndarray, n: int, fitted: int = 0) -> tuple[float, float]:
+    """The same test from the autocorrelations r[1], ..., r[lags] of n values."""
+    r = np.asarray(r, float)
+    lags = len(r)
+    if lags - fitted <= 0:
+        raise ValueError("need more lags than fitted parameters")
+    q = n * (n + 2) * float(np.sum(r**2 / (n - np.arange(1, lags + 1))))
+    return q, float(stats.chi2.sf(q, lags - fitted))
 
 
 def white_band(n: int, level: float = 0.95) -> float:
     """Half-width of the band that holds ``level`` of white-noise autocorrelations."""
     return float(stats.norm.ppf(0.5 + level / 2) / np.sqrt(n))
+
+
+def overlap_band(r: np.ndarray, n: int, step: int, level: float = 0.95) -> float:
+    """Half-width of the band for errors ``step`` steps ahead, from lag ``step`` on.
+
+    Two such errors share shocks up to lag ``step - 1``, even when the forecast
+    cannot be improved. For a series that is correlated up to lag q and not
+    beyond, an autocorrelation past q has a variance close to
+
+        (1 + 2 * (r[1]^2 + ... + r[q]^2)) / n            (Bartlett, 1946)
+
+    so the band of white noise is too narrow there. ``r`` holds the
+    autocorrelations r[1], r[2], ... of the n errors, at least up to lag
+    ``step - 1``. With ``step = 1`` nothing is shared and this is ``white_band``.
+    """
+    r = np.asarray(r, float)
+    if step < 1:
+        raise ValueError("step must be at least 1")
+    if len(r) < step - 1:
+        raise ValueError("need the autocorrelations up to lag step - 1")
+    return white_band(n, level) * float(np.sqrt(1 + 2 * np.sum(r[: step - 1] ** 2)))
 
 
 def long_run_variance(x: np.ndarray, lags: int) -> float:
@@ -71,6 +98,17 @@ def effective_length(x: np.ndarray, lags: int) -> float:
     """
     x = np.asarray(x, float)
     return len(x) * float(np.var(x)) / long_run_variance(x, lags)
+
+
+def effective_length_of(r: np.ndarray, n: int) -> float:
+    """``effective_length`` from the autocorrelations r[1], ..., r[lags] of n values.
+
+    m = n / (1 + 2 * sum over k of w[k] r[k]),    w[k] = 1 - k / (lags + 1)
+    """
+    r = np.asarray(r, float)
+    lags = len(r)
+    weights = 1 - np.arange(1, lags + 1) / (lags + 1)
+    return n / (1 + 2 * float(weights @ r))
 
 
 def diebold_mariano(loss_a: np.ndarray, loss_b: np.ndarray, lags: int) -> dict:

@@ -110,34 +110,27 @@ def theory(step: int, lag: int) -> float:
     return a**lag * (1 - a ** (2 * (step - lag))) / (1 - a ** (2 * step))
 
 
-def describe(errors: np.ndarray, step: int) -> dict:
-    """The autocorrelations of one forecast's errors, and what they amount to."""
-    n = len(errors)
-    r = diagnostics.acf(errors, SHOWN)
-    band = diagnostics.white_band(n)
-    q, p = diagnostics.ljung_box(errors, TESTED)
-    top = int(np.argmax(np.abs(r[:TESTED])))
-    beyond = r[step - 1 : TESTED]  # lags that do not overlap
+def describe(errors: np.ndarray) -> dict:
+    """One forecast's errors: their size, and their autocorrelations.
+
+    The band, the test, the largest bar and the count of independent errors all
+    follow from ``acf``. The page and the widget both compute them from the stored
+    autocorrelations, so that the two cannot disagree in a last digit.
+    """
     return {
-        "n": n,
+        "n": len(errors),
         "mae": float(np.mean(np.abs(errors))),
         "rmse": float(np.sqrt(np.mean(errors**2))),
         "bias": float(np.mean(errors)),
-        "acf": r,
-        "band": band,
-        "first": float(r[0]),
-        "day": float(r[PERIOD - 1]),
-        "outside": int(np.sum(np.abs(r[:TESTED]) > band)),
-        "outside_beyond": int(np.sum(np.abs(beyond) > band)),
-        "beyond": len(beyond),
-        "largest": {"lag": top + 1, "r": float(r[top])},
-        "q": q,
-        "p": p,
-        # How many independent errors these are worth: for the mean error, and
-        # for the mean absolute error.
-        "worth": diagnostics.effective_length(errors, TESTED),
+        "acf": diagnostics.acf(errors, SHOWN),
+        # How many independent errors these are worth when their sizes are averaged.
         "worth_abs": diagnostics.effective_length(np.abs(errors), TESTED),
     }
+
+
+def largest_lag(r: np.ndarray, first: int = 1, last: int = TESTED) -> int:
+    """The lag, from ``first`` to ``last``, of the largest autocorrelation by size."""
+    return first + int(np.argmax(np.abs(np.asarray(r, float)[first - 1 : last])))
 
 
 def correction(errors: np.ndarray, lag: int) -> dict:
@@ -226,9 +219,10 @@ def build() -> dict[str, dict]:
     by = {k: errors[k] for k in LABELS if k != "truth"}
     by["truth"] = truth_errors()
     table = {
-        key: {str(h): describe(by[key][:, j], h) for j, h in enumerate(STEPS)}
+        key: {str(h): describe(by[key][:, j]) for j, h in enumerate(STEPS)}
         for key in LABELS
     }
+    last = len(STEPS) - 1
     meta = artifacts.describe(series)
     f = part06.stored()
     setup = {
@@ -252,10 +246,18 @@ def build() -> dict[str, dict]:
             str(h): {"first": theory(h, 1), "last": theory(h, h - 1) if h > 1 else 0.0}
             for h in STEPS
         },
-        "truth_acf": {str(h): table["truth"][str(h)]["acf"][:TESTED] for h in STEPS},
-        "short_acf": table["short"]["1"]["acf"][:TESTED],
+        # The largest bar of the one-step errors, and of the errors a day ahead
+        # from the first lag at which two forecasts share no hour.
         "correction": {
-            k: correction(by[k][:, 0], table[k]["1"]["largest"]["lag"])
+            k: {
+                str(STEPS[0]): correction(
+                    by[k][:, 0], largest_lag(table[k][str(STEPS[0])]["acf"])
+                ),
+                str(STEPS[last]): correction(
+                    by[k][:, last],
+                    largest_lag(table[k][str(STEPS[last])]["acf"], first=STEPS[last]),
+                ),
+            }
             for k in LABELS
             if k != "truth"
         },

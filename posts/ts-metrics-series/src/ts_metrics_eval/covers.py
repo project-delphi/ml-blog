@@ -22,7 +22,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 
-from . import FIGS, ROOT, artifacts, report  # noqa: E402
+from . import FIGS, ROOT, artifacts, diagnostics, report  # noqa: E402
 from .report import FIRST, FOURTH, INK, MUTED, RULE, SECOND, THIRD  # noqa: E402, F401
 
 SIZE = (8, 4.2)
@@ -349,32 +349,39 @@ def part06() -> None:
 
 def part07() -> None:
     """Three sets of autocorrelations: nothing left, overlap, and a day left."""
-    p = artifacts.load("part07")
-    band = p["table"]["truth"]["1"]["band"]
+    by = artifacts.load("widgets/part07")["by"]
     panels = [
-        ("True model, 1 hour ahead:\nnothing is left", p["truth_acf"]["1"], MUTED),
+        ("True model, 1 hour ahead:\nnothing is left", by["truth"]["1"], 1, MUTED),
         (
             "True model, 24 hours ahead:\nthe forecasts overlap",
-            p["truth_acf"]["24"],
+            by["truth"]["24"],
+            24,
             THIRD,
         ),
-        ("Ridge on 2 hours, 1 hour ahead:\nthe day is left", p["short_acf"], SECOND),
+        ("Jena, a ridge on 2 hours:\nthe day is left", by["short"]["1"], 1, SECOND),
     ]
     fig, axes = plt.subplots(1, 3, figsize=SIZE, gridspec_kw={"wspace": 0.3})
-    for ax, (title, r, color) in zip(axes, panels):
-        r = np.array(r, float)
+    for ax, (title, stored, step, color) in zip(axes, panels):
+        r = np.array(stored["acf"][:48], float)
+        # The band starts at the first lag at which two forecasts share no hour.
+        band = diagnostics.overlap_band(r, stored["n"], step)
         ax.bar(np.arange(1, len(r) + 1), r, width=0.8, color=color)
         for edge in (-band, band):
-            ax.axhline(edge, color=INK, lw=1, ls=(0, (4, 3)))
+            ax.plot(
+                [step - 0.5, len(r) + 0.5], [edge, edge],
+                color=INK, lw=1, ls=(0, (4, 3)),
+            )  # fmt: skip
         ax.axhline(0, color=INK, lw=0.8)
         ax.set_title(title)
         ax.set_xticks([1, 12, 24, 36, 48])
         ax.set_xlim(0, len(r) + 1)
-        limit = 1.15 * max(0.1, float(np.abs(r).max()))
-        ax.set_ylim(-limit, limit)
+        # room for the band on both sides, and no empty half below a one-sided set
+        ax.set_ylim(min(1.25 * r.min(), -2.2 * band), max(1.15 * r.max(), 2.2 * band))
         ax.grid(axis="x", visible=False)
     axes[0].set_ylabel("autocorrelation of the errors")
-    axes[1].set_xlabel("lag, in hours (dashed: the band that holds 95% of pure noise)")
+    axes[1].set_xlabel(
+        "lag, in hours (dashed: where 95% of the bars fall if nothing is left)"
+    )
     fig.subplots_adjust(left=0.085, right=0.985, top=0.86, bottom=0.14)
     _save(fig, "part-07")
 
