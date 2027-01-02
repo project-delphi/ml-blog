@@ -552,6 +552,88 @@ def part09() -> None:
     _save(fig, "part-09")
 
 
+def part10() -> None:
+    """One made-up series with two damaged forecasts, and the table of alarms."""
+    from matplotlib.colors import LinearSegmentedColormap
+
+    p, w = artifacts.load("part10"), artifacts.load("widgets/part10")
+    s, e = p["setup"], p["example"]
+    fig, (left, right) = plt.subplots(
+        1, 2, figsize=SIZE, gridspec_kw={"width_ratios": [1, 1.3], "wspace": 0.5}
+    )
+
+    hour = np.arange(s["test"])
+    gap = np.array(e["y"], float) - np.array(e["centre"], float)
+    half, late = np.array(e["half"], float), np.array(e["late"], float)
+    left.plot(hour, gap, ".", color=MUTED, ms=1.6, alpha=0.55, zorder=1)
+    for sign in (-1, 1):
+        left.step(hour, sign * half, where="post", color=INK, lw=1.1, zorder=3)
+        left.plot(
+            hour, np.full(len(hour), sign * e["one"]),
+            color=SECOND, lw=1.3, ls=(0, (4, 3)), zorder=2,
+        )  # fmt: skip
+    # The late centre is the clean one everywhere but in the hours after the jump.
+    off = np.abs(late) > 0.02 * float(half.min())
+    left.plot(hour[off], late[off], color=THIRD, lw=2, zorder=4)
+    # Room for every outcome, and above them for the names of the stretches.
+    top = 1.2 * float(np.abs(gap).max())
+    left.set_ylim(-top, top)
+    left.set_xlim(0, s["test"])
+    left.set_xticks([0, s["jump_at"], s["loud_at"], s["test"]])
+    left.axvline(s["jump_at"], color=RULE, lw=1, zorder=0)
+    left.axvline(s["loud_at"], color=RULE, lw=1, zorder=0)
+    plate = {"facecolor": "white", "edgecolor": "none", "alpha": 0.85, "pad": 1.5}
+    for at, name in (
+        (s["jump_at"] / 2, "calm"),
+        ((s["jump_at"] + s["loud_at"]) / 2, "calm"),
+        ((s["loud_at"] + s["test"]) / 2, "loud"),
+    ):
+        left.text(at, 0.95 * top, name, ha="center", va="top", color=MUTED, bbox=plate)
+    left.text(
+        s["jump_at"] + 16, -0.5 * top, "learns the\njump late",
+        color=THIRD, va="center", bbox=plate,
+    )  # fmt: skip
+    left.grid(visible=False)
+    left.set_xlabel("hour of the test")
+    left.set_ylabel("outcome minus the clean centre")
+    left.legend(
+        handles=[
+            Line2D([], [], color=INK, lw=1.1, label="clean 80% interval"),
+            Line2D([], [], color=SECOND, lw=1.3, ls=(0, (4, 3)), label="one spread"),
+        ],
+        loc="lower left", handlelength=1.8, borderaxespad=0.2, frameon=True,
+        facecolor="white", framealpha=0.85, edgecolor="none",
+    )  # fmt: skip
+    left.set_title("One made-up series,\ntwo damaged forecasts", loc="left")
+
+    faults, names = w["faults"], [w["metric_labels"][m] for m in w["metrics"]]
+    table = np.array([f["power"]["whole"][f["shown"]] for f in faults.values()], float)
+    shade = LinearSegmentedColormap.from_list("alarm", ["#FFFFFF", FIRST])
+    right.imshow(table, cmap=shade, vmin=0, vmax=1.25, aspect="auto")
+    for i in range(table.shape[0]):
+        for j in range(table.shape[1]):
+            right.text(
+                j, i, report.num(100 * table[i, j], 0),
+                ha="center", va="center",
+                color="white" if table[i, j] > 0.6 else INK,
+            )  # fmt: skip
+    right.xaxis.tick_top()
+    right.set_xticks(
+        range(len(names)), names, rotation=32, ha="left", rotation_mode="anchor"
+    )
+    right.set_yticks(
+        range(len(faults)),
+        [f"{f['label']}\n{f['sizes'][f['shown']]}" for f in faults.values()],
+    )
+    right.tick_params(length=0, labelcolor=INK)
+    right.grid(visible=False)
+    for side in right.spines.values():
+        side.set_visible(False)
+    right.set_xlabel("series that raise the alarm, %")
+    fig.subplots_adjust(left=0.075, right=0.965, top=0.8, bottom=0.13)
+    _save(fig, "part-10")
+
+
 PARTS = {
     name: function
     for name, function in list(globals().items())

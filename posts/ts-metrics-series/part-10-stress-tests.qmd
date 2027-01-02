@@ -1,0 +1,162 @@
+---
+title: "Which Metric Notices Which Fault?"
+subtitle: "Part 10 of 11: stress tests"
+description: "A stress test plants a known fault in a copy of a good forecast and counts how often each metric rings. On 20,000 made-up series, MAE and RMSE were blind to every fault of the spread, overall coverage was blind to a forecast that held 95% of calm hours and 49% of loud ones, and no metric caught a jump learned late on more than 21% of series until its 48 hours were scored alone."
+date: "2027-01-01"
+order: 10
+categories: [Evaluation, Statistics]
+tags: [stress-test, synthetic-data, calibration, scoring-rules, time-series]
+image: "figs/part-10.png"
+jupyter: ts-metrics-series-blog
+---
+
+![Which Metric Notices Which Fault?](figs/part-10.png){fig-alt="Two panels. Left: the outcomes of one made-up series of 720 hours, drawn as their distance from the centre of the best forecast. They stay within 7 of it for the first 480 hours and within 17 for the last 240. Solid lines mark the best forecast's 80% interval: 2.6 either side of the centre, then 7.7 from hour 480. Dashed lines mark a damaged forecast with one spread throughout, 4.0 either side: too wide before hour 480 and too narrow after. A second damaged forecast dips 8 below the centre at hour 240 and is back within about ten hours. Right: a table of six faults by eight metrics, with the percentage of 20,000 series on which each metric raises an alarm. Shifted: mean error 100, PIT 100, the rest 9 to 19. Too narrow and too wide: coverage 100, PIT 99, MAE, RMSE and mean error 5. One spread: interval score 100, log score 100, coverage 2. Late at the jump: nothing above 21. Irrelevant input: 15 to 51."}
+
+{{< meta series-nav >}}
+
+**Every part so far trusted a metric to tell a good forecast from a bad one. How do we know that a metric would notice a fault at all?**
+
+We test it the way a smoke alarm is tested: with smoke. Take a series whose best forecast is known. Plant one fault in a copy of that forecast. Then count how often each metric rings.
+
+```{python}
+#| label: setup
+import sys
+
+sys.path.insert(0, "src")
+from ts_metrics_eval import report
+from ts_metrics_eval.report import num, pct
+
+p = report.load("part10")
+w = report.load("widgets/part10")
+s, F, P = p["setup"], w["faults"], p["faults"]
+keys = w["metrics"]
+names = [w["metric_labels"][k] for k in keys]
+
+
+def power(fault, metric=None, part="whole", size=None):
+    """Share of series that raise the alarm, from the numbers the widget reads."""
+    row = F[fault]["power"][part][F[fault]["shown"] if size is None else size]
+    return row if metric is None else row[keys.index(metric)]
+
+
+def first(fault, metric=None, level=0.5, part="whole"):
+    """The smallest size at which a metric rings on ``level`` of the series or more.
+
+    With no metric: the smallest size at which every metric does.
+    """
+    for i, label in enumerate(F[fault]["sizes"]):
+        row = power(fault, None, part, i)
+        if (min(row) if metric is None else row[keys.index(metric)]) >= level:
+            return label
+    return None
+
+
+def added(fault, metric, digits=0, part="whole"):
+    """What the fault adds to the mean of a score, as a share of the clean one's."""
+    return pct(P[fault]["change"][part][metric], digits)
+
+
+def same(*printed):
+    """One printed value that a sentence gives for several numbers at once."""
+    assert len(set(printed)) == 1, printed
+    return printed[0]
+
+
+runs = f"{s['runs']:,}"
+report.notice(p)
+```
+
+## Data
+
+- **A made-up series.** `{python} s["test"]` hours, forecast one hour ahead, from the generator of [Part 7](part-07-residuals.qmd): a daily pattern and a trend, a jump at hour `{python} s["jump_at"]` that was announced, and from hour `{python} s["loud_at"]` a loud stretch with `{python} num(s["loud"], 0)` times the noise.
+- **The clean forecast** is the generator's own: normal, with the true centre and the true spread. On average nothing scores better. Sizes below are in sd: the true spread of the hour.
+- **Six faults**, each planted alone in a copy of it:
+    - *Shifted*: the centre is 0.2 sd too high.
+    - *Too narrow*, *too wide*: the spread is multiplied by 0.8, or by 1.25.
+    - *One spread* for calm and loud hours alike, set so that the 80% interval holds 80% of the test.
+    - *Late at the jump*: the centre ignores the announcement of a 4 sd jump, and learns 30% of what is left each hour.
+    - *Irrelevant input*: the centre moves with an input unrelated to the series, with a weight of 0.3 sd.
+- **Question.** Which metric rings for which fault?
+
+## The alarm
+
+Score the clean forecast on `{python} runs` series. For each metric, the **alarm level** is the value that only `{python} pct(s["alarm"])` of those scores exceed. The **power** of the metric against a fault is the share of the `{python} runs` damaged forecasts beyond that level. `{python} pct(s["alarm"])` is blind, and 100% is certain.
+
+Three diagnostics are read as distances, so that larger is worse: the size of the mean error, the gap between coverage and 80%, and for the PIT values ([Part 5](part-05-distributions-calibration.qmd)) the largest gap, over levels $u$, between the share of them below $u$ and $u$ itself: the Kolmogorov–Smirnov distance.
+
+```{python}
+#| label: tbl-alarms
+#| tbl-cap: "The whole test: series that raise the alarm, in percent. Bold: 90 or more."
+rows = [[F[k]["label"]] + [num(100 * v, 0) for v in power(k)] for k in F]
+bold = [(i, j + 1) for i, k in enumerate(F) for j, v in enumerate(power(k)) if v >= 0.9]
+report.table(rows, ["Fault"] + names, bold=bold)
+```
+
+- **Point metrics cannot see the spread.** MAE, RMSE and the mean error score the centre. Three faults leave it alone, and against them all three stay at `{python} pct(power("narrow", "mae"))`.
+- **Scores are slow on a small shift.** The mean error rings on `{python} pct(power("shift", "bias"), 1)` of the series. The shift adds `{python} same(added("shift", "mae"), added("shift", "crps"))` to MAE and to CRPS, and each rings on `{python} same(pct(power("shift", "mae")), pct(power("shift", "crps")))`.
+- **CRPS forgives a wrong spread.** The narrow one costs it `{python} added("narrow", "crps", 1)`, and it rings on `{python} pct(power("narrow", "crps"))`. The log score rings on `{python} pct(power("narrow", "log"))`, coverage on `{python} pct(power("narrow", "coverage"))`.
+- **Coverage cannot see one spread.** That forecast holds `{python} pct(P["one"]["coverage"]["whole"], 1)` of the test: `{python} pct(P["one"]["coverage"]["calm"], 1)` of the calm hours and `{python} pct(P["one"]["coverage"]["loud"], 1)` of the loud ones. Coverage rings on `{python} pct(power("one", "coverage"))`.
+- **The late jump is lost in the whole test.** The best, the log score, rings on `{python} pct(max(power("late")))`.
+
+## Where the fault lives
+
+Score three parts of the test on their own: the calm hours, the `{python} s["parts"]["after"]` hours after the jump, and the loud hours.
+
+```{python}
+#| label: tbl-parts
+#| tbl-cap: "Series that raise the alarm, in percent, by the part of the test that is scored. In brackets: its number of forecasts."
+pairs = [("one", "coverage"), ("late", "rmse"), ("late", "log"), ("shift", "bias")]
+parts = list(w["regimes"])
+rows = [
+    [f"{F[k]['label']}: {w['metric_labels'][m].lower() if m not in ('rmse',) else 'RMSE'}"]
+    + [num(100 * power(k, m, part), 0) for part in parts]
+    for k, m in pairs
+]
+header = ["Fault and metric"] + [f"{w['regimes'][part]['label']} ({w['regimes'][part]['n']})" for part in parts]
+report.table(rows, header)
+```
+
+- **A local fault needs its own slice.** After the jump, the late forecast's RMSE is `{python} added("late", "rmse", part="after")` above the clean one's, and RMSE rings on `{python} pct(power("late", "rmse", "after"))` of the series. Over the whole test the gap is `{python} added("late", "rmse", 1)`.
+- **A slice costs data.** The shift is everywhere, and the mean error needs many forecasts to see it: `{python} pct(power("shift", "bias", "after"))` on `{python} s["parts"]["after"]`.
+
+## How large before it shows
+
+Try it:
+
+1. It opens on the shift of 0.2 sd. Drag *Size of the fault* to `{python} first("shift", None, 0.9)`: every metric now rings on 90% of the series or more.
+2. Choose *Too narrow* and drag both ways. MAE, RMSE and the mean error never leave `{python} pct(power("narrow", "mae"))`. CRPS first passes half at `{python} first("narrow", "crps")`.
+3. Choose *One spread* and drag right. The louder the noise, the quieter the coverage.
+4. Choose *Late at the jump*, then *After the jump*: RMSE goes from `{python} pct(power("late", "rmse"))` to `{python} pct(power("late", "rmse", "after"))`.
+
+```{ojs}
+//| echo: false
+import {alarms} from "./widgets/part10.js"
+```
+
+```{ojs}
+//| echo: false
+alarms({Plot, file: FileAttachment("artifacts/widgets/part10.json")})
+```
+
+## Checklist
+
+1. Test a metric before trusting it: plant a fault in a copy of a forecast, and score both.
+2. Use a series whose best forecast is known. Without one, take your own forecast as the clean one.
+3. Set each alarm from clean runs, and report the share of many series that ring.
+4. Beside a point metric, check the spread: coverage or the PIT.
+5. Beside a score, check calibration. CRPS and the log score are slow on small faults.
+6. Score by regime as well as overall: calm and loud, and the hours after each known event.
+7. Keep every slice large enough to see a fault.
+
+## Takeaway
+
+A metric is an alarm, and an alarm can be tested: plant a fault in a copy of a good forecast and count how often it rings. On 20,000 made-up series of 720 forecasts, MAE, RMSE and the mean error rang for three faults of the spread exactly as often as for the clean forecast. Coverage rang on 2% of series for a forecast that held 95% of calm hours and 49% of loud ones. Over the whole test no metric caught a jump learned late on more than 21% of series, and RMSE caught it on 83% once its 48 hours were scored alone. No metric caught everything.
+
+{{< meta series-nav >}}
+
+Plant. Faults. Count. Alarms. Centre. Spread. Slices. Every. Metric. Misses. Something.
+
+## References
+
+- Gneiting, T. and Raftery, A. E. (2007). [Strictly proper scoring rules, prediction, and estimation](https://doi.org/10.1198/016214506000001437). *Journal of the American Statistical Association* 102(477), 359–378.
+- Gneiting, T., Balabdaoui, F. and Raftery, A. E. (2007). [Probabilistic forecasts, calibration and sharpness](https://doi.org/10.1111/j.1467-9868.2007.00587.x). *Journal of the Royal Statistical Society B* 69(2), 243–268.

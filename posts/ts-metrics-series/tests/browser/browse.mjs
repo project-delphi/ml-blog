@@ -258,7 +258,7 @@ try {
       if (!found) report.faults.push(`step: nothing to set at ${step.set}`);
     } else if (step.read) {
       await sleep(80);
-      report.steps.push({read: step.read, text: await evaluate(`[...document.querySelectorAll(${JSON.stringify(step.read)})].map((n) => n.innerText.replace(/\\n+/g, " | "))`)});
+      report.steps.push({read: step.read, text: await evaluate(`[...document.querySelectorAll(${JSON.stringify(step.read)})].map((n) => (n.innerText ?? n.textContent ?? "").replace(/\\n+/g, " | "))`)});
     } else if (step.eval) {
       await sleep(80);
       report.steps.push({eval: step.eval, value: await evaluate(step.eval)});

@@ -18,6 +18,8 @@ import numpy as np
 
 from .seeds import rng
 
+INPUT_AR = 0.8  # AR(1) coefficient of an irrelevant covariate
+
 
 @dataclass(frozen=True)
 class Spec:
@@ -116,7 +118,7 @@ def generate(spec: Spec, *names: object) -> Synthetic:
     # covariate never changes y.
     irrelevant = np.empty((spec.n, spec.n_irrelevant))
     for j in range(spec.n_irrelevant):
-        irrelevant[:, j] = _ar1(gen, spec.n, 0.8)
+        irrelevant[:, j] = _ar1(gen, spec.n, INPUT_AR)
 
     eps = rng("synth-noise", *names).standard_normal(spec.n)
     u = np.empty(spec.n)
@@ -164,6 +166,25 @@ def oracle(
         j = np.arange(h)
         var[i] = np.sum(series.ar ** (2 * j) * series.sd[origin + h - j] ** 2)
     return mean, np.sqrt(var)
+
+
+def oracle_steps(
+    series: Synthetic, first: int, last: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return the true one-step forecast of each of y[first], ..., y[last - 1].
+
+    The numbers of ``oracle(series, t - 1, 1)`` for every t, in one pass:
+
+        mean[t] = signal[t] + ar * u[t-1],        sd[t] = sd of the shock at t
+
+    The outcome minus this mean is the shock ``sd[t] * eps[t]`` and nothing else,
+    which is why no forecast made at t - 1 can do better.
+    """
+    if not 1 <= first <= last <= len(series.y):
+        raise ValueError("need 1 <= first <= last <= the length of the series")
+    t = np.arange(first, last)
+    u = series.y[t - 1] - series.signal[t - 1]
+    return series.signal[t] + series.ar * u, series.sd[t].copy()
 
 
 def intermittent(

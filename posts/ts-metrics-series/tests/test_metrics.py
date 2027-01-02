@@ -122,6 +122,19 @@ def test_interval_score_is_the_sum_of_two_pinball_losses(alpha):
     lower, upper = gen.normal(-1, 0.3, 500), gen.normal(1, 0.3, 500)
     both = M.pinball(y, lower, alpha / 2) + M.pinball(y, upper, 1 - alpha / 2)
     assert M.interval_score(y, lower, upper, alpha) == pytest.approx(2 / alpha * both)
+    each = M.interval_score_each(y, lower, upper, alpha)
+    assert each.shape == y.shape
+    assert each.mean() == pytest.approx(M.interval_score(y, lower, upper, alpha))
+
+
+def test_interval_score_of_each_outcome_by_hand():
+    # An 80% interval from 2 to 6 is 4 wide, and a miss costs 2 / 0.2 = 10 a unit.
+    y = np.array([4.0, 2.0, 6.5, 1.0])
+    each = M.interval_score_each(y, np.full(4, 2.0), np.full(4, 6.0), 0.2)
+    np.testing.assert_allclose(each, [4.0, 4.0, 4.0 + 10 * 0.5, 4.0 + 10 * 1.0])
+    # A table of outcomes keeps its shape: one score an entry.
+    table = M.interval_score_each(y.reshape(2, 2), 2.0, 6.0, 0.2)
+    np.testing.assert_allclose(table, each.reshape(2, 2))
 
 
 def test_coverage_and_width():
@@ -238,6 +251,31 @@ def test_pit_is_uniform_for_the_true_forecast_and_not_for_a_narrow_one():
     shares = M.pit_histogram(narrow, 10)
     assert shares[0] > 0.15 and shares[-1] > 0.15 and shares[4] < 0.08
     assert M.pit_histogram(right, 10).sum() == pytest.approx(1.0)
+
+
+def test_pit_gap_is_the_kolmogorov_smirnov_distance():
+    gen = rng("test-metrics", "pit-gap")
+    for values in (gen.random(1), gen.random(7), gen.random(500), gen.beta(2, 5, 300)):
+        expected = stats.kstest(values, "uniform").statistic
+        assert float(M.pit_gap(values)) == pytest.approx(expected, rel=1e-12)
+    # By hand: the values 0.1, 0.2 and 0.9. Two thirds of them are at or below
+    # 0.2, against 0.2 itself: a gap of 2/3 - 0.2, and no level has a larger one.
+    assert float(M.pit_gap(np.array([0.9, 0.1, 0.2]))) == pytest.approx(2 / 3 - 0.2)
+    # Evenly spread values are as close as n values can be: 1 / (2n).
+    even = (np.arange(50) + 0.5) / 50
+    assert float(M.pit_gap(even)) == pytest.approx(1 / 100)
+    # All in one place is as far as it gets.
+    assert float(M.pit_gap(np.zeros(20))) == pytest.approx(1.0)
+
+
+def test_pit_gap_of_a_table_is_one_distance_a_row():
+    table = rng("test-metrics", "pit-gap-table").random((6, 40)) ** 1.5
+    rows = [stats.kstest(row, "uniform").statistic for row in table]
+    found = M.pit_gap(table)
+    assert found.shape == (6,)
+    np.testing.assert_allclose(found, rows, rtol=1e-12)
+    # The order of the values does not matter.
+    np.testing.assert_allclose(M.pit_gap(table[:, ::-1]), rows, rtol=1e-12)
 
 
 def test_randomised_pit_is_uniform_for_counts():

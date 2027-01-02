@@ -128,6 +128,16 @@ def interval_score(
     return float(np.mean(upper - lower + 2 / alpha * (below + above)))
 
 
+def interval_score_each(
+    y: np.ndarray, lower: np.ndarray, upper: np.ndarray, alpha: float
+) -> np.ndarray:
+    """Interval score of each outcome. ``interval_score`` is its mean."""
+    y, lower, upper = (np.asarray(a, float) for a in (y, lower, upper))
+    below = np.maximum(lower - y, 0.0)
+    above = np.maximum(y - upper, 0.0)
+    return upper - lower + 2 / alpha * (below + above)
+
+
 # ------------------------------------------------------ whole distributions
 
 
@@ -229,6 +239,19 @@ def pit_histogram(pit: np.ndarray, bins: int = 10) -> np.ndarray:
     """Share of PIT values in each of ``bins`` equal bins. Flat means calibrated."""
     counts, _ = np.histogram(np.asarray(pit, float), bins=bins, range=(0.0, 1.0))
     return counts / counts.sum()
+
+
+def pit_gap(pit: np.ndarray) -> np.ndarray:
+    """How far PIT values are from uniform: the Kolmogorov-Smirnov distance.
+
+    The largest gap, over u in [0, 1], between the share of values at or below u
+    and u itself. It is 0 for a perfectly even spread and at most 1. Taken along
+    the last axis, so a table of PIT values gives one distance a row.
+    """
+    u = np.sort(np.asarray(pit, float), axis=-1)
+    n = u.shape[-1]
+    steps = np.arange(1, n + 1) / n
+    return np.maximum(np.max(steps - u, axis=-1), np.max(u - (steps - 1 / n), axis=-1))
 
 
 def gaussian_quantile(mean: np.ndarray, sd: np.ndarray, tau: float) -> np.ndarray:
