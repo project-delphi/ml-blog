@@ -6,14 +6,15 @@ missing, and fall back on a synthetic stand-in when that fails. The stand-in has
 the length and the rough shape of the real series, and ``source`` says which one
 you got, so that no page can pass synthetic numbers off as real ones.
 
-    python -m ts_metrics_eval.data            # download what is missing, check hashes
-    python -m ts_metrics_eval.data --accept   # record the hashes of what is there
+    make data          # download what is missing, check hashes
+    make data-accept   # record the hashes of what is there
 """
 
 from __future__ import annotations
 
 import csv
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -304,7 +305,8 @@ def fetch(name: str, *, quiet: bool = False) -> bool:
         try:
             with urllib.request.urlopen(request, timeout=120) as response:
                 body = response.read()
-        except OSError as problem:
+        except (OSError, http.client.HTTPException) as problem:
+            # HTTPException: the server closed the connection partway through.
             if not quiet:
                 print(f"{name}: could not download {file} ({problem})", file=sys.stderr)
             return False
@@ -347,9 +349,15 @@ def changed(name: str) -> list[str]:
 
 
 def write_manifest() -> None:
-    """Record address, size, hash and terms of every file that is there."""
+    """Record address, size, hash and terms of every file that is there.
+
+    A file that is not there keeps the entry it had: one download that failed
+    must not erase what is recorded about it.
+    """
+    before = read_manifest()
     manifest = {}
     for name, source in SOURCES.items():
+        kept = before.get(name, {}).get("files", {})
         files = {}
         for file, url in source.files:
             path = raw_path(name, file)
@@ -359,6 +367,8 @@ def write_manifest() -> None:
                     "bytes": path.stat().st_size,
                     "sha256": sha256(path),
                 }
+            elif file in kept:
+                files[file] = kept[file]
         manifest[name] = {
             "about": source.about,
             "credit": source.credit,
@@ -617,13 +627,20 @@ def _stand_in(name: str) -> Series:
     spec = _STAND_INS[name]
     made = generate(spec, "stand-in", name)
     y = made.y
-    if name in {"airpassengers", "lynx", "sunspots", "births", "shampoo"}:
+    if name == "lynx":
+        # The real counts run from 39 to 6,991 and never reach zero, and Parts 3
+        # and 8 take their logarithm. So the swing is made on the log scale.
+        y = spec.level * np.exp(y / spec.level - 1)
+    elif name in {"airpassengers", "births", "shampoo"}:
+        y = np.maximum(y, 1.0)  # counts and sales that are never zero
+    elif name == "sunspots":
         y = np.maximum(y, 0.0)
     if name == "births":
         y = np.round(y)
     covariates = {}
     if name == "jena":
-        # A few channels that follow the temperature, and one that does not.
+        # The channels that Parts 7 and 8 name. Some follow the temperature, the
+        # pressure and the wind do not, and the sunlight follows the clock.
         gen = rng("stand-in", name, "covariates")
         covariates = {
             "Tdew (degC)": y - 4 + gen.normal(0, 1.0, len(y)),
@@ -633,6 +650,10 @@ def _stand_in(name: str) -> Series:
                 75 - 2 * (y - y.mean()) + gen.normal(0, 5, len(y)), 5, 100
             ),
         }
+        # Drawn after the others, so that adding them changed none of those.
+        sun = np.maximum(0.0, np.sin(2 * np.pi * (np.arange(len(y)) % 24 - 6) / 24))
+        covariates["wv (m/s)"] = np.abs(2 + gen.normal(0, 1.5, len(y)))
+        covariates["SWDR (W/m²)"] = 600 * sun * gen.uniform(0.3, 1.0, len(y))
     if name == "etth1":
         gen = rng("stand-in", name, "covariates")
         covariates = {

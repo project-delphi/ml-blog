@@ -444,9 +444,11 @@ def test_part_2_the_widget_scores_equal_the_pages():
         for score in ("mae", "mase", "rmsse"):
             assert got[score] == near(page[score][method]), (name, method, score)
     for name, page in p["series"].items():
-        # The tile "against the best baseline" is the page's relative MAE.
+        # The tile "against the best baseline" is the page's relative MAE. Three
+        # numbers were rounded to five digits here, the two errors and their
+        # ratio, so the two sides may differ by three roundings, not by one.
         assert page["mae"]["ridge"] / page["mae"][page["best"]] == near(
-            page["relative"]
+            page["relative"], rel=1.6e-4
         )
 
 
@@ -464,7 +466,13 @@ def test_part_3_the_widget_finds_the_pages_lowest_scores():
         constants = [
             series["best"][metric] for metric in ("mae", "rmse", "mape", "smape")
         ]
-        got = js(*[("part03.js", "score", *here, c) for c in constants])
+        *got, zeros = js(
+            *[("part03.js", "score", *here, c) for c in constants],
+            ("part03.js", "zerosOf", *here),
+        )
+        # With a zero in the series MAPE is infinite for every forecast but 0.
+        assert zeros == (y == 0).sum()
+        assert (zeros > 0) == (series["best"]["mape"] == 0)
         for metric, c, scores in zip(("mae", "rmse", "mape", "smape"), constants, got):
             f = np.full(len(y), float(c))
             package = {
@@ -544,9 +552,10 @@ def test_part_6_the_widget_curves_are_the_pages():
     curves = ref("widgets/part06", "blocks", "all", "curves")
     steps = [1, 6, 12, 24, 48]
     every = list(range(1, p["setup"]["horizon"] + 1))
-    *at, whole, order = js(
-        *[("part06.js", "windowMeans", curves, "mae", [h]) for h in steps],
-        ("part06.js", "windowMeans", curves, "mae", every),
+    *at, whole, squared, order = js(
+        *[("part06.js", "windowErrors", curves, "mae", [h]) for h in steps],
+        ("part06.js", "windowErrors", curves, "mae", every),
+        ("part06.js", "windowErrors", curves, "rmse", every),
         ("part06.js", "ranking", {"b": 2.0, "a": 1.0, "c": 3.0}),
     )
     for h, means in zip(steps, at):
@@ -556,11 +565,35 @@ def test_part_6_the_widget_curves_are_the_pages():
     assert min(whole, key=whole.get) == p["winners"]["mean"]
     for method, value in whole.items():
         assert value == near(np.mean(p["curves"][method]["mae"])), method
+    for method, value in squared.items():
+        by_step = np.array(w["blocks"]["all"]["curves"][method]["rmse"])
+        assert value == pytest.approx(np.sqrt(np.mean(by_step**2)), rel=1e-12)
     assert w["blocks"]["all"]["n"] == p["setup"]["origins"]
     for block, held in p["origin_hour"].items():
         assert w["blocks"][block]["n"] == held["n"]
         for method, curve in held["mae"].items():
             assert w["blocks"][block]["curves"][method]["mae"] == curve, (block, method)
+
+
+def test_part_6_the_rmse_over_a_stretch_pools_the_squares():
+    """Over several steps the squares are averaged, then the root is taken."""
+    gen = seeds.rng("tests", "part06")
+    error = gen.normal(0, 1, (200, 6)) * np.arange(1, 7)  # larger at far steps
+    by_step = {
+        "mae": np.abs(error).mean(axis=0),
+        "rmse": np.sqrt((error**2).mean(axis=0)),
+    }
+    steps = [2, 3, 4, 5]
+    mae, rmse, one = js(
+        ("part06.js", "windowErrors", {"a": by_step}, "mae", steps),
+        ("part06.js", "windowErrors", {"a": by_step}, "rmse", steps),
+        ("part06.js", "windowErrors", {"a": by_step}, "rmse", [3]),
+    )
+    pooled = error[:, 1:5]
+    assert mae["a"] == pytest.approx(np.abs(pooled).mean(), rel=1e-12)
+    assert rmse["a"] == pytest.approx(np.sqrt((pooled**2).mean()), rel=1e-12)
+    assert rmse["a"] > by_step["rmse"][1:5].mean()  # the mean of the roots
+    assert one["a"] == pytest.approx(by_step["rmse"][2], rel=1e-12)
 
 
 def test_part_8_the_widget_scores_equal_the_pages():
@@ -632,6 +665,21 @@ def test_part_9_the_widget_verdicts_equal_the_pages():
             assert as_stored(again["first"][now["order"][0]]) == page["winner_first"]
             assert again["low"] == near(page["low"]), (name, error, rule)
             assert again["high"] == near(page["high"]), (name, error, rule)
+
+
+def test_part_9_a_missing_error_stays_missing_when_scaled():
+    """In JavaScript null / 2 is 0, and a 0 would win every rank."""
+    held = {"mae": [[2.0, None, 6.0], [1.0, 3.0, 4.0]], "scale": [2.0, None]}
+    scaled, plain = js(
+        ("part09.js", "errorsOf", held, "scaled"),
+        ("part09.js", "errorsOf", held, "mae"),
+    )
+    assert scaled[0][0] == 1.0 and scaled[0][2] == 3.0
+    assert np.isnan(scaled[0][1]) and np.isnan(scaled[1]).all()
+    assert plain == held["mae"]
+    # Neither row is complete, so no rule may use one.
+    (rows,) = js(("metrics.js", "completeRows", scaled, "mean"))
+    assert rows == []
 
 
 def test_part_9_the_way_the_widget_prints_a_number():

@@ -15,7 +15,7 @@ Notes for any coding agent working in `posts/ts-metrics-series/`. The repository
 | `widgets/` | one module per part, plus `parts.js` (controls, number formats) and `metrics.js` (the metrics again, in JavaScript) |
 | `figs/`, `cover.png` | the figure at the top of each page, drawn by `covers.py`; `cover.png` is Part 1's |
 | `data/manifest.json` | address, size, hash and terms of every download |
-| `data/raw/`, `data/cache/` | the downloads and the forecasts kept between runs; git ignores both |
+| `data/raw/`, `data/cache/` | the downloads and the forecasts kept between runs; git ignores both, apart from the two small files that Parts 1 and 2 load |
 | `tests/` | pytest; `tests/node/` runs widget code under Node; `tests/browser/` presses the widgets in headless Chrome |
 
 ## Build and verify
@@ -49,13 +49,19 @@ What the tests cover:
 - **Each widget against its page** (`test_widgets.py`, needs Node 22.7 or newer): the
   JavaScript metrics against the Python ones, and each widget's functions on its own
   file against the page's numbers.
+- **Stand-ins.** Four quick experiments run with no file and no network. Every page
+  is read against results marked as built on stand-ins, with the gaps that a full run
+  without data showed, and has to print its warning.
 
 ## How a number reaches a page
 
 1. An experiment, `src/ts_metrics_eval/experiments/partNN.py`, fits the models and
    returns two payloads. The runner saves them under `artifacts/`.
 2. The page reads `artifacts/partNN.json` and prints each number with an inline
-   expression. No page fits a model, so a render takes seconds.
+   expression. The slow fits all happen in the experiments, so a render takes seconds.
+   Parts 1 and 2 also run one short example each, shown to the reader, on
+   `data/raw/airpassengers/` and `data/raw/lynx/`. Those two files are tracked; a page
+   must load no other raw file, or a render on a fresh clone waits for a download.
 3. The widget reads `artifacts/widgets/partNN.json` and computes what it shows.
 
 ## Traps
@@ -80,6 +86,12 @@ What the tests cover:
 - **Without a download an experiment uses a made-up stand-in.** `TSM_OFFLINE=1` forbids
   downloading. The page then says so in a notice, and `meta.data` in the artifact records
   `"source": "synthetic"`. Do not commit artifacts built that way.
+- **A page has to survive a stand-in.** A stand-in need not hold every number the real
+  series gives: on Jena's, the ridge is never behind the seasonal naive. A page that
+  indexes such a result stops the render. Print "undefined" there, and put
+  `not real or` in front of an assertion about the real series (`report.real`).
+- **A cell shows its last line only.** `report.notice(…)` is the last line of each
+  page's first cell. With a `def` under it the warning is worked out and never shown.
 - **The stock prices may not be passed on.** `data/raw/stocks/` stays out of git, and
   Part 11's artifacts hold returns of the whole portfolio only. `test_package.py` tries
   to get one stock's prices back from every array in them, with a straight line. Run it

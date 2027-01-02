@@ -14,9 +14,14 @@ const ERRORS = {mae: "MAE", scaled: "Scaled MAE"};
 // The same names inside a sentence.
 const INLINE = {mae: "MAE", scaled: "scaled MAE"};
 
-/** The table a rule is applied to: a row per series, a column per method. */
+/**
+ * The table a rule is applied to: a row per series, a column per method.
+ * A missing error is null in the file. It stays missing when scaled: null / 2 is 0
+ * in JavaScript, and a 0 would win every rank.
+ */
 export function errorsOf(set, error) {
-  return error === "scaled" ? set.mae.map((row, i) => row.map((v) => v / set.scale[i])) : set.mae;
+  if (error !== "scaled") return set.mae;
+  return set.mae.map((row, i) => row.map((v) => (v === null || set.scale[i] === null ? NaN : v / set.scale[i])));
 }
 
 /** Four digits that matter: two methods a rule cannot separate should look it. */

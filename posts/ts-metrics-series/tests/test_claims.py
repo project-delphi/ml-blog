@@ -7,12 +7,16 @@ cannot see it. When an experiment is run again and a result moves, the body foll
 and these three do not. This file holds them to the body.
 """
 
+import ast
+import json
 import re
+import shutil
+import subprocess
 
 import numpy as np
 import pages
 import pytest
-from ts_metrics_eval import artifacts
+from ts_metrics_eval import artifacts, data
 from ts_metrics_eval.report import num, pct
 
 NAMES = sorted(path.name for path in pages.ROOT.glob("part-*.qmd")) + ["index.qmd"]
@@ -94,6 +98,53 @@ def test_the_subtitle_counts_the_parts(name):
         number = int(name.split("-")[1])
         assert page.meta("subtitle").startswith(f"Part {number} of {parts}:")
         assert f"order: {number}" in page.front
+
+
+# ------------------------------------------------ the examples a page runs itself
+#
+# Parts 1 and 2 each show the reader a few lines that load a series and run a small
+# backtest. Nothing else on a page reads raw data. ``data/raw/`` is ignored by git,
+# so a file that a page loads has to be one of those ``.gitignore`` lets through:
+# otherwise a render on a fresh clone waits for a download, or runs on a stand-in
+# next to tables that came from the real series.
+
+LOADED = re.compile(r"data\.load(?:_collection|_prices)?\(([^)]*)\)")
+EXAMPLES = {
+    "part-01-splits.qmd": ["airpassengers"],
+    "part-02-baselines-scaled-errors.qmd": ["lynx"],
+}
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_a_page_loads_only_data_that_git_tracks(name):
+    text = (pages.ROOT / name).read_text(encoding="utf-8")
+    loaded = [ast.literal_eval(call) for call in LOADED.findall(text)]
+    assert loaded == EXAMPLES.get(name, [])
+    for source in loaded:
+        for file, _ in data.SOURCES[source].files:
+            path = data.raw_path(source, file)
+            assert path.exists(), f"{name} loads {source}: {path.name} is missing"
+            if shutil.which("git"):
+                # 0: ignored. 1: not ignored. Anything else: git could not say.
+                said = subprocess.run(
+                    ["git", "check-ignore", "-q", str(path)],
+                    cwd=pages.ROOT,
+                    check=False,
+                )
+                assert said.returncode == 1, f"{name} loads {source}: git ignores it"
+
+
+def test_the_examples_print_what_the_experiments_saved():
+    first, p = page_of("part-01-splits.qmd"), artifacts.load("part01")
+    ridge = p["scores"]["expanding"]["ridge"]["mae"]
+    assert f"{p['setup']['folds']} folds, MAE {round(ridge, 1)}\n" in first.tables
+    assert "the ridge on lags does not see past its origin\n" in first.tables
+    second, q = page_of("part-02-baselines-scaled-errors.qmd"), artifacts.load("part02")
+    lynx = q["series"]["lynx"]
+    shown = (
+        f"{lynx['best']} {round(lynx['mase']['ridge'], 2)} {round(lynx['relative'], 2)}"
+    )
+    assert f"{shown}\n" in second.tables
 
 
 # ------------------------------------------------- numbers the body does not print
@@ -208,6 +259,15 @@ def test_part_2_every_baseline_is_the_best_somewhere():
     assert births["mase"]["ridge"] < 1
 
 
+def test_part_3_two_days_read_zero():
+    stored = artifacts.load("widgets/part03")["series"]["melbourne"]
+    melbourne = np.repeat(stored["values"], stored["counts"])
+    assert (melbourne == 0).sum() == 2 and (lynx_counts() == 0).sum() == 0
+    body = page_of("part-03-point-metrics.qmd").body
+    assert "Two days read 0.0 °C" in body
+    assert "Two days at 0.0 °C make MAPE infinite" in body
+
+
 def test_part_6_six_times_better_and_no_better_from_hour_21():
     p, page = artifacts.load("part06"), page_of("part-06-horizons.qmd")
     S = p["summary"]
@@ -305,3 +365,87 @@ def test_part_11_the_worst_month_fell_below_all_five_intervals():
         p["setup"]["first_day"][:4] == "2007" and p["setup"]["last_day"][:4] == "2026"
     )
     assert "ten large stocks over twenty years" in page.section("Takeaway")
+
+
+# ------------------------------------------------------ a page built on stand-ins
+#
+# Without its data an experiment runs on a synthetic stand-in. Its page then owes
+# the reader two things: a warning at the top, and a render that still finishes.
+# Both failed once. Part 6 worked its warning out and then defined a function, and
+# a cell shows the value of its last line only. Three pages stopped the render,
+# because a stand-in need not hold every number the real series gives: no model
+# behind the seasonal naive, no series of some length, no day at 0.0 °C.
+
+WARNING = "synthetic stand-ins took their place"
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_the_warning_of_a_stand_in_is_what_the_first_cell_shows(name):
+    text = (pages.ROOT / name).read_text(encoding="utf-8")
+    cells = pages.CELL.findall(text)
+    assert [i for i, cell in enumerate(cells) if "report.notice(" in cell] == [0]
+    last = ast.parse(cells[0]).body[-1]
+    assert isinstance(last, ast.Expr) and ast.unparse(last).startswith(
+        "report.notice("
+    ), f"{name}: a cell shows its last line only, and the warning is not that line"
+
+
+@pytest.fixture
+def stand_ins(tmp_path, monkeypatch):
+    """The saved results as a run without data leaves them: flagged, with holes."""
+    copy = tmp_path / "artifacts"
+    shutil.copytree(artifacts.ARTIFACTS, copy)
+    monkeypatch.setattr(artifacts, "ARTIFACTS", copy)
+    for path in sorted(copy.rglob("*.json")):
+        name = path.relative_to(copy).with_suffix("").as_posix()
+        payload = artifacts.load(name)
+        for used in payload.get("meta", {}).get("data", {}).values():
+            used.update(source="synthetic", sha256=[])
+        if name == "part03":  # Melbourne's stand-in has no day at 0.0 °C
+            payload["units"]["celsius"].update(mape=54.342, zeros=0)
+        if name == "part06":  # no model is ever behind the same hour yesterday
+            for found in payload["summary"].values():
+                found["behind"] = {"runs": [], "count": 0}
+        if name == "part09":  # no yearly series has 13 to 19 values
+            group = payload["short"]["real"]["13-19"]
+            group["against"] = dict.fromkeys(group["against"])
+        path.write_text(json.dumps(payload), encoding="utf-8")
+    return copy
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_a_page_built_on_stand_ins_says_so_and_still_runs(stand_ins, name):
+    page = pages.read(name)  # not page_of, which keeps the page of the real results
+    shown = dict(page.values)
+    if name == "index.qmd":
+        used = {n for path in stand_ins.glob("part*.json") for n in _used(path.stem)}
+        assert len(used) > 10
+    else:
+        used = set(_used("part" + name.split("-")[1]))
+    # Part 10 draws every series itself, so it has nothing to stand in for.
+    assert bool(used) == (name != "part-10-stress-tests.qmd")
+    assert (WARNING in page.body) == bool(used)
+    assert all(source in page.tables[0] for source in used)
+    if name == "part-06-horizons.qmd":
+        assert {shown[f'stops("{k}")'] for k in ("ridge_rec", "sarima")} == {
+            "undefined"
+        }
+    if name == "part-09-many-series.qmd":
+        assert shown['beats(S["real"]["13-19"]["against"]["drift"])'] == "undefined"
+        assert shown['beats(S["real"]["40-"]["against"]["drift"])'].endswith("%")
+    if name == "index.qmd":
+        assert "From hour undefined to hour 24" in page.body
+
+
+def _used(name: str) -> list[str]:
+    return artifacts.synthetic(artifacts.load(name))
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_a_page_of_real_results_carries_no_warning(name):
+    page = page_of(name)
+    assert WARNING not in page.body and page.tables[0] == ""
+    # "undefined" is what a page prints for a number that its results lack.
+    lacking = [expression for expression, shown in page.values if shown == "undefined"]
+    assert lacking == [], f"{name}: the real results have no value for {lacking}"
+    assert "hour undefined" not in page.body

@@ -54,6 +54,8 @@ def test_notice_is_empty_unless_a_stand_in_was_used():
     assert report.notice(real).data == ""
     assert "lynx" in report.notice(real, fake).data
     assert "callout-warning" in report.notice(fake).data
+    # A page asks this before it asserts what only the real series shows.
+    assert report.real(real) and report.real() and not report.real(real, fake)
 
 
 def test_table_prints_chosen_cells_in_bold():

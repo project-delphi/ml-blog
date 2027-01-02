@@ -4,8 +4,8 @@ A module has a ``build()`` that returns ``{artifact name: payload}``. The runner
 saves them under ``artifacts/``. A module may name, in ``DIGITS``, an artifact that
 needs more significant digits than the usual five:
 
-    python -m ts_metrics_eval.experiments            # every part
-    python -m ts_metrics_eval.experiments part01     # one part
+    make artifacts                  # every part
+    make artifacts PARTS=part01     # one part
 """
 
 from __future__ import annotations

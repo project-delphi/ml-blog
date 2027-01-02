@@ -74,6 +74,11 @@ def notice(*payloads: dict) -> Markdown:
     return Markdown(f"::: {{.callout-warning}}\n{text}\n:::")
 
 
+def real(*payloads: dict) -> bool:
+    """Whether none of these results was built on a stand-in."""
+    return not any(artifacts.synthetic(payload) for payload in payloads)
+
+
 def num(value: float | None, digits: int = 2) -> str:
     """Format a number with a fixed count of decimals and a true minus sign.
 

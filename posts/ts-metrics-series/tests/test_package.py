@@ -8,6 +8,8 @@ is how a machine without a connection sees them.
 from __future__ import annotations
 
 import hashlib
+import http.client
+import importlib
 import json
 
 import numpy as np
@@ -23,7 +25,7 @@ from ts_metrics_eval import (
     seeds,
     splits,
 )
-from ts_metrics_eval.experiments import part05
+from ts_metrics_eval.experiments import part05, part08
 
 # ---------------------------------------------------------------------- seeds
 
@@ -140,6 +142,21 @@ def test_the_meta_block_says_which_data_were_stand_ins():
     assert artifacts.synthetic({"meta": meta}) == ["lynx"]
     assert artifacts.synthetic({"meta": artifacts.describe()}) == []
     assert artifacts.synthetic({}) == []
+
+
+def test_the_meta_block_hashes_the_file_that_was_read(tmp_path, monkeypatch):
+    """What went in is the file on disk, whatever the manifest remembers."""
+    monkeypatch.setattr(data, "RAW", tmp_path)
+    file = data.SOURCES["births"].files[0][0]
+    path = data.raw_path("births", file)
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"not the bytes the manifest records")
+    real = data.Series("births", np.arange(5.0), 7, "day", "1959-01-01", "births")
+    held = artifacts.describe(real)["data"]["births"]["sha256"]
+    assert held == [hashlib.sha256(b"not the bytes the manifest records").hexdigest()]
+    assert held != [data.read_manifest()["births"]["files"][file]["sha256"]]
+    path.unlink()
+    assert artifacts.describe(real)["data"]["births"]["sha256"] == [None]
 
 
 # ---------------------------------------------------------------------- cache
@@ -372,6 +389,51 @@ def test_every_source_states_its_address_and_terms_and_is_in_the_manifest():
     assert len(data.STOCKS_2006) == len(data.STOCKS_2026) == 10
 
 
+def test_accepting_the_files_keeps_the_record_of_a_missing_one(tmp_path, monkeypatch):
+    """One failed download must not erase what the manifest holds for the rest."""
+    before = data.read_manifest()
+    monkeypatch.setattr(data, "RAW", tmp_path / "raw")
+    monkeypatch.setattr(data, "MANIFEST", tmp_path / "manifest.json")
+    data.MANIFEST.write_text(json.dumps(before))
+    file = data.SOURCES["lynx"].files[0][0]
+    path = data.raw_path("lynx", file)
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"new bytes")
+    data.write_manifest()
+    after = data.read_manifest()
+    new = after["lynx"]["files"][file]
+    assert new["sha256"] == hashlib.sha256(b"new bytes").hexdigest()
+    assert new["bytes"] == 9 and new["url"] == before["lynx"]["files"][file]["url"]
+    # Every other source has no file here, and keeps every entry it had.
+    assert {k: v for k, v in after.items() if k != "lynx"} == {
+        k: v for k, v in before.items() if k != "lynx"
+    }
+
+
+def test_a_download_that_breaks_off_counts_as_no_download(
+    tmp_path, monkeypatch, capsys
+):
+    """The server hangs up halfway: fall back on the stand-in, as for no network."""
+
+    class HalfAnAnswer:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *problem):
+            return False
+
+        def read(self):
+            raise http.client.IncompleteRead(b"half")
+
+    monkeypatch.setattr(data, "RAW", tmp_path / "raw")
+    monkeypatch.delenv(data.OFFLINE, raising=False)
+    monkeypatch.setattr(data.urllib.request, "urlopen", lambda *a, **k: HalfAnAnswer())
+    assert data.fetch("lynx") is False
+    assert "could not download" in capsys.readouterr().err
+    assert [p for p in (tmp_path / "raw").rglob("*") if p.is_file()] == []
+    assert data.load("lynx").source == "synthetic"
+
+
 def test_read_tsf_takes_the_values_after_the_last_colon():
     text = "\n".join(
         [
@@ -461,6 +523,28 @@ def test_without_a_file_or_a_network_a_series_is_a_flagged_stand_in(
         assert series.covariates and all(
             len(c) == len(series) for c in series.covariates.values()
         )
+
+
+def test_a_stand_in_survives_what_is_done_to_the_real_series(offline):
+    for name in ("lynx", "airpassengers"):  # Parts 3 and 8 take their logarithm
+        assert (data.load(name).y > 0).all(), name
+    jena = data.load("jena")
+    assert {*part08.OTHERS, part08.ALIAS} <= set(jena.covariates)
+    for name, column in jena.covariates.items():
+        assert len(column) == len(jena) and np.isfinite(column).all(), name
+
+
+@pytest.mark.parametrize("part", ["part02", "part03", "part05", "part08"])
+def test_a_quick_experiment_runs_on_stand_ins(offline, part):
+    """With no file and no network it still builds, and says what it was built on.
+
+    These four take seconds and keep nothing between runs. The others were run this
+    way by hand.
+    """
+    built = importlib.import_module(f"ts_metrics_eval.experiments.{part}").build()
+    used = built[part]["meta"]["data"]
+    assert used and artifacts.synthetic(built[part]) == list(used)
+    json.dumps(artifacts.clean(built), allow_nan=False)  # every number can be saved
 
 
 def test_without_files_the_prices_are_a_flagged_stand_in(offline):

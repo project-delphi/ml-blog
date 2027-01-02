@@ -20,6 +20,9 @@ export function score(values, counts, c) {
   return {mae: abs / n, rmse: Math.sqrt(square / n), mape: (100 * percent) / n, smape: (200 * symmetric) / n};
 }
 
+/** How many values of a series are 0. MAPE divides by each value. */
+export const zerosOf = (values, counts) => values.reduce((total, v, i) => total + (v === 0 ? counts[i] : 0), 0);
+
 const METRICS = {
   mae: {name: "MAE", color: COLORS[0], unit: false},
   rmse: {name: "RMSE", color: COLORS[1], unit: false},
@@ -140,13 +143,14 @@ export async function points({Plot, file, start = {}}) {
     );
 
     const top = 2.5;
+    const zeros = zerosOf(s.values, s.counts);
     const lines = Object.entries(METRICS).flatMap(([metric, m]) =>
       rows.map((row) => ({c: row.c, ratio: Number.isFinite(row[metric]) ? row[metric] / lowest[metric] : NaN, metric, color: m.color})),
     );
     curves.note(
       Number.isFinite(now.mape)
         ? "1 is the lowest a score can get on this series. A curve that leaves the top has more than 2.5 times its lowest."
-        : "MAPE has no curve: two values are 0, and it is infinite for every forecast except 0.",
+        : `MAPE has no curve: ${zeros === 1 ? "1 value is" : `${zeros.toLocaleString("en-US")} values are`} 0, and it is infinite for every forecast except 0.`,
     );
     curves.spot.replaceChildren(
       Plot.plot({

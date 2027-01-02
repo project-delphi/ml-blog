@@ -840,7 +840,7 @@ They also check maths, links, figures and layouts on laptops and desktops in bot
 If the neuron training changes, update the rounded checkpoints
 in `widgets.js` and the expected values in the browser checks together.
 
-## The forecast evaluation series fits nothing at render time
+## The forecast evaluation series renders from saved results
 
 The guide and its eleven parts share one folder, `posts/ts-metrics-series/` (`index.qmd`
 and `part-01-….qmd` to `part-11-….qmd`), and pin the kernel **`ts-metrics-series-blog`**
@@ -862,17 +862,21 @@ make render      # the twelve pages, one at a time
 make browser     # press every widget in headless Chrome, light and dark
 ```
 
-- **A page fits no model.** The experiments in `src/ts_metrics_eval/experiments/` write
-  JSON under `artifacts/`; a page reads its file and prints numbers from it, and its
-  widget reads a second file. So a render takes seconds and needs none of the downloads.
+- **A page prints saved results.** The experiments in `src/ts_metrics_eval/experiments/`
+  write JSON under `artifacts/`; a page reads its file and prints numbers from it, and
+  its widget reads a second file. So a render takes seconds and needs no download.
+- **Parts 1 and 2 also run one short example each,** in view of the reader: a ridge on
+  lags over AirPassengers and over the lynx series, about a second in all. Those two
+  files (4.5 kB) are tracked under `data/raw/`. A page must load no other raw file, and
+  `tests/test_claims.py` fails if one does.
 - **Re-render a page after its artifact changes.** Quarto keys stored output on the
   `.qmd` alone, so the project render keeps the old numbers. The series' `make render`
   runs each page's code again.
 - **The package is not installed.** Pages put `src/` on the path themselves, and every
   `make` recipe sets `PYTHONPATH=src`.
-- **`data/raw/` and `data/cache/` are git-ignored.** Each download keeps its own terms,
-  listed in `data/manifest.json`; the stock prices may not be passed on, so only
-  portfolio-level numbers reach `artifacts/`.
+- **The rest of `data/raw/`, and `data/cache/`, are git-ignored.** Each download keeps
+  its own terms, listed in `data/manifest.json`; the stock prices may not be passed
+  on, so only portfolio-level numbers reach `artifacts/`.
 - **Without the downloads an experiment runs on a made-up stand-in,** and the page built
   from it says so in a notice. `TSM_OFFLINE=1` forbids downloading. Do not commit
   artifacts built that way.

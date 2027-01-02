@@ -6,7 +6,9 @@ the text under its cover and its Takeaway are typed, because the site reads them
 where no code runs. ``read`` returns both kinds, so that a test can hold the typed
 numbers against the computed ones.
 
-    python tests/pages.py part-10-stress-tests.qmd     # print what the page computes
+To print what a page computes, from the series folder and with its own interpreter:
+
+    ../../.venv-ts-metrics/bin/python -P tests/pages.py part-10-stress-tests.qmd
 """
 
 from __future__ import annotations

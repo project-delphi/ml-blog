@@ -1,7 +1,7 @@
 """Draw the figure at the top of every page, from the saved results.
 
-    python -m ts_metrics_eval.covers            # all of them
-    python -m ts_metrics_eval.covers part01     # one
+    make covers                   # all of them
+    make covers PARTS=part01      # one
 
 Each figure carries its part's main result and is saved at 2400 x 1260 pixels, the
 shape of a link preview. It is drawn 8 inches wide, so that its 9-point labels are

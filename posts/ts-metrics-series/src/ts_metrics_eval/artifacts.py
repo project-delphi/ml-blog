@@ -1,7 +1,7 @@
 """Read and write the saved results that the pages and the widgets show.
 
-An experiment writes JSON under ``artifacts/``. The pages only read these files, so
-a render never fits a model. Every file carries a ``meta`` block that says which
+An experiment writes JSON under ``artifacts/``. The pages print from these files, so
+a render repeats no experiment. Every file carries a ``meta`` block that says which
 data went in and whether any of it was a synthetic stand-in.
 
 Numbers are rounded to a few significant digits on the way out. That keeps the
@@ -18,7 +18,7 @@ from typing import Any
 import numpy as np
 
 from . import ARTIFACTS, __version__
-from .data import SOURCES, Collection, Series, read_manifest
+from .data import SOURCES, Collection, Series, raw_path, sha256
 
 DIGITS = 5
 
@@ -68,19 +68,18 @@ def describe(*data: Series | Collection) -> dict:
     import sklearn
     import statsmodels
 
-    manifest = read_manifest()
     used = {}
     for item in data:
         source = SOURCES[item.name]
+        # Hash each file as it is on disk, which is what the experiment read. The
+        # manifest can hold another hash: some addresses return other bytes later.
+        paths = [raw_path(item.name, file) for file, _ in source.files]
         used[item.name] = {
             "source": item.source,
             "about": source.about,
             "licence": source.licence,
             "credit": source.credit,
-            "sha256": [
-                manifest.get(item.name, {}).get("files", {}).get(file, {}).get("sha256")
-                for file, _ in source.files
-            ]
+            "sha256": [sha256(path) if path.exists() else None for path in paths]
             if item.source == "download"
             else [],
         }

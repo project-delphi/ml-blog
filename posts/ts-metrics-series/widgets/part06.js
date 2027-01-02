@@ -3,7 +3,7 @@
 //
 // The file holds each method's mean absolute and root mean squared error at each of
 // 48 steps, for all origins and for the origins of each quarter of the day. The
-// averages over the chosen steps and the ranking are computed in the page.
+// error over the chosen steps and the ranking are computed in the page.
 
 import {COLORS, INK, MUTED, element, frame, keepDrawn, legend, panel, quiet, read, room, show, slider, tick, tile, toggle} from "./parts.js";
 
@@ -19,10 +19,18 @@ const LOOK = {
   ets: {color: COLORS[3], dashed: false},
 };
 
-/** Mean of each method's error over the given steps ahead. */
-export function windowMeans(curves, metric, steps) {
+/**
+ * Each method's error over the given steps ahead. Every step has the same number of
+ * forecasts, so the MAE over the steps is the mean of their MAEs. The RMSE is not the
+ * mean of their RMSEs: the squares are averaged, then the root is taken.
+ */
+export function windowErrors(curves, metric, steps) {
+  const power = metric === "rmse" ? 2 : 1;
   return Object.fromEntries(
-    Object.entries(curves).map(([key, c]) => [key, steps.reduce((total, h) => total + c[metric][h - 1], 0) / steps.length]),
+    Object.entries(curves).map(([key, c]) => [
+      key,
+      (steps.reduce((total, h) => total + c[metric][h - 1] ** power, 0) / steps.length) ** (1 / power),
+    ]),
   );
 }
 
@@ -79,7 +87,7 @@ export async function horizons({Plot, file, start = {}}) {
     controls: Object.values(controls),
     tiles: Object.values(tiles),
     body: [chart, key, table],
-    note: "Hourly temperature in Jena, in °C. The table averages each method's error over the shaded steps.",
+    note: "Hourly temperature in Jena, in °C. The table gives each method's error over the shaded steps.",
   });
 
   function draw() {
@@ -87,9 +95,9 @@ export async function horizons({Plot, file, start = {}}) {
     const name = state.metric === "mae" ? "MAE" : "RMSE";
     const [low, high] = [state.from, state.to];
     const steps = Array.from({length: high - low + 1}, (_, i) => low + i);
-    const means = windowMeans(block.curves, state.metric, steps);
+    const means = windowErrors(block.curves, state.metric, steps);
     const order = ranking(means);
-    const at = (h) => ranking(windowMeans(block.curves, state.metric, [h]))[0];
+    const at = (h) => ranking(windowErrors(block.curves, state.metric, [h]))[0];
 
     const stretch = low === high ? `step ${low}` : `steps ${low} to ${high}`;
     tiles.best.set(show(order[0][1]), `${data.labels[order[0][0]]}, ${stretch}`);
@@ -107,7 +115,7 @@ export async function horizons({Plot, file, start = {}}) {
     );
     const top = Math.max(...lines.map((d) => d.value));
     chart.node.querySelector("strong").textContent = `${name} at each step ahead, ${block.label.toLowerCase()}`;
-    chart.note(`${block.n.toLocaleString("en-US")} forecasts of the next 48 hours. Shaded: the steps that are averaged.`);
+    chart.note(`${block.n.toLocaleString("en-US")} forecasts of the next 48 hours. Shaded: the steps in the table.`);
     chart.spot.replaceChildren(
       Plot.plot({
         width: full,
@@ -141,12 +149,14 @@ export async function horizons({Plot, file, start = {}}) {
         {},
         ...order.map(([method, value], i) => {
           const ratio = value / means.snaive - 1;
+          // A difference that rounds to nothing carries no sign.
+          const size = show(100 * Math.abs(ratio), 0);
           return element(
             "tr",
             {},
             element("td", {class: i === 0 ? "tsm-win" : null}, data.labels[method]),
             element("td", {class: i === 0 ? "tsm-win" : null}, show(value)),
-            element("td", {class: ratio > 0 ? "tsm-miss" : null}, method === "snaive" ? "" : `${ratio > 0 ? "+" : "−"}${show(100 * Math.abs(ratio), 0)}%`),
+            element("td", {class: ratio > 0 ? "tsm-miss" : null}, method === "snaive" ? "" : size === "0" ? "0%" : `${ratio > 0 ? "+" : "−"}${size}%`),
           );
         }),
       ),

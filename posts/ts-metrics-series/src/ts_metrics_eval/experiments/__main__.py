@@ -1,4 +1,4 @@
-"""Run the experiments: ``python -m ts_metrics_eval.experiments [part01 ...]``."""
+"""Run the experiments: ``make artifacts``, or ``make artifacts PARTS="part01 part02"``."""
 
 import sys
 
