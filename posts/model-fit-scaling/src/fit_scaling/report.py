@@ -54,10 +54,10 @@ def over_seeds(frame: pd.DataFrame, value: str, by: str = "p") -> pd.DataFrame:
     return frame.groupby(by)[value].agg(["mean", "median", "min", "max"])
 
 
-def sure_and_right(
+def confidence_and_accuracy(
     dataset: str, family: str, path: str = "signal"
 ) -> dict[int, tuple[float, float]]:
-    """How sure a model is of its favourite class, and how often that class is right.
+    """The probability a model gives to its answer, and how often that answer is right.
 
     By number of columns, for test pictures: averages of the bins of the reliability curve.
     """
@@ -128,11 +128,18 @@ def name(ax: Axes, x: float, y: float, text: str, **style: object) -> None:
     )
 
 
-def names(ax: Axes, x: float, ends: dict[str, float], gap: float = 0.065) -> None:
+def names(
+    ax: Axes,
+    x: float,
+    ends: dict[str, float],
+    gap: float = 0.065,
+    colors: dict[str, str] | None = None,
+) -> None:
     """Name several lines at their right ends, pushed apart where the names would collide.
 
     ``gap`` is the smallest distance between two names, as a share of the axis. Set the limits
-    of the axis before calling this.
+    of the axis before calling this. ``colors`` puts a sample of each line before its name, so
+    that a reader can find the line again in the other panels.
     """
     to_share = ax.transData + ax.transAxes.inverted()
     order = sorted(ends, key=ends.get)
@@ -142,8 +149,11 @@ def names(ax: Axes, x: float, ends: dict[str, float], gap: float = 0.065) -> Non
             push = (gap - heights[i + 1] + heights[i]) / 2
             if push > 0:
                 heights[i], heights[i + 1] = heights[i] - push, heights[i + 1] + push
+    place = {"xycoords": ax.get_xaxis_transform()}
     for text, height in zip(order, heights, strict=True):
-        name(ax, x, height, text, xycoords=ax.get_xaxis_transform())
+        if colors:
+            name(ax, x, height, "\N{BLACK RECTANGLE}", color=colors[text], **place)
+        name(ax, x, height, text, xytext=(18 if colors else 6, 0), **place)
 
 
 def size(p: int) -> str:

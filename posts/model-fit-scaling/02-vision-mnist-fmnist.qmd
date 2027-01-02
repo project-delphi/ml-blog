@@ -1,7 +1,7 @@
 ---
-title: "Equally Accurate, Not Equally Sure"
+title: "Similar Accuracy, Different Confidence"
 subtitle: "Part 2 of 5: images"
-description: "Four models read digits and clothes from one pixel up to 784. They end almost equally accurate, but not equally sure: a random forest is too timid, boosted trees and a neural network are too bold. A small repair can change which model looks best."
+description: "Four models read digits and clothes from one pixel up to 784. Their accuracy ends up similar, but their confidence does not: a random forest is underconfident, boosted trees and a neural network are overconfident. Random numbers widen these gaps. Recalibration corrects them, and can change which model looks best."
 date: "2027-01-01"
 categories: [Evaluation, Statistics]
 tags: [mnist, fashion-mnist, accuracy, calibration-slope, temperature-scaling, random-forest, gradient-boosting, neural-networks]
@@ -9,28 +9,26 @@ image: "figs/02-cover.png"
 jupyter: model-fit-scaling-blog
 ---
 
-![Equally Accurate, Not Equally Sure](figs/02-cover.png){fig-alt="A handwritten digit and an ankle boot, each shown with only its 10, 50, 100, 300 and then all 784 most variable pixels filled in. Under each picture stand two averages for a random forest: how sure it is of its favourite class, and how often that class is right. For digits it stays between 53 and 60% sure, while it is right 54, 78, 84, 90 and 90% of the time. For clothes it goes from 41 to 67% sure, and from 39 to 80% right."}
+![Similar Accuracy, Different Confidence](figs/02-cover.png){fig-alt="A handwritten digit and an ankle boot, each shown with only its 10, 50, 100, 300 and then all 784 most variable pixels filled in. Under each picture stand the accuracy and the average confidence of a random forest on all test pictures. For digits the confidence stays between 53 and 60%, while the accuracy is 54, 78, 84, 90 and 90%. For clothes the confidence goes from 41 to 67%, and the accuracy from 39 to 80%."}
 
 {{< meta series-nav >}}
 
 **As a model sees more of a picture, does its confidence keep pace with its accuracy?**
 
-Uncover a handwritten digit one dot at a time. You are right long before the last dot, and you grow surer as you go. A good classifier does the same, and it is 90% sure only when it is right 90% of the time. We uncover the pixels and check.
+The 200 decision trees of a *random forest* vote on a handwritten digit. Of these, 116 say three, 48 say eight and 36 say five. The forest answers “three”, and its *confidence* is the share of trees that agree, 58%.
+
+A forest that has learned from 1,000 digits is 58% confident on average, but its *accuracy*, the share it gets right, is 90%. It knows more than it says. If a bank used it to read cheques, too many would be sent to a person as doubtful.
+
+Do other models have such a gap? We show four models more and more pixels of each picture, and compare the two numbers.
 
 ## Data
 
-- **MNIST** holds 70,000 grey pictures of handwritten digits, 28 by 28 pixels. LeCun and colleagues mixed them from forms filled in by census staff and high-school students.
+- **MNIST** holds 70,000 grey pictures of handwritten digits, 28 by 28 pixels. LeCun and colleagues took them from forms filled in by census staff and high-school students.
 - **Fashion-MNIST** holds 70,000 pictures of shirts, shoes and bags in the same format. The online shop Zalando published it because MNIST had become [too easy](https://github.com/zalandoresearch/fashion-mnist).
 
-Machines read the digits on bank cheques. One that is less than 99% sure should ask a person, and that takes probabilities that mean what they say.
+The models are ridge logistic regression, a random forest, boosted trees and a neural network. Each gives all ten classes a probability, and the largest is its confidence. We train on 1,000 pictures, score on 4,000 test pictures, and average over 5 random seeds.
 
-Ridge logistic regression, a random forest, boosted trees and a neural network learn from $n=1{,}000$ pictures, afresh at every size. They are scored on 4,000 others, the same for all 5 seeds. Pixels enter from the most to the least variable. On MNIST the middle of the picture comes first, and most pixels after the 300th are almost always blank.
-
-## Ten classes
-
-A forecast is now ten probabilities. Log loss is $-\log$ of the one given to the true class, and guessing evenly costs $\log 10=2.30$.
-
-The calibration slope β works as before: multiply the logarithms of the ten probabilities by β, add a shift for each class, undo the logarithms, and rescale to sum to 1. With $\beta=2$ and no shifts, 0.6, 0.3 and 0.1 become 0.78, 0.20 and 0.02. The β that fits the outcomes best is below 1 for *bold* forecasts, whose confidence exceeds their accuracy, and above 1 for *timid* ones. Guo et al. (2017) call $1/\beta$ the *temperature*.
+We add pixels in order of their variance over 10,000 other pictures, so those that differ most from picture to picture come first. On MNIST these lie in the middle, while most pixels after the 300th are almost always blank.
 
 ```{python}
 #| label: setup
@@ -49,13 +47,15 @@ report.style()
 report.notice("mnist", "fashion")
 ```
 
-## More pixels
+## Accuracy and confidence
+
+If confidence kept pace with accuracy, the two lines in each panel of @fig-pixels would coincide.
 
 ```{python}
 #| label: fig-pixels
-#| fig-cap: "Scores on test pictures. Bands run from the lowest of 5 seeds to the highest. Dashed: calibrated."
-#| fig-alt: "Six panels against 1 to 784 pixels. The four accuracy curves run close together, with ridge up to 7 points lower on MNIST. After 300 pixels they are flat on MNIST, near 0.9, and still rise on Fashion-MNIST, to 0.8. The log loss curves fan out. So do the calibration slopes: the random forest climbs from 0.2 to 3.3 on MNIST and to 1.7 on Fashion-MNIST, ridge stays near 1, and boosted trees and the neural network end between 0.4 and 0.7."
-#| code-summary: "Plot three scores against the number of pixels"
+#| fig-cap: "Accuracy (solid) and confidence (dashed) on test pictures. The shading marks the gap."
+#| fig-alt: "Eight panels against 1 to 784 pixels, MNIST on top and Fashion-MNIST beneath, with one column for each model. In every panel the accuracy climbs from about 0.2 to about 0.9 on MNIST and 0.8 on Fashion-MNIST. The confidence of ridge runs close to it. That of the random forest starts too high, crosses the accuracy between 5 and 20 pixels and then stays nearly flat, at 0.58 with all pixels of MNIST and 0.67 on Fashion-MNIST. That of boosted trees and of the neural network runs over the accuracy and ends near 0.95 on MNIST and 0.93 on Fashion-MNIST."
+#| code-summary: "Plot accuracy and confidence against the number of pixels"
 #| column: page
 MODELS = {
     "ridge": ("ridge", report.INK),
@@ -63,60 +63,55 @@ MODELS = {
     "boost": ("boosted trees", report.OTHER),
     "mlp": ("neural network", report.SIGNAL),
 }
-SCORES = {
-    "accuracy": ("Accuracy", (0, 1)),
-    "log_loss": ("Log loss, nats per picture", (0, 3)),
-    "beta": ("Calibration slope β", (0, 4)),
-}
-keep = {"labels": "real", "split": "test", "order": "variance", "kind": "gaussian"}
-fig, axes = plt.subplots(2, 3, figsize=(10, 5.6), layout="constrained", sharex=True)
 SETS = {"mnist": "MNIST", "fashion": "Fashion-MNIST"}
+shape = {"figsize": (10, 4.8), "layout": "constrained", "sharex": True, "sharey": True}
+fig, axes = plt.subplots(2, 4, **shape)
 for row, (dataset, pictures) in zip(axes, SETS.items(), strict=True):
-    grid = load(dataset, path="signal", **keep)
-    row[0].text(1, 0.9, pictures, color=report.INK, fontweight="bold")
-    for ax, (value, (title, limits)) in zip(row, SCORES.items(), strict=True):
-        ends = {}
-        for family, (name, color) in MODELS.items():
-            mean = report.line(ax, grid[grid["family"] == family], value, color)
-            ends[name] = mean[784]
-        ax.set_ylim(limits)
-        report.features_axis(ax, [1, 5, 20, 100, 300, 784], "")
+    for ax, (family, (name, color)) in zip(row, MODELS.items(), strict=True):
+        said = report.confidence_and_accuracy(dataset, family)
+        pixels = list(said)
+        confidence, accuracy = zip(*said.values(), strict=True)
+        ax.fill_between(pixels, confidence, accuracy, color=color, alpha=0.15, lw=0)
+        ax.plot(pixels, accuracy, color=report.INK, label="accuracy")
+        ax.plot(pixels, confidence, color=color, ls=(0, (3, 1.5)), label="confidence")
+        report.features_axis(ax, [1, 5, 20, 100, 784], "")
         if dataset == "mnist":
-            ax.set_title(title)
-        if value == "beta":
-            report.reference(ax, [1, 784], [1, 1])
-            report.names(ax, 784, ends)
+            ax.set_title(name.capitalize())
+    row[0].set(ylim=(0, 1))
+    row[0].set_ylabel(pictures, color=report.INK, fontsize=10.5)
+axes[0, 1].legend(loc="lower right", fontsize=9)
 fig.supxlabel("pixels p", color=report.MUTED, fontsize=10)
 plt.show()
 ```
 
-- **Accuracy** ends at almost the same height for all four models. From 300 pixels to 784 it moves by at most 1 point on MNIST, but still gains 2 to 3 on Fashion-MNIST.
-- **The random forest** starts bold and turns timid. With one pixel of a digit, it is 35% sure of its favourite answer on average, and right 21% of the time. With all 784, it is 58% sure and right 90% of the time.
-- **Boosted trees** start too bold, and **the neural network** becomes so. With all pixels of Fashion-MNIST, the network is 93% sure and right 80% of the time.
-- **Ridge** ends up closest, and slightly timid. Its penalty is chosen by log loss on held-out rows, so boldness gets punished.
+Only ridge comes close. With all pixels of a digit, the four models are right 88 to 90% of the time, but their confidence runs from 58 to 95%.
 
-A forest's probability is a share of votes (Niculescu-Mizil and Caruana 2005). One tree alone reads only 57% of the digits, so even when the forest is right, four votes in ten go elsewhere. Boosted trees and the network keep training after they name every training picture correctly, and from then on mostly their confidence grows.
+- The *random forest* hardly grows more confident. From 10 pixels to all 784, its accuracy on digits climbs from 54 to 90%, but its confidence only from 53 to 58%, because its trees disagree. One tree alone names only 57% of the digits correctly, so even a right answer gets only about six votes in ten. With fewer pixels the trees agree too often, for a reason that we meet in [Part 4](04-tabular-regression-classification.qmd).
+- *Boosted trees* and the *neural network* end up too sure. With all pixels, they learn to name every training picture correctly. After that, they can lower the training loss only by growing more confident. On Fashion-MNIST, the network ends 93% confident but right 80% of the time.
+- *Ridge* ends best calibrated, because cross-validation chooses its penalty by log loss, which punishes misplaced confidence.
 
-On MNIST, late pixels raise the network's log loss by a third. Each pixel is divided by its spread, which is tiny for a nearly blank one, so a stray dot becomes a huge number. With one spread for all pixels, the loss does not rise.
+## Recalibration
 
-## A small repair
+Can we correct a model's confidence without training it again? In the [overview](00-overview.qmd) we raised the odds of a forecast to a power β. With ten classes, we instead raise all ten probabilities to the power β and rescale them to sum to 1. We take the β with the lowest log loss on the *dev rows*. These are the training pictures again, each forecast by a model that 5-fold cross-validation fitted without it. The test pictures then show the gain.
 
-Fit β and the ten shifts to held-out outcomes, and use the repaired probabilities.
+For the forest on digits, β is 3.1. Our vote of 58, 24 and 18% turns into 0.185, 0.012 and 0.005, which rescale to 92, 6 and 2%. An overconfident model gets a β below 1, such as 0.49 for the network, which draws its probabilities closer together. This method is called *temperature scaling* (Guo et al. 2017).
+
+@tbl-recalibrated shows how much this gains. Log loss is now ${-\log}$ of the probability given to the true class, so guessing evenly among ten classes costs ${\log 10=2.30}$.
 
 ```{python}
-#| label: tbl-repair
-#| tbl-cap: "Log loss on test pictures with all 784 pixels. The repair is fitted to these same pictures. Fitting it on one half and scoring the other adds less than 0.01."
-#| code-summary: "Compare the models before and after the repair"
-NAMES = {"mle": "Logistic regression", "ridge": "Ridge logistic regression"}
-NAMES |= {"forest": "Random forest", "boost": "Boosted trees", "mlp": "Neural network"}
+#| label: tbl-recalibrated
+#| tbl-cap: "Log loss on test pictures with all 784 pixels. β comes from the dev rows."
+#| code-summary: "Compare the models before and after recalibration"
+NAMES = {"ridge": "Ridge logistic regression", "forest": "Random forest"}
+NAMES |= {"boost": "Boosted trees", "mlp": "Neural network"}
 COLUMNS = {
     "MNIST": ("mnist", "log_loss"),
-    "MNIST, repaired": ("mnist", "log_loss_repaired"),
+    "MNIST, recalibrated": ("mnist", "recalibrated"),
     "Fashion": ("fashion", "log_loss"),
-    "Fashion, repaired": ("fashion", "log_loss_repaired"),
+    "Fashion, recalibrated": ("fashion", "recalibrated"),
 }
 means = {
-    dataset: load(dataset, path="signal", p=784, **keep).groupby("family").mean(numeric_only=True)
+    dataset: load(dataset, "recalibrated").groupby("family").mean(numeric_only=True)
     for dataset in SETS
 }
 rows = [{"Model": "**Guessing evenly**"} | dict.fromkeys(COLUMNS, f"**{np.log(10):.2f}**")]
@@ -131,67 +126,42 @@ for family, name in NAMES.items():
 report.table(pd.DataFrame(rows), numbers=True)
 ```
 
-On MNIST, the forest is right most often, yet its log loss is second worst. After the repair it is best. Its votes were informative all along; only their scale was off. Without a repair, a ranking mixes what a model knows with how boldly it says so.
+On MNIST, the random forest has the best accuracy of the four but the worst log loss. After recalibration it has the best log loss too. Its votes told the digits apart all along, and only its confidence was wrong.
 
-## Which columns help
+The log loss of raw forecasts therefore mixes two questions. What does a model know, and is its confidence right? To compare what models know, recalibrate them first.
+
+## Noise features
+
+Do noise features change the gap? We keep the 100 most variable pixels and add columns of random numbers.
 
 ```{python}
-#| label: fig-orders
-#| fig-cap: "Accuracy of the random forest on test pictures, as columns enter in four ways."
-#| fig-alt: "Two panels against 1 to 2,000 columns. Principal components rise fastest, level off near 30 at 0.88 on MNIST and 0.79 on Fashion-MNIST, and sink to 0.82 and 0.77 at 400. Pixels by variance lead pixels at random on MNIST and trail them on Fashion-MNIST. Both orders end at 0.90 and 0.80 with all 784. Random numbers beside 100 pixels lower the accuracy from 0.84 to 0.76 and from 0.75 to 0.68."
-#| code-summary: "Plot the accuracy of the forest for four orders of entry"
+#| label: fig-noise
+#| fig-cap: "Confidence minus accuracy on test pictures, in percentage points. Dashed: no gap."
+#| fig-alt: "Two panels against 100 to 2,000 features, of which 100 are pixels. The random forest sinks from 28 points under its accuracy to 44 on MNIST, and from 11 to 24 on Fashion-MNIST. Boosted trees rise from 6 to 9 points over their accuracy, and from 13 to 15. The neural network jumps from 10 points to 15 and from 14 to 24 within the first 100 noise features, then stays level. Ridge stays within 12 points of its accuracy and ends within 3."
+#| code-summary: "Plot the gap between confidence and accuracy as noise features join"
 #| column: page
-DARK = "#00402F"
-ORDERS = {
-    "pixels by variance": ("signal", "variance", {"color": report.HOLD}),
-    "pixels at random": ("signal", "random", {"color": report.HOLD, "ls": "--"}),
-    "principal components": ("signal", "pca", {"color": DARK}),
-    "100 pixels, then random numbers": ("noise", "variance", {"color": report.NOISE}),
-}
-fig, axes = plt.subplots(1, 2, figsize=(10, 3.4), layout="constrained")
+fig, axes = plt.subplots(1, 2, figsize=(10, 3.2), layout="constrained", sharey=True)
 for ax, (dataset, pictures) in zip(axes, SETS.items(), strict=True):
-    grid = load(dataset, family="forest", labels="real", kind="gaussian", split="test")
-    for name, (path, order, look) in ORDERS.items():
-        mine = grid[(grid["path"] == path) & (grid["order"] == order)]
-        report.line(ax, mine, "accuracy", label=name, **look)
-    report.features_axis(ax, [1, 5, 20, 100, 300, 784, 2000], "columns p")
-    ax.set(title=pictures, ylim=(0, 1))
-axes[0].legend(loc="lower right")
+    ends = {}
+    for family, (name, color) in MODELS.items():
+        said = report.confidence_and_accuracy(dataset, family, path="noise")
+        gap = [100 * (confidence - accuracy) for confidence, accuracy in said.values()]
+        ax.plot(list(said), gap, color=color)
+        ends[name] = gap[-1]
+    ax.set(title=pictures, ylim=(-50, 30))
+    report.reference(ax, [100, 2000], [0, 0])
+    report.features_axis(ax, [100, 200, 500, 1000, 2000])
+    report.names(ax, 2000, ends, colors=dict(MODELS.values()))
 plt.show()
 ```
 
-- **Pixels at random** nearly match the order by variance on MNIST from 100 on, and beat it on Fashion-MNIST up to 400. The most variable pixels are neighbours and say nearly the same. On MNIST, 50 pixels that do not touch match the top 150.
-- **Principal components** are weighted sums of pixels, sorted by how much the pictures vary along them. For the forest, 30 of them do as well as 150 pixels, and later ones cost accuracy.
-- **Random numbers**, normal or uniform, cost accuracy too. By luck, some of them split a small group of pictures better than any pixel does.
+Every gap but ridge's widens. The forest's trees split on noise too and disagree even more, so its confidence falls faster than its accuracy. With 1,900 noise features it is right 76% of the time on MNIST, but only 33% confident. Boosted trees and the network still learn every training picture and then grow more confident, so they lose accuracy faster than confidence.
 
-```{python}
-#| label: tbl-noise
-#| tbl-cap: "MNIST: how often each model is right and how sure it is, in percent. First from 100 pixels, then with 1,900 columns of random numbers beside them."
-#| code-summary: "Compare accuracy and confidence with and without random columns"
-COLUMNS = {
-    "Right": (100, 1),
-    "Sure": (100, 0),
-    "Right, with noise": (2000, 1),
-    "Sure, with noise": (2000, 0),
-}
-rows = [{"Model": "**Guessing evenly**"} | dict.fromkeys(COLUMNS, "**10**")]
-for family, name in NAMES.items():
-    share = report.sure_and_right("mnist", family, path="noise")
-    rows.append(
-        {"Model": name} | {title: f"{100 * share[p][k]:.0f}" for title, (p, k) in COLUMNS.items()}
-    )
-report.table(pd.DataFrame(rows), numbers=True)
-```
+## Explorer
 
-Every model loses accuracy, the network most. The forest turns more timid still: 33% sure, but right 76% of the time.
+Drag *Features p* from 20 to 784. The forest's reliability curve climbs far above the diagonal. Of the digits it is about 45% sure of, it names 92% correctly.
 
-With shuffled labels, no model beats guessing, a sign that nothing leaks.
-
-## Sweep explorer
-
-Drag $p$ from 20 to 784. Accuracy stops improving near 300, and the points of the reliability curve climb far above the diagonal. With ten classes, α is the typical size of the ten shifts.
-
-For a reference line, choose *Noise only* and then *Normal noise, known truth*. The labels are then simulated from the chances that a ridge model states, and a dashed line marks the best possible score.
+The menus also hold pixels in random order, principal components, shuffled labels, and simulated labels, where the best possible score is known (dashed).
 
 ```{ojs}
 //| echo: false
@@ -212,11 +182,11 @@ explorer({
 
 ## Takeaway
 
-On 1,000 training pictures, four models became almost equally accurate, but only ridge's confidence kept pace. A random forest was far too timid: 58% sure of its favourite digit, and right 90% of the time. Boosted trees and a neural network were too bold. One slope and ten shifts, fitted to held-out outcomes, correct that. On MNIST they took the forest from the second-worst log loss to the best. Random numbers cost every model accuracy. Check the slope at your final size, and repair before you compare models.
+A model's confidence need not keep pace with its accuracy. Trained on 1,000 pictures with all 784 pixels, four models reached similar accuracy but not similar confidence. The random forest was underconfident, because its trees disagree. On MNIST it was 58% confident and right 90% of the time. Boosted trees and the neural network were overconfident, because they kept training after they knew every training picture. Ridge came closest to calibrated. Random numbers widened all gaps but ridge's. Recalibration, which rescales the probabilities to match the outcomes, took the forest from the worst log loss on MNIST to the best. Before you compare models, recalibrate each on its dev rows.
 
 {{< meta series-nav >}}
 
-Equally. Right. Unequally. Sure. Check. Slopes. Repair. Scales. Then. Compare.
+Similar. Accuracy. Different. Confidence. Measure. Gaps. Recalibrate. Then. Compare.
 
 ## References
 

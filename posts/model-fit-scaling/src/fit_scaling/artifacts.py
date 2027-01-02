@@ -1,6 +1,7 @@
 """Save sweep results, check them, and turn them into the files that the pages read.
 
 ``artifacts/sweeps/<data set>/*.parquet`` hold one row per seed, size, family and split.
+``recalibrated.parquet`` has no splits: it learns from the dev rows and scores the test rows.
 ``artifacts/explorer/<data set>.json`` hold averages over the seeds for the widget.
 ``artifacts/run.json`` says which code and which data made them, and whether the run was a
 smoke run. ``artifacts/schemas/*.json`` say what the JSON files must look like.
@@ -37,9 +38,9 @@ SHARED = (
 LIBRARIES = ("numpy", "scipy", "scikit-learn", "lightgbm")
 SPLITS = {
     "train": "Training rows",
-    "test": "Fresh test rows",
-    "cv5": "5-fold, out of fold",
-    "cv2": "2-fold, out of fold",
+    "cv5": "Dev rows, 5-fold",
+    "cv2": "Dev rows, 2-fold",
+    "test": "Test rows",
     "expanding": "Walk-forward, expanding",
     "rolling": "Walk-forward, rolling",
     "purged": "Purged 5-fold",

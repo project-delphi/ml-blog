@@ -1,7 +1,7 @@
 ---
 title: "How Many Features to Keep"
 subtitle: "Part 5 of 5: a playbook"
-description: "Twelve rules choose the number of features for six models, and fresh rows price every choice. The results say which rule suits which model, how to prune, and what to report."
+description: "Twelve rules choose the number of features for six kinds of model, and test rows show what each choice costs. 5-fold log loss did well for every model, and three shortcuts did about as well with one fit per size. The page ends with steps for pruning features and a checklist for reporting."
 date: "2027-01-01"
 categories: [Evaluation, Statistics]
 tags: [model-selection, cross-validation, aic, bic, psis-loo, feature-selection, recalibration]
@@ -13,13 +13,29 @@ jupyter: model-fit-scaling-blog
 
 {{< meta series-nav >}}
 
-**There are hundreds of candidate features and 1,000 rows. Which rule should pick how many to keep?**
+**There are hundreds of candidate features and 1,000 rows. Which rule should decide how many to keep?**
 
-The earlier parts caught metrics failing one at a time. An analyst meets them all at once: a dozen scores, each with a favourite size, and one model to deliver. So we let every rule choose, and price the choice on fresh rows. The [Overview](00-overview.qmd) defines the scores.
+The metrics of this series disagree, but we can deliver only one model. We therefore turn each metric into a rule, which chooses the *size*, or number of features, at which it is best on training or [dev rows](00-overview.qmd). Then test rows show what each choice costs.
 
-## Regret
+## The regret of one choice
 
-The *regret* of a choice is its log loss on fresh rows, minus the lowest log loss there at any size. For scale: each useless column costs a model without a penalty at least 0.5 thousandths of a nat ([Part 1](01-synthetic-bayes-oracle.qmd)).
+Take a logistic regression that forecasts incomes, as in [Part 4](04-tabular-regression-classification.qmd). It can use 20 real features, or add 280 noise features. Each rule chooses its lowest value, in bold. The last row shows which size was better:
+
+| Averages over 10 random seeds | 20 features | 300 features |
+|:-----------------------------------|-------:|-------:|
+| Training loss | 0.33 | **0.00** |
+| AIC, which adds $d/n$ | 0.35 | **0.30** |
+| BIC, which adds $3.45\,d/n$ | **0.40** | 1.04 |
+| 5-fold log loss, on the dev rows | **0.36** | 5.64 |
+| Log loss on test rows | **0.34** | 7.15 |
+
+With 300 features, the model forecasts all training outcomes almost perfectly, so its training loss is 0. AIC adds $d/n$ for its ${d=301}$ parameters, but that is only 0.30, less than the 0.35 of the small model. AIC therefore chooses 300 features, and gets 7.15 on test rows instead of 0.34. The difference, 6.81 nats, is the *regret* of this choice.
+
+BIC adds ${\tfrac12\log n=3.45}$ times as much, and 5-fold log loss scores rows the model has not seen. Both choose 20 features, so they have no regret.
+
+## What each rule costs
+
+Twelve rules choose on four data sets: incomes, house prices and two synthetic ones. Features enter in three ways (real, noise or both), with 10 seeds each. @tbl-regret shows the average regret.
 
 ```{python}
 #| label: setup
@@ -38,7 +54,7 @@ report.notice(*SETS)
 
 ```{python}
 #| label: tbl-regret
-#| tbl-cap: "Average regret in thousandths of a nat. A dash: the model does not have this score. AUC and accuracy need a yes/no outcome, so their rows average two of the four sets. *Rounded down*: see Pruning."
+#| tbl-cap: "Average regret in thousandths of a nat. For a numeric outcome, log loss uses a normal curve around the forecast. AUC and accuracy need a yes/no outcome, so they average two of the four sets."
 #| code-summary: "Let every rule choose, and price the choices"
 #| column: page
 MODELS = {
@@ -59,69 +75,31 @@ def cell(cost):
     return "> 500" if cost > 500 else f"{cost:.0f}"
 
 
-rows = [{"Rule": "**Best size in hindsight**"} | dict.fromkeys(MODELS.values(), "**0**")]
+rows = [{"Rule": "**Best size on test rows**"} | dict.fromkeys(MODELS.values(), "**0**")]
 for rule in selection.PLAYBOOK:
     costs = {title: cell(prices.loc[rule, family]) for family, title in MODELS.items()}
-    rows.append({"Rule": rule} | costs)
+    nearly = "5-fold log loss, the smallest size within 5 thousandths of the lowest"
+    rows.append({"Rule": nearly if "rounded" in rule else rule} | costs)
 report.table(pd.DataFrame(rows), numbers=True)
 ```
 
-The averages run over synthetic data with both kinds of outcome, Adult income and house prices, each along the three paths and with 10 seeds.
+**The training loss and AIC are too lenient.** They let large models through, as in our example. Even for ridge, this costs 108.
 
-- **5-fold log loss suits every model.** For each one it comes within 2 thousandths of a nat of the best rule, and in two runs of three it finds the best size.
-- **One fit per size can be enough.** AICc for ridge, PSIS-LOO with its warnings heeded and the forest's *out-of-bag* loss, which scores each row with the trees that never saw it, choose about as well as 5-fold log loss, which takes five fits.
-- **PSIS-LOO warns about itself.** It grades its estimate for each row with a number $\hat k$, and above 0.7 the estimate is unreliable (Vehtari et al. 2017). On the synthetic data with a numeric outcome it often picks 4,000 features, although most rows are flagged there. Skip the sizes where more than a tenth of the rows are flagged, and its regret falls from 60 to 3.
-- **AIC breaks down** when the parameters are many. On Adult income, 20 real and 280 random columns let a logistic regression fit every training row. Its training loss is 0 and its AIC is the charge alone: 0.30, against 0.35 for the 20 real columns. On fresh rows it loses 7.15, against 0.34, even with a tiny penalty that keeps the weights finite.
-- **BIC keeps few.** It charges 3.5 times as much as AIC here. On the noise path it keeps every useless column out, but elsewhere many weak real ones too. On house prices, it picks 50 real columns for ridge where 400 are best.
-- **AUC and accuracy** suit the regressions. They mislead the neural network, because they do not see that it is too bold ([Part 4](04-tabular-regression-classification.qmd)).
+**BIC is too strict.** It rejects noise features, but weak real ones too. For ridge on house prices it chooses 50 real columns, where 400 are best.
 
-## Decision rules
+**AUC and accuracy miss overconfidence.** They let large, overconfident neural networks through, which costs 90 and 131. Once the networks are recalibrated, the choice of AUC costs only 4.
 
-| Your model | Let this choose | Not this |
-|:---------------------------|:---------------------------------|:-----------------------------|
-| Regression without a penalty | 5-fold log loss, or AICc | AIC, training loss |
-| Ridge | 5-fold log loss, or AICc with the effective number of parameters | AIC; BIC, if weak features may matter |
-| Bayesian regression | 5-fold log loss, or PSIS-LOO without the sizes it flags | WAIC, or PSIS-LOO with its flags ignored |
-| Random forest | out-of-bag log loss | AUC, accuracy |
-| Boosted trees | 5-fold log loss | training loss |
-| Neural network | 5-fold log loss, after any repair | AUC, accuracy |
-| Any model of a time series | walk-forward log loss ([Part 3](03-fama-french-finance.qmd)) | shuffled folds |
+**5-fold log loss suits every model.** It always comes within 2 thousandths of the best rule, but needs five fits for every size.
 
-: One rule per kind of model. {#tbl-rules .striped}
+**Three shortcuts** choose about as well without the extra fits:
 
-## Pruning
+- *AICc* for ridge. AIC adds too little to large models. Instead of $d/n$, AICc adds $d/(n-d-1)$, which grows without limit as $d$ nears $n$.
+- The *out-of-bag* loss for a random forest. Each tree sees a random sample of the rows, so every row is scored by the trees that missed it.
+- *PSIS-LOO* for Bayesian regression. It estimates the *leave-one-out* loss, what each row would cost if the model had not seen it, and flags rows where the estimate is unreliable (Vehtari et al. 2017). The regret is 3 if we skip sizes with more than a tenth of their rows flagged, and 60 if we do not.
 
-1. **Rank inside.** Order the features on the training part of each fold, or on rows kept for that purpose.
-2. **Round down.** Take the smallest size whose 5-fold log loss is within 0.005 nats of the best. In the sweeps, this kept 28% fewer features. Regret fell by 1 thousandth where the extra columns were random, and rose by 2 where they were real. It is a relative of the *one-standard-error rule* (Hastie et al. 2009).
-3. **Score what you will deliver.** If β is far from 1, recalibrate, and choose the size by the log loss of the repaired forecasts. If the raw forecasts go out, choose by theirs.
-4. **Challenge every gain.** Shuffle the new column between rows and fit again. If the gain stays, the information in the column was not the reason.
+## Explorer
 
-## Reporting checklist
-
-- [ ] Rows, features, and how many sizes and models were tried
-- [ ] The base rate, and the score of always stating it
-- [ ] Log loss or Brier score on held-out rows, next to the training score
-- [ ] Calibration: α, β and a reliability curve
-- [ ] AUC, and accuracy at the threshold that will be used
-- [ ] The spread over seeds or folds
-- [ ] Which rows chose the features, which chose the penalty, and which gave the final score
-- [ ] For time series, the split and the gap before each test month
-
-The last score must come from rows that chose nothing. The winner among a dozen sizes owes part of its score to luck (Cawley and Talbot 2010).
-
-## Run it again
-
-The sweeps, the tests and the pages are in [one folder](https://github.com/project-delphi/ml-blog/tree/main/posts/model-fit-scaling):
-
-```bash
-make setup data          # environment and downloads
-make smoke test render   # everything at toy size, about six minutes
-make sweeps covers       # the real numbers, about five hours on eight cores
-```
-
-## Sweep explorer
-
-The explorer opens on a Bayesian logistic regression with real and random columns. In the first chart, the line *PSIS-LOO*, which is minus the *ELPD* per row, stays within 0.01 nats of the 5-fold loss, although it needs no held-out rows. Choose *Synthetic, a number* to see it fail: past 1,200 features it falls while the 5-fold loss climbs. On the synthetic sets, a dashed line marks the best possible score.
+Drag *Features p* from 20 to 300 to repeat our example. AIC falls to its lowest value, 0.30, while the loss on dev rows climbs to 5.64.
 
 ```{ojs}
 //| echo: false
@@ -140,13 +118,49 @@ explorer({
     "mnist": FileAttachment("artifacts/explorer/mnist.json"),
     "fashion": FileAttachment("artifacts/explorer/fashion.json"),
   },
-  start: {family: "bayes", path: "interleaved", split: "cv5", p: 100},
+  start: {family: "mle", path: "noise", split: "cv5", p: 20},
 })
 ```
 
+## Which rule for which model
+
+5-fold log loss is the default, except for time series:
+
+| Your model | Let this choose | Not this |
+|:---------------------------|:---------------------------------|:-----------------------------|
+| Regression without a penalty | 5-fold log loss | AIC, training loss |
+| Ridge | 5-fold log loss, or AICc | AIC; BIC, if weak features may matter |
+| Bayesian regression | 5-fold log loss, or PSIS-LOO without the sizes it flags | WAIC, a cruder PSIS-LOO |
+| Random forest | 5-fold or out-of-bag log loss | AUC, accuracy |
+| Boosted trees | 5-fold log loss | training loss |
+| Neural network | 5-fold log loss, or AUC if you then recalibrate | accuracy |
+| Any model of a time series | log loss on later rows ([Part 3](03-fama-french-finance.qmd)) | shuffled folds |
+
+: Rules for choosing a size. {#tbl-rules .striped}
+
+## Pruning
+
+1. **Rank without the dev rows.** In each fold, order the features on its training rows, or on rows used for nothing else. Otherwise the ranking has already seen the dev rows.
+2. **Score what you will deliver.** If you will recalibrate the model, do so at every size and compare the recalibrated log losses on dev rows. For the network of [Part 4](04-tabular-regression-classification.qmd), this moves the choice from 4 columns to 50 or more.
+3. **Take the smallest size that scores nearly best.** We allowed 5 thousandths of a nat more than the lowest 5-fold log loss. This kept 28% fewer features, and average regret rose by less than 1 thousandth.
+4. **Challenge every column you keep.** Shuffle its values and fit again. If the score on dev rows stays as good, random numbers would do as well, so drop the column.
+
+## Reporting checklist
+
+A report should state:
+
+- [ ] Rows, features, and how many sizes and models were tried
+- [ ] The base rate, and the score of always forecasting it
+- [ ] Log loss or Brier score on training, dev and test rows
+- [ ] Calibration: α, β and a reliability curve
+- [ ] AUC, and accuracy at the threshold that will be used
+- [ ] The spread over seeds or folds
+
+The final score must come from test rows, because the best of a dozen dev scores is partly luck (Cawley and Talbot 2010).
+
 ## Takeaway
 
-The log loss of 5-fold cross-validation was a safe choice for all six models, on two synthetic sets, census incomes and house prices with 1,000 training rows each. Three criteria chose about as well from a single fit: AICc for ridge, PSIS-LOO for the Bayesian regressions if its warnings were heeded, and the out-of-bag loss for the random forest. AIC failed once the parameters could fit every row, and AUC and accuracy misled the neural network. Choose on the forecasts that you will deliver, take the smaller of two close sizes, and quote a final score from rows that chose nothing.
+Let 5-fold log loss decide how many features to keep, because it scores rows that the model has not seen and punishes misplaced confidence. On four data sets with 1,000 training rows each, it cost none of our six models more than 7 thousandths of a nat. Three cheaper rules did about as well: AICc for ridge, the out-of-bag loss for a random forest, and PSIS-LOO, without the sizes it flags, for Bayesian regression. If you will recalibrate the model, do so at every size before you compare. Report the final score on test rows.
 
 {{< meta series-nav >}}
 
@@ -155,5 +169,4 @@ Price. Every. Rule. Score. What. You. Deliver. Keep. Fewer. Columns.
 ## References
 
 - Cawley, G. and Talbot, N. (2010). [On over-fitting in model selection and subsequent selection bias in performance evaluation](https://www.jmlr.org/papers/v11/cawley10a.html). *JMLR* 11(70).
-- Hastie, T., Tibshirani, R. and Friedman, J. (2009). [*The Elements of Statistical Learning*](https://doi.org/10.1007/978-0-387-84858-7), section 7.10. Springer.
 - Vehtari, A., Gelman, A. and Gabry, J. (2017). [Practical Bayesian model evaluation using leave-one-out cross-validation and WAIC](https://doi.org/10.1007/s11222-016-9696-4). *Statistics and Computing* 27(5).

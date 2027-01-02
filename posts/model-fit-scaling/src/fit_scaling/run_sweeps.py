@@ -34,7 +34,15 @@ from pathlib import Path  # noqa: E402
 
 import pandas as pd  # noqa: E402
 
-from . import artifacts, data, draws, experiments, finance, theory  # noqa: E402
+from . import (  # noqa: E402
+    artifacts,
+    data,
+    draws,
+    experiments,
+    finance,
+    recalibration,
+    theory,
+)
 from .sweeps import Piece, grow  # noqa: E402
 
 PARTS = artifacts.ARTIFACTS / "parts"
@@ -63,6 +71,12 @@ def run_zoo(seed: int, smoke: bool) -> list[dict]:
     return finance.zoo(seed, size["sizes"], size["models"])
 
 
+def run_recalibration(piece: Piece, smoke: bool) -> list[dict]:
+    """Recalibrate the models of one piece on the dev set."""
+    draw = draws.make_draw(piece, test_rows=500 if smoke else 4000)
+    return recalibration.run(piece, draw)
+
+
 def _stored(path: Path, work: object, *arguments: object) -> tuple[Path, float]:
     """Compute and store one result unless it is stored already."""
     if path.exists():
@@ -83,21 +97,8 @@ def _place(dataset: str, *facts: object) -> Path:
     return PARTS / dataset / f"{name}.pkl"
 
 
-def sweep(dataset: str, smoke: bool, workers: int) -> None:
-    """Run every missing piece of one data set and write its artifacts."""
-    if table := source(dataset):
-        data.table(table)  # download and check before the workers start
-    zoo = dataset == "ff-zoo"
-    if zoo:
-        jobs = [
-            (run_zoo, seed, smoke, _place("ff-zoo", seed, ZOO[smoke]))
-            for seed in range(ZOO[smoke]["seeds"])
-        ]
-    else:
-        listed = sorted(experiments.pieces(dataset, smoke), key=experiments.cost)[::-1]
-        jobs = [
-            (run_piece, piece, smoke, _place(dataset, piece, smoke)) for piece in listed
-        ]
+def _finish(dataset: str, jobs: list[tuple], workers: int) -> list:
+    """Run the jobs whose results are not stored yet, and load all the results."""
     start, done, paths = time.time(), 0, []
     with ProcessPoolExecutor(workers, mp_context=get_context("spawn")) as pool:
         waiting = [
@@ -113,7 +114,25 @@ def sweep(dataset: str, smoke: bool, workers: int) -> None:
                 f"(this piece took {seconds:.0f} s)",
                 flush=True,
             )
-    results = [pickle.loads(path.read_bytes()) for path in sorted(paths)]
+    return [pickle.loads(path.read_bytes()) for path in sorted(paths)]
+
+
+def sweep(dataset: str, smoke: bool, workers: int) -> None:
+    """Run every missing piece of one data set and write its artifacts."""
+    if table := source(dataset):
+        data.table(table)  # download and check before the workers start
+    zoo = dataset == "ff-zoo"
+    if zoo:
+        jobs = [
+            (run_zoo, seed, smoke, _place("ff-zoo", seed, ZOO[smoke]))
+            for seed in range(ZOO[smoke]["seeds"])
+        ]
+    else:
+        listed = sorted(experiments.pieces(dataset, smoke), key=experiments.cost)[::-1]
+        jobs = [
+            (run_piece, piece, smoke, _place(dataset, piece, smoke)) for piece in listed
+        ]
+    results = _finish(dataset, jobs, workers)
     if zoo:
         rows = [row for result in results for row in result]
         tables = {"zoo": _sorted(rows, ["seed", "how", "p"])}
@@ -125,6 +144,14 @@ def sweep(dataset: str, smoke: bool, workers: int) -> None:
             for name in ("scores", "curves", "fits", "designs")
         }
         facts = {"pieces": len(listed), "seeds": max(p.seed for p in listed) + 1}
+        if again := experiments.recalibrated(dataset, smoke):
+            code = Path(recalibration.__file__).read_text()
+            jobs = [
+                (run_recalibration, piece, smoke, _place(dataset, piece, smoke, code))
+                for piece in again
+            ]
+            rows = [row for rows in _finish(dataset, jobs, workers) for row in rows]
+            tables["recalibrated"] = _sorted(rows, order)
     artifacts.save_tables(dataset, tables)
     artifacts.note_run(dataset, smoke=smoke, **facts)
     if not zoo:

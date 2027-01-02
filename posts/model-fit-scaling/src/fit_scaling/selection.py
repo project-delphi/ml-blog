@@ -1,4 +1,4 @@
-"""Let each metric choose a number of features, and price the choice on fresh test rows."""
+"""Let each metric choose a number of features, and price the choice on test rows."""
 
 from __future__ import annotations
 
@@ -51,10 +51,10 @@ REGRESSION = {
 
 
 # What the playbook compares: the rules above and two variants. One rounds the size down. The
-# other heeds the warning that PSIS-LOO gives about itself, a k-hat above 0.7.
+# other skips the sizes that PSIS-LOO itself flags as unreliable, by a k-hat above 0.7.
 PLAYBOOK = [
     *("Training log loss", "AIC", "AICc", "BIC", "WAIC"),
-    *("PSIS-LOO", "PSIS-LOO, warnings heeded"),
+    *("PSIS-LOO", "PSIS-LOO, flagged sizes skipped"),
     *("Out-of-bag log loss", "5-fold log loss", "5-fold log loss, rounded down"),
     *("5-fold AUC", "5-fold accuracy"),
 ]
@@ -73,23 +73,25 @@ def regret(
 ) -> pd.DataFrame:
     """The size that each rule picks in each seed, and what the choice costs.
 
-    ``regret`` is the loss on fresh test rows at the chosen size, minus the lowest loss on
+    ``regret`` is the loss on test rows at the chosen size, minus the lowest loss on
     those rows at any size. ``loss`` names the column that prices the choice: the log loss,
-    unless another is given. A tie goes to the smaller size.
+    unless another is given. With "recalibrated" it is the log loss after a recalibration
+    on the dev rows. A tie goes to the smaller size.
     """
     keep = {"family": family, "path": path, "labels": "real", **keep}
     if path != "signal":
         keep["kind"] = kind
     scores = artifacts.load(dataset, "scores", **keep)
     fits = artifacts.load(dataset, "fits", **keep)
+    fresh = scores[scores["split"] == "test"]
+    if loss == "recalibrated":
+        fresh = artifacts.load(dataset, loss, **keep)
     keep.pop("family")
     designs = artifacts.load(dataset, "designs", **keep)
     binary = "log_loss" in scores
     loss = loss or ("log_loss" if binary else "log_score")
     rules = rules or (CLASSIFICATION if binary else REGRESSION)
-    fresh = scores[scores["split"] == "test"].pivot(
-        index="p", columns="seed", values=loss
-    )
+    fresh = fresh.pivot(index="p", columns="seed", values=loss)
     junk = designs.pivot(index="p", columns="seed", values="noise")
     out = []
     for name, rule in rules.items():
@@ -127,7 +129,7 @@ def bills(datasets: list[str], families: list[str]) -> pd.DataFrame:
         known = dict(REGRESSION if number else CLASSIFICATION)
         folds, loo = known["5-fold log loss"], known["PSIS-LOO"]
         known["5-fold log loss, rounded down"] = folds._replace(slack=SLACK)
-        known["PSIS-LOO, warnings heeded"] = loo._replace(flags="khat_bad")
+        known["PSIS-LOO, flagged sizes skipped"] = loo._replace(flags="khat_bad")
         rules = {name: known[name] for name in PLAYBOOK if name in known}
         for family, path in product(families, ("signal", "noise", "interleaved")):
             found = regret(dataset, family, path, rules)

@@ -1,7 +1,7 @@
 ---
 title: "Model Fit as Features Grow"
 subtitle: "Which metrics notice a useless feature, and which can choose the size of a model"
-description: "Models grow from one feature to thousands, with real features, with columns of random numbers and with both. Six short parts score them with log loss, calibration, AUC, AIC and their relatives, on synthetic data with a known truth, on images, on stock returns and on tables."
+description: "How many features should a model keep? Six short parts add real features and columns of random numbers to a model, step by step, and follow log loss, calibration, AUC, AIC and their relatives: on synthetic data with a known truth, on images, on stock returns and on tables."
 author: "Ravi Kalia"
 date: "2027-01-01"
 series-length: "6 parts"
@@ -10,39 +10,77 @@ image: ../../posts/model-fit-scaling/figs/00-cover.png
 title-block-banner: true
 ---
 
-**The goal of this series is to decide how many features a model should keep, by finding out which metrics notice the useless ones.** Every part grows models one step at a time, with real features, with columns of random numbers, or with both, and scores each size on training rows and on held-out rows. The results are stored, so you can explore every sweep on the page.
+**The goal of this series is to decide how many features a model should keep. To get there, we find out which metrics notice the useless ones.**
 
-0. [**Overview.**](../../posts/model-fit-scaling/00-overview.qmd) Four kinds of metric, tested on 190 useless features. On the training rows, two of the four kinds applaud.
-1. [**Truth known.**](../../posts/model-fit-scaling/01-synthetic-bayes-oracle.qmd) On synthetic data the best possible score is known, so the price of each extra weight can be measured.
-2. [**Images.**](../../posts/model-fit-scaling/02-vision-mnist-fmnist.qmd) On MNIST and Fashion-MNIST, four models end almost equally accurate, but not equally sure.
-3. [**Returns.**](../../posts/model-fit-scaling/03-fama-french-finance.qmd) Forecasts of the stock market made from random numbers. Some of them seem to beat the market.
-4. [**Tables.**](../../posts/model-fit-scaling/04-tabular-regression-classification.qmd) Incomes and house prices. For the same neural network, log loss keeps 4 features and AUC keeps 200.
-5. [**Playbook.**](../../posts/model-fit-scaling/05-synthesis-playbook.qmd) What each selection rule costs, and a checklist for reporting a model.
+Every part adds features to a model step by step. At each step we score the model on the rows it learned from and on rows it has not seen. You need to know logistic regression and basic probability.
 
-You need logistic regression and basic probability. The parts share one set of symbols:
+Each part answers one question:
+
+0. [**Overview.**](../../posts/model-fit-scaling/00-overview.qmd) Which metrics get worse when we add useless features? With 190 columns of random numbers, log loss, AUC and accuracy improve on the rows the model learned from, but get worse on rows it has not seen.
+1. [**Synthetic data.**](../../posts/model-fit-scaling/01-synthetic-bayes-oracle.qmd) When does a feature help more than its weight costs to learn? With 1,000 training rows, a logistic regression does best with about 20 of 4,000 real features.
+2. [**Images.**](../../posts/model-fit-scaling/02-vision-mnist-fmnist.qmd) As a model sees more of a picture, does its confidence keep pace with its accuracy? On digits and clothes, four models end up with similar accuracy but very different confidence.
+3. [**Returns.**](../../posts/model-fit-scaling/03-fama-french-finance.qmd) Can a forecast made from random numbers pass a backtest? Of 1,000 models fitted to 20 columns of random numbers, one in seven beats the stock market's Sharpe ratio, its return per unit of risk.
+4. [**Tables.**](../../posts/model-fit-scaling/04-tabular-regression-classification.qmd) Do log loss, AUC and accuracy choose the same number of features? For a neural network on census incomes, log loss chooses 4 columns and AUC chooses 200. Correcting the large network's overconfidence shows which to keep.
+5. [**Playbook.**](../../posts/model-fit-scaling/05-synthesis-playbook.qmd) Which rule should decide how many features to keep? Of twelve rules, 5-fold log loss is best or nearly best for all six models. The part ends with steps for pruning features and a checklist for reporting a model.
+
+Every part also has an explorer, in which you can change the data, the model and the number of features. Three buttons choose which features are added:
+
+- **Signal only** adds real features, usually the most useful ones first.
+- **Noise only** keeps the first few real features and adds columns of random numbers.
+- **Interleaved** adds a real feature and a column of random numbers in turn.
+
+## Training, dev and test rows
+
+Rows have three jobs, and the same 1,000 rows do the first two:
+
+| Rows | What they do | Where they come from |
+|:-------------|:------------------------|:------------------------------------|
+| Training | fit the weights | 1,000 rows, drawn again for each random seed |
+| Dev | choose the number of features, and recalibrate the forecasts | the training rows again, through 5-fold cross-validation: each fifth is forecast by a model fitted to the other four |
+| Test | give the scores we report | 4,000 other rows, which play no part in any choice |
+
+: The jobs of the rows. {#tbl-rows .striped}
+
+The chosen model is then fitted to all 1,000 training rows and scored on the test rows. Parts 1 and 3 choose no model, so they need no dev rows.
+
+Returns have an order in time, so Part 3 forecasts each month with a model fitted to earlier months only. For images and tables, a separate set of rows ranks the real features.
+
+## Symbols and models
+
+All parts use these symbols:
 
 | Symbol | Meaning |
 |:-------------|:-------------------------------------------------------------|
 | $n$ | the number of training rows: 1,000, except for the monthly returns |
-| $p$ | the number of features in the model, useful or not |
+| $p$ | the number of features in the model, useful or not, also called its *size* |
 | $y$ | the outcome: 1 for yes and 0 for no, or a number |
-| $f$ | the forecast: the chance of a yes, or a number |
-| $\alpha$, $\beta$ | calibration intercept and slope: 0 and 1 when forecasts mean what they say |
-| $d$ | the effective number of parameters: $p+1$ without a penalty but at most $n$, and fewer with one. It is the trace of the matrix that turns the outcomes into the fitted values. With ten classes it counts nine times |
+| $f$ | the forecast: the model's probability of a yes, or a number |
+| $\alpha$, $\beta$ | calibration intercept and slope: 0 and 1 when forecasts come true as often as they say |
+| $d$ | the number of parameters. For a regression, it is $p+1$, one weight per feature and an intercept, but at most $n$ |
 
 : The symbols of all parts. {#tbl-symbols .striped}
 
-Six models return, with the same settings:
+A penalty keeps the weights from adapting freely, so each of them counts as less than one parameter.
+
+All parts share six models, always with the same settings:
 
 | Model | How it is fitted |
 |:----------------|:-------------------------------------------------------------|
-| No penalty | logistic or linear regression by maximum likelihood; where the rows can be separated, a penalty of 0.0001 keeps the weights finite |
-| Ridge | the same, with a penalty on large weights; its strength is chosen inside the training rows |
-| Bayesian | the same, but it expects small weights from the start and returns 1,000 plausible sets of weights; not fitted to the images |
-| Random forest | 200 fully grown trees, each split choosing among $\sqrt p$ random features |
-| Boosted trees | LightGBM, 100 trees of at most 8 leaves |
+| No penalty | logistic or linear regression by maximum likelihood; where no set of weights is best ([Part 1](../../posts/model-fit-scaling/01-synthetic-bayes-oracle.qmd)), a tiny penalty of 0.0001 stops the weights from growing for ever |
+| Ridge | the same, with a penalty on large weights; cross-validation inside the training rows chooses its strength |
+| Bayesian | the same, but it expects small weights from the start, and returns 1,000 plausible sets of weights; not fitted to the images |
+| Random forest | 200 fully grown trees; each split chooses among $\sqrt p$ features, picked at random |
+| Boosted trees | 100 small trees, each fitted to the errors of the ones before (LightGBM, at most 8 leaves per tree) |
 | Neural network | one hidden layer of 64 units, hardly any penalty, up to 100 passes over the rows |
 
 : The models of all parts. {#tbl-families .striped}
 
-The code, the stored results and the tests are in [the blog's repository](https://github.com/project-delphi/ml-blog/tree/main/posts/model-fit-scaling). A `Makefile` there runs the sweeps again.
+## Run it again
+
+The code, the stored results and the tests are in [the blog's repository](https://github.com/project-delphi/ml-blog/tree/main/posts/model-fit-scaling). Three commands in that folder rebuild the series:
+
+```bash
+make setup data             # install the packages and download the data
+make smoke test render      # try everything on small samples, in about six minutes
+make sweeps covers render   # compute the real results, in about five hours on eight cores
+```

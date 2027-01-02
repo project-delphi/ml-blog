@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from dataclasses import replace
 
 from . import models
 from .finance import BASE as MONTHLY_BASE
@@ -30,6 +31,7 @@ QUOTED = (
     *(500, 784, 800, 1000, 1300, 2000, 4000),
 )
 PICTURE_FAMILIES = ("mle", "ridge", "forest", "boost", "mlp")
+RECALIBRATED = ("synth-logit", "mnist", "fashion", "adult")
 WALKS = ("expanding", "rolling", "purged", "shuffled")
 
 TITLES = {
@@ -183,6 +185,22 @@ def pieces(dataset: str, smoke: bool = False) -> list[Piece]:
             f"unknown data set: {dataset}; choose from {', '.join(TITLES)}"
         )
     return [small for small in map(_shrink, out) if small] if smoke else out
+
+
+def recalibrated(dataset: str, smoke: bool = False) -> list[Piece]:
+    """The models that the pages recalibrate on the dev set and score on the test rows."""
+    out = []
+    for piece in pieces(dataset, smoke) if dataset in RECALIBRATED else []:
+        if (piece.labels, piece.kind) != ("real", "gaussian"):
+            continue
+        if dataset in ("mnist", "fashion"):
+            if (piece.path, piece.order) == ("signal", "variance"):
+                out.append(replace(piece, ps=(784,), families=PICTURE_FAMILIES[1:]))
+        else:
+            forest = dataset == "adult" and piece.path == "noise"
+            chosen = ("forest", "mlp") if forest else ("mlp",)
+            out.append(replace(piece, families=chosen))
+    return out
 
 
 def plan(dataset: str, smoke: bool = False) -> str:

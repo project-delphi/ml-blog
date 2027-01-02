@@ -8,11 +8,11 @@ Six pages, one Python package and the results that connect them. The landing pag
 | `00-overview.qmd` … `05-synthesis-playbook.qmd` | the pages |
 | `src/fit_scaling/` | the package: metrics, fit criteria, models, splits, sweeps |
 | `artifacts/sweeps/<data set>/*.parquet` | the results: one row per seed, size, model and split |
-| `artifacts/explorer/<data set>.json` | the averages that the sweep explorer reads |
+| `artifacts/explorer/<data set>.json` | the averages that the explorer reads |
 | `artifacts/run.json` | which code, data and library versions made each result |
 | `artifacts/schemas/` | JSON schemas for the three kinds of JSON file |
 | `data/manifest.json` | address, size, hash and licence of every download |
-| `widgets/` | the sweep explorer, the metric lab and their shared parts |
+| `widgets/` | the explorer, the metric lab and their shared parts |
 | `figs/` | the covers, drawn from the results by `fit_scaling.covers` |
 | `tests/` | unit tests, and checks of the stored results |
 | `_quarto.yml`, `standalone/` | the stand-alone build of the pages |
@@ -46,6 +46,9 @@ after a sweep.
 
 ## Rules behind the numbers
 
+- **Train, dev, test.** Every model is fitted to 1,000 training rows. Five-fold
+  cross-validation on them plays the part of a dev set: it chooses the number of features
+  and recalibrates the forecasts. 4,000 other rows are the test set, and choose nothing.
 - **Splits.** Scalers, principal components, penalties and feature choices see training rows
   only (`tests/test_leakage.py`). The order in which features enter comes from separate
   *ranking* rows. Monthly returns are only forecast from earlier months, with a gap as long

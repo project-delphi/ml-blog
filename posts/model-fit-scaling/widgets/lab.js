@@ -1,4 +1,4 @@
-// The metric lab: spoil the Bayes-optimal forecast in three ways and see which metrics move.
+// The metric lab: distort the Bayes-optimal forecast in three ways and see which metrics move.
 //
 //   import {lab} from "./widgets/lab.js"
 //   lab({Plot})
@@ -15,7 +15,7 @@ const OPTIMAL = {scale: 1, noise: 0, shift: 0};
 // "Noise" is what large-sample theory gives an unpenalised logistic regression with 200
 // features, 10 of them real, on 1,000 rows. tests/test_widgets.py checks it.
 export const PRESETS = {
-  optimal: {name: "Bayes-optimal", ...OPTIMAL},
+  optimal: {name: "Best possible", ...OPTIMAL},
   overconfident: {name: "Overconfident", ...OPTIMAL, scale: 2},
   biased: {name: "Biased up", ...OPTIMAL, shift: 1},
   noisy: {name: "190 noise features", scale: 1.35, noise: 1.6, shift: 0},
@@ -42,7 +42,7 @@ function curve(count) {
   return points.map((v, i) => [v, weights[i] / total]);
 }
 
-/** Every metric of the spoiled forecast. */
+/** Every metric of the distorted forecast. */
 export function measure({scale, noise, shift}) {
   const cells = [];
   const noises = noise > 0 ? curve(61) : [[0, 1]];
@@ -85,8 +85,9 @@ export function measure({scale, noise, shift}) {
   }
   out.auc = wins / (yes * (1 - yes));
 
-  // Cox's recalibration: the line alpha + beta * odds that fits the outcomes best.
-  let alpha = 0, beta = 1;
+  // Cox's recalibration: the line alpha + beta * odds that fits the outcomes best. Newton's
+  // steps start at a flat line, because from beta = 1 they run away when odds are extreme.
+  let alpha = 0, beta = 0;
   for (let round = 0; round < 50; round++) {
     let [ga, gb, haa, hab, hbb] = [0, 0, 0, 0, 0];
     for (const {odds, chance, weight} of cells) {
@@ -120,7 +121,7 @@ export function lab({Plot, start = "optimal", title = "Which metrics move?"}) {
       "div",
       {class: "fs-row fs-two"},
       panel("Reliability", "dashed line: calibrated", spots.reliability, "reliability"),
-      panel("Brier score, split", "resolution is skill, reliability is miscalibration", spots.split, "split"),
+      panel("Brier score, split", "resolution is a gain, reliability a loss", spots.split, "split"),
     ),
   );
   const sliders = {
@@ -143,8 +144,10 @@ export function lab({Plot, start = "optimal", title = "Which metrics move?"}) {
     element(
       "p",
       {class: "widget-note"},
-      "Exact averages when the true log-odds are normal with mean 0 and variance 1.8. " +
-        "Small print: change from the Bayes-optimal forecast.",
+      "Under each number: the change from the best possible forecast. " +
+        "ECE is the average distance between the curve and the dashed line. " +
+        "Uncertainty is the Brier score of giving everyone the same forecast, the base rate. " +
+        "All are exact averages, for true log-odds that are normal with mean 0 and variance 1.8.",
     ),
   );
 
