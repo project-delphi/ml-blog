@@ -20,8 +20,11 @@ export function show(v, digits) {
   if (!finite(v)) return v === Infinity ? "∞" : "n/a";
   const size = Math.abs(v);
   if (digits === undefined) digits = size >= 100 ? 0 : size >= 10 ? 1 : size >= 1 ? 2 : 3;
-  const text = size >= 1000 ? v.toLocaleString("en-US", {maximumFractionDigits: digits}) : v.toFixed(digits);
-  return (+text === 0 ? text.replace("-", "") : text).replace("-", "−");
+  // toFixed rounds a tie away from zero, as report.num does. Thousands get commas.
+  const fixed = v.toFixed(digits);
+  const [whole, rest] = fixed.split(".");
+  const text = whole.replace(/\B(?=(\d{3})+$)/g, ",") + (rest === undefined ? "" : `.${rest}`);
+  return (+fixed === 0 ? text.replace("-", "") : text).replace("-", "−");
 }
 
 /** A share, 0.12, as a percentage, 12%. */

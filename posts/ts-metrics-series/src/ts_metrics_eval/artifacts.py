@@ -51,6 +51,17 @@ def clean(value: Any, digits: int = DIGITS) -> Any:
     return value
 
 
+def stored(values: np.ndarray, digits: int = DIGITS) -> np.ndarray:
+    """Return an array as a saved file holds it: every number rounded.
+
+    A widget computes from the file. A number on the page that a reader can set
+    beside the widget has to come from the same rounded values. Scored at full
+    precision, an outcome at the very edge of an interval can fall on the other
+    side, and the page and the widget then differ by one day.
+    """
+    return np.array(clean(np.asarray(values, dtype=float), digits), dtype=float)
+
+
 def describe(*data: Series | Collection) -> dict:
     """Return the ``meta`` block for an artifact built from these data."""
     import scipy

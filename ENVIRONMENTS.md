@@ -839,3 +839,43 @@ updates, simulated trips, policy training, hidden openings and memory readout.
 They also check maths, links, figures and layouts on laptops and desktops in both themes.
 If the neuron training changes, update the rounded checkpoints
 in `widgets.js` and the expected values in the browser checks together.
+
+## The forecast evaluation series fits nothing at render time
+
+The guide and its eleven parts share one folder, `posts/ts-metrics-series/` (`index.qmd`
+and `part-01-….qmd` to `part-11-….qmd`), and pin the kernel **`ts-metrics-series-blog`**
+over `.venv-ts-metrics`. The folder's own `AGENTS.md` maps it and lists its traps, and
+its `Makefile` wraps every command.
+
+```bash
+# in the main checkout, so that the kernel outlives the worktree
+make -C posts/ts-metrics-series setup    # the venv from requirements.txt, and the kernel
+
+# in a worktree: link the venv, then work from the series folder
+root="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
+ln -s "$root/.venv-ts-metrics" .venv-ts-metrics
+cd posts/ts-metrics-series
+make data        # 19 MB of public files into data/raw/, checked against data/manifest.json
+make artifacts   # the experiments: results to artifacts/   [PARTS="part03 part04"]
+make verify      # lint, the tests, and the 1,000-word limit
+make render      # the twelve pages, one at a time
+make browser     # press every widget in headless Chrome, light and dark
+```
+
+- **A page fits no model.** The experiments in `src/ts_metrics_eval/experiments/` write
+  JSON under `artifacts/`; a page reads its file and prints numbers from it, and its
+  widget reads a second file. So a render takes seconds and needs none of the downloads.
+- **Re-render a page after its artifact changes.** Quarto keys stored output on the
+  `.qmd` alone, so the project render keeps the old numbers. The series' `make render`
+  runs each page's code again.
+- **The package is not installed.** Pages put `src/` on the path themselves, and every
+  `make` recipe sets `PYTHONPATH=src`.
+- **`data/raw/` and `data/cache/` are git-ignored.** Each download keeps its own terms,
+  listed in `data/manifest.json`; the stock prices may not be passed on, so only
+  portfolio-level numbers reach `artifacts/`.
+- **Without the downloads an experiment runs on a made-up stand-in,** and the page built
+  from it says so in a notice. `TSM_OFFLINE=1` forbids downloading. Do not commit
+  artifacts built that way.
+- **`make test` needs Node 22.7 or newer** for the checks that run the widgets'
+  JavaScript against the package; without it those are skipped. `make browser` needs
+  Node and Google Chrome.

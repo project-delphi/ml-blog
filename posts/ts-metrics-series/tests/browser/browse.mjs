@@ -240,7 +240,8 @@ try {
   report.tiles = await evaluate(`Object.fromEntries([...document.querySelectorAll(".tsm-widget")].map((w, i) => [i, [...w.querySelectorAll(".widget-stat")].map((t) => t.innerText.replace(/\\n+/g, " | "))]))`);
   report.faults.push(...(await evaluate(AUDIT)));
   const mark = has("dark") ? "dark" : "light";
-  await shot(`widget-${mark}`, ".tsm-widget");
+  // The guide has no widget: nothing to picture there.
+  if (report.widgets.length > 0) await shot(`widget-${mark}`, ".tsm-widget");
   if (has("page")) await shot(`page-${mark}`, "main.content, main");
 
   for (const step of steps) {

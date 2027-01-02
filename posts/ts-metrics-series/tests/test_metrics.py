@@ -251,6 +251,13 @@ def test_pit_is_uniform_for_the_true_forecast_and_not_for_a_narrow_one():
     shares = M.pit_histogram(narrow, 10)
     assert shares[0] > 0.15 and shares[-1] > 0.15 and shares[4] < 0.08
     assert M.pit_histogram(right, 10).sum() == pytest.approx(1.0)
+    # A value on an edge belongs to the bin that starts there; 1 to the last bin.
+    on_edges = np.array([0.0, 0.3, 0.6, 0.7, 1.0])
+    assert list(M.pit_histogram(on_edges, 10) * 5) == [1, 0, 0, 1, 0, 0, 1, 1, 0, 1]
+    assert list(M.pit_histogram(np.array([0.25, 0.5]), 4)) == [0, 0.5, 0.5, 0]
+    for bad in ([], [0.5, 1.1], [-0.1], [np.nan, 0.2]):
+        with pytest.raises(ValueError):
+            M.pit_histogram(np.array(bad), 10)
 
 
 def test_pit_gap_is_the_kolmogorov_smirnov_distance():

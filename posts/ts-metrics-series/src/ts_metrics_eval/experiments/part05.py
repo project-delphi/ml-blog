@@ -32,6 +32,9 @@ WINDOW = 30  # days of errors behind the rolling spread
 BINS = 10
 LEVEL = 0.8
 PICTURE = (1725, 1875)  # days drawn by the widget: the change at day 1,800
+# The widget scores the series from its file. With the usual five digits a day at
+# the very edge of an interval can change sides; with eight, none does.
+DIGITS = {"widgets/part05": 8}
 
 LABELS = {
     "oracle": "True spread",
@@ -73,10 +76,14 @@ def synthetic() -> tuple[dict, dict]:
         mean[origin + 1], sd[origin + 1] = ahead[0], spread[0]
     error = series.y - mean
     error[0] = 0.0  # day 0 has no forecast; it is never scored
+    # Everything below is scored on the numbers as the widget's file holds them,
+    # so that the page and the widget count the same outcomes inside an interval.
+    digits = DIGITS["widgets/part05"]
+    y, mean, sd = (artifacts.stored(v, digits) for v in (series.y, mean, sd))
     spreads = {
         "oracle": sd,
-        "one": expanding_rms(error, 50),
-        "rolling": rolling_rms(error, WINDOW, 50),
+        "one": artifacts.stored(expanding_rms(error, 50), digits),
+        "rolling": artifacts.stored(rolling_rms(error, WINDOW, 50), digits),
         "narrow": 0.5 * sd,
         "wide": 2.0 * sd,
         "shifted": sd,
@@ -92,14 +99,14 @@ def synthetic() -> tuple[dict, dict]:
         "window": WINDOW,
         "labels": LABELS,
         "table": {
-            key: sliced(series.y, centres[key], spreads[key], slices) for key in spreads
+            key: sliced(y, centres[key], spreads[key], slices) for key in spreads
         },
     }
     keep = np.flatnonzero(scored)
     widget = {
         "first": FIRST,
         "picture": list(PICTURE),
-        "y": series.y[keep],
+        "y": y[keep],
         "mean": mean[keep],
         "loud": loud[keep].astype(int),
         "spread": {key: spreads[key][keep] for key in ("oracle", "one", "rolling")},

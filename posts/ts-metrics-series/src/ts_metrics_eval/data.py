@@ -87,13 +87,6 @@ SOURCES: dict[str, Source] = {
         "Australian Bureau of Statistics, via the Time Series Data Library",
         "Australian woollen yarn made per quarter, in tonnes, 1965 to 1994",
     ),
-    "taylor": Source(
-        (("taylor.csv", f"{RDATASETS}/forecast/taylor.csv"),),
-        FORECAST_TERMS,
-        "Taylor (2003), J. Operational Research Society 54; National Grid",
-        "electricity demand in England and Wales per half hour, in megawatts, "
-        "5 June to 27 August 2000",
-    ),
     "births": Source(
         (
             (
@@ -485,7 +478,6 @@ _SINGLE = {
     "sunspots": ("value", 12, "month", "1749-01", "sunspot number"),
     "wineind": ("value", 12, "month", "1980-01", "units sold"),
     "woolyrnq": ("value", 4, "quarter", "1965-Q1", "tonnes"),
-    "taylor": ("x", 48, "half hour", "2000-06-05", "megawatts"),
     "births": ("Births", 7, "day", "1959-01-01", "births"),
     "melbourne": ("Temp", 365, "day", "1981-01-01", "degrees Celsius"),
     "shampoo": ("Sales", 12, "month", "year 1, month 1", "sales"),
@@ -610,7 +602,6 @@ _STAND_INS = {
     "sunspots": Spec(n=2820, period=132, level=50, season=0.8, noise=0.3, ar=0.8),
     "wineind": Spec(n=176, period=12, level=22000, trend=0.001, season=0.35, noise=0.08),
     "woolyrnq": Spec(n=119, period=4, level=6500, trend=-0.002, season=0.1, noise=0.06),
-    "taylor": Spec(n=4032, period=48, level=30000, season=0.25, noise=0.01, ar=0.9),
     "births": Spec(n=365, period=7, level=42, trend=0.0004, season=0.03, noise=0.17),
     "melbourne": Spec(n=3650, period=365, level=11, season=0.45, noise=0.25, ar=0.6),
     "shampoo": Spec(n=36, period=12, level=200, trend=0.06, noise=0.25),

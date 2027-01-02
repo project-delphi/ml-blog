@@ -151,6 +151,9 @@ SERIES = {
     "airpassengers": {"label": "Air passengers", "initial": 72, "p": 13},
     "made_up": {"label": "Made-up series", "initial": 240, "p": 2},
 }
+# The widget scores the forecasts from its file. Five digits of a forecast on a
+# log scale move a mean absolute error in its fourth digit; eight do not.
+DIGITS = {"widgets/part08": 8}
 WAYS = {
     "scale": "Left on the model's scale",
     "plain": "Brought back",
@@ -216,10 +219,14 @@ def scale() -> dict:
     for name, setting in SERIES.items():
         y = values[name]
         origins = np.arange(setting["initial"] - 1, len(y) - 1)
-        actual = y[origins + 1]
+        # Scored as the widget's file holds them: the widget computes the same
+        # scores from that file, and the two must agree to the last digit.
+        digits = DIGITS["widgets/part08"]
+        actual = artifacts.stored(y[origins + 1], digits)
         by_lam, stored = {}, {}
         for lam in LAMBDAS:
             f = one_step(y, setting["initial"], setting["p"], lam)
+            f = {key: artifacts.stored(v, digits) for key, v in f.items()}
             by_lam[f"{lam:g}"] = {
                 "sd": float(np.mean(f["sd"])),
                 **ways(actual, f["mu"], f["sd"], lam),

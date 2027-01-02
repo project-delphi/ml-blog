@@ -23,6 +23,9 @@ INITIAL = 72  # months in the first training set
 HORIZON = 12
 WINDOW = 72  # months in a sliding window
 STEPS = 18  # forecast steps kept for the widget: a gap of 6 and a horizon of 12
+# The widget takes every fold's error from the forecast paths in its file. With the
+# usual five digits its errors would differ from the page's in the fourth digit.
+DIGITS = {"widgets/part01": 8}
 DRAWS = 20  # random partitions, and random sets of missing months
 
 MODELS = {

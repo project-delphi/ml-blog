@@ -236,9 +236,19 @@ def pit_poisson(y: np.ndarray, rate: np.ndarray, u: np.ndarray) -> np.ndarray:
 
 
 def pit_histogram(pit: np.ndarray, bins: int = 10) -> np.ndarray:
-    """Share of PIT values in each of ``bins`` equal bins. Flat means calibrated."""
-    counts, _ = np.histogram(np.asarray(pit, float), bins=bins, range=(0.0, 1.0))
-    return counts / counts.sum()
+    """Share of PIT values in each of ``bins`` equal bins. Flat means calibrated.
+
+    Bin k holds k / bins <= u < (k + 1) / bins, and the last bin holds u = 1 too.
+    The bin of u is floor(u * bins), the same line as in ``widgets/metrics.js``.
+    A PIT that is a share of 10,000 draws lands on an edge often, and
+    ``numpy.histogram`` goes by edges held as floats: it puts 0.3 below the edge
+    0.30000000000000004, in the bin that ends at 0.3.
+    """
+    pit = np.asarray(pit, float)
+    if pit.size == 0 or not (pit.min() >= 0 and pit.max() <= 1):
+        raise ValueError("a PIT histogram needs values between 0 and 1")
+    at = np.minimum(bins - 1, np.floor(pit * bins).astype(int))
+    return np.bincount(at, minlength=bins) / pit.size
 
 
 def pit_gap(pit: np.ndarray) -> np.ndarray:
